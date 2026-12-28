@@ -137,7 +137,8 @@ void main() {
           return _json({'detail': 'tags must be short'}, statusCode: 400);
         }
         return _serverFor()(request);
-      });
+        // The client as the app has it: it reads what the server said.
+      }, realAuth: true);
       final editor = harness.editor(_toolTarget);
       await harness.settled(_toolTarget);
       editor.setDraft({...harness.state(_toolTarget).draft, 'token': 'new'});
@@ -145,7 +146,7 @@ void main() {
       final failure = await editor.save();
 
       check(failure!.reason).equals(PersonalValvesFailureReason.invalid);
-      check(failure.detail).equals('tags must be short');
+      check(failure.said?.words).equals('tags must be short');
       check(harness.state(_toolTarget).draft['token']).equals('new');
       check(harness.state(_toolTarget).saving).isFalse();
 

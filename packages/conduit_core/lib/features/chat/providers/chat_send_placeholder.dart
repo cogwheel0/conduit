@@ -384,7 +384,20 @@ Future<void> durableSend(
 
   /// The person's yes to what this message takes to the account's server.
   EarlierMessagesYes? agreed,
-}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
+
+  /// The message as a host keeps it that knows its message box better, and says
+  /// itself what becomes of one that fails.
+  SentMessage? sent,
+}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () => _whileKept(
+  ref,
+  // The voice has answered already: it is stored as said.
+  sent ??
+      (voice?.reply == null
+          ? _keepSent(ref, message, fromBox: contextAttachments == null)
+          : null),
+  own: sent == null,
+  onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+  send: (onAssistantPlaceholderCreated) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   void committed() {
     onCommitted?.call();
@@ -437,7 +450,7 @@ Future<void> durableSend(
       isVoiceMode,
       pendingFolderIdOverride,
       (handle) {
-        if (shown == null) onAssistantPlaceholderCreated?.call(handle);
+        if (shown == null) onAssistantPlaceholderCreated(handle);
         committed();
       },
       voice,
@@ -700,7 +713,7 @@ Future<void> durableSend(
       ? sendMutationOwner.openWebUiApi as ApiService
       : null;
   admissionApi?.beginSend(assistantMessageId);
-  onAssistantPlaceholderCreated?.call(sendHandle);
+  onAssistantPlaceholderCreated(sendHandle);
 
   final chatLocks = ref.read(chatLocksProvider);
   final attachmentList = attachments ?? const <String>[];
@@ -1022,7 +1035,7 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-}));
+})));
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

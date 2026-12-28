@@ -1,0 +1,69 @@
+{
+  "cases": [
+    {
+      "name": "one refusal names its chat",
+      "refused": [{"refusal": "moved", "title": "Herons"}],
+      "says": "chatMoveRefused",
+      "title": "Herons"
+    },
+    {
+      "name": "a long title is cut",
+      "refused": [
+        {"refusal": "gone", "title": "Herons and egrets Herons and egrets Herons and egrets"}
+      ],
+      "says": "chatGoneFromServer",
+      "title": "Herons and egrets Herons and egrets Her…"
+    },
+    {
+      "name": "no space is left before the cut",
+      "refused": [
+        {"refusal": "changed", "title": "Tides of the northern shore in the long week"}
+      ],
+      "says": "chatChangeRefused",
+      "title": "Tides of the northern shore in the long…"
+    },
+    {
+      "name": "a chat without a title",
+      "refused": [{"refusal": "changed", "title": "  "}],
+      "says": "chatChangeRefused",
+      "title": null
+    },
+    {
+      "name": "the same chat twice",
+      "refused": [
+        {"refusal": "changed", "title": "Herons"},
+        {"refusal": "changed", "title": "Herons"}
+      ],
+      "says": "chatChangeRefused",
+      "title": "Herons"
+    },
+    {
+      "name": "one chat, a move and a change",
+      "refused": [
+        {"refusal": "moved", "title": "Herons"},
+        {"refusal": "changed", "title": "Herons"}
+      ],
+      "says": "chatChangeRefused",
+      "title": "Herons"
+    },
+    {
+      "name": "one chat, a change, and then it is gone",
+      "refused": [
+        {"refusal": "changed", "title": "Herons"},
+        {"refusal": "gone", "title": "Herons"}
+      ],
+      "says": "chatGoneFromServer",
+      "title": "Herons"
+    },
+    {
+      "name": "several chats are said as one",
+      "refused": [
+        {"refusal": "moved", "title": "Herons"},
+        {"refusal": "gone", "title": "Egrets"},
+        {"refusal": "changed", "title": "Terns"}
+      ],
+      "says": "chatChangesRefused",
+      "title": null
+    }
+  ]
+}

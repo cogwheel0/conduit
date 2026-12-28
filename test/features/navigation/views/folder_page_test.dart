@@ -823,6 +823,7 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+    await pumpComposerIdle(tester, container);
     await _databaseIdle(tester, db);
 
     await tester.runAsync(() async {

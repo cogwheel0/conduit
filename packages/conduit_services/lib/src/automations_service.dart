@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_format.dart';
 import 'package:conduit_core/features/automations/automation_run_tracking.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'account_scope.dart' show accountSwitchCountProvider;
 import 'event_bus.dart';
 import 'models_service.dart' show terminalAgentDto;
@@ -443,7 +445,12 @@ final class AutomationsService {
       });
     } on Object catch (error) {
       set(
-        AutomationRunProgress(id: id, phase: 'idle', failure: _failure(error)),
+        AutomationRunProgress(
+          id: id,
+          phase: 'idle',
+          failure: _failure(error),
+          said: serverSaidDto(_said(error)),
+        ),
       );
     }
     return _progress[id]!;
@@ -664,7 +671,10 @@ final class AutomationsService {
       }
       state = state.copyWith(saved: true, id: saved.id);
     } on Object catch (error) {
-      state = state.copyWith(failure: _failure(error));
+      state = state.copyWith(
+        failure: _failure(error),
+        said: serverSaidDto(_said(error)),
+      );
     }
     return state;
   }
@@ -767,13 +777,16 @@ final class AutomationsService {
     }
   }
 
-  /// What the window says about a refusal: a reason it words itself, or the
-  /// server's own explanation (such as the minimum interval).
-  static String _failure(Object error) {
-    final failure = automationFailure(error);
-    if (failure != AutomationFailure.other) return failure.name;
-    return automationErrorDetail(error) ?? 'failed';
-  }
+  /// A refusal's reason, which the window words itself.
+  static String _failure(Object error) => switch (automationFailure(error)) {
+    AutomationFailure.other => 'failed',
+    final failure => failure.name,
+  };
+
+  /// The server's own explanation of a refusal the window has no reason for
+  /// (such as the minimum interval).
+  static ServerSaid? _said(Object error) =>
+      _failure(error) == 'failed' ? serverSaid(error) : null;
 
   static RpcError _rpcError(Object error) {
     final reason = _failure(error);
@@ -791,13 +804,7 @@ final class AutomationsService {
         'notFound' => ConduitErrorCodes.notFound,
         _ => ConduitErrorCodes.serverError,
       },
-      args: switch (reason) {
-        'accountChanged' ||
-        'unavailable' ||
-        'notFound' ||
-        'failed' => {'reason': reason},
-        _ => {'reason': 'server', 'detail': reason},
-      },
+      args: {'reason': reason, ...saidArgs(_said(error))},
       debugMessage: error.toString(),
     );
   }
@@ -810,6 +817,7 @@ final class AutomationsService {
       return AutomationList(
         available: true,
         failure: error == null ? null : _failure(error),
+        said: error == null ? null : serverSaidDto(_said(error)),
       );
     }
     return AutomationList(

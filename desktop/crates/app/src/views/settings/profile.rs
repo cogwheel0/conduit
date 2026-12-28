@@ -66,6 +66,9 @@ pub struct ProfilePane {
     pub confirm_password: Entity<InputState>,
     /// `""`, `male`, `female` or `custom`.
     pub gender: String,
+    /// The details ([`details`]) as the server last gave them to the form:
+    /// Save sends what differs. `None` where a save's outcome isn't known.
+    held: [Option<String>; 4],
     pub busy: bool,
     pub details_note: Option<ProfileNote>,
     pub password_note: Option<ProfileNote>,
@@ -81,6 +84,14 @@ pub struct ProfilePane {
     pub security: Option<Entity<super::account_security::AccountSecurityPane>>,
     /// The account's user variables, saved with the details.
     pub variables: super::user_variables::UserVariables,
+}
+
+/// The name, bio, gender and date of birth in what the fields hold
+/// ([`ProfilePane::typed`]).
+fn details(typed: &[String; 5]) -> [String; 4] {
+    let [name, bio, custom, birth, gender] = typed.each_ref().map(|s| s.trim().to_string());
+    let gender = if gender == "custom" { custom } else { gender };
+    [name, bio, gender, birth]
 }
 
 impl ProfilePane {
@@ -143,6 +154,7 @@ impl ProfilePane {
             new_password,
             confirm_password,
             gender: String::new(),
+            held: Default::default(),
             busy: false,
             details_note: None,
             password_note: None,
@@ -169,12 +181,13 @@ impl ProfilePane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::ProfileGet>(&NoParams);
+        let asked = self.typed(cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| match result {
-                    Ok(profile) => s.show(profile, true, window, cx),
+                    Ok(profile) => s.show(profile, Some(&asked), window, cx),
                     Err(e) => {
                         log::warn!("profile.get: {e}");
                         s.load_failed = true;
@@ -193,36 +206,47 @@ impl ProfilePane {
         cx.notify();
     }
 
-    /// Shows `profile`; with `fill`, puts its values in the fields.
+    /// Shows `profile`. With `asked`, what the details fields held when it was
+    /// asked for, each that still holds that takes its value; one typed in
+    /// since keeps the typing.
     fn show(
         &mut self,
         profile: ProfileDto,
-        fill: bool,
+        asked: Option<&[String; 5]>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.load_failed = false;
-        if fill {
+        if let Some(asked) = asked {
+            let now = self.typed(cx);
+            let untouched = |i: usize| now[i] == asked[i];
             let gender = profile.gender.clone().unwrap_or_default();
-            let (choice, custom) = match gender.as_str() {
-                "" => ("", ""),
-                "male" | "female" => (gender.as_str(), ""),
-                other => ("custom", other),
-            };
-            self.gender = choice.to_string();
-            let custom = custom.to_string();
-            let values = [
-                (&self.name, profile.name.clone()),
-                (&self.bio, profile.bio.clone().unwrap_or_default()),
-                (&self.custom_gender, custom),
-                (
-                    &self.birth,
-                    profile.date_of_birth.clone().unwrap_or_default(),
-                ),
-            ];
-            for (input, value) in values {
-                input.update(cx, |s, cx| s.set_value(value, window, cx));
+            let bio = profile.bio.clone().unwrap_or_default();
+            let birth = profile.date_of_birth.clone().unwrap_or_default();
+            let mut values = vec![];
+            if untouched(2) && untouched(4) {
+                let (choice, custom) = match gender.as_str() {
+                    "" => ("", ""),
+                    "male" | "female" => (gender.as_str(), ""),
+                    other => ("custom", other),
+                };
+                self.gender = choice.to_string();
+                values.push((&self.custom_gender, custom));
             }
+            for (i, input, value) in [
+                (0, &self.name, &profile.name),
+                (1, &self.bio, &bio),
+                (3, &self.birth, &birth),
+            ] {
+                if untouched(i) {
+                    values.push((input, value.as_str()));
+                }
+            }
+            for (input, value) in values {
+                input.update(cx, |s, cx| s.set_value(value.to_string(), window, cx));
+            }
+            self.held =
+                [&profile.name, &bio, &gender, &birth].map(|value| Some(value.trim().to_string()));
         }
         // The status has its own Set Status: only the first read fills it,
         // never a details save over what is being typed there.
@@ -392,7 +416,8 @@ impl ProfilePane {
         }
     }
 
-    /// Save Profile: the name, bio, gender and date of birth as typed.
+    /// Save Profile: of the name, bio, gender and date of birth, those that
+    /// were changed.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.profile.is_none() {
             return;
@@ -418,31 +443,24 @@ impl ProfilePane {
             cx.notify();
             return;
         }
-        let bio = forms::text(&self.bio, cx);
-        let gender = match self.gender.as_str() {
-            "custom" => custom,
-            other => other.to_string(),
-        };
-        let mut clear = vec![];
-        if bio.is_empty() {
-            clear.push("bio".to_string());
-        }
-        if gender.is_empty() {
-            clear.push("gender".to_string());
-        }
-        if birth.is_empty() {
-            clear.push("dateOfBirth".to_string());
-        }
-        let edit = ProfileEdit {
+        let typed = details(&self.typed(cx));
+        let changed = |i: usize| self.held[i].as_ref() != Some(&typed[i]);
+        let given = |i: usize| (changed(i) && !typed[i].is_empty()).then(|| typed[i].clone());
+        let clear = [(1, "bio"), (2, "gender"), (3, "dateOfBirth")]
+            .into_iter()
+            .filter(|(i, _)| changed(*i) && typed[*i].is_empty())
+            .map(|(_, field)| field.to_string())
+            .collect();
+        let edit = (0..typed.len()).any(changed).then(|| ProfileEdit {
             // The account it is asked for: the daemon saves nothing for
             // another one in charge by the time it arrives.
             account_id: self.stores.accounts.read(cx).in_charge_id(),
-            name: Some(name),
-            bio: (!bio.is_empty()).then_some(bio),
-            gender: (!gender.is_empty()).then_some(gender),
-            date_of_birth: (!birth.is_empty()).then_some(birth),
+            name: given(0),
+            bio: given(1),
+            gender: given(2),
+            date_of_birth: given(3),
             clear,
-        };
+        });
         self.save_with_variables(edit, window, cx);
     }
 
@@ -504,7 +522,7 @@ impl ProfilePane {
     }
 
     /// Sends a profile change. `sent` is what the details fields held when
-    /// it was asked for: the answer fills them only if they still do.
+    /// it was asked for ([`Self::show`]).
     pub(super) fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<ProfileDto, conduit_daemon::RpcError>>
@@ -542,10 +560,9 @@ impl ProfilePane {
         self.busy = false;
         match result {
             Ok(profile) => {
-                // A photo change keeps what is being typed, and so does a
-                // save typed over while it was out.
-                let fill = target == Target::Details && self.typed(cx) == *sent;
-                self.show(profile, fill, window, cx);
+                // A photo change leaves the details' fields alone.
+                let asked = (target == Target::Details).then_some(sent);
+                self.show(profile, asked, window, cx);
                 if target == Target::Details {
                     self.details_note = Some(ProfileNote::Saved);
                 }
@@ -554,6 +571,15 @@ impl ProfilePane {
             }
             Err(e) => {
                 log::warn!("profile: {e}");
+                if target == Target::Details
+                    && super::account_security::AccountSecurityPane::outcome_unknown(&e)
+                {
+                    // What was sent may be there now or not: Save sends it
+                    // again, typed back to what it was or not.
+                    for (held, sent) in self.held.iter_mut().zip(details(sent)) {
+                        held.take_if(|held| *held != sent);
+                    }
+                }
                 self.details_note = Some(match target {
                     Target::Photo => ProfileNote::PhotoFailed,
                     Target::Details => ProfileNote::Failed,
@@ -1133,6 +1159,84 @@ mod tests {
         });
     }
 
+    /// Save sends the fields that were changed, compared with what the server
+    /// last gave the form: also after a save typed over while it was out, and
+    /// after one whose outcome is not known.
+    #[gpui_kit::test]
+    fn save_sends_only_what_was_changed(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let profile = |name: &str, bio: &str| serde_json::json!({"id": "u1", "name": name, "bio": bio, "gender": "female", "dateOfBirth": "1990-01-02"});
+        let answer = |p: serde_json::Value| Ok(serde_json::from_value(p).unwrap());
+        daemon.once::<methods::ProfileGet>(answer(profile("Avery", "Old")));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ProfilePane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let name = |to: &str, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |p, window, cx| {
+                p.name
+                    .update(cx, |i, cx| i.set_value(to.to_string(), window, cx))
+            });
+        };
+        let save = |vcx: &mut VisualTestContext| {
+            let before = daemon.calls::<methods::ProfileUpdate>().len();
+            view.update_in(vcx, |p, window, cx| p.save(window, cx));
+            vcx.run_until_parked();
+            let mut sent = daemon.calls::<methods::ProfileUpdate>().split_off(before);
+            for edit in &mut sent {
+                edit.as_object_mut().unwrap().retain(|key, value| {
+                    key != "accountId" && !value.is_null() && *value != serde_json::json!([])
+                });
+            }
+            sent
+        };
+
+        assert!(save(vcx).is_empty(), "nothing was changed");
+        view.read_with(vcx, |p, _| assert_eq!(p.details_note, None));
+
+        // The bio was changed on another device: the answer brings it.
+        daemon.once::<methods::ProfileUpdate>(answer(profile("Avery Q", "From the phone")));
+        let held = daemon.hold::<methods::ProfileUpdate>();
+        name("Avery Q", vcx);
+        assert_eq!(save(vcx), [serde_json::json!({"name": "Avery Q"})]);
+        name("Avery", vcx);
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, cx| {
+            assert_eq!(p.name.read(cx).value(), "Avery", "typed since");
+            assert_eq!(p.bio.read(cx).value(), "From the phone");
+        });
+
+        // Typed back to the first name: the server has the second.
+        daemon.once::<methods::ProfileUpdate>(answer(profile("Avery", "From the phone")));
+        assert_eq!(save(vcx), [serde_json::json!({"name": "Avery"})]);
+
+        // A lost answer may have been saved: typed back, it is sent.
+        let mut lost = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
+        lost.args.insert("reason".into(), "outcomeUnknown".into());
+        daemon.once::<methods::ProfileUpdate>(Err(lost));
+        name("Avery R", vcx);
+        assert_eq!(save(vcx), [serde_json::json!({"name": "Avery R"})]);
+        name("Avery", vcx);
+        daemon.once::<methods::ProfileUpdate>(answer(profile("Avery", "")));
+        assert_eq!(save(vcx), [serde_json::json!({"name": "Avery"})]);
+
+        daemon.once::<methods::ProfileUpdate>(answer(profile("Avery", "")));
+        view.update_in(vcx, |p, window, cx| {
+            p.choose_gender("", cx);
+            p.birth.update(cx, |i, cx| i.set_value("", window, cx));
+        });
+        assert_eq!(
+            save(vcx),
+            [serde_json::json!({"clear": ["gender", "dateOfBirth"]})]
+        );
+    }
+
     /// A profile that couldn't be read says so with Try Again, which reads it
     /// again; it is Loading meanwhile, so it isn't pressed twice.
     #[gpui_kit::test]
@@ -1231,6 +1335,8 @@ mod tests {
         view.update_in(vcx, |p, window, cx| {
             p.status_message
                 .update(cx, |i, cx| i.set_value("Weeding", window, cx));
+            p.name
+                .update(cx, |i, cx| i.set_value("Avery Q", window, cx));
             p.save(window, cx);
         });
         vcx.run_until_parked();

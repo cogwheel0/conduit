@@ -460,6 +460,7 @@ fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppCon
     daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
         text: words.into(),
         stored: true,
+        items: None,
     });
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();
@@ -994,7 +995,9 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
                 p.send_suggestion("And egrets?".into(), window, cx)
             });
             vcx.run_until_parked();
-            assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2);
+            let sent = daemon.calls::<methods::TurnsSend>();
+            let drafts: Vec<_> = sent.iter().map(|turn| &turn["fromDraft"]).collect();
+            assert_eq!(drafts, [true, false], "the box's own takes its draft");
         } else {
             type_and_send("And egrets?", &pane, vcx);
         }

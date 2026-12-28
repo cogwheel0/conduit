@@ -224,7 +224,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageRating": false,
   "tags": false,
   "bulkSelection": true,
-  "notOffered": []
+  "notOffered": [],
+  "embedRule": "default-src 'none'; img-src data:"
 }''',
 
   'capabilitiesHermesOnly': r'''
@@ -1218,7 +1219,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnCompare': r'''
@@ -1239,7 +1241,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnAgreed': r'''
@@ -1259,6 +1262,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false,
   "openChat": false,
   "followUp": false,
+  "fromDraft": false,
   "earlierMessages": "account local:harbour msg-1"
 }''',
 
@@ -1277,7 +1281,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnFollowUp': r'''
@@ -1296,7 +1301,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": true
+  "followUp": true,
+  "fromDraft": false
 }''',
 
   'sendTurnShownTray': r'''
@@ -1319,7 +1325,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "file:/staging/7f3a/harbor.png",
     "context:5b1e0c2a"
   ],
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'steerTurn': r'''
@@ -2157,7 +2164,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "127.0.0.1",
     "::1"
   ],
-  "pageScript": ""
+  "pageScript": "",
+  "serversUnread": false
 }''',
 
   'settingsValueFlag': r'''
@@ -6966,6 +6974,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ".bmp"
   ],
   "compareModels": true,
+  "comparedAnswer": false,
   "quickPills": [
     {
       "id": "web",
@@ -7135,10 +7144,76 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": "Half a thought"
 }''',
 
+  'draftSaveItems': r'''
+{
+  "folderId": "folder-1",
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 2048,
+        "kept": "5b1c-tides.csv",
+        "destination": "openWebUi",
+        "account": "srv-1",
+        "failed": true,
+        "error": "No answer"
+      }
+    }
+  ],
+  "account": "srv-1"
+}''',
+
   'draft': r'''
 {
   "text": "Half a thought",
   "stored": true
+}''',
+
+  'draftItems': r'''
+{
+  "text": "Half a thought",
+  "stored": true,
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 0,
+        "fileId": "file-2",
+        "failed": false
+      }
+    },
+    {
+      "context": {
+        "id": "note-1",
+        "kind": "note",
+        "name": "Harbour"
+      }
+    }
+  ]
+}''',
+
+  'draftItemDto': r'''
+{
+  "file": {
+    "name": "tides.csv",
+    "size": 0,
+    "kept": "5b1c-tides.csv",
+    "failed": false
+  }
+}''',
+
+  'draftFileDto': r'''
+{
+  "name": "tides.csv",
+  "size": 2048,
+  "fileId": "file-2",
+  "destination": "openWebUi",
+  "failed": false
+}''',
+
+  'keptDraftFile': r'''
+{
+  "name": "5b1c-tides.csv"
 }''',
 
   'draftUnstored': r'''
@@ -7793,6 +7868,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -7832,6 +7908,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -8643,7 +8720,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "tags": true,
       "delete": false
     }
-  }
+  },
+  "deletable": false
 }''',
 
   'chatSearchResults': r'''
@@ -8652,7 +8730,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "chatId": "chat-7c1f0b2a",
       "title": "Rewriting the sync engine",
-      "updatedAtMs": 1758412800000
+      "updatedAtMs": 1758412800000,
+      "deletable": false
     }
   ],
   "complete": false
@@ -9818,7 +9897,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "count": 3,
   "stored": 2,
   "messages": 12,
-  "index": 1
+  "index": 1,
+  "deletedIds": [
+    "chat-1",
+    "chat-2"
+  ]
 }''',
 
   'messageBlockAlert': r'''
@@ -11060,7 +11143,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "seed": 42
   },
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'folderSummaryIcon': r'''
@@ -11742,7 +11826,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1",
     "msg-a2"
-  ]
+  ],
+  "withThinking": false
 }''',
 
   'messageCopyRefVersion': r'''
@@ -11751,7 +11836,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1"
   ],
-  "version": 0
+  "version": 0,
+  "withThinking": true
 }''',
 
   'messageCopyText': r'''
@@ -14229,6 +14315,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "active": false
 }''',
 
+  'serverSaidDto': r'''
+{
+  "name": "Garden Server",
+  "words": "Schedule too frequent."
+}''',
+
+  'automationRunRefused': r'''
+{
+  "id": "task-digest",
+  "phase": "idle",
+  "failure": "failed",
+  "said": {
+    "name": "Garden Server",
+    "words": "Try again tomorrow."
+  }
+}''',
+
   'automationRunProgress': r'''
 {
   "id": "task-digest",
@@ -14516,6 +14619,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14552,6 +14656,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesFiles": true,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14592,6 +14697,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14631,6 +14737,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,

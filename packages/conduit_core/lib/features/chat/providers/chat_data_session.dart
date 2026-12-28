@@ -139,7 +139,7 @@ final class ChatDataSession {
     return result;
   }
 
-  Future<int> change(
+  Future<ChatBulkOutcome> change(
     ChatBulkChange change, {
     required ServerChatBulkScope shown,
     bool discardUnsent = false,
@@ -159,6 +159,6 @@ final class ChatDataSession {
     };
     requireCurrent();
     applyChatBulkOutcome(container, owner!, change, result);
-    return result.changed;
+    return result;
   }
 }

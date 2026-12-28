@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -22,6 +23,8 @@ import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../support/on_fake_time.dart';
 
 const _lan = 'http://10.0.0.2:3000';
 const _tailscale = 'http://home.tailnet.ts.net:3000';
@@ -48,6 +51,10 @@ void main() {
   Completer<void>? probesAnswer;
   late _Auth auth;
 
+  // In memory: a write to a file never ends on fake time.
+  Future<Box<dynamic>> openBox(String name) =>
+      Hive.openBox<dynamic>(name, bytes: Uint8List(0));
+
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('route-resolver-test');
     Hive.init(tempDir.path);
@@ -57,12 +64,10 @@ void main() {
     storage = _GatedStorage(
       secureStorage: InMemorySecureKeyValueStore(),
       boxes: HiveBoxes(
-        preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
-        caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
-        attachmentQueue: await Hive.openBox<dynamic>(
-          HiveBoxNames.attachmentQueue,
-        ),
-        metadata: await Hive.openBox<dynamic>(HiveBoxNames.metadata),
+        preferences: await openBox(HiveBoxNames.preferences),
+        caches: await openBox(HiveBoxNames.caches),
+        attachmentQueue: await openBox(HiveBoxNames.attachmentQueue),
+        metadata: await openBox(HiveBoxNames.metadata),
       ),
       workerManager: workerManager,
     );
@@ -485,14 +490,7 @@ void main() {
 
     // A refusal held back after a recent check was charged to whichever
     // route was in use once it ran: here the one a check moved to since.
-    test('held back, counts against the route it came from', () async {
-      final interval = OpenWebUiRouteResolver.failureCheckInterval;
-      OpenWebUiRouteResolver.failureCheckInterval = const Duration(
-        milliseconds: 500,
-      );
-      addTearDown(
-        () => OpenWebUiRouteResolver.failureCheckInterval = interval,
-      );
+    test('held back, counts against the route it came from', () => onFakeTime(() async {
       answers = {_lan: true, _tailscale: false, _public: true};
       final routes = await resolver();
       await routes.resolve();
@@ -509,12 +507,12 @@ void main() {
       // Its proxy lets the health check through again.
       answers[_lan] = true;
 
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await Future<void>.delayed(OpenWebUiRouteResolver.failureCheckInterval);
       check(routes.trailingCheckPending).isFalse();
       await settle();
 
       check(await routeInUse()).equals(_public);
-    });
+    }));
 
     // A proxy session is one account's: a request still out for an account
     // left can be refused once another is active on its route.
@@ -961,11 +959,15 @@ void main() {
       customHeaders: const {'Cookie': 'proxy=1'},
     );
 
+    await storage.setActiveServerId('another');
+    final fence = probes.read(incompleteLogoutFenceProvider.notifier);
     check(await probe(route)).isTrue();
-    probes.read(incompleteLogoutFenceProvider.notifier).setSuppressed(true);
+    await fence.mark(accounts: {'another'});
+    check(await probe(route)).isTrue();
+    await fence.mark(accounts: {'account'});
     check(await probe(route)).isTrue();
 
-    check(cookies).deepEquals(['proxy=1', null]);
+    check(cookies).deepEquals(['proxy=1', 'proxy=1', null]);
   });
 
   test('a route probe carries that route, not the one in use', () async {

@@ -1663,6 +1663,11 @@ mod tests {
             let _ = v.ask_about("> Prune in late winter.", window, cx);
             assert!(v.shown_transcript().is_some(), "the question shows late");
         });
+        let sent = &daemon.calls::<methods::TurnsSend>()[0];
+        assert_eq!(
+            sent["fromDraft"], false,
+            "the window's draft is not its own"
+        );
         held.release();
         vcx.run_until_parked();
         view.read_with(vcx, |v, cx| {

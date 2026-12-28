@@ -30,7 +30,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::views::forms;
 
-use super::profile::{ProfilePane, Target};
+use super::profile::{ProfileNote, ProfilePane, Target};
 
 /// One row: the variable's name and its value (several lines allowed).
 pub struct VariableRow {
@@ -225,10 +225,11 @@ impl ProfilePane {
     /// Save Profile with the rows: when they differ from what the server
     /// holds, they are saved first, for the account in charge; a row at
     /// fault stops the save, nothing sent. Then the details, as the web
-    /// saves both (unless the account changed meanwhile).
+    /// saves both (unless the account changed meanwhile); without `edit` none
+    /// of them were changed, and the rows are all there is to save.
     pub(super) fn save_with_variables(
         &mut self,
-        edit: ProfileEdit,
+        edit: Option<ProfileEdit>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -244,6 +245,11 @@ impl ProfilePane {
                 .is_some_and(|kept| *kept != typed);
         let account_id = self.stores.accounts.read(cx).in_charge_id();
         let (true, Some(account_id)) = (changed, account_id) else {
+            let Some(edit) = edit else {
+                self.details_note = None;
+                cx.notify();
+                return;
+            };
             let call = self.rpc(cx).call::<methods::ProfileUpdate>(&edit);
             self.run(call, Target::Details, sent, window, cx);
             return;
@@ -328,6 +334,14 @@ impl ProfilePane {
                 if stop {
                     return;
                 }
+                let Some(edit) = edit else {
+                    let _ = this.update(cx, |s, cx| {
+                        s.busy = false;
+                        s.details_note = result.is_ok().then_some(ProfileNote::Saved);
+                        cx.notify();
+                    });
+                    return;
+                };
                 let details = rpc.call::<methods::ProfileUpdate>(&edit).await;
                 let _ = this.update_in(cx, |s, window, cx| {
                     s.show_result(details, Target::Details, &sent, window, cx)
@@ -621,6 +635,13 @@ mod tests {
         });
     }
 
+    fn set_name(view: &Entity<ProfilePane>, name: &str, vcx: &mut VisualTestContext) {
+        view.update_in(vcx, |p, window, cx| {
+            p.name
+                .update(cx, |i, cx| i.set_value(name.to_string(), window, cx))
+        });
+    }
+
     fn sent_rows(daemon: &FakeDaemon) -> Vec<Vec<(String, String)>> {
         daemon
             .calls::<methods::ProfileVariablesUpdate>()
@@ -652,11 +673,13 @@ mod tests {
         });
 
         // Unchanged rows are not sent: the details alone.
+        set_name(&view, "Avery Q", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
         vcx.run_until_parked();
         assert!(sent_rows(&daemon).is_empty());
         assert_eq!(daemon.calls::<methods::ProfileUpdate>().len(), 1);
 
+        set_name(&view, "Avery Q", vcx);
         set_row(&view, 0, "team_name", "Harbour", vcx);
         view.update_in(vcx, |p, window, cx| p.add_variable(window, cx));
         set_row(&view, 2, " city ", "Oslo", vcx);
@@ -701,13 +724,23 @@ mod tests {
 
         read_back.release();
         vcx.run_until_parked();
+        // Rows alone: no details go with them, and it is said to be saved.
+        let details = daemon.calls::<methods::ProfileUpdate>().len();
+        set_row(&view, 0, "team_name", "Harbour", vcx);
+        set_row(&view, 1, "tone", "Brief.", vcx);
+        view.update_in(vcx, |p, window, cx| p.save(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(sent_rows(&daemon).len(), 2);
+        assert_eq!(daemon.calls::<methods::ProfileUpdate>().len(), details);
         view.read_with(vcx, |p, cx| {
+            assert!(!p.busy);
+            assert_eq!(p.details_note, Some(ProfileNote::Saved));
             assert!(!p.variables.busy);
             assert_eq!(
                 p.typed_variables(cx),
                 rows(&[
                     ("team_name", "Harbour"),
-                    ("tone", "Brief.\nNo emoji."),
+                    ("tone", "Brief."),
                     ("city", "Oslo"),
                 ]),
                 "the rows are not what the server holds"
@@ -722,12 +755,6 @@ mod tests {
     fn typing_while_a_save_is_out_is_kept(cx: &mut TestAppContext) {
         let (daemon, _server) = daemon(&[("team_name", "Lighthouse")]);
         let (view, vcx) = pane(&daemon, cx);
-        let set_name = |view: &Entity<ProfilePane>, name: &str, vcx: &mut VisualTestContext| {
-            view.update_in(vcx, |p, window, cx| {
-                p.name
-                    .update(cx, |i, cx| i.set_value(name.to_string(), window, cx))
-            });
-        };
         set_name(&view, "Avery Q", vcx);
         set_row(&view, 0, "team_name", "Harbour", vcx);
         let rows_out = daemon.hold::<methods::ProfileVariablesUpdate>();
@@ -772,6 +799,7 @@ mod tests {
                 )));
             }
             let (view, vcx) = pane(&daemon, cx);
+            set_name(&view, "Avery Q", vcx);
             set_row(&view, 0, "team_name", "Harbour", vcx);
             let rows_out = daemon.hold::<methods::ProfileVariablesUpdate>();
             view.update_in(vcx, |p, window, cx| p.save(window, cx));
@@ -806,6 +834,7 @@ mod tests {
         }
         set_row(&view, 0, "team", "one", vcx);
         set_row(&view, 1, "team", "two", vcx);
+        set_name(&view, "Avery Q", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
         vcx.run_until_parked();
         view.read_with(vcx, |p, _| {
@@ -830,6 +859,7 @@ mod tests {
         let (view, vcx) = pane(&daemon, cx);
         daemon.once::<methods::ProfileVariables>(Err(RpcError::new(ErrorCode::ServerError)));
         set_row(&view, 0, "team", "two", vcx);
+        set_name(&view, "Avery Q", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
         vcx.run_until_parked();
         view.read_with(vcx, |p, _| {
@@ -869,6 +899,7 @@ mod tests {
         let (view, vcx) = pane(&daemon, cx);
         view.update_in(vcx, |p, window, cx| p.add_variable(window, cx));
         set_row(&view, 0, "team", "one", vcx);
+        set_name(&view, "Avery Q", vcx);
         view.update_in(vcx, |p, window, cx| p.save(window, cx));
         vcx.run_until_parked();
         assert!(daemon.calls::<methods::ProfileUpdate>().is_empty());
@@ -882,6 +913,7 @@ mod tests {
         let (daemon, _server) = daemon(&[("team", "one")]);
         daemon.once::<methods::ProfileVariables>(Err(RpcError::new(ErrorCode::ServerError)));
         let (view, vcx) = pane(&daemon, cx);
+        set_name(&view, "Avery Q", vcx);
         view.update_in(vcx, |p, window, cx| {
             assert!(p.variables.load_failed && !p.variables.unknown);
             p.add_variable(window, cx);

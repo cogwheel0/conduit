@@ -6,6 +6,7 @@ import 'package:conduit_core/models/chat_message.dart';
 
 import 'package:conduit_core/features/chat/views/transcript_time_lines.dart'
     show knownMessageTime;
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -249,6 +250,13 @@ List<ChatMessage> hermesMessagesToChatMessages(
       },
       'hermesSessionId': ?sessionId,
       kHermesRowIdMeta: ?hermesTranscriptRowId(item),
+      if (acceptedRole == 'assistant')
+        if (safeHermesThought(
+              item['reasoning'] ?? item['reasoning_content'],
+              sensitiveValues,
+            )
+            case final thought?)
+          ...withHermesThoughts(null, [(at: 0, text: thought)]),
       if (stored != null && content != restoredDocuments.visibleText.trim())
         kHermesStoredPromptMeta: restoredDocuments.visibleText.trim(),
       // Bound to the error it explains, as a live failure stores it.

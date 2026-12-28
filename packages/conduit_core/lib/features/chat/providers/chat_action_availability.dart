@@ -275,9 +275,10 @@ bool _libreChatSharedLinks(dynamic ref) {
 }
 
 /// [ChatMenuAvailability] for [conversation] from what is loaded now: an
-/// account permission or LibreChat's capabilities still loading read as
-/// not allowed (a host lists again once they load). [temporary] marks a
-/// chat the server never stores (besides a `local:` id).
+/// account permission still loading, or that can't be read, counts as given,
+/// LibreChat's capabilities still loading as not there (a host lists again
+/// once they load). [temporary] marks a chat the server never stores (besides
+/// a `local:` id).
 ChatMenuAvailability chatMenuAvailability(
   dynamic ref,
   Conversation conversation, {
@@ -300,15 +301,9 @@ ChatMenuAvailability chatMenuAvailability(
     libreChatSharedLinks: _libreChatSharedLinks(ref),
     markUnreadSupported: read(() => ref.read(chatMarkUnreadSupportedProvider)),
     exportAllowed: read(
-      () => (ref.read(
-        openWebUiChatActionAllowedProvider('export'),
-      ) as AsyncValue<bool>).asData?.value,
+      () => ref.read(openWebUiChatActionOfferedProvider('export')),
     ),
-    importAllowed: read(
-      () => (ref.read(
-        openWebUiChatImportAllowedProvider,
-      ) as AsyncValue<bool>).asData?.value,
-    ),
+    importAllowed: read(() => ref.read(openWebUiChatImportOfferedProvider)),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
     permissions: chatPermissionsFor(

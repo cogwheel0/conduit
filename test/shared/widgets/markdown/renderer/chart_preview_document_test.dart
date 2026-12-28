@@ -33,6 +33,29 @@ void main() {
     );
   });
 
+  test('a chart\'s page begins with its doctype, then the server\'s rule, then '
+      'what the answer has', () {
+    for (final content in [
+      '<canvas id="tide"></canvas>',
+      '<html><head><title>Tides</title></head><body><canvas id="tide"></canvas></body></html>',
+      '<!doctype html><html><body><canvas id="tide"></canvas></body></html>',
+    ]) {
+      for (final rule in ['', "img-src 'none'"]) {
+        final document = ChartJsDiagram.buildPreviewHtmlForTesting(
+          htmlContent: content,
+          serverRule: rule,
+        );
+        final tag = rule.isEmpty
+            ? ''
+            : '<meta http-equiv="Content-Security-Policy" '
+                  'content="img-src &#39;none&#39;">';
+        check(because: '$content, $rule', document)
+          ..startsWith('<!DOCTYPE html>\n$tag<')
+          ..contains('<canvas id="tide">');
+      }
+    }
+  });
+
   test('the words for a failed chart cannot end its script', () {
     final document = ChartJsDiagram.buildPreviewHtmlForTesting(
       htmlContent: '<canvas id="tide"></canvas>',

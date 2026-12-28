@@ -51,8 +51,10 @@ use gpui_kit::{
 
 mod approval;
 mod aside;
+mod compare_with;
 mod comparison;
 mod kind;
+mod lasting;
 mod model_lines;
 mod new_chat;
 mod no_model;
@@ -61,6 +63,7 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
+pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
@@ -359,6 +362,9 @@ pub struct Along {
     /// A temporary chat's stored draft: its words, back in the box, are stored
     /// no more.
     pub draft: Option<(DraftKey, String)>,
+    /// The draft it goes out from, and the number of that send
+    /// ([`ComposerStore::draft_settled`]).
+    pub sending: Option<(DraftKey, u64)>,
 }
 
 /// What one message uses up ([`ComposerStore::one_shot`]).
@@ -506,6 +512,7 @@ impl OneShot {
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
+                sending: later.along.sending.or(first.along.sending),
             },
             from_outside: later.from_outside,
         };
@@ -583,6 +590,8 @@ pub enum Refusal {
     /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
     /// elsewhere, and its file never rides along.
     OpenWebUiOnly,
+    /// The Open WebUI account may not add files: the core refused it.
+    NotAllowed,
     /// Something is wrong with the file itself: the core's
     /// `FileRefusalReason`, with the limit it met.
     File { reason: String, limit: Option<u64> },
@@ -835,6 +844,9 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// Several models were chosen where only one may answer now: the message
+    /// went to `answers`, the first of them.
+    ComparisonOff { answers: String },
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -850,6 +862,9 @@ pub enum ComposerEvent {
     FileGone { id: u64 },
     /// A tool's sign-in did not finish (no error: no window to show it in).
     ToolSignInFailed(Option<RpcError>),
+    /// A tool's sign-in page can't be shown: a list of saved servers could
+    /// not be read.
+    ToolSignInServersUnread,
     /// Another sign-in began: what was said about the last goes.
     ToolSignInBegun,
     /// `models.setControl` or `models.setReasoningEffort` was refused: the
@@ -912,11 +927,16 @@ struct MentionAnswer {
     /// Where its files go ([`ComposerStore::route`]).
     route: Option<AttachmentRouteDto>,
     limits: Option<DirectAttachmentLimitsDto>,
-    /// Whether it takes `#` context ([`ComposerStore::takes_context`]).
-    context: bool,
+    /// Its `#` context ([`ComposerStore::context_answer`]).
+    context: ContextAnswer,
     /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
     account_auto_send: Option<bool>,
+    /// Whether models chosen beside it may answer too.
+    compared: bool,
 }
+
+/// Whether the model takes `#` context, and whether the account may add some.
+type ContextAnswer = (bool, bool);
 
 pub struct ComposerStore {
     rpc: Rpc,
@@ -1099,6 +1119,7 @@ pub struct ComposerStore {
     /// How many fresh requests came in ([`Self::await_content`]).
     fresh_requests: u64,
     owed: owed::Owed,
+    lasting: lasting::Lasting,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1268,6 +1289,7 @@ impl ComposerStore {
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
+            lasting: Default::default(),
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1515,6 +1537,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
+        self.ask_copies_again(cx);
         self.save_owed(cx);
         self.hold_gateway_files_again();
         self.forget_models();
@@ -2077,7 +2100,11 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
-        // The options are the shown model's: the next turn goes to it.
+        // The options are the shown model's: the next turn goes to it, or to
+        // an `@` one, whose own are asked again with them.
+        if self.mention_answer().is_some() {
+            self.read_mention_route(cx);
+        }
         let answers = self.options_key();
         self.route_pending = true;
         let (chat, model_id, folder, temporary) = answers.clone();
@@ -2510,19 +2537,33 @@ impl ComposerStore {
         Some((chat, Some(model.id.clone()), folder, temporary))
     }
 
+    /// The core's answer for the `@` model, once it has one.
+    fn mention_answer(&self) -> Option<&MentionAnswer> {
+        let key = self.mention_key()?;
+        self.mention_route.as_ref().filter(|m| m.key == key)
+    }
+
     /// Asks the core where an `@` model's files go (`composer.options` for
     /// that model): until it answers, they wait.
     fn ask_mention_route(&mut self, cx: &mut Context<Self>) {
+        let key = self.mention_key();
+        if key.is_some()
+            && (self.mention_answer().is_some()
+                || self._mention_route.as_ref().map(|(k, _)| k) == key.as_ref())
+        {
+            return;
+        }
+        self.read_mention_route(cx);
+    }
+
+    /// Asks also where there is an answer, which can have changed: that one
+    /// stands until the new one is there.
+    fn read_mention_route(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.mention_key() else {
             self.mention_route = None;
             self._mention_route = None;
             return;
         };
-        if self.mention_route.as_ref().is_some_and(|m| m.key == key)
-            || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
-        {
-            return;
-        }
         let (chat, model_id, folder, temporary) = key.clone();
         let call =
             self.rpc
@@ -2565,12 +2606,14 @@ impl ComposerStore {
                     match options {
                         Ok(o) => {
                             let placed = o.attachment_route.is_some();
+                            let context = Self::context_of(&o);
                             s.mention_route = Some(MentionAnswer {
                                 key,
                                 route: o.attachment_route,
                                 limits: o.direct_limits,
-                                context: o.context,
+                                context,
                                 account_auto_send: o.account_auto_send,
+                                compared: o.compared_answer,
                             });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
@@ -2642,10 +2685,10 @@ impl ComposerStore {
         self.answered_options()?.direct_limits.as_ref()
     }
 
-    /// Whether the next message's model takes `#` context: the core's
-    /// answer for it (`composer.options`, an `@` model's own), None until
-    /// it has answered, as for [`Self::route`].
-    pub fn takes_context(&self) -> Option<bool> {
+    /// Whether the next message's model takes `#` context, and whether the
+    /// account may add some: the core's answer for it (`composer.options`, an
+    /// `@` model's own), None until it has answered, as for [`Self::route`].
+    fn context_answer(&self) -> Option<ContextAnswer> {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
@@ -2656,7 +2699,7 @@ impl ComposerStore {
         if !self.models_settled() || self.route_pending {
             return None;
         }
-        Some(self.answered_options()?.context)
+        self.answered_options().map(Self::context_of)
     }
 
     /// Whether a finished dictation is sent (Auto-Send): by the `account`'s
@@ -2678,9 +2721,19 @@ impl ComposerStore {
         by_account.is_some_and(|by_account| if by_account { account } else { here })
     }
 
-    /// Whether `#` lists context for the next message.
+    fn context_of(options: &ComposerOptions) -> ContextAnswer {
+        (options.context, options.attachments.notes_and_knowledge)
+    }
+
+    /// Whether the next message may carry `#` context, None until known.
+    pub fn takes_context(&self) -> Option<bool> {
+        self.context_answer().map(|(takes, _)| takes)
+    }
+
+    /// Whether `#` lists context for the next message. What it has already
+    /// goes also where the account may add no more.
     pub fn context_offered(&self) -> bool {
-        self.takes_context() == Some(true)
+        self.context_answer() == Some((true, true))
     }
 
     /// `#` context chosen that the next message's model takes none of: it
@@ -3615,6 +3668,18 @@ impl ComposerStore {
     }
 
     fn push(&mut self, name: String, size: u64, content_type: Option<String>) -> u64 {
+        let file = self.new_attachment(name, size, content_type);
+        let id = file.local_id;
+        self.attachments.push(file);
+        id
+    }
+
+    fn new_attachment(
+        &mut self,
+        name: String,
+        size: u64,
+        content_type: Option<String>,
+    ) -> Attachment {
         // Accepted for where the next message goes now: the read or the
         // conversion that follows cannot send it anywhere else.
         // A message known to go to Hermes takes the file for the gateway
@@ -3630,9 +3695,8 @@ impl ComposerStore {
         };
         let added_for = self.intended_model();
         self.next_id += 1;
-        let id = self.next_id;
-        self.attachments.push(Attachment {
-            local_id: id,
+        Attachment {
+            local_id: self.next_id,
             name,
             size,
             content_type,
@@ -3653,8 +3717,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_by: None,
-        });
-        id
+        }
     }
 
     /// The attachment `id`, shown or parked with a draft taken.
@@ -4140,7 +4203,10 @@ impl ComposerStore {
                 let name = a.name.clone();
                 // Not a failure: the model does not take it (the chip says
                 // so, the notice says what to do).
-                a.refused = Some(Refusal::NotYetForModel);
+                a.refused = Some(match e.reason.as_deref() {
+                    Some("uploadsNotAllowed") => Refusal::NotAllowed,
+                    _ => Refusal::NotYetForModel,
+                });
                 a.over_limit = over_limit;
                 // About the model, not the file or how many there are.
                 a.refused_by = matches!(
@@ -4177,6 +4243,9 @@ impl ComposerStore {
 
     /// Try Again on a failed upload: from the first try.
     pub fn retry_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
+        if self.read_copy_again(local_id, cx) {
+            return;
+        }
         let Some(a) = self.get(local_id) else {
             return;
         };
@@ -4528,6 +4597,7 @@ impl ComposerStore {
             file_ids: self.file_ids(),
             // Never beside a coding agent, which answers alone.
             compare_models: self.compare_models(),
+            from_draft: self.draft.is_some(),
         }
     }
 
@@ -4541,56 +4611,8 @@ impl ComposerStore {
             context: vec![],
             file_ids: vec![],
             compare_models: vec![],
+            from_draft: false,
             ..self.turn_options(vec![])
-        }
-    }
-
-    /// Compare Models: the models the next message goes to, the one it goes
-    /// to first, each once; none unless at least two answer. Never beside a
-    /// coding agent, which answers alone.
-    fn compare_models(&self) -> Vec<String> {
-        let Some(first) = self.next_model() else {
-            return vec![];
-        };
-        if first.agent.is_some() || self.compare_with.iter().any(|m| m.agent.is_some()) {
-            return vec![];
-        }
-        let mut ids = vec![first.id.clone()];
-        for m in &self.compare_with {
-            if !ids.contains(&m.id) {
-                ids.push(m.id.clone());
-            }
-        }
-        if ids.len() < 2 { vec![] } else { ids }
-    }
-
-    /// Compare Models: the next message is also answered by `model`, side by
-    /// side with the others chosen; chosen again, it no longer is.
-    pub fn toggle_compare_with(&mut self, model: ModelSummary, cx: &mut Context<Self>) {
-        self.chosen_to_compare(&model);
-        match self.compare_with.iter().position(|m| m.id == model.id) {
-            Some(at) => {
-                self.compare_with.remove(at);
-            }
-            None => self.compare_with.push(model),
-        }
-        cx.notify();
-    }
-
-    /// Compare Models: `id` no longer answers the next message.
-    pub fn remove_compare_with(&mut self, id: &str, cx: &mut Context<Self>) {
-        let before = self.compare_with.len();
-        self.compare_with.retain(|m| m.id != id);
-        if self.compare_with.len() != before {
-            cx.notify();
-        }
-    }
-
-    /// Compare Models: the next message goes to its one model only.
-    pub fn clear_compare(&mut self, cx: &mut Context<Self>) {
-        if !self.compare_with.is_empty() {
-            self.compare_with.clear();
-            cx.notify();
         }
     }
 
@@ -4767,6 +4789,9 @@ impl ComposerStore {
             cx.emit(ComposerEvent::HeldFilesNotCompared);
             return None;
         }
+        if let Some(answers) = self.comparison_off() {
+            cx.emit(ComposerEvent::ComparisonOff { answers });
+        }
         let options = self.turn_options(mentions);
         self.clear_message(cx);
         Some(options)
@@ -4806,6 +4831,7 @@ impl ComposerStore {
         }
         self.draft_saved = stored.to_string();
         self.draft_unknown = false;
+        self.lasting.begun(&key);
         self.draft = Some(key);
         // The list, the options and the `@` model's question were New
         // Chat's: the chat's own are asked (opening it finds its key taken).
@@ -4820,6 +4846,8 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        let owed = &self.owed;
+        self.lasting.moved(|key| owed.now(key));
         self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
@@ -4985,6 +5013,9 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.draft_saved = String::new();
         self.draft_unknown = false;
+        if let Some(key) = &key {
+            self.owed.is_back(key);
+        }
         self.draft = key.clone();
         self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
@@ -5108,9 +5139,9 @@ impl ComposerStore {
         );
     }
 
-    /// The message went out: its draft goes at once. Answers a temporary
-    /// chat's, for [`Self::put_draft_back`].
-    pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Option<(DraftKey, String)> {
+    /// The message goes out: its draft is empty here at once, and where it is
+    /// stored once that is settled ([`Self::draft_settled`]). What it takes along.
+    pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Along {
         self._draft = None;
         if !self.draft_unknown {
             self._draft_read = None;
@@ -5118,12 +5149,14 @@ impl ComposerStore {
         self.end_draft_read(cx);
         let stored = std::mem::take(&mut self.draft_saved);
         // Unknown, the stored draft is left as it is: never cleared unseen.
-        let key = self.draft.clone()?;
-        if stored.is_empty() || self.draft_unknown {
-            return None;
+        let Some(key) = self.draft.clone().filter(|_| !self.draft_unknown) else {
+            return Along::default();
+        };
+        Along {
+            recordings: None,
+            sending: Some(self.send_draft(&key, !stored.is_empty())),
+            draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
-        self.save_now(&key, "", cx);
-        self.temporary.then_some((key, stored))
     }
 
     /// Takes attachments another window's composer hands over (Quick Ask's
@@ -8683,7 +8716,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -8731,7 +8764,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -8757,7 +8790,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -9118,6 +9151,7 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            items: None,
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -9166,8 +9200,10 @@ mod tests {
         let saves = daemon.calls::<methods::DraftsSave>();
         assert_eq!(saves.last(), Some(&json!({"chatId": "a", "text": "newer"})));
         cx.run_until_parked();
-        // Sent: its draft goes.
-        store.update(cx, |s, cx| s.clear_draft(cx));
+        // Being sent, it is stored until the message is taken: then it goes.
+        let along = store.update(cx, |s, cx| s.clear_draft(cx));
+        assert_eq!(daemon.calls::<methods::DraftsSave>().len(), saves.len());
+        store.update(cx, |s, cx| s.draft_settled(&along, true, cx));
         assert_eq!(
             daemon.calls::<methods::DraftsSave>().last(),
             Some(&json!({"text": ""}))
@@ -10891,6 +10927,16 @@ mod tests {
         })
     }
 
+    fn comparing()
+    -> impl Fn(&serde_json::Value) -> Result<serde_json::Value, RpcError> + Send + Sync + 'static
+    {
+        verdicts_with(ComposerOptions {
+            compare_models: true,
+            compared_answer: true,
+            ..Default::default()
+        })
+    }
+
     /// `base`, with the core's verdict for the model asked about.
     pub(super) fn verdicts_with(
         base: ComposerOptions,
@@ -10921,6 +10967,7 @@ mod tests {
     }
 
     mod approval;
+    mod lasting;
     mod left;
     mod routing;
 }

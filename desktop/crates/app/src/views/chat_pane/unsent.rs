@@ -286,6 +286,7 @@ impl ChatPane {
             used.along = Along {
                 recordings: along.recordings,
                 draft: draft.map(|(key, _)| (key, text.clone())),
+                sending: along.sending,
             };
         }
         (text, used)

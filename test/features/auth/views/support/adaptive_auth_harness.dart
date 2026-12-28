@@ -268,7 +268,7 @@ class AdaptiveAuthHarness {
     var asked = 0;
     registerFallbackValue(() => true);
     when(
-      () => _storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+      () => _storage.clearAuthDataIf(canClear: any(named: 'canClear'), whose: any(named: 'whose')),
     ).thenAnswer((call) async {
       final first = asked++ == 0;
       if (!first) await answers;

@@ -19,14 +19,16 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::AttachmentFailed { id: None, name, .. } => {
             return format!("server-file:{store}:{name}");
         }
-        ComposerEvent::ToolSignInFailed(_) | ComposerEvent::ToolSignInBegun => "tool-sign-in",
+        ComposerEvent::ToolSignInFailed(_)
+        | ComposerEvent::ToolSignInServersUnread
+        | ComposerEvent::ToolSignInBegun => "tool-sign-in",
         ComposerEvent::VerdictUnavailable => "verdict",
         ComposerEvent::HermesFilesRefused => "hermes-files",
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
         ComposerEvent::FilesRefusedForMessage | ComposerEvent::FilesRefusedForTemporaryChat => {
             "refused-message"
         }
-        ComposerEvent::HeldFilesNotCompared => "not-compared",
+        ComposerEvent::HeldFilesNotCompared | ComposerEvent::ComparisonOff { .. } => "not-compared",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
@@ -59,6 +61,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::LeftOutForAnotherModel { name, .. } => {
             l10n.desktop_attachment_left_out(name)
         }
+        ComposerEvent::ToolSignInServersUnread => l10n.desktop_embed_servers_unread(),
         ComposerEvent::ToolSignInFailed(error) => {
             crate::stores::composer::tool_sign_in::failure_text(l10n, error.as_ref())
         }
@@ -70,6 +73,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
         ComposerEvent::FilesRefusedForTemporaryChat => l10n.temporary_chat_not_allowed(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
+        ComposerEvent::ComparisonOff { answers } => l10n.desktop_comparison_off(answers),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
@@ -84,6 +88,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
             "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
             "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
+            "uploadsNotAllowed" => l10n.file_refusal_uploads_not_allowed(),
             "noImages" => l10n.file_refusal_model_reads_no_images(),
             "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),

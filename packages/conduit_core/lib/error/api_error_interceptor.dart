@@ -16,11 +16,19 @@ class ApiErrorInterceptor extends Interceptor {
   final bool logErrors;
   final bool throwApiErrors;
 
-  ApiErrorInterceptor({this.logErrors = true, this.throwApiErrors = true});
+  /// Told of every error first, while its response is the server's own.
+  final void Function(DioException error)? onRefused;
+
+  ApiErrorInterceptor({
+    this.logErrors = true,
+    this.throwApiErrors = true,
+    this.onRefused,
+  });
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     try {
+      onRefused?.call(err);
       // Transform the error into our standardized format
       final apiError = _errorHandler.transformError(
         err,

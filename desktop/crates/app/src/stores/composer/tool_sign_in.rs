@@ -79,6 +79,8 @@ enum Outcome {
     SignedIn(ToolSummary),
     Closed,
     Failed(Option<RpcError>),
+    /// No page: a list of saved servers could not be read.
+    ServersUnread,
     /// Handed to the server, with no word on whether it counts.
     Unknown(RpcError),
 }
@@ -185,6 +187,7 @@ impl ComposerStore {
                     }
                     PageEnd::Closed | PageEnd::Replaced => Outcome::Closed,
                     PageEnd::TimedOut => Outcome::Failed(None),
+                    PageEnd::ServersUnread => Outcome::ServersUnread,
                     PageEnd::Failed(why) => {
                         log::warn!("tool sign-in: no window ({why})");
                         Outcome::Failed(None)
@@ -228,6 +231,10 @@ impl ComposerStore {
                 if !error.as_ref().is_some_and(replaced) {
                     cx.emit(ComposerEvent::ToolSignInFailed(error));
                 }
+            }
+            Outcome::ServersUnread => {
+                self.tool_ids.remove(tool_id);
+                cx.emit(ComposerEvent::ToolSignInServersUnread);
             }
             // The tools' next list says whether it is on.
             Outcome::Unknown(error) => {
@@ -479,6 +486,27 @@ mod tests {
             assert_eq!(*said.borrow(), [None]);
             assert_eq!(cancelled(&daemon), ["attempt-1"]);
         }
+    }
+
+    #[gpui_kit::test]
+    fn a_sign_in_kept_off_by_unread_servers_says_why(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
+        let unread = Rc::new(Cell::new(0));
+        let seen = unread.clone();
+        cx.update(|cx| {
+            cx.subscribe(&store, move |_, event, _| {
+                if matches!(event, ComposerEvent::ToolSignInServersUnread) {
+                    seen.set(seen.get() + 1);
+                }
+            })
+            .detach();
+        });
+        let said = said(&store, cx);
+        choose(&store, cx);
+        end_page(PageEnd::ServersUnread, cx);
+        assert!(!picked(&store, cx) && said.borrow().is_empty());
+        assert_eq!(unread.get(), 1);
+        assert_eq!(cancelled(&daemon), ["attempt-1"]);
     }
 
     /// The daemon keeps one attempt for every window.

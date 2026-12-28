@@ -151,8 +151,8 @@ enum ChatPageMoreItem {
 /// The chat page's More menu, in order, for the chat it shows: [chat] a
 /// chat is open, [temporary] it is never stored, [hermes] it is a Hermes
 /// session's, [readOnly] it is another user's (for a Hermes chat, a session
-/// another Hermes app owns). [share], [generateTitle], [duplicate], [move]
-/// and [export] are what the core's menu rules offer it
+/// another Hermes app owns). [share], [generateTitle], [duplicate], [move],
+/// [delete] and [export] are what the core's menu rules offer it
 /// (`chatMenuAvailability`, `ChatAbilities`); [chatSettings] the Chat
 /// Settings entry the core gives; [hermesContext] its Context & Usage;
 /// [unread] a Hermes session's read state (null: its server does not track
@@ -174,6 +174,7 @@ List<ChatPageMoreItem> chatPageMoreItems({
   bool generateTitle = false,
   bool duplicate = false,
   bool move = false,
+  bool delete = true,
   bool export = false,
   OpenWebUiChatSettingsMenuEntry chatSettings =
       OpenWebUiChatSettingsMenuEntry.none,
@@ -207,7 +208,7 @@ List<ChatPageMoreItem> chatPageMoreItems({
     },
     if (hermesContext) ChatPageMoreItem.hermesContext,
     if (chat && export) ChatPageMoreItem.export,
-    if (own) ChatPageMoreItem.delete,
+    if (own && delete) ChatPageMoreItem.delete,
   ];
 }
 

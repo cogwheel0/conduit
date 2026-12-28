@@ -918,6 +918,14 @@ bool libreChatModelsUnread(
     read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
     libreChatCatalogUnread(read(libreChatModelCatalogProvider));
 
+/// The same of Open WebUI, for the account signed in there.
+bool openWebUiModelsUnread(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    read(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi &&
+    read(isAuthenticatedProvider2) &&
+    !read(modelsProvider.notifier).openWebUiHasAnswered;
+
 /// The model a Hermes session's chat goes on with when none is selected: the
 /// first Hermes one listed ([hermesSessionChatModel]), else the connection's
 /// agent, which is not listed until Hermes is ready.

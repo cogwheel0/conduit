@@ -811,7 +811,7 @@ void main() {
             ),
           ),
         ).equals(ChatForkAvailability.hidden);
-        // An unreadable permission set grants nothing.
+        // An unreadable permission set takes nothing away.
         check(
           await availability(
             container(
@@ -819,7 +819,7 @@ void main() {
               permissions: () async => throw StateError('offline'),
             ),
           ),
-        ).equals(ChatForkAvailability.hidden);
+        ).equals(ChatForkAvailability.available);
         // An admin needs no grant.
         check(
           await availability(

@@ -29,6 +29,8 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:conduit_core/testing.dart';
 
+import '../../support/fake_time.dart';
+
 class _FailableFtsDatabase extends AppDatabase {
   _FailableFtsDatabase(super.e);
 
@@ -1049,19 +1051,17 @@ void main() {
   });
 
   group('SyncEngine.pullChatNow', () {
-    test('is immediate (no debounce) and returns the conversation', () async {
+    fakeTimeTest('is immediate (no debounce) and returns the conversation', () async {
       seedChat('chat-1', 100);
       final container = makeContainer();
       final engine = container.read(syncEngineProvider.notifier);
 
-      final stopwatch = Stopwatch()..start();
-      final conversation = await engine.pullChatNow('chat-1');
-      stopwatch.stop();
+      final conversation = await engine
+          .pullChatNow('chat-1')
+          .timeout(kSyncPullDebounce ~/ 2);
 
       check(conversation).isNotNull();
       check(conversation!.id).equals('chat-1');
-      // Well under the 300 ms debounce window.
-      check(stopwatch.elapsed).isLessThan(kSyncPullDebounce);
       check((await db.chatsDao.getChat('chat-1'))!.bodySynced).isTrue();
     });
 

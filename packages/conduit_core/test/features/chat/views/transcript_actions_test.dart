@@ -220,6 +220,19 @@ void main() {
       // Over a grouped response's rows, too.
       check(messageCopyTextWithThinking(['<think>Hm.</think>', 'Yes. ']))
           .equals('> **Thinking**\n>\n> Hm.\n\nYes.');
+      // The label of thinking that goes on, once it is over; others stay.
+      for (final (done, label, said) in [
+        (true, 'Thinking…', 'Thinking'),
+        (true, 'Thinking...', 'Thinking'),
+        (false, 'Thinking…', 'Thinking…'),
+        (true, 'Thinking of tides…', 'Thinking of tides…'),
+      ]) {
+        final answer =
+            '<details type="reasoning" done="$done">\n'
+            '<summary>$label</summary>\n&gt; Hm.\n</details>\nYes.';
+        check(messageCopyTextWithThinking([answer]))
+            .equals('> **$said**\n>\n> Hm.\n\nYes.');
+      }
       // A stray backtick on both sides of a tool doesn't make it code.
       check(
         messageCopyTextWithThinking([

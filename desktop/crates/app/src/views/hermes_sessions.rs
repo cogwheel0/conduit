@@ -23,6 +23,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::menus::ChatCommandSlot;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::chat_list::ChatsDeleted;
 use crate::stores::navigation::{AreaItem, hermes_chat_id};
 use gpui_kit::component::native_menu::NativeMenu;
 
@@ -377,6 +378,8 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
         let result = call.await;
         cx.update(|cx| match result {
             Ok(sessions) => {
+                let gone = ChatsDeleted(vec![hermes_chat_id(&session.id)]);
+                stores.chat_list.update(cx, |_, cx| cx.emit(gone));
                 stores.areas.update(cx, |a, cx| {
                     a.forget_hermes_hidden(&session.id);
                     a.adopt_hermes(sessions, cx);
@@ -618,10 +621,12 @@ mod tests {
             a.hermes_hidden = Some(Ok(vec![session(false, false, true)]));
             cx.notify();
         });
+        let gone = crate::stores::chat_list::gone_for_test(&stores.chat_list, cx);
         let vcx = cx.add_empty_window();
         vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::Delete, window, cx));
         vcx.run_until_parked();
         assert!(daemon.calls::<methods::HermesDeleteSession>().len() == 1);
+        assert_eq!(*gone.borrow(), ["local:hermes_s1"]);
         stores.areas.read_with(vcx, |a, _| {
             assert!(
                 matches!(&a.hermes_hidden, Some(Ok(list)) if list.is_empty()),

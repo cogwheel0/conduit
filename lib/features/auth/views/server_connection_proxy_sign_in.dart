@@ -49,9 +49,13 @@ extension _ProxySignIn on _ServerConnectionPageState {
   /// active account's when it is on the server, else another account's.
   /// Unchanged while adding an address, or once [draft] reaches somewhere
   /// else ([keptAddressSessionHeaders]).
-  Future<ServerConfig> _withKeptAddressCookie(ServerConfig draft) async {
+  Future<({ServerConfig config, String? cookieOf})> _withKeptAddressCookie(
+    ServerConfig draft,
+  ) async {
     final serverId = widget.routesOfServerId;
-    if (serverId == null || widget.endpointId == null) return draft;
+    if (serverId == null || widget.endpointId == null) {
+      return (config: draft, cookieOf: null);
+    }
     final storage = ref.read(optimizedStorageServiceProvider);
     final registry = await storage.getOpenWebUiRegistryStrict();
     // As storage counts it, as the check of the address does.

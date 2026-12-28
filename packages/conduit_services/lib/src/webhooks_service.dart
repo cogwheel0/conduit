@@ -1,11 +1,13 @@
 import 'dart:collection';
 
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'account_scope.dart';
 import 'server_rules.dart';
 import 'settled.dart';
@@ -175,12 +177,11 @@ final class WebhooksService {
     } on RpcError {
       rethrow;
     } on Object catch (error) {
-      // The server's own words ("Webhook URL is required"), never the URL.
-      final detail = notificationTargetErrorDetail(error);
       throw RpcError(
         code: ConduitErrorCodes.serverError,
         debugMessage: 'the server refused the change',
-        args: <String, String>{'detail': ?detail},
+        // Such as "Webhook URL is required".
+        args: saidArgs(serverSaid(error)),
       );
     }
     // The change went through for this owner, but another account is in

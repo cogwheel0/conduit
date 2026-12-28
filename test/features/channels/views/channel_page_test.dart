@@ -946,7 +946,7 @@ void main() {
     final container = _appRigContainer(api);
     addTearDown(container.dispose);
     await _pumpChannelPage(tester, container);
-    const failed = 'Something went wrong. Please try again.';
+    const failed = 'The app could not complete this operation.';
 
     await tester.tap(find.text('Redeploy'));
     await tester.pump(const Duration(milliseconds: 1));

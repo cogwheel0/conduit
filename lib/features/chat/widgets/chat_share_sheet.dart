@@ -139,6 +139,12 @@ Future<void> showChatShareSheet({
   );
 }
 
+/// Why the link could not be made or updated.
+String _notShared(AppLocalizations l10n, Object error) =>
+    error is chat.ChatShareForbiddenException
+    ? l10n.libraryAccessAccountCantShare
+    : failedOrNotReached(l10n, error, l10n.chatShareFailed);
+
 String _shownTitle(AppLocalizations l10n, Conversation chat) =>
     chat.title.isEmpty ? l10n.untitled : chat.title;
 
@@ -222,10 +228,7 @@ Future<void> _showNativeChatShareSheet({
         showMessage(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
       }
     } catch (error) {
-      showMessage(
-        failedOrNotReached(l10n, error, l10n.chatShareFailed),
-        type: AdaptiveSnackBarType.error,
-      );
+      showMessage(_notShared(l10n, error), type: AdaptiveSnackBarType.error);
     }
   }
 
@@ -236,10 +239,7 @@ Future<void> _showNativeChatShareSheet({
         ShareParams(text: url, sharePositionOrigin: shareOriginForContext()),
       );
     } catch (error) {
-      showMessage(
-        failedOrNotReached(l10n, error, l10n.chatShareFailed),
-        type: AdaptiveSnackBarType.error,
-      );
+      showMessage(_notShared(l10n, error), type: AdaptiveSnackBarType.error);
     }
   }
 
@@ -522,10 +522,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
       ConduitHaptics.success();
       _showSnack(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
     } catch (error) {
-      _showSnack(
-        failedOrNotReached(l10n, error, l10n.chatShareFailed),
-        type: AdaptiveSnackBarType.error,
-      );
+      _showSnack(_notShared(l10n, error), type: AdaptiveSnackBarType.error);
     } finally {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -541,10 +538,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
       final url = asIs ? _linkAsIs() : await _ensureShareUrl();
       await widget.share(ShareParams(text: url));
     } catch (error) {
-      _showSnack(
-        failedOrNotReached(l10n, error, l10n.chatShareFailed),
-        type: AdaptiveSnackBarType.error,
-      );
+      _showSnack(_notShared(l10n, error), type: AdaptiveSnackBarType.error);
     } finally {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -602,11 +596,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
               (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
             ),
           )
-        : ref
-                  .watch(chat.openWebUiChatActionAllowedProvider('share'))
-                  .asData
-                  ?.value ??
-              false;
+        : ref.watch(chat.openWebUiChatActionOfferedProvider('share'));
     final rows = chatShareSheetRows(
       unavailable:
           isLibreChatConversation(widget.conversation) &&

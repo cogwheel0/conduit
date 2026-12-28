@@ -407,12 +407,35 @@ class InlineRenderer {
         currentStyle.copyWith(decoration: TextDecoration.lineThrough),
       ),
       'code' => [_buildInlineCode(element.textContent)],
+      'sup' when element.attributes['class'] == 'footnote-ref' =>
+        _renderFootnoteNumber(element, currentStyle),
+      // The way back to a footnote's number: a page here has no places to go to.
+      'a' when element.attributes['class'] == 'footnote-backref' =>
+        _leaveOut(element),
       'a' => _renderLink(element, currentStyle),
       'img' => _renderImage(element, currentStyle),
       'mention' => _renderMention(element, currentStyle),
       'br' => [const TextSpan(text: '\n')],
       _ => _renderChildren(element, currentStyle),
     };
+  }
+
+  /// A footnote's number raised, in the running text: digits of their own, so
+  /// it is selected and copied with it. Not a link, as it leads nowhere here.
+  List<InlineSpan> _renderFootnoteNumber(
+    CompiledMarkdownElement element,
+    TextStyle currentStyle,
+  ) => _renderFadableText(
+    element.textContent.replaceAllMapped(
+      RegExp('[0-9]'),
+      (digit) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[int.parse(digit[0]!)],
+    ),
+    currentStyle.copyWith(color: linkColor),
+  );
+
+  List<InlineSpan> _leaveOut(CompiledMarkdownElement element) {
+    advanceVisibleTextOffset(element.textContent.length);
+    return const [];
   }
 
   List<InlineSpan> _renderMention(

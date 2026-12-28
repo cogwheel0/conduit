@@ -27,6 +27,10 @@
     <color name="widget_secondary_container_fallback">#E8DEF8</color>
     <color name="widget_on_secondary_container_fallback">#1D192B</color>
     <color name="widget_surface_fallback">#FFFBFE</color>
+
+    <!-- The pictures in the app icon's menu -->
+    <color name="shortcut_background">@color/widget_secondary_container_fallback</color>
+    <color name="shortcut_icon">@color/widget_on_secondary_container_fallback</color>
 </resources>
 
 

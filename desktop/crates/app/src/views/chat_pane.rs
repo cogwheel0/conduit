@@ -217,6 +217,8 @@ pub struct ChatPane {
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
     pub settings_offer: SettingsOffer,
+    /// Whether the menu has Start Dictation, as the composer last said.
+    dictation_offered: bool,
     /// Chat › Context & Usage… or Compact Chat was last offered (the menus
     /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
@@ -248,6 +250,7 @@ pub struct ChatPane {
 }
 
 mod daemon_files;
+mod draft_copies;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
@@ -366,6 +369,7 @@ impl ChatPane {
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
         // Dictation into the composer (the mic, ⇧⌘L, saved recordings).
@@ -634,6 +638,7 @@ impl ChatPane {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
                 this.sync_call_offer(cx);
+                this.sync_dictation_offer(cx);
                 this.sync_first(cx);
                 this.load_hermes_commands(cx);
                 cx.notify()
@@ -724,6 +729,7 @@ impl ChatPane {
             temporary_by_setting: false,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
+            dictation_offered: true,
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
             held_command: None,
@@ -2881,7 +2887,12 @@ impl ChatPane {
     /// the chat kept loaded behind another area's pane. Without an answer
     /// yet it reads nothing.
     pub fn can_read_aloud(&self, cx: &App) -> bool {
-        crate::shell::speech_engine::speaks() && self.shows_chat(cx)
+        crate::shell::speech_engine::speaks() && self.shows_chat(cx) && self.reads_aloud(cx)
+    }
+
+    /// The account may have the open chat's answers read aloud.
+    fn reads_aloud(&self, cx: &App) -> bool {
+        (self.chat.as_ref()).is_none_or(|c| c.store.read(cx).abilities().read_aloud)
     }
 
     fn shows_chat(&self, cx: &App) -> bool {
@@ -3102,6 +3113,14 @@ impl ChatPane {
         });
     }
 
+    /// The Chat menu has Start Dictation while the account may dictate.
+    fn sync_dictation_offer(&mut self, cx: &mut Context<Self>) {
+        let offered = self.composer_store.read(cx).options.dictation;
+        if std::mem::replace(&mut self.dictation_offered, offered) != offered {
+            cx.defer(crate::menus::refresh_menus);
+        }
+    }
+
     /// Whether a new chat's first message, sent from the composition shown
     /// now, is still on its way.
     fn first_send_pending(&self, cx: &App) -> bool {
@@ -3178,13 +3197,13 @@ impl ChatPane {
         !self.agent_chat(cx)
             && self.chat.as_ref().is_some_and(|chat| {
                 let store = chat.store.read(cx);
-                store.last_answer_to_regenerate().is_some()
+                store.abilities().regenerate && store.last_answer_to_regenerate().is_some()
             })
     }
 
     /// Chat › Regenerate: the newest answer again.
     pub fn regenerate_last(&mut self, cx: &mut Context<Self>) {
-        if self.agent_chat(cx) {
+        if !self.can_regenerate_last(cx) {
             return;
         }
         if let Some(chat) = &self.chat {
@@ -3397,13 +3416,12 @@ impl ChatPane {
     }
 
     /// The ticket a Continuity Camera photo asked for now would carry: this
-    /// account scope, this composer's draft and its composition.
+    /// account scope and this composer's composition.
     #[cfg(target_os = "macos")]
     pub fn import_target(&self, cx: &App) -> crate::shell::continuity_camera::ImportTarget {
         let composer = self.composer_store.read(cx);
         crate::shell::continuity_camera::ImportTarget {
             scope: self.stores.accounts.read(cx).scope_key(),
-            draft: composer.draft_key().cloned(),
             round: composer.draft_round(),
         }
     }
@@ -3957,6 +3975,7 @@ impl ChatPane {
         });
         if interface.response_auto_playback
             && crate::shell::speech_engine::speaks()
+            && self.reads_aloud(cx)
             && !being_read
             && !self.playback.waiting.iter().any(same)
         {
@@ -3974,11 +3993,12 @@ impl ChatPane {
     /// stored copy holds all of that answer (`AnswerReadiness::Ready`). An
     /// answer that is gone from the open chat, or whose stored copy can't
     /// be known to hold all of it, is dropped rather than read in part, and
-    /// with the switch off, or no chat open, nothing waits.
+    /// with the switch off, no chat open, or nothing the account may have read
+    /// aloud by now, nothing waits.
     fn play_next(&mut self, cx: &mut Context<Self>) {
         let on = crate::stores::interface::InterfaceStore::applied(cx).response_auto_playback;
         let store = self.chat.as_ref().map(|c| c.store.clone());
-        let Some(store) = store.filter(|_| on) else {
+        let Some(store) = store.filter(|_| on && self.reads_aloud(cx)) else {
             self.playback.waiting.clear();
             return;
         };
@@ -5997,7 +6017,10 @@ mod tests {
             // The core's verdict for the bench's model: its files go to
             // Open WebUI.
             daemon.on::<methods::ComposerOptions>(|_| {
-                Ok(serde_json::json!({"attachmentRoute": {"destination": "openWebUi"}}))
+                Ok(serde_json::json!({
+                    "attachmentRoute": {"destination": "openWebUi"},
+                    "compareModels": true, "comparedAnswer": true
+                }))
             });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
@@ -6678,8 +6701,15 @@ mod tests {
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(toasts(vcx), 1);
 
-            // Asked in this composition: attached.
+            // Asked in this composition: attached, though it goes to a
+            // temporary chat by now.
             let asked = pane.read_with(vcx, |p, cx| p.import_target(cx));
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    s.ask_temporary(true);
+                    s.set_temporary(true, cx);
+                })
+            });
             assert!(attach(asked, vcx));
             vcx.run_until_parked();
             assert_eq!(attachment_names(&pane, vcx), vec!["Photo.jpeg".to_string()]);
@@ -7842,6 +7872,9 @@ mod tests {
             let (daemon, stores, pane, vcx) = bench(cx);
             let mut temporary = chat_a(serde_json::json!([]));
             let mut hermes = chat_a(serde_json::json!([]));
+            for chat in [&mut temporary, &mut hermes] {
+                chat.chat.as_mut().unwrap().summary.menu.delete = true;
+            }
             if let Some(d) = temporary.chat.as_mut() {
                 d.temporary = true;
             }

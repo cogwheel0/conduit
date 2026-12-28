@@ -605,6 +605,8 @@ Future<bool> dispatchChatTransport({
           final ids = await api.getTaskIdsByChat(chatId);
           if (ids.isEmpty) {
             notifier.setInactiveIfUnchanged(chatId, token);
+          } else if (notifier.activationToken(chatId) == token) {
+            notifier.answerEnded(chatId);
           }
         } catch (_) {
           // Unreachable registry: clear anyway so a spinner can't strand,

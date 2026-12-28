@@ -1,0 +1,296 @@
+import 'dart:async';
+import 'dart:io' show File;
+import 'dart:typed_data';
+
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/services/share_staging_cleanup.dart';
+import 'package:conduit_core/services/stored_file_names.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/riverpod.dart';
+
+import 'account_scope.dart';
+import 'composer_wire.dart';
+
+/// What the windows' unsent messages hold beside their words, stored with
+/// their drafts, and the copies of their files. The phone's own interface does
+/// this itself (the core's `DraftItems`), so its host has none of these.
+///
+/// A copy goes when no stored draft names it and nobody is about to name it
+/// ([sweep]). That is looked at whenever a stored item goes or changes, for
+/// whatever reason, and when the account does: nothing that deletes a chat, a
+/// draft or an account's storage has to say so.
+final class DraftItemsService {
+  DraftItemsService(this._container) {
+    for (final provider in <ProviderListenable<AppDatabase?>>[
+      appDatabaseProvider,
+      libreChatDatabaseProvider,
+      directLocalDatabaseProvider,
+    ]) {
+      StreamSubscription<void>? rows;
+      _watches
+        ..add(
+          _container.listen(provider, (_, database) {
+            unawaited(rows?.cancel());
+            rows = database
+                ?.tableUpdates(TableUpdateQuery.onTable(database.composerItems))
+                .listen((_) => _look());
+            _look();
+          }, fireImmediately: true).close,
+        )
+        ..add(() => unawaited(rows?.cancel()));
+    }
+    _watches
+      ..add(
+        _container.listen(accountSwitchCountProvider, (_, _) => _look()).close,
+      )
+      ..add(DatabaseManager.deletions.listen((_) => _look()).cancel);
+  }
+
+  final ProviderContainer _container;
+  final _watches = <void Function()>[];
+  bool _disposed = false;
+
+  /// The copies being written.
+  final _making = <String>{};
+
+  /// The copies that no draft has named yet, each with the account it was made
+  /// under: only a window of that one can name it.
+  final _made = <String, AccountScope>{};
+
+  /// The copies that a draft was given while a sweep read who names them.
+  final _named = <String>{};
+
+  void dispose() {
+    _disposed = true;
+    for (final close in _watches) {
+      close();
+    }
+  }
+
+  /// The open databases that hold drafts, a parked account's too.
+  List<AppDatabase> get _open => [
+    ?_container.read(appDatabaseProvider),
+    ?_container.read(libreChatDatabaseProvider),
+    _container.read(directLocalDatabaseProvider),
+  ];
+
+  /// Those whose drafts the account in charge has: its own, and this
+  /// computer's, which are nobody's.
+  List<AppDatabase> get _inCharge => [
+    ?_container.read(
+      _container.read(primaryAccountKindProvider) ==
+              PrimaryAccountKind.libreChat
+          ? libreChatDatabaseProvider
+          : appDatabaseProvider,
+    ),
+    _container.read(directLocalDatabaseProvider),
+  ];
+
+  /// The copies that the drafts in [databases] name, in whatever version's way.
+  static Future<Set<String>> _namedIn(List<AppDatabase> databases) async => {
+    for (final database in databases)
+      for (final payload in await database.composerItemsDao.everyPayload())
+        ?StoredComposerItem.keptName(payload),
+  };
+
+  bool _isAwaited(String name) =>
+      _making.contains(name) || (_made[name]?.isSameAccount ?? false);
+
+  /// Null from a draft that is kept nowhere.
+  Future<List<DraftItemDto>?> read(ComposerDraftContext draft) async {
+    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
+    if (stored == null) return null;
+    return [
+      for (final payload in stored)
+        ?switch (StoredComposerItem.decode(payload)) {
+          final StoredComposerFile file => DraftItemDto(
+            file: DraftFileDto(
+              name: file.name,
+              size: file.size,
+              kept: file.kept,
+              fileId: file.fileId,
+              destination: file.destination?.name,
+              account: file.account,
+              failed: file.failed,
+              error: file.error,
+            ),
+          ),
+          StoredComposerContext(:final attachment) => DraftItemDto(
+            context: contextToDto(attachment),
+          ),
+          null => null,
+        },
+    ];
+  }
+
+  /// [draft] holds exactly [items] from now on. A copy that is not this
+  /// account's is not named. False for a deleted chat's, which holds nothing.
+  /// Nothing is written when [atWrite] throws.
+  Future<bool> save(
+    ComposerDraftContext draft,
+    List<DraftItemDto> items, {
+    required void Function() atWrite,
+  }) async {
+    final store = draft.store!;
+    final before = await store.readItems(draft.scope, draft.chatId);
+    final known = {
+      for (final payload in before) ?StoredComposerItem.keptName(payload),
+      ...await _namedIn(_inCharge),
+      for (final MapEntry(:key, :value) in _made.entries)
+        if (value.isSameAccount) key,
+    };
+    final after = [
+      for (final item in items) ?_stored(item, known)?.encode(),
+      // Those a later version of the app stored: no window has seen them.
+      for (final payload in before)
+        if (StoredComposerItem.decode(payload) == null) payload,
+    ];
+    atWrite();
+    final stored = await store.saveItems(draft.scope, draft.chatId, after);
+    if (!stored) return false;
+    final names = {
+      for (final payload in after) ?StoredComposerItem.keptName(payload),
+    };
+    // A sweep can have read this draft before, and the one a file comes from
+    // after.
+    _named.addAll(names);
+    // Not before they are stored: nobody would need them meanwhile.
+    _made.removeWhere((name, _) => names.contains(name));
+    return true;
+  }
+
+  static StoredComposerItem? _stored(DraftItemDto item, Set<String> known) {
+    if (item.context case final context?) {
+      return StoredComposerContext(contextFromDto(context));
+    }
+    final file = item.file;
+    if (file == null) return null;
+    final kept = known.contains(file.kept) ? file.kept : null;
+    // Neither here nor on a server: it is stored as gone, so that the next
+    // start says so.
+    final gone = kept == null && file.fileId == null;
+    return StoredComposerFile(
+      name: file.name,
+      size: file.size,
+      kept: kept,
+      fileId: file.fileId,
+      destination: AttachmentDestination.values.asNameMap()[file.destination],
+      account: file.account,
+      failed: file.failed || gone,
+      error: file.error,
+    );
+  }
+
+  /// Keeps a copy of [bytes], a file called [name], for a draft of the account
+  /// in charge, and gives the copy's name.
+  Future<String> keep(String name, Stream<List<int>> bytes) async {
+    final account = AccountScope.capture(_container);
+    String? making;
+    final String? kept;
+    try {
+      kept = await keepBytes(
+        name,
+        bytes,
+        begins: (own) {
+          _making.add(making = own);
+        },
+      );
+      if (kept != null) _made[kept] = account;
+    } finally {
+      _making.remove(making);
+    }
+    if (kept == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'no copies are kept here',
+      );
+    }
+    if (!account.isSameAccount) {
+      await sweep();
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the account changed',
+      );
+    }
+    return kept;
+  }
+
+  /// The copy that [draft] names [name].
+  Future<Uint8List> bytes(ComposerDraftContext draft, String name) async {
+    final stored = await draft.store?.readItems(draft.scope, draft.chatId);
+    if (stored != null &&
+        stored.any((payload) => StoredComposerItem.keptName(payload) == name)) {
+      final file = await keptFile(name);
+      if (file != null && await file.exists()) return file.readAsBytes();
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.notFound,
+      debugMessage: 'no such file in this draft',
+    );
+  }
+
+  /// `files.releaseHeld`, of copies that no draft has named: the window took
+  /// their files out before it knew the names. Others are none of its [names].
+  Future<void> letGo(Iterable<String> names) async {
+    var any = false;
+    for (final name in names) {
+      any |= _made.remove(name) != null;
+    }
+    if (any) await sweep();
+  }
+
+  void _look() {
+    if (!_disposed) unawaited(sweep());
+  }
+
+  Future<void> _sweeps = Future<void>.value();
+  Future<void>? _next;
+
+  /// Deletes every copy that no draft or upload of any account names, and that
+  /// is not awaited by one: what an earlier run left, too. Asked for again
+  /// before it begins, it is done once.
+  Future<void> sweep() => _next ??= _sweeps = _sweeps.then((_) {
+    _next = null;
+    return _disposed ? null : _sweep();
+  });
+
+  Future<void> _sweep() async {
+    try {
+      _named.clear();
+      // Most often they say it all, and no closed storage has to be read.
+      final needed = await _namedIn(_open).onError((_, _) => const {});
+      await sweepStagedFiles(
+        // All that is there is this service's.
+        runBegan: DateTime.now().add(const Duration(days: 1)),
+        inUse: (path) {
+          final name = File(path).uri.pathSegments.last;
+          return _isAwaited(name) || needed.contains(name);
+        },
+        storedNames: () async => {
+          ...await _container.read(storedFileNamesProvider)(),
+          ..._named,
+        },
+      );
+    } on Object catch (error) {
+      // As its storage closes, or the disk fails: the next one takes them.
+      DebugLogger.warning(
+        'draft-files-not-deleted',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+}

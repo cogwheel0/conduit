@@ -78,6 +78,7 @@ String voiceCallStartErrorText(
 String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
     switch (refusal) {
       VoiceCallRefusal.modelRequired => l10n.voiceCallModelRequired,
+      VoiceCallRefusal.modelsUnread => l10n.voiceCallModelsUnread,
       VoiceCallRefusal.hermesLoading => l10n.voiceCallHermesLoading,
       VoiceCallRefusal.hermesUnavailable => l10n.voiceCallHermesUnavailable,
       VoiceCallRefusal.directUnavailable => l10n.voiceCallDirectUnavailable,

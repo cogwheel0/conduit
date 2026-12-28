@@ -162,6 +162,10 @@ ComposerDraftContext resolveComposerDraftContext(
   );
 }
 
+/// Whether the host's windows keep their drafts: as plain texts, and one for a new
+/// chat, whatever model it is for ([newChatDraftOfAnyModel]).
+final windowsKeepDraftsProvider = Provider<bool>((_) => false);
+
 /// Where a host whose windows each show a model of their own keeps a new chat's
 /// draft in [folderId]: in one place, whatever model that is.
 ComposerDraftContext newChatDraftOfAnyModel(

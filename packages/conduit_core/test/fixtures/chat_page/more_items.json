@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the chat page's More menu (the core's chatPageMoreItems), which Flutter's chat page and the native iPhone page both list. Inputs are what the core decides for the open chat: `chat` a chat is open, `temporary` it is never stored, `hermes` it is a Hermes session's, `readOnly` another user's (for a Hermes chat: a session another Hermes app owns, which keeps every command); `unread` whether a Hermes session is unread (absent: its server does not track reading); `share`, `generateTitle`, `duplicate`, `move` and `export` what the menu rules offer it; `chatSettings` the Chat Settings entry (none, editor or applied); `hermesContext` its Context & Usage. Absent inputs are false (none for chatSettings). Items are listed in order.",
+  "about": "Shared cases for the chat page's More menu (the core's chatPageMoreItems), which Flutter's chat page and the native iPhone page both list. Inputs are what the core decides for the open chat: `chat` a chat is open, `temporary` it is never stored, `hermes` it is a Hermes session's, `readOnly` another user's (for a Hermes chat: a session another Hermes app owns, which keeps every command); `unread` whether a Hermes session is unread (absent: its server does not track reading); `share`, `generateTitle`, `duplicate`, `move`, `delete` and `export` what the menu rules offer it; `chatSettings` the Chat Settings entry (none, editor or applied); `hermesContext` its Context & Usage. Absent inputs are false (none for chatSettings, true for delete). Items are listed in order.",
   "cases": [
     {
       "name": "a new chat lists nothing of its own",
@@ -91,6 +91,11 @@
       "expected": [
         "pin", "archive", "markRead", "rename", "hermesContext", "export", "delete"
       ]
+    },
+    {
+      "name": "a chat the account may not delete has no Delete",
+      "inputs": { "chat": true, "delete": false, "share": true, "move": true, "export": true },
+      "expected": ["pin", "archive", "share", "rename", "move", "export"]
     },
     {
       "name": "another user's chat may still be exported",

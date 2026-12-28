@@ -520,6 +520,12 @@ impl SignInView {
                             s.note = Some(l10n.desktop_sso_cancelled());
                             cx.notify();
                         }
+                        WebSignInOutcome::ServersUnread => {
+                            s.busy = false;
+                            s.sso = false;
+                            s.error = Some(l10n.desktop_embed_servers_unread());
+                            cx.notify();
+                        }
                         WebSignInOutcome::TimedOut | WebSignInOutcome::Failed(_) => {
                             s.busy = false;
                             s.sso = false;
@@ -580,7 +586,7 @@ impl SignInView {
                                 SsoOutcome::TimedOut => {
                                     s.error = Some(l10n.desktop_sso_timed_out())
                                 }
-                                _ => s.error = Some(l10n.desktop_sso_failed()),
+                                e => s.error = Some(e.why(l10n.desktop_sso_failed(), &l10n)),
                             }
                             cx.notify();
                         });

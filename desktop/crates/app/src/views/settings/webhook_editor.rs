@@ -30,6 +30,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
@@ -257,12 +258,11 @@ impl WebhookEditorSheet {
                             Some("accountChanged") => l10n.notification_targets_account_changed(),
                             Some("unavailable") => l10n.notification_targets_unavailable(),
                             Some("urlRequired") => l10n.notification_target_url_required(),
-                            _ => e
-                                .args
-                                .get("detail")
-                                .cloned()
-                                .or(fallback)
-                                .unwrap_or_else(|| l10n.error_message()),
+                            _ => refusal_text(
+                                fallback.unwrap_or_else(|| l10n.error_message()),
+                                &e,
+                                &l10n,
+                            ),
                         });
                     }
                 }

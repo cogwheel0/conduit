@@ -25,7 +25,6 @@ import 'package:meta/meta.dart';
 
 import '../web_embed/html_file_page.dart'
     show htmlPageLoadsOtherSites, htmlPageLoadsOwnFiles;
-import '../web_embed/html_tags.dart' show leadingDoctype;
 import '../web_embed/page_scripts.dart';
 import '../web_embed/web_embed_document.dart'
     show
@@ -194,26 +193,24 @@ String artifactHostPage(
       random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
   ].join();
   final served = [for (final header in policies) ...header.split(',')];
-  final start = leadingDoctype.firstMatch(html)?.end ?? 0;
-  final page = html.replaceRange(
-    start,
-    start,
-    '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
-    '<script nonce="$kPageScriptNonce">(() => {'
-    'document.currentScript.remove();'
-    'const {port1, port2} = new MessageChannel();'
-    'port1.onmessage = ({data, ports}) => { dispatchEvent('
-    'new MessageEvent("message", {data, ports: [...ports], source: parent}));'
-    // After the page's own script, which reads it first.
-    'ports[0]?.addEventListener("message", ({data}) => {'
-    'if (data.type === "state" || data.type === "change") '
-    'ports[0].postMessage({type: "conduit:read"}); }); };'
-    'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
-    'addEventListener("pagehide", '
-    '() => parent.postMessage({type: "conduit:left", word: "$word"}, "*"), '
-    'true);})()</script>'
-    '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}',
-  );
+  // First of all, before a doctype too, as in `withWebEmbedServerRule`.
+  final page =
+      '<base href="${escapeHtmlAttribute('$folder')}">$_noReferrer'
+      '<script nonce="$kPageScriptNonce">(() => {'
+      'document.currentScript.remove();'
+      'const {port1, port2} = new MessageChannel();'
+      'port1.onmessage = ({data, ports}) => { dispatchEvent('
+      'new MessageEvent("message", {data, ports: [...ports], source: parent}));'
+      // After the page's own script, which reads it first.
+      'ports[0]?.addEventListener("message", ({data}) => {'
+      'if (data.type === "state" || data.type === "change") '
+      'ports[0].postMessage({type: "conduit:read"}); }); };'
+      'parent.postMessage({type: "conduit:here", word: "$word"}, "*", [port2]);'
+      'addEventListener("pagehide", '
+      '() => parent.postMessage({type: "conduit:left", word: "$word"}, "*"), '
+      'true);})()</script>'
+      '${_policyTags([for (final policy in served) _asText(policy, folder, closed ? files : null)])}'
+      '$html';
   final relay =
       '''
 (() => {

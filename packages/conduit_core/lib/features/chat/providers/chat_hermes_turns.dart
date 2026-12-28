@@ -1655,8 +1655,18 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
 
   void replaceProjectedContent(String content) {
     updateProjectionIfOwned(
-      (message) => message.copyWith(content: content),
-      () => notifier.replaceMessageContentById(assistantMessageId, content),
+      (message) => withCorrectedText(message, content),
+      () {
+        notifier.replaceMessageContentById(assistantMessageId, content);
+        final thoughts = hermesThoughtsOf(projection.message.metadata);
+        if (thoughts.isEmpty) return;
+        notifier.updateMessageById(
+          assistantMessageId,
+          (message) => message.copyWith(
+            metadata: withHermesThoughts(message.metadata, thoughts),
+          ),
+        );
+      },
     );
     sayLeftOut();
   }
@@ -2693,16 +2703,17 @@ Future<void> _followQueuedHermesAnswer(
           if (message.role == 'assistant') message,
       ];
       final reply = steps.last;
+      final (:content, :thoughts) = joinHermesSteps(steps);
       update(
         (message) => message.copyWith(
-          content: [
-            for (final step in steps)
-              if (step.content.trim().isNotEmpty) step.content,
-          ].join('\n\n'),
+          content: content,
           files: reply.files,
           attachmentIds: reply.attachmentIds,
           // The answer's response id, so the next turn continues from it.
-          metadata: {...?message.metadata, ...?reply.metadata},
+          metadata: withHermesThoughts({
+            ...?message.metadata,
+            ...?reply.metadata,
+          }, thoughts),
           statusHistory: [
             ...settled(
               message.statusHistory,

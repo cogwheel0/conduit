@@ -6,6 +6,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
 
 /// The signed-in LibreChat user's memories and whether the assistant may use
 /// them.
@@ -102,5 +103,6 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState> {
       ref.read(libreChatApiServiceProvider) ??
       (throw const LibreChatApiException(
         message: 'The LibreChat account is not signed in.',
+        reason: AnswerErrorCode.signedOut,
       ));
 }

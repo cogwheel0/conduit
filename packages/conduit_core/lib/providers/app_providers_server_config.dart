@@ -876,27 +876,38 @@ final deviceConnectionsHeldProvider = Provider<bool>(
 /// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
 /// it only after taking that lock, so a refresh never sees it mid-sign-out.
 /// It is left set when a process died in that hold, or when the sign-out
-/// could not finish: then every saved sign-in is cleared (in the same hold,
-/// or by the next refresh or start), as a failed sign-out always has.
-/// Signing out of every account (Reset) sets it before asking the servers
-/// and wipes everything.
+/// could not finish: then what is left of that account's sign-in is cleared
+/// (in the same hold, or by the next refresh or start), and the others go on.
+/// Signing out of every account (Reset) sets its own before asking the servers
+/// and wipes everything; so does what names no account.
+///
+/// [left] is the one account of all that. Its state is what [left] says for the
+/// account in use, and follows it from one account to the next.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
-  bool _desiredSuppressed = false;
+  var _left = UnfinishedSignOuts.nobody;
   int _writeGeneration = 0;
 
   @override
   bool build() {
-    final stored =
-        PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ?? false;
-    _desiredSuppressed = stored;
-    return stored;
+    _left = UnfinishedSignOuts.stored();
+    // Not watched: a mark not written yet would be lost with a new build.
+    // Weak: asking the fence never starts a read of the account, whose failure
+    // a Retry would then be given.
+    ref.listen(activeServerProvider, weak: true, (_, server) {
+      if (!server.isLoading) publish();
+    });
+    return holdsInUse;
   }
 
-  /// Latest requested durable state, including a write that is queued or
-  /// currently blocked before SharedPreferences reflects it.
-  bool get desiredSuppressed => _desiredSuppressed;
+  /// Whose sign-outs are unfinished. It rises as soon as one is asked for,
+  /// written or not, and falls once that is written, by what was cleared.
+  UnfinishedSignOuts get left => _left;
+
+  /// Whether the account in use is held, or it isn't stored which that is.
+  bool get holdsInUse =>
+      _left.hold(PreferencesStore.getString(PreferenceKeys.activeServerId));
 
   /// Identifies whether an asynchronous completion still belongs to the most
   /// recent fence request. Older failures must not enqueue a fail-closed write
@@ -905,32 +916,102 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
 
   bool ownsRequest(int generation) => generation == _writeGeneration;
 
-  void setSuppressed(bool suppressed) {
-    if (state == suppressed) return;
-    state = suppressed;
+  /// Tells whether the account in use is held now.
+  void publish() {
+    final held = holdsInUse;
+    if (state != held) state = held;
   }
 
-  /// Updates the live request boundary first, then makes the fail-safe marker
-  /// durable. Callers may recover from a failed preference flush while the
-  /// in-memory suppression remains active.
-  Future<bool> persist(bool suppressed, {bool publishState = true}) async {
+  /// Everybody held, or nobody, with nothing written.
+  @visibleForTesting
+  void setSuppressed(bool suppressed) {
+    _left = suppressed
+        ? UnfinishedSignOuts.everybody
+        : UnfinishedSignOuts.nobody;
+    publish();
+  }
+
+  /// Sets the marker for [accounts], or for everybody. They are held from now
+  /// on, whatever becomes of the write.
+  Future<bool> mark({Set<String>? accounts, bool publishState = true}) =>
+      restore(
+        accounts == null
+            ? UnfinishedSignOuts.everybody
+            : UnfinishedSignOuts(accounts: accounts),
+        publishState: publishState,
+      );
+
+  /// Sets the marker again: [before] a clear that did not hold, beside what is
+  /// unfinished now.
+  Future<bool> restore(
+    UnfinishedSignOuts before, {
+    bool publishState = true,
+  }) {
+    _writeGeneration++;
+    _left = _left.and(before);
+    if (publishState) publish();
+    // A fail-closed write is always safe, and takes nothing away.
+    return _write(() => _left, takesAway: false, canWrite: () => true);
+  }
+
+  /// Takes [cleared] from the marker, or everybody: what was theirs is gone.
+  /// True once that is written. They stay held until then, and when it fails;
+  /// after a newer request it is not written. A sign-in ends what names nobody
+  /// too ([bySignIn]): it takes its place.
+  Future<bool> retire({
+    UnfinishedSignOuts cleared = UnfinishedSignOuts.everybody,
+    bool bySignIn = false,
+    bool publishState = true,
+  }) async {
     final generation = ++_writeGeneration;
-    // A checked clear is not safe until its write succeeds. Keep both pending
-    // intent and (when requested) the live boundary fail-closed while it is
-    // queued/in flight. A newer request owns the final desired state.
-    _desiredSuppressed = true;
-    if (publishState) setSuppressed(true);
+    UnfinishedSignOuts next() {
+      final next = _left.without(cleared);
+      return bySignIn ? UnfinishedSignOuts(accounts: next.accounts) : next;
+    }
+
+    final written = await _write(
+      next,
+      takesAway: true,
+      // It must still own the most recent request at SharedPreferences'
+      // synchronous mutation boundary.
+      canWrite: () => generation == _writeGeneration,
+    );
+    // Not over a newer request, though its own write was done: that is reported
+    // all the same, or a caller would mark over the newer clear.
+    if (written && generation == _writeGeneration) {
+      _left = next();
+      if (publishState) publish();
+    }
+    return written;
+  }
+
+  Future<bool> _write(
+    UnfinishedSignOuts Function() value, {
+    required bool takesAway,
+    required bool Function() canWrite,
+  }) {
     final operation = _writeTail.then<bool>((_) async {
       if (!PreferencesStore.isReady) return false;
-      final admitted = await PreferencesStore.putCheckedIf(
-        PreferenceKeys.incompleteLogoutFence,
-        suppressed ? true : null,
-        // A fail-closed write is always safe. A clear must still own the most
-        // recent request at SharedPreferences' synchronous mutation boundary.
-        canWrite: () => suppressed || generation == _writeGeneration,
-        bypassAppDataClearBarrier: true,
-      );
-      return admitted;
+      final next = value();
+      final accounts = next.accounts.toList();
+      for (final (key, stored) in <(String, Object?)>[
+        (
+          PreferenceKeys.incompleteLogoutAccounts,
+          accounts.isEmpty ? null : accounts,
+        ),
+        (PreferenceKeys.incompleteLogoutFence, next.all ? true : null),
+      ]) {
+        if (stored == null && !takesAway) continue;
+        if (!await PreferencesStore.putCheckedIf(
+          key,
+          stored,
+          canWrite: canWrite,
+          bypassAppDataClearBarrier: true,
+        )) {
+          return false;
+        }
+      }
+      return true;
     });
     // A failed write must not poison the queue: later fail-closed writes still
     // need to reach durable preferences in invocation order.
@@ -938,19 +1019,6 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
       (_) {},
       onError: (Object _, StackTrace _) {},
     );
-    final succeeded = await operation;
-    if (!suppressed && succeeded) {
-      // A newer request makes this clear stale even though its own disk write
-      // completed. It is still important to report the disk result accurately:
-      // duplicate clear callers otherwise mistake a successful older write for
-      // failure and enqueue a new fail-closed marker over the newer clear.
-      // Security-sensitive publishers separately require desiredSuppressed to
-      // be false before exposing authentication.
-      if (generation == _writeGeneration) {
-        _desiredSuppressed = false;
-        if (publishState) setSuppressed(false);
-      }
-    }
-    return succeeded;
+    return operation;
   }
 }

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sent_words.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -558,6 +559,50 @@ void main() {
     await check(config.signOutDesktop()).throws<StateError>();
     check(container.read(composerDraftContextProvider).scope).equals(scope);
     check(await _scopes(account)).deepEquals({scope});
+  });
+
+  test('a message on its way when the app stopped stays over another key, and '
+      'goes at a sign-out', () async {
+    final (:container, :account, :device) = await start();
+    final config = container.read(hermesConfigProvider.notifier);
+    final owner = _ownerOf(container, _alpha);
+    const chat = 'local:hermes_s1';
+    final sent = [
+      (account, 'new:hermes:$owner:local:atlas', '', '1'),
+      (device, 'hermes:$owner', chat, '2'),
+    ];
+    for (final (storage, scope, chatId, digit) in sent) {
+      await storage.putSentWords(
+        '${digit * 8}-0000-4000-8000-000000000000',
+        scope,
+        chatId,
+        const SentWords('Half a thought'),
+        withItems: false,
+        takes: false,
+      );
+    }
+    await config.saveConnection(
+      connectionId: _alpha,
+      baseUrl: _address(_alpha),
+      apiKeyChanged: true,
+      apiKey: 'key-2',
+    );
+    await _clearGone(container);
+    check(await _scopes(account)).length.equals(1);
+    check(await _scopes(device)).length.equals(1);
+    await config.signOutDesktop();
+    check(await _scopes(account)).isEmpty();
+    check(await _scopes(device)).isEmpty();
+    // One that is noted down late is not kept either.
+    await device.putSentWords(
+      '33333333-0000-4000-8000-000000000000',
+      'hermes:$owner',
+      chat,
+      const SentWords('Too late'),
+      withItems: false,
+      takes: false,
+    );
+    check(await _scopes(device)).isEmpty();
   });
 
   test('what is attached while a sign-out is under way is there when that '

@@ -75,6 +75,7 @@ import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/web_content_embed.dart';
+import '../../../shared/widgets/web_embed_scope.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatModelPickProvider;
@@ -119,7 +120,7 @@ import '../providers/assistant_response_builder_provider.dart';
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show shownAnswerText;
+    show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -145,8 +146,6 @@ import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
     show VisualizationMessageScope;
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
-import 'package:conduit_core/features/web_embed/web_embed_media_account.dart'
-    show webEmbedCameFromOpenWebUiChat;
 
 import 'code_execution_display.dart';
 import 'follow_up_suggestions.dart';
@@ -576,10 +575,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    return shownAnswerText(
+    return answerWithThoughts(
       stripAssistantContentPlaceholders(raw0),
       chatId: ref.read(activeConversationProvider)?.id,
       model: version?.model ?? widget.message.model,
+      metadata: version == null ? widget.message.metadata : null,
       streaming: version == null && widget.isStreaming,
     );
   }
@@ -1390,7 +1390,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   bool _didMessageContentChange(AssistantMessageWidget oldWidget) {
-    if (oldWidget.message.content != widget.message.content) {
+    if (oldWidget.message.content != widget.message.content ||
+        !identical(
+          oldWidget.message.metadata?[kHermesThoughtsKey],
+          widget.message.metadata?[kHermesThoughtsKey],
+        )) {
       return true;
     }
     return oldWidget.isStreaming != widget.isStreaming;
@@ -1425,17 +1429,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (_cachedAvatarLogoRevision != logoRevision) {
       _buildCachedAvatar();
     }
-    final message = widget.message;
-    final openWebUi = ref.watch(
-      activeConversationProvider.select(
-        (conversation) => webEmbedCameFromOpenWebUiChat(
-          conversation,
-          message: message is ChatMessage ? message : null,
-        ),
-      ),
-    );
-    return WebEmbedServerMediaScope(
-      enabled: openWebUi,
+    return AnswerEmbedScope(
+      message: widget.message,
       child: _buildDocumentationMessage(),
     );
   }

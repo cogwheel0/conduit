@@ -33,7 +33,8 @@ use gpui_kit::{
     Role, SharedString, Subscription, Task, Toggled, WeakEntity, Window, div, px, relative,
 };
 
-use super::{error_text, failure_text, schedule_summary, weekday_codes, weekday_label};
+use super::refusals::{error_text, save_refused};
+use super::{schedule_summary, weekday_codes, weekday_label};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::date_picker::{PickerMode, PickerSpec, WallClock, pick};
@@ -626,10 +627,8 @@ impl TaskEditor {
                         {
                             s.advanced = true;
                         }
+                        s.failure = save_refused(&state, &l);
                         s.issues = state.issues;
-                        s.failure = state
-                            .failure
-                            .map(|f| failure_text(&f, l.scheduled_task_save_failed(), &l));
                     }
                     Err(e) => {
                         log::warn!("automations.save: {e}");
@@ -1591,6 +1590,7 @@ mod tests {
                             saved: false,
                             id: None,
                             failure: None,
+                            said: None,
                         },
                         cx,
                     );
