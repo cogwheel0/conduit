@@ -700,6 +700,13 @@ class DirectConnectionProfilesController
       _removeProfileModelsBestEffort(resources.modelRegistry, profileId);
       if (ref.mounted) state = AsyncValue.data(persisted);
       _cancelProfileRunsBestEffort(resources.runRegistry, profileId);
+      final prefix =
+          '${PreferenceKeys.directWebSearchPrefix}$kDirectModelIdPrefix$profileId:';
+      for (final key in PreferencesStore.keys().where(
+        (k) => k.startsWith(prefix),
+      )) {
+        await PreferencesStore.remove(key);
+      }
     });
   }
 

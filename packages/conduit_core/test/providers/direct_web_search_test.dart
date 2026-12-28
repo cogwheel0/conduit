@@ -1,0 +1,140 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+final class _Selection extends SelectedModel {
+  @override
+  Model? build() => null;
+  void choose(Model model) => state = model;
+}
+
+void main() {
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
+
+  test(
+    'Direct web search remembers explicit choices per profile and model',
+    () async {
+      ProviderContainer launch(String profile, String modelId) {
+        final registry = DirectModelRegistry();
+        final model = registry.replaceProfileModels(
+          DirectConnectionProfile(
+            id: profile,
+            name: 'Test',
+            adapterKey: kOllamaAdapterKey,
+            baseUrl: 'https://example.test',
+          ),
+          [
+            DirectRemoteModel(
+              id: modelId,
+              capabilities: const {'ollama_cloud': true, 'web_search': true},
+            ),
+          ],
+        ).single;
+        final container = ProviderContainer(
+          overrides: [
+            selectedModelProvider.overrideWithValue(model),
+            directModelRegistryProvider.overrideWithValue(registry),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      final search = webSearchEnabledProvider;
+      final first = launch('one', 'a');
+      check(first.read(search)).isFalse();
+      await first.read(search.notifier).setFromComposer(true);
+      check(launch('two', 'a').read(search)).isFalse();
+      check(launch('one', 'b').read(search)).isFalse();
+      final reopened = launch('one', 'a');
+      check(reopened.read(search)).isTrue();
+      reopened.read(selectedToolIdsProvider.notifier).set(['local_mcp:test']);
+      check(reopened.read(search)).isFalse();
+      reopened.read(search.notifier).set(false);
+      check(launch('one', 'a').read(search)).isTrue();
+      await reopened.read(search.notifier).setFromComposer(false);
+      check(launch('one', 'a').read(search)).isFalse();
+    },
+  );
+
+  test('switching models restores each explicit choice', () async {
+    final registry = DirectModelRegistry();
+    final models = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'one',
+        name: 'Test',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'https://example.test',
+      ),
+      [
+        for (final id in ['a', 'b'])
+          DirectRemoteModel(
+            id: id,
+            capabilities: const {'ollama_cloud': true, 'web_search': true},
+          ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        selectedModelProvider.overrideWith(_Selection.new),
+        directModelRegistryProvider.overrideWithValue(registry),
+      ],
+    );
+    addTearDown(container.dispose);
+    final selection =
+        container.read(selectedModelProvider.notifier) as _Selection;
+    final search = webSearchEnabledProvider;
+    selection.choose(models.last);
+    await container.read(search.notifier).setFromComposer(false);
+    final key = '${PreferenceKeys.directWebSearchPrefix}${models.last.id}';
+    check(PreferencesStore.getBool(key)).equals(false);
+    selection.choose(models.first);
+    check(container.read(search)).isFalse();
+    await container.read(search.notifier).setFromComposer(true);
+    selection.choose(models.last);
+    check(container.read(search)).isFalse();
+    selection.choose(models.first);
+    check(container.read(search)).isTrue();
+  });
+
+  test('removing a connection clears only its own models', () async {
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(directConnectionProfilesProvider.future);
+    final profiles = container.read(directConnectionProfilesProvider.notifier);
+    await profiles.upsert(
+      DirectConnectionProfile(
+        id: 'one',
+        name: 'Test',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'https://example.test',
+      ),
+    );
+    String key(String profile, String model) =>
+        '${PreferenceKeys.directWebSearchPrefix}${DirectModelId.encode(profile, model)}';
+    await PreferencesStore.put(key('one', 'a'), true);
+    await PreferencesStore.put(key('one', 'b'), false);
+    await PreferencesStore.put(key('one2', 'a'), true);
+    await profiles.remove('one');
+    check(PreferencesStore.getBool(key('one', 'a'))).isNull();
+    check(PreferencesStore.getBool(key('one', 'b'))).isNull();
+    check(PreferencesStore.getBool(key('one2', 'a'))).equals(true);
+  });
+}

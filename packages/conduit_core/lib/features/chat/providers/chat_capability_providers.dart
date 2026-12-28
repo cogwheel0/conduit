@@ -418,20 +418,51 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   /// The user's choice in this chat, or null while it follows the default.
   /// The notifier outlives a model switch, which rebuilds it.
   bool? _picked;
+  String? _directKey;
   Object? _session;
 
   @override
   bool build() {
     // Another chat or account starts from the default again.
     final session = ref.watch(chatPicksSessionProvider);
-    if (!identical(session, _session)) {
+    final key = _directWebSearchKey(ref);
+    if (!identical(session, _session) || key != _directKey) {
       _session = session;
+      _directKey = key;
       _picked = null;
     }
     // Watched even while the user's choice holds, so a later reset follows
     // the model again.
     final fallback = ref.watch(_chatFeatureDefaultsProvider).webSearchEnabled;
-    return _picked ?? fallback;
+    final saved = key == null ? null : PreferencesStore.getBool(key);
+    if (_picked != null) return _picked!;
+    if (saved != true) return saved ?? fallback;
+    return switch (ref.watch(selectedDirectWebSearchModeProvider)) {
+      DirectWebSearchMode.onDevice => true,
+      DirectWebSearchMode.providerHosted =>
+        !ref
+            .watch(selectedToolIdsProvider)
+            .any((id) => id.startsWith(kDirectMcpToolIdPrefix)),
+      _ => false,
+    };
+  }
+
+  // Only explicit choices persist. A tool conflict can disable search for
+  // a single turn without changing the next chat's default.
+  Future<void> setFromComposer(bool value) async {
+    final key = _directKey;
+    set(value);
+    if (key == null) return;
+    try {
+      await PreferencesStore.put(key, value);
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'Could not save the web search preference',
+        scope: 'chat/preferences',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   void set(bool value) {

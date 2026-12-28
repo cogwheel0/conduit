@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../librechat/widgets/librechat_composer_support.dart'
     show openLibreChatConnectionIfNeeded;
 import '../../terminal/widgets/terminal_section_components.dart'
@@ -783,7 +785,9 @@ void setComposerOverflowSelection(
 }) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      ref.read(webSearchEnabledProvider.notifier).set(selected);
+      unawaited(
+        ref.read(webSearchEnabledProvider.notifier).setFromComposer(selected),
+      );
       return;
     case ComposerOverflowActionIds.imageGeneration:
       ref.read(imageGenerationEnabledProvider.notifier).set(selected);

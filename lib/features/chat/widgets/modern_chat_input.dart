@@ -4251,8 +4251,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               ? CupertinoIcons.search
               : Icons.search;
           void handleTap() {
-            final notifier = ref.read(webSearchEnabledProvider.notifier);
-            notifier.set(!webSearchEnabled);
+            setComposerOverflowSelection(
+              ref,
+              actionId: ComposerOverflowActionIds.webSearch,
+              selected: !webSearchEnabled,
+            );
           }
 
           quickPills.add(
