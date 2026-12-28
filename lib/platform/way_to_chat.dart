@@ -1,7 +1,7 @@
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/current_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
-import 'package:conduit/shared/utils/ui_utils.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/services.dart';
 
@@ -16,7 +16,11 @@ Future<bool> clearWayToChat({bool tell = true}) async {
   if (NavigationService.closeOverChat()) return true;
   final context = NavigationService.context;
   if (tell && context != null && context.mounted) {
-    UiUtils.showMessage(context, message);
+    AdaptiveSnackBar.show(
+      context,
+      message: message,
+      type: AdaptiveSnackBarType.warning,
+    );
   }
   return false;
 }
