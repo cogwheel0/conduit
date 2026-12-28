@@ -117,7 +117,12 @@ ComposerDraftContext resolveComposerDraftContext(
         )
       : _accountDraftOwner(read);
   final userId = _userId(read);
-  final temporary = temporaryEnabled || isUnstoredChat(active);
+  // Hermes keeps a session of its own: its id here only looks like a temporary
+  // chat's.
+  final session =
+      hermes &&
+      (active?.id.startsWith(kHermesSessionConversationIdPrefix) ?? false);
+  final temporary = temporaryEnabled || isUnstoredChat(active) && !session;
   final readOnly =
       active != null &&
       (isSharedLinkChatId(active.id) ||

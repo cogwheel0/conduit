@@ -1296,6 +1296,7 @@ class NativeVoiceEngineAvailability {
   const NativeVoiceEngineAvailability({
     this.deviceRecognition = true,
     this.serverRecognition = true,
+    this.lacksVoiceProvider = false,
     this.deviceSpeech = true,
     this.serverSpeech = true,
     this.voiceSamples = true,
@@ -1303,6 +1304,9 @@ class NativeVoiceEngineAvailability {
 
   final bool deviceRecognition;
   final bool serverRecognition;
+
+  /// Whether that is for want of a Voice provider that transcribes.
+  final bool lacksVoiceProvider;
   final bool deviceSpeech;
   final bool serverSpeech;
 
@@ -1720,7 +1724,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
           SttPreference.deviceOnly when !availability.deviceRecognition =>
             l10n.sttDeviceUnavailableWarning,
           SttPreference.serverOnly when !availability.serverRecognition =>
-            l10n.sttServerUnavailableWarning,
+            availability.lacksVoiceProvider
+                ? l10n.voiceProviderNotSetUp
+                : l10n.sttServerUnavailableWarning,
           _ => null,
         },
         items: sttItems,

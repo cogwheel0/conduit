@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "Antwoord automatisch voorlezen",
   "desktopAutoPlaybackResponseDescription": "Leest elk antwoord voor zodra het klaar is.",
   "desktopSpeechAutoSendDescription": "Verstuurt je bericht zodra het dicteren stopt.",
+  "desktopAutoSendElsewhereDescription": "Verstuurt je bericht zodra het dicteren stopt, in chats die geen Open WebUI-account gebruiken.",
   "desktopFolderAutomationBy": "Door {name}",
   "desktopContinueResponse": "Doorgaan met antwoord",
   "desktopCloneChat": "Kloon chat",

@@ -36,8 +36,10 @@ use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 mod call_words;
 mod failures;
 mod target;
+mod voice_provider;
 
 pub use target::Target;
+use voice_provider::provider_first;
 
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
@@ -66,10 +68,14 @@ pub enum Notice {
     NotOnThisMac(String),
     /// The chat's backend does not transcribe.
     ServerUnavailable,
+    /// A Direct or Apple chat's, for want of a Voice Provider that does.
+    VoiceProviderNotSetUp,
     /// Whisper is chosen but has no model yet.
     WhisperNeedsModel,
     /// A recording's transcription failed; the recording is kept.
     TranscriptionFailed(Option<String>),
+    /// [`Self::TranscriptionFailed`], as the server takes files at https only.
+    NeedsHttps(Option<String>),
     /// The audio could not be saved as it came.
     SaveFailed,
     ExportFailed,
@@ -93,6 +99,7 @@ impl Notice {
             self,
             Self::NotOnThisMac(_)
                 | Self::ServerUnavailable
+                | Self::VoiceProviderNotSetUp
                 | Self::WhisperNeedsModel
                 | Self::SpeechDenied
         )
@@ -400,8 +407,8 @@ impl DictationStore {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
-            self.dismissed_failures.insert(id.clone());
+        if let Some(id) = self.notice.as_ref().and_then(Notice::failed_recording) {
+            self.dismissed_failures.insert(id.to_string());
         }
         self.notice = None;
         cx.notify();
@@ -462,7 +469,8 @@ impl DictationStore {
                     return;
                 }
                 if engine == "device" && !speech_allowed().await {
-                    let _ = this.update(cx, |s, cx| s.refuse(generation, Notice::SpeechDenied, cx));
+                    let notice = provider_first(Notice::SpeechDenied, &status);
+                    let _ = this.update(cx, |s, cx| s.refuse(generation, notice, cx));
                     return;
                 }
                 let _ = this.update(cx, |s, cx| s.listen(generation, status, engine, cx));
@@ -679,7 +687,10 @@ impl DictationStore {
                 self.finish_recording(keep, cx);
                 self.session = None;
                 self.phase = Phase::Idle;
-                self.notice = Some(notice);
+                self.notice = Some(match &self.status {
+                    Some(status) => provider_first(notice, status),
+                    None => notice,
+                });
                 cx.emit(DictationEvent::Ended { restore: false });
                 cx.notify();
             }
@@ -756,7 +767,7 @@ impl DictationStore {
         let target = self.target.clone();
         self._run = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result: Result<VoiceTranscript, String> = match http {
+                let result: Result<VoiceTranscript, RpcError> = match http {
                     Some(http) => on_io(async move {
                         http.transcribe(
                             bytes::Bytes::from(voice::pcm::wav(&pcm)),
@@ -764,14 +775,13 @@ impl DictationStore {
                             target.heard_by(),
                         )
                         .await
-                        .map_err(|e| e.to_string())
                         .and_then(|v| {
-                            serde_json::from_value::<VoiceTranscript>(v).map_err(|e| e.to_string())
+                            serde_json::from_value::<VoiceTranscript>(v).map_err(failures::other)
                         })
                     })
                     .await
-                    .unwrap_or_else(|| Err("dropped".into())),
-                    None => Err("not connected".into()),
+                    .unwrap_or_else(|| Err(failures::other("dropped"))),
+                    None => Err(failures::other("not connected")),
                 };
                 let _ = this.update(cx, |s, cx| {
                     if generation != s.generation {
@@ -795,7 +805,7 @@ impl DictationStore {
                         }
                         Err(e) => {
                             log::warn!("transcribe: {e}");
-                            s.notice = Some(Notice::TranscriptionFailed(recording));
+                            s.notice = Some(Notice::not_transcribed(recording, &e));
                             cx.emit(DictationEvent::Ended { restore: true });
                         }
                     }
@@ -917,7 +927,7 @@ impl DictationStore {
                     true => failures::noted_now(&rpc, &draft, &reference.id).await,
                     false => None,
                 };
-                let result: Result<String, String> = if !on_this_mac || whisper {
+                let result: Result<String, RpcError> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
                         chat_id: reference.chat_id.clone(),
@@ -928,9 +938,9 @@ impl DictationStore {
                     })
                     .await
                     .map(|t| t.text)
-                    .map_err(|e| e.to_string())
                 } else {
-                    transcribe_here(http, reference, status.language).await
+                    let here = transcribe_here(http, reference, status.language);
+                    here.await.map_err(failures::other)
                 };
                 let _ = this.update(cx, |s, cx| {
                     s.busy = None;
@@ -948,7 +958,7 @@ impl DictationStore {
                             log::warn!("transcribing a recording: {e}");
                             // A new failure, whatever was dismissed before.
                             s.dismissed_failures.remove(&id);
-                            s.notice = Some(Notice::TranscriptionFailed(Some(id)));
+                            s.notice = Some(Notice::not_transcribed(Some(id), &e));
                         }
                     }
                     cx.notify();
@@ -1013,12 +1023,7 @@ impl DictationStore {
                 match result {
                     Ok(list) => {
                         // Before the list is read: it may say what is left.
-                        if matches!(
-                            s.notice,
-                            Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
-                        ) {
-                            s.notice = None;
-                        }
+                        s.notice = s.notice.take().filter(|n| !n.of_a_saved_recording());
                         s.adopt_recordings(list.recordings);
                     }
                     Err(e) => {
@@ -1117,7 +1122,7 @@ fn engine_for(status: &DictationStatus, recognizer: bool) -> Result<&'static str
         "local" if status.local_ready => Ok("local"),
         "local" => Err(Notice::WhisperNeedsModel),
         "server" if status.server_available => Ok("server"),
-        "server" if !recognizer => Err(Notice::ServerUnavailable),
+        "server" if !recognizer => Err(provider_first(Notice::ServerUnavailable, status)),
         _ => Ok("device"),
     }
 }
@@ -1242,6 +1247,7 @@ mod tests {
                 duration_ms: 3_000,
                 failure: None,
                 failure_noted: None,
+                failure_needs_https: false,
             }),
             Duration::from_secs(3)
         );
@@ -1305,6 +1311,7 @@ mod tests {
             duration_ms: 2_000,
             failure: None,
             failure_noted: None,
+            failure_needs_https: false,
         }
     }
 

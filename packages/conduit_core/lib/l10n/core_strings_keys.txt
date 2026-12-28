@@ -116,6 +116,7 @@ tailscaleSettingsSaved
 tailscaleSignInButton
 tailscaleSignOutButton
 tailscaleSignOutConfirmMessage
+tailscaleSignOutUnfinished
 tailscaleStatusConnected
 tailscaleStatusConnecting
 tailscaleStatusDisabled
@@ -272,6 +273,7 @@ answerErrorHermesTooOld
 answerErrorHermesSavedMessage
 answerErrorUnknown
 answerErrorServerSays
+answerErrorProvider
 directModelToolsUnsupported
 directModelTooManyImages
 

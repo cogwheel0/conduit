@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -185,6 +190,67 @@ void main() {
       check(kept(archived: true)).deepEquals(archived);
     });
   }
+
+  test('a deleted chat takes along the words left in its message box, and no '
+      "other chat's", () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final server = _Server({
+      for (final id in ['open', 'other']) id: {'id': id, 'title': id},
+    });
+    late final String principal;
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(server),
+        directLocalDatabaseProvider.overrideWithValue(database),
+        appDatabaseProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        deliveredNotificationsPortProvider.overrideWithValue(_Delivered()),
+        hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
+        hermesConnectionsProvider.overrideWith(
+          (_) => [
+            HermesConnectionProfile(
+              id: 'conn-1',
+              name: 'Shed',
+              documentTrustPrincipalId: principal,
+              baseUrl: server.config.baseUrl,
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    principal = container
+        .read(hermesConfigProvider.notifier)
+        .documentTrustPrincipalId();
+    container.listen(hermesSessionsProvider, (_, _) {});
+    await container.read(hermesSessionsProvider.future);
+    Future<String?> words(String id, [String? save]) async {
+      final draft = resolveComposerDraftContext(
+        container.read,
+        active: markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_$id',
+            title: id,
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ),
+        selected: null,
+        pendingFolderId: null,
+        temporaryEnabled: false,
+      );
+      if (save != null) await draft.store!.save(draft.scope, draft.chatId, save);
+      return draft.store!.read(draft.scope, draft.chatId);
+    }
+
+    await words('open', 'Half a thought');
+    await words('other', 'Another one');
+    check(await container.read(hermesSessionsProvider.notifier).delete('open'))
+        .isTrue();
+    check(await words('open')).isNull();
+    check(await words('other')).equals('Another one');
+  });
 
   ProviderContainer container(_Server server, {_Delivered? delivered}) {
     final container = ProviderContainer(

@@ -920,6 +920,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ops: <Map<String, dynamic>>[
       <String, dynamic>{'insert': 'Hello'},
     ],
+    draftOf: 'n1',
   ),
   'noteSavePage': const NoteSave(
     id: 'n1',
@@ -951,6 +952,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     conflictCopyId: 'n3',
     conflictCopyFill: 4,
     conflictFills: 5,
+    unsentDraft: true,
   ),
   'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2'),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),
@@ -961,6 +963,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     size: 64044,
     createdAtMs: 1790000000000,
     pageId: 'p2',
+    needsHttps: true,
   ),
   'noteRecordings': const NoteRecordings(
     noteId: 'n2',
@@ -2433,6 +2436,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     createdAt: 1767225600000,
     byteCount: 96000,
     durationMs: 3000,
+    failure: RecordingFailure.transcription,
+    failureNoted: 1,
+    failureNeedsHttps: true,
   ),
   'recordingList': const RecordingList(
     recordings: <RecordingDto>[RecordingDto(id: 'rec-1', byteCount: 32000)],
@@ -2662,6 +2668,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     inputs: <PromptInput>[PromptInput(name: 'team', label: 'Team')],
   ),
   'composerOptions': const ComposerOptions(
+    accountAutoSend: true,
     placeholderName: 'Tide',
     chatInFolder: true,
     webSearch: true,
@@ -3394,6 +3401,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sttLanguageCode: 'de',
     voiceSilenceDuration: 1500,
     voiceBargeInEnabled: true,
+    voiceAutoSendFinal: true,
     ttsEngine: 'server',
     ttsVoice: 'com.apple.voice.compact.en-US.Samantha',
     ttsVoiceName: 'Samantha',
@@ -4663,6 +4671,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-harbour',
   ),
   'speechProgress': const SpeechProgress(
+    sampleVoice: 'heron',
     status: SpeechStatus.speaking,
     reading: 3,
     chatId: 'chat-harbour',
@@ -4697,7 +4706,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'speechSeek': const SpeechSeek(by: -1),
   'speechSeekSentence': const SpeechSeek(sentence: 2),
-  'speechPreview': const SpeechPreview(text: 'This is how I sound.'),
+  'speechPreview': const SpeechPreview(
+    text: 'This is how I sound.',
+    voice: 'heron',
+  ),
   'speechCommandSpeak': const SpeechCommand(
     id: 7,
     kind: SpeechCommandKind.deviceSpeak,

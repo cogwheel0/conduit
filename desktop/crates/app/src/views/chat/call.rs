@@ -101,6 +101,7 @@ pub fn error_text(store: &CallStore, l10n: &L10n) -> String {
             CallListenFailure::NotOnThisMac => l10n.desktop_speech_not_on_this_mac(""),
             CallListenFailure::ServerUnavailable => l10n.desktop_server_does_not_transcribe(),
             CallListenFailure::WhisperNeedsModel => l10n.desktop_whisper_needs_model(),
+            CallListenFailure::VoiceProviderNotSetUp => l10n.voice_provider_not_set_up(),
             CallListenFailure::TranscriptionFailed | CallListenFailure::Unknown => {
                 l10n.desktop_transcription_failed()
             }

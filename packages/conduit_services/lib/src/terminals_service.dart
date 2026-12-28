@@ -26,6 +26,7 @@ import 'package:stream_channel/stream_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'event_bus.dart';
+import 'https_only_args.dart';
 import 'settled.dart';
 import 'terminal_model_scope.dart';
 
@@ -671,16 +672,17 @@ final class TerminalsService {
     required String name,
     required List<int> bytes,
   }) async {
-    await _inItsSession(
-      handle,
-      (h) => _service().uploadBytes(
+    await _inItsSession(handle, (h) {
+      Future<void> send() => _service().uploadBytes(
         h.server,
         directory,
         bytes,
         name,
         sessionScopeId: h.scopeId,
-      ),
-    );
+      );
+      // A terminal of its own has no address among the accounts'.
+      return h.server.isSystem ? sendingFile(send) : send();
+    });
   }
 
   // ---------------------------------------------------------------------------

@@ -534,6 +534,11 @@ abstract base class CoreStrings {
   /// Confirmation dialog body before signing out of Tailscale.
   String get tailscaleSignOutConfirmMessage;
 
+  /// Signing out didn't finish: your tailnet may still list this device.
+  ///
+  /// On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word.
+  String get tailscaleSignOutUnfinished;
+
   /// Connected
   ///
   /// Tailscale status label when connected to a tailnet.
@@ -1254,6 +1259,11 @@ abstract base class CoreStrings {
   /// A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.
   String answerErrorServerSays(Object name, Object words);
 
+  /// the provider
+  ///
+  /// Takes the place of {name} in the answerError… sentences for a model provider of no known kind whose connection has no name. It has to read right in each of them, as the subject and after a preposition, without changing: in a language that declines nouns, put it in quotation marks like a name. Starts with a small letter where the language allows it; the app capitalizes the start of a line.
+  String get answerErrorProvider;
+
   /// This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again.
   ///
   /// Error shown when a Direct model rejects tool definitions, which web search needs.
@@ -1692,6 +1702,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get tailscaleSignOutConfirmMessage => 'This disconnects this device from your tailnet and removes its saved Tailscale keys.';
 
   @override
+  String get tailscaleSignOutUnfinished => 'Signing out didn\'t finish: your tailnet may still list this device.';
+
+  @override
   String get tailscaleStatusConnected => 'Connected';
 
   @override
@@ -2124,6 +2137,9 @@ final class _CoreStringsEn extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name says: "$words"';
 
   @override
+  String get answerErrorProvider => 'the provider';
+
+  @override
   String get directModelToolsUnsupported => 'This model can\'t use tools, so it can\'t search the web. Turn off web search and any tools, then try again.';
 
   @override
@@ -2507,6 +2523,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odpojí toto zařízení od vašeho tailnetu a odstraní uložené klíče Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Odhlášení se nedokončilo: váš tailnet může toto zařízení stále uvádět.';
 
   @override
   String get tailscaleStatusConnected => 'Připojeno';
@@ -2941,6 +2960,9 @@ final class _CoreStringsCs extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name hlásí: „$words“';
 
   @override
+  String get answerErrorProvider => '„Poskytovatel“';
+
+  @override
   String get directModelToolsUnsupported => 'Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu.';
 
   @override
@@ -3324,6 +3346,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Dadurch wird dieses Gerät von deinem Tailnet getrennt und die gespeicherten Tailscale-Schlüssel werden entfernt.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Das Abmelden wurde nicht abgeschlossen: Dein Tailnet führt dieses Gerät vielleicht noch auf.';
 
   @override
   String get tailscaleStatusConnected => 'Verbunden';
@@ -3758,6 +3783,9 @@ final class _CoreStringsDe extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name meldet: „$words“';
 
   @override
+  String get answerErrorProvider => '„Anbieter“';
+
+  @override
   String get directModelToolsUnsupported => 'Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut.';
 
   @override
@@ -4141,6 +4169,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Esto desconectará este dispositivo de tu tailnet y eliminará sus claves guardadas de Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'No se terminó de cerrar la sesión: es posible que este dispositivo siga apareciendo en tu tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Conectado';
@@ -4575,6 +4606,9 @@ final class _CoreStringsEs extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
 
   @override
+  String get answerErrorProvider => 'este proveedor';
+
+  @override
   String get directModelToolsUnsupported => 'Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo.';
 
   @override
@@ -4958,6 +4992,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Cela déconnecte cet appareil de votre tailnet et supprime ses clés Tailscale enregistrées.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'La déconnexion n\'a pas abouti : cet appareil figure peut-être encore dans votre tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Connecté';
@@ -5392,6 +5429,9 @@ final class _CoreStringsFr extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name indique : « $words »';
 
   @override
+  String get answerErrorProvider => 'ce fournisseur';
+
+  @override
   String get directModelToolsUnsupported => 'Ce modèle ne peut pas utiliser d\'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez.';
 
   @override
@@ -5775,6 +5815,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Disconnette questo dispositivo dalla tua tailnet e rimuove le chiavi Tailscale salvate.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'L\'uscita non è stata completata: questo dispositivo potrebbe figurare ancora nella tua tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Connesso';
@@ -6209,6 +6252,9 @@ final class _CoreStringsIt extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
 
   @override
+  String get answerErrorProvider => 'questo provider';
+
+  @override
   String get directModelToolsUnsupported => 'Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova.';
 
   @override
@@ -6592,6 +6638,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'サインアウトが完了しませんでした。このデバイスが Tailnet の一覧にまだ残っている可能性があります。';
 
   @override
   String get tailscaleStatusConnected => '接続済み';
@@ -7026,6 +7075,9 @@ final class _CoreStringsJa extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name からのメッセージ：「$words」';
 
   @override
+  String get answerErrorProvider => 'プロバイダー';
+
+  @override
   String get directModelToolsUnsupported => 'このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。';
 
   @override
@@ -7409,6 +7461,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '이 기기를 Tailnet에서 연결 해제하고 저장된 Tailscale 키를 삭제합니다.';
+
+  @override
+  String get tailscaleSignOutUnfinished => '로그아웃이 완료되지 않았습니다. 이 기기가 Tailnet 목록에 아직 남아 있을 수 있습니다.';
 
   @override
   String get tailscaleStatusConnected => '연결됨';
@@ -7843,6 +7898,9 @@ final class _CoreStringsKo extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name의 메시지: “$words”';
 
   @override
+  String get answerErrorProvider => '공급자';
+
+  @override
   String get directModelToolsUnsupported => '이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요.';
 
   @override
@@ -8226,6 +8284,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Hiermee wordt dit apparaat losgekoppeld van je tailnet en worden opgeslagen Tailscale-sleutels verwijderd.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Het uitloggen is niet voltooid: dit apparaat staat mogelijk nog in je tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Verbonden';
@@ -8660,6 +8721,9 @@ final class _CoreStringsNl extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name meldt: ‘$words’';
 
   @override
+  String get answerErrorProvider => 'deze provider';
+
+  @override
   String get directModelToolsUnsupported => 'Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw.';
 
   @override
@@ -9043,6 +9107,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Wylogowywanie nie zostało ukończone: to urządzenie może nadal figurować w Twoim tailnecie.';
 
   @override
   String get tailscaleStatusConnected => 'Połączono';
@@ -9477,6 +9544,9 @@ final class _CoreStringsPl extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name informuje: „$words”';
 
   @override
+  String get answerErrorProvider => '„Dostawca”';
+
+  @override
   String get directModelToolsUnsupported => 'Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie.';
 
   @override
@@ -9860,6 +9930,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Выход не завершён: это устройство, возможно, ещё числится в вашем tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Подключено';
@@ -10294,6 +10367,9 @@ final class _CoreStringsRu extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name сообщает: «$words»';
 
   @override
+  String get answerErrorProvider => '«Провайдер»';
+
+  @override
   String get directModelToolsUnsupported => 'Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку.';
 
   @override
@@ -10677,6 +10753,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Odhlásenie sa nedokončilo: váš tailnet môže toto zariadenie stále uvádzať.';
 
   @override
   String get tailscaleStatusConnected => 'Pripojené';
@@ -11111,6 +11190,9 @@ final class _CoreStringsSk extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name hlási: „$words“';
 
   @override
+  String get answerErrorProvider => '„Poskytovateľ“';
+
+  @override
   String get directModelToolsUnsupported => 'Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova.';
 
   @override
@@ -11494,6 +11576,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '这将把此设备从你的 tailnet 断开并删除已保存的 Tailscale 密钥。';
+
+  @override
+  String get tailscaleSignOutUnfinished => '退出未完成：此设备可能仍列在你的 tailnet 中。';
 
   @override
   String get tailscaleStatusConnected => '已连接';
@@ -11928,6 +12013,9 @@ final class _CoreStringsZh extends CoreStrings {
   String answerErrorServerSays(Object name, Object words) => '$name 提示：“$words”';
 
   @override
+  String get answerErrorProvider => '提供商';
+
+  @override
   String get directModelToolsUnsupported => '此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。';
 
   @override
@@ -12311,6 +12399,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '這會將此裝置從你的 tailnet 中斷並移除已儲存的 Tailscale 金鑰。';
+
+  @override
+  String get tailscaleSignOutUnfinished => '登出未完成：此裝置可能仍列在你的 tailnet 中。';
 
   @override
   String get tailscaleStatusConnected => '已連線';
@@ -12743,6 +12834,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name 表示：「$words」';
+
+  @override
+  String get answerErrorProvider => '供應商';
 
   @override
   String get directModelToolsUnsupported => '此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。';

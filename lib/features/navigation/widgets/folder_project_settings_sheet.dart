@@ -807,6 +807,7 @@ class _FolderProjectSettingsSheetState
                 fieldKey: 'folder-project-system-prompt',
                 controller: _prompt,
                 label: l10n.systemPrompt,
+                showLabel: false,
                 hint: l10n.enterSystemPrompt,
                 isDetail: false,
                 enabled: !_saving,

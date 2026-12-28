@@ -1459,6 +1459,9 @@ abstract final class ConduitMethods {
 
   static const String notesDelete = 'notes.delete';
 
+  /// Gives up a note's [NoteDetail.unsentDraft], once the server can be read.
+  static const String notesDiscardDraft = 'notes.discardDraft';
+
   /// Pins or unpins a note; answers with it. A state rather than a toggle,
   /// so a second window acting on a stale list cannot undo the first.
   static const String notesSetPinned = 'notes.setPinned';

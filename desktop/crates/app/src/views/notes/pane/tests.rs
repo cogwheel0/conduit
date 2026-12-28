@@ -69,6 +69,7 @@ pub(crate) mod bench {
             conflict_copy_id: None,
             conflict_copy_fill: None,
             conflict_fills: Some(5),
+            unsent_draft: false,
         }
     }
 

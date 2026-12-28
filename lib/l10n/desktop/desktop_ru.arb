@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "Автовоспроизведение ответа",
   "desktopAutoPlaybackResponseDescription": "Зачитывает каждый ответ, когда он готов.",
   "desktopSpeechAutoSendDescription": "Отправляет сообщение сразу после окончания диктовки.",
+  "desktopAutoSendElsewhereDescription": "Отправляет сообщение сразу после окончания диктовки в чатах, которые не используют аккаунт Open WebUI.",
   "desktopFolderAutomationBy": "Автор: {name}",
   "desktopContinueResponse": "Продолжить ответ",
   "desktopCloneChat": "Клонировать чат",
