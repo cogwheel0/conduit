@@ -849,7 +849,8 @@ void setComposerOverflowSelection(
     }
     if (toolId.startsWith(kDirectMcpToolIdPrefix)) {
       ref.read(imageGenerationEnabledProvider.notifier).set(false);
-      if (!_webSearchCoexistsWithLocalTools(ref)) {
+      // Direct search derives temporary suppression from the selected tools.
+      if (ref.read(selectedDirectWebSearchModeProvider) == null) {
         ref.read(webSearchEnabledProvider.notifier).set(false);
       }
     }
@@ -859,12 +860,6 @@ void setComposerOverflowSelection(
 
   ref.read(selectedToolIdsProvider.notifier).set(current);
 }
-
-/// On-device web search is just another local tool, so it can run beside
-/// MCP tools; a provider-hosted search tool can't share their request.
-bool _webSearchCoexistsWithLocalTools(WidgetRef ref) =>
-    ref.read(selectedDirectWebSearchModeProvider) ==
-    DirectWebSearchMode.onDevice;
 
 void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
   final currentSelection = composerOverflowSelectionState(ref, actionId);

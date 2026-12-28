@@ -419,6 +419,7 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   /// The notifier outlives a model switch, which rebuilds it.
   bool? _picked;
   String? _directKey;
+  bool _blockedByMcp = false;
   Object? _session;
 
   @override
@@ -435,17 +436,26 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     // the model again.
     final fallback = webSearchDefault;
     final saved = key == null ? null : PreferencesStore.getBool(key);
+    // Watch even while off so a later tap and subsequent tool changes
+    // use the same compatibility rule without replacing the user's pick.
+    final mode = key == null
+        ? null
+        : ref.watch(selectedDirectWebSearchModeProvider);
+    _blockedByMcp =
+        mode == DirectWebSearchMode.providerHosted &&
+        ref
+            .watch(selectedToolIdsProvider)
+            .any((id) => id.startsWith(kDirectMcpToolIdPrefix));
+    if (_blockedByMcp) return false;
     if (_picked != null) return _picked!;
     if (saved != true) return saved ?? fallback;
-    return switch (ref.watch(selectedDirectWebSearchModeProvider)) {
-      DirectWebSearchMode.onDevice => true,
-      DirectWebSearchMode.providerHosted =>
-        !ref
-            .watch(selectedToolIdsProvider)
-            .any((id) => id.startsWith(kDirectMcpToolIdPrefix)),
-      _ => false,
-    };
+    return mode == DirectWebSearchMode.onDevice ||
+        mode == DirectWebSearchMode.providerHosted;
   }
+
+  /// A comparison belongs to Open WebUI even if the composer has since
+  /// switched to a device model with its own Web Search choice.
+  bool get enabledForComparison => state && _directKey == null;
 
   @protected
   bool get webSearchDefault =>
@@ -471,7 +481,7 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
 
   void set(bool value) {
     _picked = value;
-    state = value;
+    state = value && !_blockedByMcp;
   }
 
   /// As [ImageGenerationEnabledNotifier.pick].

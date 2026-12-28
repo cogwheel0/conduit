@@ -1,0 +1,85 @@
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('enabling Web Search on a server keeps local MCP picks', (
+    tester,
+  ) async {
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          selectedModelProvider.overrideWithValue(
+            const Model(id: 'server', name: 'Server'),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, widgetRef, child) {
+            ref = widgetRef;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    ref.read(selectedToolIdsProvider.notifier).set(['local_mcp:home']);
+    setComposerOverflowSelection(
+      ref,
+      actionId: ComposerOverflowActionIds.webSearch,
+      selected: true,
+    );
+    expect(ref.read(webSearchEnabledProvider), isTrue);
+    expect(
+      ref.read(webSearchEnabledProvider.notifier).enabledForComparison,
+      isTrue,
+    );
+    expect(ref.read(selectedToolIdsProvider), ['local_mcp:home']);
+  });
+
+  testWidgets('removing the last MCP tool restores provider-hosted search', (
+    tester,
+  ) async {
+    final registry = DirectModelRegistry();
+    final model = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'profile',
+        name: 'Test',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'https://example.test',
+      ),
+      [
+        DirectRemoteModel(
+          id: 'model',
+          capabilities: const {'ollama_cloud': true, 'web_search': true},
+        ),
+      ],
+    ).single;
+    late WidgetRef ref;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          selectedModelProvider.overrideWithValue(model),
+          directModelRegistryProvider.overrideWithValue(registry),
+        ],
+        child: Consumer(
+          builder: (context, widgetRef, child) {
+            ref = widgetRef;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    ref.read(webSearchEnabledProvider.notifier).set(true);
+    final action = ComposerOverflowActionIds.tool('local_mcp:home');
+    setComposerOverflowSelection(ref, actionId: action, selected: true);
+    expect(ref.read(webSearchEnabledProvider), isFalse);
+    setComposerOverflowSelection(ref, actionId: action, selected: false);
+    expect(ref.read(webSearchEnabledProvider), isTrue);
+  });
+}

@@ -91,9 +91,19 @@ void main() {
       check(launch('one', 'b').read(search)).isFalse();
       final reopened = launch('one', 'a');
       check(reopened.read(search)).isTrue();
-      reopened.read(selectedToolIdsProvider.notifier).set(['local_mcp:test']);
+      check(reopened.read(search.notifier).enabledForComparison).isFalse();
+      final tools = reopened.read(selectedToolIdsProvider.notifier);
+      tools.set(['local_mcp:first', 'local_mcp:second']);
+      check(reopened.read(search)).isFalse();
+      tools.set(['local_mcp:second']);
+      check(reopened.read(search)).isFalse();
+      tools.set([]);
+      check(reopened.read(search)).isTrue();
+      tools.set(['local_mcp:test']);
       check(reopened.read(search)).isFalse();
       reopened.read(search.notifier).set(false);
+      tools.set([]);
+      check(reopened.read(search)).isFalse();
       check(launch('one', 'a').read(search)).isTrue();
       store.blocked = PreferencesStore.keys().single;
       check(await reopened.read(search.notifier).setFromComposer(false))
