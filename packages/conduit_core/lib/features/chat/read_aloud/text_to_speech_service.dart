@@ -245,13 +245,14 @@ class TextToSpeechService implements VoiceModeSpeech {
     );
   }
 
-  /// Finalizes the active streaming TTS session and flushes remaining text.
+  /// Finalizes the active streaming TTS session with all of the reply.
   @override
-  Future<void> finishStreamingTts({String? finalText}) async {
+  Future<void> finishStreamingTts({required String finalText}) async {
     await TtsManager.instance.finishStreaming(
-      finalText: finalText == null
-          ? null
-          : ConduitMarkdownPreprocessor.replyToSpeak(finalText, growing: false),
+      finalText: ConduitMarkdownPreprocessor.replyToSpeak(
+        finalText,
+        growing: false,
+      ),
     );
   }
 

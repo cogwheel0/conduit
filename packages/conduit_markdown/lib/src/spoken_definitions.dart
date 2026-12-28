@@ -1,6 +1,7 @@
 import 'package:markdown/markdown.dart' as md;
 
-import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
+import 'linear_inline_syntaxes.dart'
+    show LongAlphanumericRunSyntax, conduitGitHubWebExtensionSet;
 import 'reference_definitions.dart';
 
 /// [text], whose code is put away, without the reference definitions that the
@@ -35,7 +36,11 @@ String _without(String text, RegExp atMargin, bool growing) {
   if (!text.contains(']:')) return text;
   final kept = StringBuffer();
   var from = 0;
-  for (final line in definitionsToHide(text, atMargin.allMatches(text))) {
+  // A footnote of one word has the shape of one, and may go on below.
+  final addresses = atMargin
+      .allMatches(text)
+      .where((line) => !line[1]!.startsWith('^'));
+  for (final line in definitionsToHide(text, addresses)) {
     kept.write(text.substring(from, line.start));
     from = line.end;
   }
@@ -81,6 +86,7 @@ String _asRead(String text, bool growing) {
   final notes = _Footnotes();
   final document = md.Document(
     withDefaultBlockSyntaxes: false,
+    inlineSyntaxes: [LongAlphanumericRunSyntax()],
     extensionSet: md.ExtensionSet([
       for (final syntax in conduitGitHubWebExtensionSet.blockSyntaxes)
         syntax is md.FootnoteDefSyntax ? notes : syntax,

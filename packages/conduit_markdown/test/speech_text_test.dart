@@ -140,6 +140,12 @@ void main() {
           '$long[^1]\n\n[^1]: On Sunday.\n[^2]: Never said.',
           '$long On Sunday.',
         ),
+        // One of one word, with another line.
+        ('$long\n\n[^1]: Except\n    on Sunday.\n\nBye now.', '$long Bye now.'),
+        (
+          '$long[^1]\n\n[^1]: Except\n    on Sunday.\n\nBye now.',
+          '$long Except on Sunday. Bye now.',
+        ),
       ]) {
         for (final splitOn in [
           speechSplitOnPunctuation,
@@ -178,6 +184,19 @@ void main() {
         ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
         written,
       );
+    });
+
+    test('a long run of letters with a footnote after it is read at once', () {
+      final written = 'Hi.\n\n${'a1' * 25000}\n\n[^n]: Extra note text.';
+      final watch = Stopwatch()..start();
+      for (final growing in [true, false]) {
+        expect(
+          ConduitMarkdownPreprocessor.replyToSpeak(written, growing: growing),
+          startsWith('Hi.\n\na1a1'),
+        );
+      }
+      // Tried again at each letter, it takes a minute.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
     });
 
     test('holds the growing chunk back until the answer is done', () {
