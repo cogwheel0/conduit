@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/models/socket_transport_availability.dart';
 import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -13,6 +14,39 @@ import 'package:test/test.dart';
 
 /// The socket's health, as Settings › Data & Connection follows it.
 void main() {
+  test('a connection whose first try is on its way is not told as lost', () {
+    final socket = _Socket();
+    final container = ProviderContainer(
+      overrides: [
+        socketServiceProvider.overrideWithValue(socket),
+        socketTransportOptionsProvider.overrideWithValue(
+          const SocketTransportAvailability(
+            allowPolling: true,
+            allowWebsocketOnly: true,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final data = DataService(container);
+    addTearDown(data.dispose);
+    for (final (connected, tried, available) in [
+      (false, false, false),
+      (false, true, true),
+      (true, true, true),
+    ]) {
+      socket.currentHealth = SocketHealth(
+        latencyMs: -1,
+        isConnected: connected,
+        transport: 'websocket',
+        reconnectCount: 0,
+        tried: tried,
+      );
+      final told = data.connection();
+      expect((told.available, told.connected), (available, connected));
+    }
+  });
+
   test(
     'once disposed, a socket that replaces the last is not followed',
     () async {
@@ -57,6 +91,9 @@ final class _Socket implements SocketService {
 
   @override
   Stream<SocketHealth> get healthStream => health.stream;
+
+  @override
+  SocketHealth currentHealth = _health;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

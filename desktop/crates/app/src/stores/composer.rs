@@ -4865,6 +4865,7 @@ impl ComposerStore {
         self.left_while_saved(text);
         let outside = self.from_outside();
         self.leave_outside(text, cx);
+        self.leave_message(cx);
         // Left while its read is on its way: the stored draft stays as it was
         // (the field took no typing).
         if let Some(old) = self.draft.take()
@@ -4995,7 +4996,9 @@ impl ComposerStore {
                     .timer(Duration::from_millis(400))
                     .await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.draft.as_ref() == Some(&key) && !s.draft_unknown {
+                    let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
+                    // It can have become a temporary chat's meanwhile.
+                    if kept && s.may_store(&text) {
                         s.save_now(&key, &text, cx);
                         s.draft_saved = text;
                     }
@@ -10603,14 +10606,10 @@ mod tests {
         });
     }
 
-    /// An Open WebUI file kept in the composer when a Hermes chat opens
-    /// stays as it was uploaded: nothing is sent to the gateway for it, and
-    /// it is left out of the message (shown so, Send waits), so no bytes go
-    /// anywhere new and no turn names an Open WebUI id Hermes refuses.
+    /// An Open WebUI chat's file stays with that chat when a Hermes one opens:
+    /// nothing of it is sent to the gateway, and it is there again with its chat.
     #[gpui_kit::test]
-    fn an_open_webui_file_kept_into_a_hermes_chat_is_not_sent_to_the_gateway(
-        cx: &mut TestAppContext,
-    ) {
+    fn an_open_webui_chats_file_does_not_go_along_into_a_hermes_chat(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::DraftsGet>(Draft::default());
         hermes_files_options(&daemon, true);
@@ -10638,9 +10637,13 @@ mod tests {
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
             assert_eq!(s.files(), Files::Gateway);
-            assert!(s.file_ids().is_empty());
-            assert_eq!(s.attachments[0].refusal(), Some(Refusal::OpenWebUiOnly));
-            assert!(s.send_blocked());
+            assert!(s.attachments.is_empty());
+        });
+        store.update(cx, |s, cx| s.switch_draft(Some(key(Some("c1"))), "", cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.file_ids().len(), 1);
+            assert_eq!(s.attachments[0].refusal(), None);
         });
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), ["Tide table.txt"]);
         assert_eq!(
@@ -10814,5 +10817,6 @@ mod tests {
     }
 
     mod approval;
+    mod left;
     mod routing;
 }

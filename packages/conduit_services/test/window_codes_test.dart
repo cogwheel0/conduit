@@ -130,6 +130,12 @@ void main() {
               description: 'Searched the web',
             ),
           ),
+          AssistantStatusLine.of(
+            const ChatStatusUpdate(
+              action: 'hermes_tool_write_file',
+              description: 'write_file failed: No room',
+            ),
+          ),
         ],
       ),
     ]);
@@ -138,10 +144,15 @@ void main() {
       StatusPhrase.sourcesRetrieved,
       StatusPhrase.knowledgeSearch,
       null,
+      StatusPhrase.hermesToolFailed,
     ]);
     expect(lines[0].count, 3);
     expect(lines[0].description, 'Retrieved 3 sources');
     expect(lines[1].query, 'tide tables');
     expect(lines[2].description, 'Searched the web');
+    // The window draws the line alone: it tells the error, too.
+    expect(lines[3].description, 'Failed write_file: No room');
+    expect(lines[3].tool, 'write_file');
+    expect(lines[3].details.single.snippet, 'No room');
   });
 }

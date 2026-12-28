@@ -1540,6 +1540,14 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
       disabled: bargeInUnavailable,
     ),
+    NativeSheetItemConfig(
+      id: 'voice-hold-to-talk',
+      title: l10n.voiceHoldToTalk,
+      subtitle: l10n.voiceHoldToTalkDescription,
+      sfSymbol: 'hand.tap',
+      kind: NativeSheetItemKind.toggle,
+      value: appSettings.voiceHoldToTalk,
+    ),
   ];
 
   final ttsItems = <NativeSheetItemConfig>[

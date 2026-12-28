@@ -181,7 +181,7 @@ import 'features/chat/services/chat_handoff_host.dart';
 import 'features/chat/services/chat_refusal_notices.dart';
 import 'shared/services/navigation_service.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show primaryAccountProvider;
+    show chatRefusalOwnerProvider, primaryAccountProvider;
 import 'core/services/media_upload_controller.dart'
     show captureSentComposerTray;
 
@@ -633,11 +633,14 @@ void main() {
                     ),
           ),
           hostNoteDeleteRefusedProvider.overrideWith(
-            (ref) =>
-                (title) => showNoteDeleteRefused(
-                  ref.read(uiRequestPortProvider),
-                  title,
-                ),
+            (ref) => (title) {
+              final owner = ref.read(chatRefusalOwnerProvider);
+              showNoteDeleteRefused(
+                ref.read(uiRequestPortProvider),
+                title,
+                whileMeant: () => ref.read(chatRefusalOwnerProvider) == owner,
+              );
+            },
           ),
           hostChatChangeRefusedProvider.overrideWith(
             (ref) =>

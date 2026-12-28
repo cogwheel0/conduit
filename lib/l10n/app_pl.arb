@@ -7644,6 +7644,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
+  "voiceCallHoldRelease": "Puść, aby wysłać",
+  "voiceHoldRelease": "Puść, aby zakończyć",
+  "voiceHoldBeside": "Puść, aby odrzucić",
+  "voiceCallNoticeNothingHeard": "Nie usłyszano żadnych słów, więc nic nie wysłano.",
+  "voiceCallNoticeHoldTooLong": "Dłużej nie można przytrzymać.",
   "voiceBargeIn": "Przerywanie",
   "@voiceBargeIn": {
     "description": "Setting that allows speech to interrupt a voice response."
@@ -7841,6 +7847,7 @@
   "resourceSharingLoadFailed": "Nie udało się wczytać listy osób z dostępem.",
   "resourceSharingSaveFailed": "Nie udało się zapisać dostępu. Spróbuj ponownie.",
   "resourceSharingNotConfirmed": "Serwer nie potwierdził zmiany, więc nie wiadomo, czy została zapisana. Zanim spróbujesz ponownie, sprawdź, kto ma dostęp.",
+  "resourceSharingSessionChangedUnconfirmed": "Zalogowane konto zostało zmienione i nie wiadomo, czy Twoja zmiana została zapisana. Zamknij to okno i otwórz je ponownie.",
   "resourceAudiencePrivateHint": "Otworzyć mogą to tylko osoby i grupy wymienione poniżej.",
   "resourceAudienceOpenHint": "Każdy, kto ma link, może to wyświetlić.",
   "channelMembersSearchHint": "Szukaj członków",

@@ -12,6 +12,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -175,6 +177,20 @@ class LibreChatListPulls extends Notifier<int> {
   void _ran() => state++;
 }
 
+/// Whether the LibreChat account in use pulls its chat list now, as its
+/// [LibreChatPrimarySync] tells: watching this makes no engine.
+final libreChatPullingProvider = NotifierProvider<LibreChatPulling, bool>(
+  LibreChatPulling.new,
+);
+
+class LibreChatPulling extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void _look() =>
+      state = ref.read(libreChatSyncEngineProvider)?.pulling ?? false;
+}
+
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
 final libreChatPrimarySyncProvider = Provider<PrimarySync>(
   (ref) => LibreChatPrimarySync(ref),
@@ -192,7 +208,7 @@ final class LibreChatPrimarySync implements PrimarySync {
   void _notePulled(LibreChatSyncEngine engine, PullResult result) {
     if (!_ref.mounted || !identical(engine, _engine)) return;
     _ref.read(libreChatListPullsProvider.notifier)._ran();
-    _ref.read(chatListFailedProvider.notifier).libreChatPulled(result);
+    _ref.read(chatListPullEndProvider.notifier).libreChatPulled(result);
     if (!result.success) return;
 
     // This server can come back without the device ever going offline.
@@ -218,6 +234,34 @@ final class LibreChatPrimarySync implements PrimarySync {
     retry(libreChatCapabilitiesProvider);
   }
 
+  /// [LibreChatSyncEngine.pull], told of as it begins and ends.
+  Future<PullResult> _pull(
+    LibreChatSyncEngine engine, {
+    bool forceReconcile = false,
+  }) async {
+    void look() {
+      if (_ref.mounted) _ref.read(libreChatPullingProvider.notifier)._look();
+    }
+
+    try {
+      final pulled = engine.pull(forceReconcile: forceReconcile);
+      // A provider that asks for the pull as it builds may change no other.
+      scheduleMicrotask(look);
+      final result = await pulled;
+      _notePulled(engine, result);
+      return result;
+    } catch (_) {
+      if (_ref.mounted && identical(engine, _engine)) {
+        _ref
+            .read(chatListPullEndProvider.notifier)
+            .broke(PrimaryAccountKind.libreChat);
+      }
+      rethrow;
+    } finally {
+      look();
+    }
+  }
+
   @override
   bool get canSync => _engine != null;
 
@@ -231,8 +275,7 @@ final class LibreChatPrimarySync implements PrimarySync {
       data: {'reason': reason},
     );
     try {
-      final result = await engine.pull();
-      _notePulled(engine, result);
+      final result = await _pull(engine);
       // A sync cycle also retries changes still queued from an earlier
       // attempt, as Open WebUI's does.
       await engine.drain();
@@ -260,8 +303,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     final engine = _engine;
     if (engine == null) return;
     try {
-      final result = await engine.pull(forceReconcile: true);
-      _notePulled(engine, result);
+      await _pull(engine, forceReconcile: true);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'reconcile-failed',

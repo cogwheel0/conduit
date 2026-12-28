@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -91,6 +92,22 @@ final class _LargeImageApi extends ApiService {
   }) async => throw const FileContentTooLargeException();
 }
 
+/// Its picture never comes.
+final class _SlowImageApi extends _LargeImageApi {
+  final asked = Completer<void>();
+
+  @override
+  Future<String> getFileContent(
+    String fileId, {
+    int? maxBytes,
+    ApiAuthSnapshot? authSnapshot,
+    CancelToken? cancelToken,
+  }) {
+    asked.complete();
+    return Completer<String>().future;
+  }
+}
+
 FileUploadState _uploaded(File file, String id, {bool isImage = false}) =>
     FileUploadState(
       file: file,
@@ -106,6 +123,7 @@ ProviderContainer _container(
   List<FileUploadState> files, {
   ApiService? api,
   Model? picked,
+  bool readsPictures = true,
 }) {
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
@@ -117,7 +135,7 @@ ProviderContainer _container(
   );
   final registry = DirectModelRegistry();
   final model = registry.replaceProfileModels(profile, [
-    DirectRemoteModel(id: 'vision', isMultimodal: true),
+    DirectRemoteModel(id: 'vision', isMultimodal: readsPictures),
   ]).single;
   final container = ProviderContainer(
     overrides: [
@@ -233,6 +251,90 @@ void main() {
         ),
       ),
     );
+  });
+
+  // The composer keeps the words of a refused message until it hears that the
+  // turn is in the chat: a message is in one of the two places, never in both.
+  const picture = 'data:image/png;base64,AAAA';
+  for (final (what, id, reads, reason, inChat) in [
+    (
+      'a picture for a model that reads none',
+      picture,
+      false,
+      FileRefusalReason.modelReadsNoImages,
+      false,
+    ),
+    (
+      'a server\'s picture for a model that reads none',
+      'server-image',
+      false,
+      FileRefusalReason.modelReadsNoImages,
+      false,
+    ),
+    (
+      'a picture its server shows to be too large',
+      'server-image',
+      true,
+      FileRefusalReason.fileTooLarge,
+      true,
+    ),
+  ]) {
+    test('$what is refused ${inChat ? 'in the chat' : 'before it shows'}, '
+        'and the composer is told so', () async {
+      final container = _container(
+        [_uploaded(File('/tides.png'), id, isImage: true)],
+        api: _LargeImageApi(),
+        readsPictures: reads,
+      );
+      final steps = <String>[];
+      await expectLater(
+        durableSend(
+          container,
+          'What is this?',
+          [id],
+          onAssistantPlaceholderCreated: (_) => steps.add('shown'),
+          onTurnStarted: () => steps.add('in the chat'),
+        ),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal.reason,
+            'reason',
+            reason,
+          ),
+        ),
+      );
+      expect(steps, inChat ? ['shown', 'in the chat'] : isEmpty);
+      final messages = container.read(chatMessagesProvider);
+      expect(
+        messages.map((message) => message.role),
+        inChat ? ['user', 'assistant'] : isEmpty,
+      );
+      expect(messages.lastOrNull?.error, inChat ? isNotNull : isNull);
+    });
+  }
+
+  test('a message stopped while its picture is read stands in the chat, and the '
+      'composer is told so', () async {
+    final api = _SlowImageApi();
+    final container = _container([
+      _uploaded(File('/tides.png'), 'server-image', isImage: true),
+    ], api: api);
+    final steps = <String>[];
+    final sent = durableSend(
+      container,
+      'What is this?',
+      ['server-image'],
+      onAssistantPlaceholderCreated: (_) => steps.add('shown'),
+      onTurnStarted: () => steps.add('in the chat'),
+    );
+    await api.asked.future;
+    expect(steps, ['shown']);
+    container.read(stopGenerationProvider)();
+    await sent;
+    expect(steps, ['shown', 'in the chat']);
+    final messages = container.read(chatMessagesProvider);
+    expect(messages.map((message) => message.role), ['user', 'assistant']);
+    expect(messages.last.isStreaming, isFalse);
   });
 
   // The picker offers every model in every chat: the refusal has to say why,

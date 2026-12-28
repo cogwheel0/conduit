@@ -61,6 +61,26 @@ String? _imageModelFor(
   return imageModel;
 }
 
+/// Refuses a question with a picture for a model that reads none, while
+/// nothing of it shows. What only its server can tell of a file, and the
+/// pictures earlier in the chat, are judged as the request is made
+/// ([ensureDirectMessagesCompatibleWithModel]).
+void _refusePicturesNotRead(
+  Model model,
+  Iterable<String>? attachments,
+  List<FileUploadState> states,
+) {
+  if (model.isMultimodal) return;
+  bool isPicture(String id) =>
+      id.startsWith('data:image/') ||
+      states.any((state) => state.fileId == id && state.isImage == true);
+  if (attachments?.any(isPicture) ?? false) {
+    throw const DirectFileRefusedException(
+      FileRefusal(FileRefusalReason.modelReadsNoImages),
+    );
+  }
+}
+
 /// Takes a turn that was only shown out of the transcript again, with the
 /// link its parent has to it.
 void _takeBackShownTurn(
