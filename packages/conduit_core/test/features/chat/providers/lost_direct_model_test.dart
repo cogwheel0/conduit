@@ -99,6 +99,13 @@ final class _Api extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async => [_accountDefault, ...more, if (includeHidden) ...hidden];
 
+  /// The chat as the server has it, saying nothing of where it is kept.
+  @override
+  Future<Conversation> getConversation(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _chat('shared', id: id).copyWith(metadata: const {});
+
   /// What the server offers beside its default.
   static List<Model> more = const [];
   static List<Model> hidden = const [];

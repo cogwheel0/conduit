@@ -164,7 +164,7 @@ class ChatConnectionNotes extends AsyncNotifier<Map<String, ChatNotes>> {
   var _noted = _Noted(null);
 
   @override
-  FutureOr<Map<String, ChatNotes>> build() async {
+  FutureOr<Map<String, ChatNotes>> build() {
     final database = ref.watch(appDatabaseProvider);
     if (!identical(database, _noted.database)) _noted = _Noted(database);
     final noted = _noted;
@@ -175,7 +175,10 @@ class ChatConnectionNotes extends AsyncNotifier<Map<String, ChatNotes>> {
         .where((event) => event.entityKind == 'chat')
         .listen((event) => noted.moved(event.fromId, event.toId));
     ref.onDispose(moves.cancel);
-    if (database == null) return const {};
+    return database == null ? const {} : _read(database);
+  }
+
+  Future<Map<String, ChatNotes>> _read(AppDatabase database) async {
     try {
       return {
         for (final row in await database.appCacheDao.readChatConnections())

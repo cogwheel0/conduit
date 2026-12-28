@@ -114,6 +114,10 @@ Model? chatSettingsModel(ChatModelRead read, Conversation? chat) =>
     switch (chatModelNow(read, chat, standIn: (model: null))) {
       UsesModel(:final model) => model,
       FindingModel(:final shown?) => shown,
+      // Only its form, and only until it is read who answered the chat.
+      FindingModel(answerer: true)
+          when read(selectedModelProvider)?.id == _savedModelId(chat) =>
+        read(selectedModelProvider),
       _ => _pickIn(read, chat) ?? goneModel(_savedModelId(chat), chat),
     };
 
@@ -173,7 +177,7 @@ ChatModel chatModelOf(
   // now.
   if (offered == null &&
       known == null &&
-      chatStorageKindOf(chat) == ChatStorageKind.openWebUi &&
+      isKeptInOpenWebUi(chat) &&
       !accountMayKeepConnections(read)) {
     read(chatConnectionNotesProvider);
     final told = read(chatConnectionNotesProvider.notifier).of(chat!.id, id);
@@ -240,13 +244,14 @@ bool accountMayKeepConnections(ChatModelRead read) =>
   final byId = (service: ModelService.saved(id, chat), noted: false);
   if (chat == null ||
       id.isEmpty ||
-      chatStorageKindOf(chat) != ChatStorageKind.openWebUi ||
+      !byId.service.isOpenWebUi ||
+      !isKeptInOpenWebUi(chat) ||
       !accountMayKeepConnections(read)) {
     return byId;
   }
   read(chatConnectionNotesProvider);
   final told = read(chatConnectionNotesProvider.notifier).of(chat.id, id);
-  if (told == null) return byId.service.isOpenWebUi ? null : byId;
+  if (told == null) return null;
   final note = told.note;
   return note == null
       ? byId
@@ -969,6 +974,7 @@ NoteAnswerer answererToNote(
         _ => null,
       },
   ];
+  if (notes.isEmpty) return (_, _) {};
   final notifier = read(chatConnectionNotesProvider.notifier);
   return (chat, database) {
     if (isUnstoredChat(chat)) return;

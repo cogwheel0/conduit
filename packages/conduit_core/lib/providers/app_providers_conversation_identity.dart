@@ -273,6 +273,12 @@ bool isUnstoredChat(Conversation? conversation) =>
     isTemporaryChat(conversation?.id) &&
     chatStorageKindOf(conversation) == null;
 
+/// Whether [conversation] is one its Open WebUI account keeps. A copy fresh from
+/// the server says nothing of where it is kept, and is one.
+bool isKeptInOpenWebUi(Conversation? conversation) =>
+    conversationUsesOpenWebUiStorage(conversation) &&
+    !isUnstoredChat(conversation);
+
 /// Whether [conversation] is a stored Open WebUI chat its server has not made
 /// yet: its other half, [isUnstoredChat], is never sent there.
 bool isUnsentChat(Conversation? conversation) =>

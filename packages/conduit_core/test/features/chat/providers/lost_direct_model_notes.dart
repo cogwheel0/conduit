@@ -334,6 +334,44 @@ void _withNotes() {
       });
     });
 
+    for (final (what, note, version, answered) in [
+      (
+        'the account answered',
+        const ChatConnectionNote.account('shared'),
+        '0.13.3',
+        'Server\'s',
+      ),
+      ('its connection answered', on('first'), '0.13.3', 'first'),
+      ('nobody is noted for', on('first'), '0.13.4', 'Server\'s'),
+    ]) {
+      test('a chat $what stays there once it is read again from its server, on '
+          '$version', () async {
+        final app = await noted(
+          note,
+          connections: ['first', 'second'],
+          version: version,
+        );
+        _Api.more = const [Model(id: 'shared', name: 'Server\'s')];
+        final [first, second] = [...kept(app, 'first'), ...kept(app, 'second')];
+        app.discovery.list(version == '0.13.4' ? const [] : [first, second]);
+        await app.container.read(modelsProvider.notifier).refresh();
+        await pumpEventQueue();
+        open(app, account('shared'));
+        await pumpEventQueue();
+
+        final fresh = (await pullChatOrFetch(app.container, 'saved'))!;
+        check(chatStorageKindOf(fresh)).isNull();
+        app.container.read(activeConversationProvider.notifier).set(fresh);
+        // Nothing of it is shown: the chat alone says whose it is.
+        app.container.read(selectedModelProvider.notifier).show(null);
+        await prepareChatTurnBackend(app.container);
+        final model = selected(app)!;
+        check(directBindingOf(model)?.profileId ?? model.name).equals(answered);
+        check(app.container.read(chatConnectionNotesProvider.exists))
+            .equals(version == '0.13.3');
+      });
+    }
+
     test('a note keeps the address its connection had as the turn was asked, '
         'though its key is edited meanwhile', () async {
       final app = await noted(on('first'), connections: ['second']);
