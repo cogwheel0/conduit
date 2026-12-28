@@ -348,6 +348,46 @@ fn turned_off_while_a_message_is_on_its_way_it_stays_off(cx: &mut TestAppContext
     }
 }
 
+/// While the first message goes out, the page says that the chat isn't saved
+/// only where that is so: not to Hermes or LibreChat, picked or named with `@`.
+#[gpui_kit::test]
+fn a_chat_kept_elsewhere_is_not_called_unsaved_as_it_is_sent(cx: &mut TestAppContext) {
+    for (id, not_saved) in [
+        (SERVERS, true),
+        ("hermes:agent:default", false),
+        ("librechat:shore:reed", false),
+    ] {
+        for named in [false, true] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            models(&daemon, false);
+            let listed = serde_json::json!({"id": id, "name": "Heron"});
+            let model: conduit_protocol::ModelSummary =
+                serde_json::from_value(listed.clone()).unwrap();
+            if !named {
+                daemon.on::<methods::ModelsList>(move |_| {
+                    Ok(serde_json::json!({"models": [listed.clone()], "selectedId": id}))
+                });
+            }
+            new_chat(true, &stores, vcx);
+            let _answer = daemon.hold::<methods::TurnsSend>();
+            pane.update_in(vcx, |p, window, cx| {
+                if named {
+                    p.composer_store
+                        .update(cx, |c, cx| c.set_mention(Some(model), cx));
+                }
+                p.composer.update(cx, |c, cx| {
+                    c.set_text("Which beans first?", window, cx);
+                    c.offline = false;
+                    c.submit(window, cx)
+                });
+            });
+            vcx.run_until_parked();
+            let said = pane.read_with(vcx, |p, _| p.handoff.as_ref().map(|h| h.not_saved()));
+            assert_eq!(said, Some(not_saved), "{id}, named: {named}");
+        }
+    }
+}
+
 /// A server's model may be called as Hermes is: only the core's own prefix is
 /// an agent's.
 #[gpui_kit::test]

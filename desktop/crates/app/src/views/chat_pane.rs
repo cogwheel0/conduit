@@ -299,9 +299,16 @@ pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
     pub temporary: bool,
+    /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
+    pub kept_elsewhere: bool,
 }
 
 impl Handoff {
+    /// Whether the greeting leaves with the words that the chat isn't saved.
+    fn not_saved(&self) -> bool {
+        self.temporary && !self.kept_elsewhere
+    }
+
     /// The greeting's opacity, and the transcript's opacity and how far it
     /// still has to rise, `elapsed` into the hand-off.
     pub fn at(elapsed: std::time::Duration, reduce_motion: bool) -> (f32, f32, f32) {
@@ -2199,6 +2206,8 @@ impl ChatPane {
             .read(cx)
             .next_model()
             .map(|m| m.name.clone());
+        // Before the turn takes the `@` model along.
+        let kept_elsewhere = self.kept_elsewhere(cx);
         // Given back with the text if the send fails.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
@@ -2241,6 +2250,7 @@ impl ChatPane {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
             temporary,
+            kept_elsewhere,
         });
         // The composition it was sent from: replaced meanwhile (a fresh
         // Clipboard or Compose in the same new chat), it is not taken over,
@@ -4279,7 +4289,7 @@ impl ChatPane {
                 .pb(px(EMPTY_LIFT))
                 .opacity(greeting)
                 .child(empty_chat_words(h.greeting.clone(), t))
-                .when(h.temporary, |d| {
+                .when(h.not_saved(), |d| {
                     d.child(
                         div()
                             .max_w(px(420.))
