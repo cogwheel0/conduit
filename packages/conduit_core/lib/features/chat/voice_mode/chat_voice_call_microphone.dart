@@ -222,6 +222,10 @@ extension _Echo on ChatVoiceModeController {
 }
 
 extension _Over on ChatVoiceModeSnapshot {
+  /// Whether End Call has nothing to wait for: no call runs yet, or any more.
+  bool get closesAtOnce =>
+      phase == ChatVoiceModePhase.starting || phase == ChatVoiceModePhase.error;
+
   /// Nothing of the call is left on screen.
   ChatVoiceModeSnapshot get over => copyWith(
     phase: ChatVoiceModePhase.ended,

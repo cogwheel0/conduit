@@ -219,6 +219,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// otherwise: a controller that never had it leaves it alone.
   bool get _holdsSharedAudio => _sharedAudio?.owns(this) ?? false;
 
+  /// Whether a call is still to be taken down. The microphone counts also once
+  /// the panel is closed: a clean-up that End Call overtook leaves it held.
+  bool get _callIsLeft =>
+      state.isActive ||
+      state.phase == ChatVoiceModePhase.error ||
+      _holdsSharedAudio;
+
   void _releaseSharedAudio() {
     _sharedAudio?.release(this);
   }
@@ -1103,12 +1110,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> stop() {
     _hangUp();
-    // What a start waits for can fail to answer, and the clean-up waits its
-    // turn behind it: the panel closes now.
-    if (state.phase case ChatVoiceModePhase.starting ||
-        ChatVoiceModePhase.error) {
-      state = state.over;
-    }
     return _enqueue(() => _stopInternal(endCallKit: true));
   }
 
@@ -1121,6 +1122,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _facts.hangUp();
     _inBackground(_microphone?.close(), 'microphone-close');
     _inBackground(_speech?.end(), 'speech');
+    // What a start waits for can fail to answer, and the clean-up waits its
+    // turn behind it: the panel closes now.
+    if (state.closesAtOnce) state = state.over;
   }
 
   /// Stops a start under way before it goes further. A realtime call ends now:
@@ -2261,11 +2265,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _stopInternal({required bool endCallKit}) async {
-    if (state.phase != ChatVoiceModePhase.error &&
-        !state.isActive &&
-        _account == null) {
-      return;
-    }
+    if (!_callIsLeft) return;
 
     final stopToken = ++_token;
     if (state.phase != ChatVoiceModePhase.ended) {
