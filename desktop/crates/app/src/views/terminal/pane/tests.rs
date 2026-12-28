@@ -390,6 +390,65 @@ fn ports_while_attached_again(failed_before: bool, cx: &mut TestAppContext) {
     assert_eq!(read(vcx), PortsRead::Done);
 }
 
+/// A read of the ports that fails, or answers, after a newer one or after what
+/// the daemon told of itself changes nothing.
+#[gpui_kit::test]
+fn a_late_read_of_the_ports_changes_nothing(cx: &mut TestAppContext) {
+    use crate::stores::connection::ConnectionEvent;
+    let port = |port| conduit_protocol::TerminalPort {
+        port,
+        pid: None,
+        process: None,
+    };
+    for told in [true, false] {
+        for fails in [true, false] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+            daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+            daemon.returns::<methods::TerminalPorts>(conduit_protocol::TerminalPorts {
+                ports: vec![],
+            });
+            let accounts = list(vec![account("a", "Avery", true, true)]);
+            let (pane, stores, vcx) = pane_of(&daemon, accounts, cx);
+            daemon.once::<methods::TerminalPorts>(if fails {
+                Err(conduit_daemon::protocol::error("server.error", "refused"))
+            } else {
+                Ok(conduit_protocol::TerminalPorts {
+                    ports: vec![port(8080)],
+                })
+            });
+            let late = daemon.hold_one::<methods::TerminalPorts>(0);
+            pane.update(vcx, |p, cx| p.toggle_ports(cx));
+            vcx.run_until_parked();
+            pane.read_with(vcx, |p, _| assert_eq!(p.ports_read(), PortsRead::Pending));
+            if told {
+                stores.connection.update(vcx, |_, cx| {
+                    cx.emit(ConnectionEvent::Daemon(Box::new(
+                        conduit_daemon::Event::TerminalChanged(conduit_protocol::TerminalChanged {
+                            handle: "1.h".into(),
+                            files: false,
+                            ports: Some(vec![]),
+                        }),
+                    )))
+                });
+            } else {
+                pane.update(vcx, |p, cx| p.load_ports(cx));
+            }
+            vcx.run_until_parked();
+            late.release();
+            vcx.run_until_parked();
+            pane.read_with(vcx, |p, _| {
+                assert_eq!(
+                    p.ports_read(),
+                    PortsRead::Done,
+                    "told {told}, fails {fails}"
+                );
+                assert!(p.ports.is_empty(), "told {told}, fails {fails}");
+            });
+        }
+    }
+}
+
 /// A handle the daemon no longer has is replaced when somebody asks again, for
 /// the ports and for the files, but never by itself. A terminal's server that
 /// finds nothing is asked again with the same one.
@@ -440,6 +499,38 @@ fn a_handle_that_is_gone_is_replaced_on_try_again(cx: &mut TestAppContext) {
     daemon.once::<methods::TerminalList>(Err(not_there()));
     assert_eq!(refresh(vcx), 4);
     assert_eq!(refresh(vcx), 4);
+}
+
+/// Attached again, the page stays in the folder it shows, and hears of its
+/// changes.
+#[gpui_kit::test]
+fn a_terminal_attached_again_stays_in_its_folder(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    daemon.once::<methods::TerminalAttach>(Ok(attached("1.h")));
+    daemon.returns::<methods::TerminalAttach>(attached("2.h"));
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/".into(),
+        entries: vec![],
+    });
+    let accounts = list(vec![account("a", "Avery", true, true)]);
+    let (pane, _, vcx) = pane_of(&daemon, accounts, cx);
+    let files = pane.read_with(vcx, |p, _| p.files.clone());
+    files.update(vcx, |f, cx| f.navigate("/app/notes".into(), cx));
+    vcx.run_until_parked();
+    let missing = conduit_daemon::protocol::error("resource.notFound", "no such handle");
+    daemon.once::<methods::TerminalList>(Err(missing));
+    for _ in 0..2 {
+        files.update(vcx, |f, cx| f.refresh(cx));
+        vcx.run_until_parked();
+    }
+    let place = serde_json::json!({"handle": "2.h", "path": "/app/notes/"});
+    let listed = daemon.calls::<methods::TerminalList>();
+    assert_eq!(listed.last(), Some(&place));
+    assert_eq!(
+        daemon.calls::<methods::TerminalWatch>().last(),
+        Some(&place)
+    );
 }
 
 /// That the files could not be read stays on the screen while a new folder is

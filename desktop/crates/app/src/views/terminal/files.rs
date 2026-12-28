@@ -119,6 +119,13 @@ struct Editing {
     input: Entity<InputState>,
 }
 
+/// What something was asked for in: its answer is for there, or for nowhere.
+#[derive(Clone, PartialEq)]
+struct Place {
+    handle: Option<String>,
+    folder: String,
+}
+
 pub struct FilesView {
     stores: Stores,
     handle: Option<String>,
@@ -127,6 +134,9 @@ pub struct FilesView {
     handle_gone: bool,
     /// Where the shell started: Home.
     home: String,
+    /// Whether a terminal was shown before: attached again, it stays at
+    /// [`Self::path`].
+    opened: bool,
     path: String,
     entries: Vec<TerminalEntry>,
     loading: bool,
@@ -163,6 +173,7 @@ impl FilesView {
             handle: None,
             handle_gone: false,
             home: "/".into(),
+            opened: false,
             path: "/".into(),
             entries: vec![],
             loading: false,
@@ -198,12 +209,22 @@ impl FilesView {
         window.focus(&self.focus, cx);
     }
 
-    /// Starts on `cwd` of the terminal `handle` names.
+    /// Starts on `cwd` of the terminal `handle` names, or goes on in the folder
+    /// shown where the page's terminal was attached again.
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
         self.handle = Some(handle);
         self.handle_gone = false;
         self.home = as_dir(&cwd);
-        self.go(self.home.clone(), false, cx);
+        let folder = if self.opened { &self.path } else { &self.home }.clone();
+        self.opened = true;
+        self.go(folder, false, cx);
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            handle: self.handle.clone(),
+            folder: self.path.clone(),
+        }
     }
 
     pub fn is_handle_gone(&self) -> bool {
@@ -391,14 +412,19 @@ impl FilesView {
             prompt: None,
         });
         let began = InSession::now(&self.stores.accounts, cx);
+        let place = self.place();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
             this.update(cx, |f, cx| {
-                if began.lasts(cx) {
-                    f.upload(paths, cx);
+                if !began.lasts(cx) {
+                    return;
                 }
+                if f.place() != place {
+                    return f.toast(cx.l10n().terminal_upload_failed(), cx);
+                }
+                f.upload(paths, cx);
             })
             .ok();
         })
@@ -607,6 +633,7 @@ impl FilesView {
         .destructive();
         let answer = present_sheet(window, spec, cx);
         let began = InSession::now(&self.stores.accounts, cx);
+        let place = self.place();
         cx.spawn(async move |this, cx| {
             if !answer.await {
                 return;
@@ -616,6 +643,9 @@ impl FilesView {
                     return;
                 }
                 let failed = cx.l10n().terminal_delete_failed();
+                if f.place() != place {
+                    return f.toast(failed, cx);
+                }
                 f.file_action(
                     TerminalFileOp::Delete,
                     entry.path.trim_end_matches('/').to_string(),

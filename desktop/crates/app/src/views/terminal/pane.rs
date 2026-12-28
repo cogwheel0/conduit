@@ -22,7 +22,7 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, bare_input};
 use conduit_protocol::{
     Event, TerminalAttach, TerminalAttached, TerminalHandleRef, TerminalPort, TerminalPortsOpen,
-    TerminalShells, TerminalWatch, events, methods,
+    TerminalShells, events, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -140,6 +140,9 @@ pub struct TerminalPane {
     mode: Mode,
     ports: Vec<TerminalPort>,
     ports_read: PortsRead,
+    /// The newest word on the ports, a read begun or what the daemon told: a
+    /// read begun before it says nothing any more.
+    ports_word: u64,
     ports_open: bool,
     /// Their section's height as last drawn.
     ports_height: Rc<Cell<f32>>,
@@ -260,6 +263,7 @@ impl TerminalPane {
                             if let Some(ports) = &changed.ports {
                                 this.ports = ports.clone();
                                 this.ports_read = PortsRead::Done;
+                                this.ports_word += 1;
                                 cx.notify();
                             }
                         }
@@ -303,6 +307,7 @@ impl TerminalPane {
             mode: Mode::Console,
             ports: vec![],
             ports_read: PortsRead::Pending,
+            ports_word: 0,
             ports_open: false,
             ports_height: Default::default(),
             shell_title: None,
@@ -508,21 +513,11 @@ impl TerminalPane {
         self.attach = Attach::Ready(attached.clone());
         let handle = attached.handle.clone();
         self.files
-            .update(cx, |f, cx| f.open(handle.clone(), attached.cwd.clone(), cx));
+            .update(cx, |f, cx| f.open(handle, attached.cwd.clone(), cx));
         if attached.supported {
             self.connect(cx);
         }
         self.load_ports(cx);
-        let rpc = self.stores.connection.read(cx).rpc();
-        let watch = rpc.call::<methods::TerminalWatch>(&TerminalWatch {
-            handle,
-            path: attached.cwd,
-        });
-        self._tasks.push(cx.spawn(async move |_, _| {
-            if let Err(e) = watch.await {
-                log::warn!("terminal.watch: {e}");
-            }
-        }));
         cx.notify();
     }
 
@@ -627,11 +622,16 @@ impl TerminalPane {
             self.ports_read = PortsRead::Pending;
             cx.notify();
         }
+        self.ports_word += 1;
+        let word = self.ports_word;
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalPorts>(&TerminalHandleRef { handle });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = call.await;
             this.update(cx, |p, cx| {
+                if p.ports_word != word {
+                    return;
+                }
                 match result {
                     Ok(ports) => {
                         p.ports = ports.ports;

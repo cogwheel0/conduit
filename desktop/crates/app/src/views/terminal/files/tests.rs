@@ -272,6 +272,82 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
     }
 }
 
+/// What is chosen or confirmed is for the terminal and the folder it was asked
+/// in. In another it does nothing, and says so.
+#[gpui_kit::test]
+fn an_answer_is_for_the_place_it_was_asked_in(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::two;
+    use crate::stores::rpc::fake::FakeDaemon;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![TerminalEntry {
+            name: "a.txt".into(),
+            path: "/srv/a.txt".into(),
+            directory: false,
+            size: None,
+            modified_at_ms: None,
+        }],
+    });
+    daemon.returns::<methods::TerminalFileAction>(conduit_protocol::OkResult { ok: true });
+    let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+    let temp = crate::temp_dir_for_test();
+    let chosen = temp.path().join("tides.txt");
+    std::fs::write(&chosen, b"High water").unwrap();
+    // Nothing happens meanwhile, the terminal is attached again, or another
+    // folder is opened.
+    for (meanwhile, holds) in [(0, true), (1, false), (2, false)] {
+        for deletes in [false, true] {
+            let what = format!("meanwhile {meanwhile}, deletes {deletes}");
+            let files = vcx.update(|window, cx| {
+                cx.set_global(crate::shell::sheet::HeldAnswers::default());
+                let stores = stores.clone();
+                cx.new(|cx| FilesView::new(stores, window, cx))
+            });
+            files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
+            vcx.run_until_parked();
+            let before = daemon.calls::<methods::TerminalFileAction>().len();
+            files.update_in(vcx, |f, window, cx| match deletes {
+                true => f.confirm_delete("/srv/a.txt", window, cx),
+                false => f.pick_upload(window, cx),
+            });
+            vcx.run_until_parked();
+            files.update(vcx, |f, cx| match meanwhile {
+                0 => {}
+                1 => f.open("0.h2".into(), "/home".into(), cx),
+                _ => f.navigate("/srv/other".into(), cx),
+            });
+            vcx.run_until_parked();
+            if deletes {
+                let asked = vcx.update(|_, cx| {
+                    let held = cx.default_global::<crate::shell::sheet::HeldAnswers>();
+                    held.0.remove(0)
+                });
+                asked.send(true).unwrap();
+            } else {
+                let chosen = chosen.clone();
+                vcx.simulate_path_prompt_response(move |_| Some(vec![chosen]));
+            }
+            vcx.run_until_parked();
+            let deleted = daemon.calls::<methods::TerminalFileAction>().len() - before;
+            assert_eq!(deleted, usize::from(deletes && holds), "{what}");
+            let said = vcx.update(|_, cx| {
+                let failed = match deletes {
+                    true => cx.l10n().terminal_delete_failed(),
+                    false => cx.l10n().terminal_upload_failed(),
+                };
+                stores.toasts.update(cx, |t, _| {
+                    let said = t.toasts.iter().filter(|t| t.message == failed).count();
+                    t.toasts.clear();
+                    said
+                })
+            });
+            assert_eq!(said, usize::from(!holds), "{what}");
+        }
+    }
+}
+
 /// The sheet that asks about a file is of one session: answered in
 /// another, it deletes nothing there.
 #[gpui_kit::test]
