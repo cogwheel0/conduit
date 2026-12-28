@@ -309,10 +309,11 @@ extension _TurnColumns on TurnsService {
 /// [answer]'s words as the windows of chat [chatId] get them. Once its turn is
 /// [over] no more come, also where it was not stored as finished.
 String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
-    shownAnswerText(
+    answerWithThoughts(
       answer.content,
       chatId: chatId,
       model: answer.model,
+      metadata: answer.metadata,
       streaming: answer.isStreaming && !over,
     );
 
@@ -321,12 +322,18 @@ String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
 String? _liveWords(String? written, _Turn turn) {
   // Those that came stay the turn's last ([_lastWords]).
   if (written == null) return null;
-  if (written == turn.written) return turn.live;
-  turn.written = written;
-  return turn.live = shownAnswerText(
+  final thoughts = turn.metadata?[kHermesThoughtsKey];
+  if (written == turn.written && identical(thoughts, turn.liveThoughts)) {
+    return turn.live;
+  }
+  turn
+    ..written = written
+    ..liveThoughts = thoughts;
+  return turn.live = answerWithThoughts(
     written,
     chatId: turn.chatId,
     model: turn.model,
+    metadata: turn.metadata,
     streaming: true,
   );
 }
@@ -334,10 +341,11 @@ String? _liveWords(String? written, _Turn turn) {
 /// What came of [turn]'s answer, now that no more does.
 String _lastWords(_Turn turn) => turn.written == null
     ? turn.text
-    : shownAnswerText(
+    : answerWithThoughts(
         turn.written!,
         chatId: turn.chatId,
         model: turn.model,
+        metadata: turn.metadata,
       );
 
 /// The metadata of a message with the name an answer's version was kept under.

@@ -44,6 +44,11 @@ final class _Turn {
   /// it.
   String? written, live;
 
+  /// The answer's metadata, which holds what a Hermes agent thought, and that
+  /// part of it as [live] has it.
+  Map<String, dynamic>? metadata;
+  Object? liveThoughts;
+
   /// [messageBlockInputsHash] of the answer as last seen.
   int? blockInputs;
 

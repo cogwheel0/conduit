@@ -15,6 +15,7 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart';
@@ -1820,24 +1821,19 @@ void main() {
         appendContent: (_) {},
         appendStatus: (update) =>
             notifier.appendStatusUpdate('bounded-tools', update),
-        updateMessage: (_) {},
+        updateMessage: (update) =>
+            notifier.updateMessageById('bounded-tools', update),
         finishStreaming: () {},
         completeStreamingUi: () {},
       );
 
-      final history = container.read(chatMessagesProvider).single.statusHistory;
-      expect(maxHistoryLength, kMaxHermesStatusRowsPerTurn);
-      expect(history, hasLength(kMaxHermesStatusRowsPerTurn));
-      expect(
-        history.where((status) => status.action == 'reasoning'),
-        hasLength(1),
-      );
-      expect(
-        history
-            .singleWhere((status) => status.action == 'reasoning')
-            .description,
-        'Thinking… plan safely',
-      );
+      final message = container.read(chatMessagesProvider).single;
+      final history = message.statusHistory;
+      expect(maxHistoryLength, lessThanOrEqualTo(kMaxHermesStatusRowsPerTurn));
+      expect(history, hasLength(kMaxHermesStatusRowsPerTurn - 1));
+      expect(hermesThoughtsOf(message.metadata), [
+        (at: 0, text: 'plan\n\nsafely'),
+      ]);
       final admittedTools = history
           .where((status) => status.action?.startsWith('hermes_tool_') ?? false)
           .toList(growable: false);
@@ -1848,7 +1844,11 @@ void main() {
       );
       expect(overflow.done, isTrue);
       expect(overflow.description, 'Additional Hermes tool activity omitted');
-      expect(notifications, lessThanOrEqualTo(kMaxHermesStatusRowsPerTurn * 2));
+      expect(
+        notifications,
+        // Each thought's place in the answer is one more.
+        lessThanOrEqualTo(kMaxHermesStatusRowsPerTurn * 2 + 2),
+      );
     },
   );
 
@@ -3721,6 +3721,12 @@ void main() {
     // Only a prefix streamed: the rest of the terminal copy was dropped.
     test('terminal reasoning adds what the deltas did not show', () async {
       final statuses = <ChatStatusUpdate>[];
+      var message = ChatMessage(
+        id: 'm',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime(2026),
+      );
       final fake = _FakeHermesApiService(
         const [],
         responseEvents: const [
@@ -3742,21 +3748,13 @@ void main() {
         input: HermesChatInput.text('hi'),
         appendContent: (_) {},
         appendStatus: statuses.add,
-        updateMessage: (_) {},
+        updateMessage: (update) => message = update(message),
         finishStreaming: () {},
         completeStreamingUi: () {},
       );
 
-      final reasoning = statuses
-          .where((s) => s.action == 'reasoning')
-          .map((s) => s.description)
-          .toList();
-      check(reasoning.last).isNotNull()
-        ..contains('Read the scale.')
-        ..not((it) => it.contains('parcels.Weigh'));
-      check(
-        RegExp('Weigh').allMatches(reasoning.last!).length,
-      ).equals(1);
+      check(hermesThoughtsOf(message.metadata).single.text)
+          .equals('Weigh the parcels.\n\nRead the scale.');
     });
 
     test('a terminal copy the deltas do not begin adds nothing', () {
@@ -3769,6 +3767,12 @@ void main() {
 
     test('terminal reasoning shows when nothing was streamed', () async {
       final statuses = <ChatStatusUpdate>[];
+      var message = ChatMessage(
+        id: 'm',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime(2026),
+      );
       final fake = _FakeHermesApiService(
         const [],
         responseEvents: const [
@@ -3785,13 +3789,15 @@ void main() {
         input: HermesChatInput.text('hi'),
         appendContent: (_) {},
         appendStatus: statuses.add,
-        updateMessage: (_) {},
+        updateMessage: (update) => message = update(message),
         finishStreaming: () {},
         completeStreamingUi: () {},
       );
 
-      check(statuses.single.description)
-          .equals('Thinking… Read the tide table.');
+      check(statuses).isEmpty();
+      check(hermesThoughtsOf(message.metadata)).deepEquals([
+        (at: 0, text: 'Read the tide table.'),
+      ]);
     });
 
     test('an incomplete answer is kept with a note, not an error', () async {
