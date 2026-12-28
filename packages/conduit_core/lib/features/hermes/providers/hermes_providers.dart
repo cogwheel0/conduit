@@ -1736,7 +1736,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     );
     await _mutationQueue;
     _runAdmissionBlocked = true;
-    await _cancelActiveRuns();
+    await _stopRunsForAppDataClear();
   }
 
   /// Restores mutation and run admission if the app-data wipe loses ownership

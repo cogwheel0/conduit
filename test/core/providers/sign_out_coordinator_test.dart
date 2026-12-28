@@ -50,8 +50,14 @@ final class _ClearedAuthStateManager extends AuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
+    if (outcome
+        case FullAppDataClearOutcome.cleared ||
+            FullAppDataClearOutcome.localDataClearedSessionCleanupIncomplete) {
+      await afterClear?.call(whole: true);
+    }
     return outcome;
   }
 }
@@ -62,11 +68,13 @@ final class _WipingAuthStateManager extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
     await PreferencesStore.clear();
     await SecureCredentialStorage(instance: ref.read(secureStorageProvider))
         .clearAll();
+    await afterClear?.call(whole: true);
     return FullAppDataClearOutcome.cleared;
   }
 }
@@ -82,6 +90,7 @@ final class _LibreChatObservingAuth extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
     activeDuringClear = ref.read(activeLibreChatAccountProvider);
@@ -92,6 +101,7 @@ final class _LibreChatObservingAuth extends _ClearedAuthStateManager {
     } catch (error) {
       saveErrorDuringClear = error;
     }
+    if (outcome == FullAppDataClearOutcome.cleared) await afterClear?.call(whole: true);
     return outcome;
   }
 }
@@ -148,6 +158,7 @@ final class _BrowserSignedInAuthStateManager extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     var released = false;
     unawaited(renewalsHeldUntil?.then((_) => released = true));
@@ -156,6 +167,7 @@ final class _BrowserSignedInAuthStateManager extends _ClearedAuthStateManager {
     return super.logoutAndClearAppData(
       keepServerDetails: keepServerDetails,
       beforeClear: beforeClear,
+      afterClear: afterClear,
     );
   }
 
@@ -688,6 +700,35 @@ void main() {
     check(directLocal.existsSync()).isTrue();
     check(
       PreferencesStore.containsKey(PreferenceKeys.pendingAccountDatabaseWipe),
+    ).isFalse();
+  });
+
+  test("the next start deletes the device's own chats before anything reads "
+      'them', () async {
+    final directory = _tempDatabaseDirectory();
+    final file = File(
+      p.join(directory.path, '$kDirectLocalDatabaseFileName.sqlite'),
+    )..writeAsStringSync('device chats');
+    final account = _accountDatabaseFile(directory, 'signed-in');
+    await PreferencesStore.put(PreferenceKeys.pendingDeviceDatabaseWipe, '*');
+    final container = ProviderContainer(
+      overrides: [
+        databaseOpenerProvider.overrideWithValue(
+          _DirectoryDatabaseOpener(directory),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(
+      container
+          .read(directLocalDatabaseManagerProvider)
+          .openForServerIdIfReady(kDirectLocalDatabaseId),
+    ).isA<DatabaseOpenDeferred>();
+    await finishDeviceDatabaseWipe(container);
+    check(file.existsSync()).isFalse();
+    check(account.existsSync()).isTrue();
+    check(
+      PreferencesStore.containsKey(PreferenceKeys.pendingDeviceDatabaseWipe),
     ).isFalse();
   });
 

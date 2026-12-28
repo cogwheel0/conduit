@@ -91,7 +91,8 @@ final directLocalDatabaseManagerProvider = Provider<DatabaseManager>((ref) {
     opener: () => ref.read(databaseOpenerProvider),
     databaseFileName: (_) => kDirectLocalDatabaseFileName,
     databaseFilePattern: _directLocalDatabaseFile,
-  );
+    pendingWipeKey: PreferenceKeys.pendingDeviceDatabaseWipe,
+  )..resumePendingWipe();
   // On dispose nobody can wait for the close: a failed one is logged, not
   // left to escape.
   ref.onDispose(
@@ -116,7 +117,54 @@ final directLocalDatabasePurgeProvider = Provider<DirectLocalDatabasePurge>((
   ref,
 ) {
   final manager = ref.watch(directLocalDatabaseManagerProvider);
-  return () => manager.deleteFor(kDirectLocalDatabaseId);
+  return () async {
+    await manager.deleteFor(kDirectLocalDatabaseId);
+    await manager.finishPendingWipe();
+  };
+});
+
+/// Deletes the device's own chats that a full sign-out left as the app ended.
+/// A host waits for it as it starts, before anything reads them: they open
+/// at once or not at all ([directLocalDatabaseProvider]).
+Future<void> finishDeviceDatabaseWipe(ProviderContainer container) async {
+  if (!PreferencesStore.containsKey(PreferenceKeys.pendingDeviceDatabaseWipe)) {
+    return;
+  }
+  try {
+    await container.read(directLocalDatabaseManagerProvider).finishPendingWipe();
+  } catch (error, stackTrace) {
+    // They stay closed, and the next start tries again.
+    DebugLogger.error(
+      'pending-wipe-failed',
+      scope: 'database/direct-local',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+/// Holds every database closed from the moment a full sign-out clears the
+/// device until its file is gone, also over an end of the app.
+final holdDatabasesForWipeProvider = Provider<Future<void> Function()>((ref) {
+  return () async {
+    for (final manager in [
+      ref.read(databaseManagerProvider),
+      ref.read(libreChatDatabaseManagerProvider),
+      ref.read(directLocalDatabaseManagerProvider),
+    ]) {
+      try {
+        await manager.recordPendingWipe(null);
+      } catch (error, stackTrace) {
+        // Held for this run all the same.
+        DebugLogger.error(
+          'pending-wipe-record-failed',
+          scope: 'db/manager',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  };
 });
 
 /// Always-available storage for chats that must not depend on Open WebUI.
