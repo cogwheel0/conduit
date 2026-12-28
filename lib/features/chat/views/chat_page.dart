@@ -2074,9 +2074,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           },
         );
         // Inline backends have no outbox receipt. Keep their draft until
-        // the existing send path has accepted it successfully. A Hermes or
-        // device Direct turn that never went to its run (a new session that
-        // could not be made) keeps it too.
+        // the existing send path has accepted it successfully. A Hermes turn
+        // that never went to its run (a new session that could not be made)
+        // keeps it too, and a device Direct one its chat does not have.
         if (!admissionConfirmed && pendingSend != null && !signalsTurnStart) {
           onDraftCommitted?.call(pendingSend!);
         }
