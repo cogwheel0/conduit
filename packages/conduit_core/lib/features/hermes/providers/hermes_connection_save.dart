@@ -93,10 +93,24 @@ extension HermesConnectionSave on HermesConfigController {
 
   /// Whether no saved connection has the drafts of [owner] any more. While one
   /// can't be read, that is known only of the owners that changes in this run
-  /// have retired.
+  /// have retired. One that a change under way began with isn't gone before the
+  /// change has gone through ([_retireDraftsOf]): it can still be taken back.
   bool draftOwnerGone(String owner) =>
       _retiredDraftOwners.contains(owner) ||
-      !(HermesConnectionStore.savedDraftOwners()?.contains(owner) ?? true);
+      !_draftOwnersBefore.contains(owner) &&
+          !(HermesConnectionStore.savedDraftOwners()?.contains(owner) ?? true);
+
+  /// Runs [change], of the connections, in its turn.
+  Future<void> _underWay(Future<void> Function() change) async {
+    _draftOwnersBefore = {
+      for (final profile in _profiles) ?HermesConnectionStore.draftOwner(profile),
+    };
+    try {
+      await change();
+    } finally {
+      _draftOwnersBefore = const {};
+    }
+  }
 
   /// Whose the drafts of the saved connection [connectionIdentity] are.
   String draftOwnerOf(String connectionIdentity) {

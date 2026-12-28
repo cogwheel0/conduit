@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_items.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
@@ -559,6 +560,53 @@ void main() {
     check(await _scopes(account)).deepEquals({scope});
   });
 
+  test('what is attached while a sign-out is under way is there when that '
+      'fails', () async {
+    final secrets = _GatedSecrets({'hermes_api_key_v1:$_alpha': 'key'});
+    final (:container, account: _, :device) = await start(secrets: secrets);
+    final config = container.read(hermesConfigProvider.notifier);
+    await _asGateway(config);
+    // Late writes are refused for what a sign-out before has cleared.
+    await _signIn(config, 'one');
+    await config.signOutDesktop();
+    await _signIn(config, 'two');
+    final drafts = ComposerDraftStore(device);
+    final scope = 'hermes:${_ownerOf(container, _alpha)}';
+    await drafts.save(scope, 'local:hermes_s1', 'Half a thought');
+
+    secrets.held = Completer<void>();
+    final signingOut = check(config.signOutDesktop()).throws<StateError>();
+    await secrets.asked.future;
+    await drafts.saveItems(scope, 'local:hermes_s1', ['{}']);
+    await drafts.save(scope, 'local:hermes_s1', 'Half a thought more');
+    secrets.held!.complete();
+    await signingOut;
+    check('hermes:${_ownerOf(container, _alpha)}').equals(scope);
+    check(
+      await drafts.readItems(scope, 'local:hermes_s1'),
+    ).deepEquals(['{}']);
+    check(
+      await drafts.read(scope, 'local:hermes_s1'),
+    ).equals('Half a thought more');
+  });
+
+  test('files in the message box shown go at a sign-out from everywhere', () async {
+    final (:container, account: _, device: _) = await start();
+    final config = container.read(hermesConfigProvider.notifier);
+    await _asGateway(config);
+    await _signIn(config, 'one');
+    container.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'n1', displayName: 'Tides');
+    // Shown, it is to be worked out again as soon as the connection changes.
+    container.listen(contextAttachmentsProvider, (_, _) {});
+    await config.signOutDesktop();
+    final boxes = container.read(draftBoxesProvider);
+    check(boxes.held<ChatContextAttachment>()).isEmpty();
+    check(container.read(contextAttachmentsProvider)).isEmpty();
+  });
+
   test('an account opened after the user signed out of a Hermes connection '
       'keeps nothing unsent of it', () async {
     final (:container, :account, device: _) = await start(open: false);
@@ -666,6 +714,9 @@ void main() {
         await device.composerRecordingsDao.savedIds('hermes:$now', chat),
       ).deepEquals([if (stays) 'r1']);
       check(await _scopes(device)).deepEquals({if (stays) 'hermes:$now'});
+      check(
+        await device.composerRecordingsDao.savedIds('hermes:$was', chat),
+      ).deepEquals([if (stays) 'r1']);
     });
   }
 
@@ -836,6 +887,24 @@ final class _Storage extends NoNativeShareStaging {
   Future<Directory?> keptRoot() async => kept;
 }
 
+/// Its deletions wait for [held] while that is set, and fail then.
+final class _GatedSecrets extends InMemorySecureKeyValueStore {
+  _GatedSecrets(super.initial);
+
+  final asked = Completer<void>();
+  Completer<void>? held;
+
+  @override
+  Future<void> delete({required String key}) async {
+    if (held case final held?) {
+      if (!asked.isCompleted) asked.complete();
+      await held.future;
+      throw StateError('The keychain is locked');
+    }
+    await super.delete(key: key);
+  }
+}
+
 final class _GatedCookieJar extends NullCookieJarPort {
   final called = Completer<void>();
 
@@ -855,6 +924,7 @@ start({
   bool open = true,
   String? saved,
   CookieJarPort cookies = const NullCookieJarPort(),
+  SecureKeyValueStore? secrets,
 }) async {
   PreferencesStore.debugOverride(
     InMemoryKeyValueStore(<String, Object?>{
@@ -881,7 +951,8 @@ start({
   final container = ProviderContainer(
     overrides: [
       secureStorageProvider.overrideWithValue(
-        InMemorySecureKeyValueStore({'hermes_api_key_v1:$_alpha': 'key'}),
+        secrets ??
+            InMemorySecureKeyValueStore({'hermes_api_key_v1:$_alpha': 'key'}),
       ),
       directLocalDatabaseProvider.overrideWithValue(device),
       _accountIsOpen.overrideWith(() => _AccountIsOpen(open)),

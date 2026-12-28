@@ -185,6 +185,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   /// after the user signed out.
   final Map<String, int> _desktopSignOuts = <String, int>{};
   final _retiredDraftOwners = <String>{};
+  var _draftOwnersBefore = const <String>{};
 
   /// One per gateway connection, for [tokenAccessFor]'s guard.
   final Map<String, Lock> _tokenLocks = <String, Lock>{};
@@ -1690,10 +1691,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
     // prevent every later mutation from running.
     final result = _mutationQueue
         .then<void>(
-          (_) => operation(),
+          (_) => _underWay(operation),
           // Defensive recovery if an older implementation or unexpected callback
           // ever left the internal tail in an error state.
-          onError: (Object _, StackTrace _) => operation(),
+          onError: (Object _, StackTrace _) => _underWay(operation),
         )
         // Publish the saved-connection list once per mutation, after commit
         // or rollback, rather than at each intermediate document write.

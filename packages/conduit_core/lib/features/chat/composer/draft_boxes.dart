@@ -215,6 +215,8 @@ class DraftBoxes {
   void clearHermes(bool Function(String owner) gone) {
     bool goes(BoxDraft draft) => draft.owner.isNotEmpty && gone(draft.owner);
     for (final box in _boxes) {
+      // Else it is worked out amid this, and puts aside what it showed.
+      box._takeNote();
       [...box._aside.keys, ?box._shown].where(goes).forEach(box._forgetDraft);
     }
     watcher?.clearedHermes(goes);
