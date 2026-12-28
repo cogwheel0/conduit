@@ -1,6 +1,8 @@
 //! Stop comes where Send was: a second click meant for Send is none on it, in
 //! the chat the message went out from alone.
 
+use conduit_protocol::{Event, TurnStarted};
+
 use super::first_message::sent;
 use super::*;
 
