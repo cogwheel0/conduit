@@ -34,6 +34,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
@@ -77,8 +78,8 @@ pub enum QuickAskEvent {
         text: String,
         attachments: Vec<crate::stores::composer::Attachment>,
     },
-    /// A voice call in a new chat with this model, in the main window.
-    StartCall(Option<String>),
+    /// A voice call in a new chat, in the main window.
+    StartCall(CallGoesTo),
 }
 
 impl gpui_kit::EventEmitter<QuickAskEvent> for QuickAskView {}
@@ -241,12 +242,9 @@ impl QuickAskView {
                     | ChatComposerEvent::CompareModels => {}
                     // A call goes on in the main window, in a new chat.
                     ChatComposerEvent::StartCall => {
-                        let model = this
-                            .composer_store
-                            .read(cx)
-                            .selected_model()
-                            .map(|m| m.id.clone());
-                        cx.emit(QuickAskEvent::StartCall(model));
+                        if let Some(goes_to) = this.composer_store.read(cx).call_goes_to() {
+                            cx.emit(QuickAskEvent::StartCall(goes_to));
+                        }
                     }
                 },
             ),

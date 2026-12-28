@@ -64,3 +64,53 @@ fn a_window_opened_later_knows_the_usual_folder(cx: &mut TestAppContext) {
     });
     assert_eq!(folder.as_deref(), Some("boats"));
 }
+
+/// A call from Quick Ask goes where its message would.
+#[gpui_kit::test]
+fn a_call_goes_to_the_usual_folder_on_its_model(cx: &mut TestAppContext) {
+    use crate::views::chat::composer::ChatComposerEvent;
+
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(json!({
+            "models": [{"id": "k", "name": "Kestrel"}, {"id": "o", "name": "Owl"}],
+            "selectedId": "k",
+        }))
+    });
+    daemon.on::<methods::FoldersDraftModel>(|p| {
+        Ok(json!({"folderId": p["folderId"], "modelIds": ["o"]}))
+    });
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    store.update(vcx, |s, cx| s.refresh_models(cx));
+    vcx.run_until_parked();
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let heard = asked.clone();
+    let _watch = vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &QuickAskEvent, _| {
+            if let QuickAskEvent::StartCall(goes_to) = event {
+                heard.borrow_mut().push(goes_to.clone());
+            }
+        })
+    });
+    let lookup = daemon.hold::<methods::FoldersDraftModel>();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.set_usual_folder(Some("boats".into()), cx));
+    let call = |vcx: &mut VisualTestContext| {
+        view.update(vcx, |v, cx| {
+            v.composer
+                .update(cx, |_, cx| cx.emit(ChatComposerEvent::StartCall))
+        });
+        vcx.run_until_parked();
+    };
+    call(vcx);
+    assert!(asked.borrow().is_empty(), "before the model is known");
+    lookup.release();
+    vcx.run_until_parked();
+    call(vcx);
+    let goes_to = CallGoesTo {
+        folder_id: Some("boats".into()),
+        model: Some("o".into()),
+    };
+    assert_eq!(*asked.borrow(), [goes_to]);
+}

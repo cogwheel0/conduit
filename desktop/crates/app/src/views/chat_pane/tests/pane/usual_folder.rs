@@ -330,3 +330,140 @@ fn a_draft_put_aside_has_its_own_pick_back(cx: &mut TestAppContext) {
     outside_text::empty_by_hand(&pane, vcx);
     assert_eq!(next(&pane, vcx), goes("k", ""));
 }
+
+/// A folder's model that went along as the chat turned temporary and back is
+/// the folder's still: it ends as new chats go elsewhere, with the chat on
+/// show, below a text from outside, or while another chat is shown.
+#[gpui_kit::test]
+fn a_model_that_went_along_ends_with_its_folder(cx: &mut TestAppContext) {
+    for case in ["shown", "below", "away"] {
+        let (_daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        if case == "away" {
+            outside_text::share("Shared note", false, &pane, vcx);
+        }
+        for _ in 0..2 {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+        }
+        match case {
+            "below" => outside_text::share("Shared note", false, &pane, vcx),
+            "away" => stores.navigation.update(vcx, |n, cx| n.open("c1", cx)),
+            _ => {}
+        }
+        usually("", &stores, vcx);
+        match case {
+            "below" => outside_text::empty_by_hand(&pane, vcx),
+            "away" => stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx)),
+            _ => {}
+        }
+        vcx.run_until_parked();
+        assert_eq!(next(&pane, vcx), goes("k", ""), "{case}");
+    }
+}
+
+/// A folder whose model this account is not offered shows the account's. Taken
+/// out of it, the chat stays on that one, though the other is offered later.
+#[gpui_kit::test]
+fn a_folders_model_that_is_not_offered_is_not_kept(cx: &mut TestAppContext) {
+    for shared in [false, true] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        daemon.on::<methods::FoldersDraftModel>(|p| {
+            Ok(json!({"folderId": p["folderId"], "modelIds": ["later"]}))
+        });
+        usually("boats", &stores, vcx);
+        if shared {
+            outside_text::share("Shared note", false, &pane, vcx);
+        }
+        pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+        vcx.run_until_parked();
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(json!({
+                "models": [{"id": "k", "name": "Kestrel"}, {"id": "later", "name": "Lark"}],
+                "selectedId": "k",
+            }))
+        });
+        store_of(&pane, vcx).update(vcx, |c, cx| c.refresh_models(cx));
+        vcx.run_until_parked();
+        assert_eq!(next(&pane, vcx), goes("k", ""));
+        if shared {
+            outside_text::empty_by_hand(&pane, vcx);
+            assert_eq!(next(&pane, vcx), goes("k", ""), "the draft below");
+        }
+    }
+}
+
+/// A call from the new chat goes where a message from it would. Asked for
+/// before the folder's model is known, it waits for that, in that chat alone.
+#[gpui_kit::test]
+fn a_call_goes_to_the_folder_on_its_model(cx: &mut TestAppContext) {
+    for left in [false, true] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        daemon.on::<methods::ComposerOptions>(|_| {
+            Ok(json!({
+                "attachmentRoute": {"destination": "openWebUi"}, "voiceCall": true,
+            }))
+        });
+        let ready = |vcx: &mut VisualTestContext| {
+            store_of(&pane, vcx).read_with(vcx, |c, _| c.call_ready())
+        };
+        let lookup = daemon.hold::<methods::FoldersDraftModel>();
+        usually("boats", &stores, vcx);
+        assert!(!ready(vcx));
+        pane.update(vcx, |p, cx| p.call_in_new_chat(cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::CallsStart>().is_empty());
+        if left {
+            // Another new chat, whose folder is asked for its model too.
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.new_chat_in_folder("kites".into(), cx));
+            vcx.run_until_parked();
+        }
+        lookup.release();
+        vcx.run_until_parked();
+        assert!(ready(vcx));
+        let calls = daemon.calls::<methods::CallsStart>();
+        assert_eq!(calls.len(), usize::from(!left), "{calls:?}");
+        if let Some(call) = calls.first() {
+            assert_eq!(call["model"], "o");
+            assert_eq!(call["folderId"], "boats");
+        }
+    }
+}
+
+/// The folder named at the message box follows the sidebar's: renamed, only to
+/// be read, or gone.
+#[gpui_kit::test]
+fn the_folder_named_follows_the_list(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = folders_bench(cx);
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(json!({
+            "attachmentRoute": {"destination": "openWebUi"}, "chatInFolder": true,
+        }))
+    });
+    usually("boats", &stores, vcx);
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = drawn.clone();
+    let _watch = vcx.update(|_, cx| cx.observe(&pane, move |_, _| count.set(count.get() + 1)));
+    let folder =
+        |name: &str, can_write: bool| json!([{"id": "boats", "name": name, "canWrite": can_write}]);
+    for (folders, named) in [
+        (folder("Boats", true), Some("Boats")),
+        (folder("Ships", true), Some("Ships")),
+        (folder("Ships", false), None),
+        (folder("Ships", true), Some("Ships")),
+        (json!([]), None),
+    ] {
+        let answer = folders.clone();
+        daemon.on::<methods::ChatsList>(move |_| Ok(json!({"chats": [], "folders": answer})));
+        let before = drawn.get();
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        assert!(drawn.get() > before, "{folders}: not drawn anew");
+        let shown = pane.read_with(vcx, |p, cx| {
+            p.new_chat_folder(cx).and_then(|f| f.folder).map(|f| f.1)
+        });
+        assert_eq!(shown.as_deref(), named, "{folders}");
+    }
+}

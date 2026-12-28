@@ -37,9 +37,10 @@ impl ChatPane {
             return None;
         }
         let list = self.stores.chat_list.read(cx);
+        // One that may only be read takes no new chat, wherever that was asked for.
         let named = |id: &str| {
-            list.folder(id)
-                .map(|folder| (folder.id.clone(), folder.name.clone()))
+            let folder = list.folder(id).filter(|folder| folder.can_write)?;
+            Some((folder.id.clone(), folder.name.clone()))
         };
         let navigation = self.stores.navigation.read(cx);
         let folder = navigation.filing_folder().0.and_then(named);

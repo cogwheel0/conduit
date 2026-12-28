@@ -70,6 +70,7 @@ use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
 use crate::stores::chat::ChatStore;
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
@@ -2101,12 +2102,11 @@ fn on_quick_ask_event(event: QuickAskEvent, cx: &mut App) {
             show_main(cx);
             drain(cx);
         }
-        QuickAskEvent::StartCall(model) => {
+        QuickAskEvent::StartCall(CallGoesTo { folder_id, model }) => {
             hide_quick_ask(cx);
-            // Quick Ask's chats are ordinary chats, as its sends are (no
-            // folder, no Temporary switch shown there).
+            // As its sends are: no Temporary switch is shown there.
             if let Some(call) = cx.try_global::<AppState>().map(|s| s.stores.call.clone()) {
-                call.update(cx, |c, cx| c.start(None, model, None, false, cx));
+                call.update(cx, |c, cx| c.start(None, model, folder_id, false, cx));
             }
             show_main(cx);
         }

@@ -75,6 +75,13 @@ pub(super) struct NewChatModel {
     folder: FolderModel,
 }
 
+/// Where a call goes ([`ComposerStore::call_goes_to`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallGoesTo {
+    pub folder_id: Option<String>,
+    pub model: Option<String>,
+}
+
 impl NewChatModel {
     /// The model named here; none: the account's.
     fn named(&self) -> Option<(&str, ModelFrom)> {
@@ -120,6 +127,30 @@ impl ComposerStore {
             && matches!(self.new_chat_model.folder, FolderModel::Asked { .. })
     }
 
+    /// The folder the new chat is made in; none in an open chat.
+    pub(super) fn new_chats_folder(&self) -> Option<String> {
+        self.filed_in.clone().filter(|_| self.chat_id().is_none())
+    }
+
+    /// The folder and the model a call from the chat shown takes: those of a
+    /// message sent from there. None while its folder's model is still asked
+    /// for. Before the list has answered, only the new chat's own or its folder's
+    /// is named: the one shown may be the last chat's.
+    pub fn call_goes_to(&self) -> Option<CallGoesTo> {
+        if self.folder_model_out() {
+            return None;
+        }
+        let model = if self.list_answered() {
+            self.selected_model().map(|m| m.id.as_str())
+        } else {
+            self.new_chat_model.named().map(|(id, _)| id)
+        };
+        Some(CallGoesTo {
+            folder_id: self.new_chats_folder(),
+            model: model.map(str::to_string),
+        })
+    }
+
     /// What is remembered of the new chat's model wherever it goes: the one that
     /// somebody chose, by its id, as the list may name a later pick by then.
     pub(super) fn chosen_model(&self) -> OwnModel {
@@ -157,7 +188,10 @@ impl ComposerStore {
             let own = std::mem::take(&mut self.new_chat_model.own);
             self.new_chat_model.own = own.if_chosen();
             self.aside_keeps_what_was_chosen();
-        } else if let FolderModel::Is(id) = &self.new_chat_model.folder {
+        } else if let FolderModel::Is(id) = &self.new_chat_model.folder
+            && (self.models.as_ref()).is_some_and(|list| find_model(list, id).is_some())
+        {
+            // One that isn't offered is not the model shown.
             let kept = OwnModel::Kept {
                 id: id.clone(),
                 from: ModelFrom::Folder,

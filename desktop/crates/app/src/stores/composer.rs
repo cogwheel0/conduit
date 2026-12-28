@@ -57,7 +57,7 @@ mod kind;
 mod lasting;
 mod model_lines;
 mod new_chat;
-mod new_chat_model;
+pub mod new_chat_model;
 mod no_model;
 mod owed;
 mod pins;
@@ -1417,7 +1417,7 @@ impl ComposerStore {
     /// whether it is temporary, which may refuse its message and files.
     fn options_key(&self) -> OptionsKey {
         let chat = self.chat_id();
-        let folder = chat.is_none().then(|| self.filed_in.clone()).flatten();
+        let folder = self.new_chats_folder();
         let temporary = chat.is_none().then(|| self.list_query().temporary);
         let model = self.selected_model().map(|m| m.id.clone());
         (chat, model, folder, temporary)
@@ -1456,9 +1456,11 @@ impl ComposerStore {
     }
 
     /// Whether a voice call can start with the model shown: its options
-    /// answered and offer one.
+    /// answered and offer one. Not while the new chat's folder may name another.
     pub fn call_ready(&self) -> bool {
-        self.selected_model().is_some() && self.answered_options().is_some_and(|o| o.voice_call)
+        !self.folder_model_out()
+            && self.selected_model().is_some()
+            && self.answered_options().is_some_and(|o| o.voice_call)
     }
 
     /// The selected model's reasoning effort and Fast tier, once answered for
@@ -4566,8 +4568,6 @@ impl ComposerStore {
     /// The options the next turn would take, with `mentions` from the text,
     /// leaving the composer as it is.
     pub fn turn_options(&self, mentions: Vec<ComposerMentionDto>) -> TurnOptions {
-        // A new chat's own: its folder and settings.
-        let new_chat = self.chat_id().is_none();
         TurnOptions {
             model: self
                 .mention
@@ -4578,7 +4578,7 @@ impl ComposerStore {
                 // which another chat's pick can change before this chat's
                 // list catches up.
                 .or_else(|| self.selected_model().map(|m| m.id.clone())),
-            folder_id: new_chat.then(|| self.filed_in.clone()).flatten(),
+            folder_id: self.new_chats_folder(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),

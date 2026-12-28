@@ -51,6 +51,7 @@ use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
 };
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, beyond_account_rights, find_model,
     is_hermes_agent_id,
@@ -213,6 +214,8 @@ pub struct ChatPane {
     temporary_by_setting: bool,
     /// The new chat shown, as it was last selected ([`Self::new_chat_selected`]).
     new_chat_shown: Option<(bool, Option<String>)>,
+    /// A call was asked for in it before its folder's model was known.
+    call_waits: bool,
     /// [`Self::offers_temporary`], as the menus last heard it.
     temporary_offered: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
@@ -402,6 +405,12 @@ impl ChatPane {
                 },
             ),
             cx.observe(&stores.navigation, |this, _, cx| this.navigation_moved(cx)),
+            // The folder a new chat names above its message box.
+            cx.observe(&stores.chat_list, |this, _, cx| {
+                if this.chat.is_none() {
+                    cx.notify();
+                }
+            }),
             // New Chat: a first message still on its way is left to it. Where
             // one is shown already, what came from outside gives way to the
             // draft, unless more of that comes, and a model it lacks is looked for again (another
@@ -644,6 +653,7 @@ impl ChatPane {
                 this.sync_dictation_offer(cx);
                 this.sync_first(cx);
                 this.load_hermes_commands(cx);
+                this.begin_waiting_call(cx);
                 cx.notify()
             }),
             // Toasts dock above the composer.
@@ -731,6 +741,7 @@ impl ChatPane {
             temporary_hand_chosen: false,
             temporary_by_setting: false,
             new_chat_shown: None,
+            call_waits: false,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
             dictation_offered: true,
@@ -1415,6 +1426,7 @@ impl ChatPane {
 
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
         self.new_chat_shown = self.new_chat_selected(cx);
+        self.call_waits = false;
         let selection = self.stores.navigation.read(cx).selection().clone();
         // A Hermes session's chat opens in this pane as any chat does.
         let selection = match selection.chat_id() {
@@ -3026,36 +3038,40 @@ impl ChatPane {
     /// Every start of a call in the main window comes here, so a call never
     /// saves a chat the composer shows as temporary. Dictation stops: the
     /// call owns the microphone.
+    ///
+    /// While the new chat's folder is asked for its model, the call waits for it
+    /// as a message does, and starts if that chat is shown still.
     fn begin_call(&mut self, cx: &mut Context<Self>) {
+        let goes_to = self.composer_store.read(cx).call_goes_to();
+        self.call_waits = goes_to.is_none();
+        let Some(CallGoesTo { folder_id, model }) = goes_to else {
+            return;
+        };
         if let Some(dictation) = self.composer.read(cx).dictation.clone()
             && dictation.read(cx).is_active()
         {
             dictation.update(cx, |d, cx| d.cancel(cx));
         }
         let chat_id = self.open_chat_id(cx);
-        // The chat's own model, read at the press; before the chat's list has
-        // answered the composer may still show the last chat's, so none is
-        // named and the server takes the last answer's.
         let composer = self.composer_store.read(cx);
-        let model = composer
-            .list_answered()
-            .then(|| composer.selected_model().map(|m| m.id.clone()))
-            .flatten();
-        let navigation = self.stores.navigation.read(cx);
         let temporary = chat_id.is_none()
             && self.temporary_for(composer.next_model().map(|m| m.id.as_str()), cx);
-        let folder = chat_id
-            .is_none()
-            .then(|| navigation.filing_folder().0.map(str::to_string))
-            .flatten();
         let call = conduit_protocol::CallStart {
             chat_id,
             model,
-            folder_id: folder,
+            folder_id,
             temporary,
             earlier_messages: None,
         };
         self.call_asking(call, cx);
+    }
+
+    /// The call that waited for the folder's model ([`Self::begin_call`]).
+    fn begin_waiting_call(&mut self, cx: &mut Context<Self>) {
+        if self.call_waits && self.composer_store.read(cx).call_goes_to().is_some() {
+            self.call_waits = false;
+            self.call_in_new_chat(cx);
+        }
     }
 
     /// The widget's Voice Call and Shortcuts' Start Voice Call, once this
