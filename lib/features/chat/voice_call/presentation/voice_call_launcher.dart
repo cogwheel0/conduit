@@ -6,6 +6,7 @@ import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../../shared/services/navigation_service.dart';
+import '../../../navigation/providers/conversation_selection_provider.dart';
 import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
@@ -51,10 +52,14 @@ class VoiceCallLauncher {
   final Ref _ref;
 
   /// [agreed] is the person's yes to what a call in the open chat takes along.
+  /// [asked] is the request it comes with from outside the app: nothing starts
+  /// once something else took its place.
   Future<void> launch({
     required bool startNewConversation,
     EarlierMessagesYes? agreed,
+    FrontRequest? asked,
   }) async {
+    bool overtaken() => asked != null && gaveWay(_ref.read, asked);
     // Another account can come in charge during the waits below: the call is
     // the one's it was asked for under.
     final accounts = chatAccountsNow(_ref.read);
@@ -63,6 +68,7 @@ class VoiceCallLauncher {
       _ref,
       newChat: startNewConversation,
     );
+    if (overtaken()) return;
     if (!eligibility.canStart) {
       throw VoiceCallStartException.refused(eligibility.refusal!);
     }
@@ -77,10 +83,12 @@ class VoiceCallLauncher {
     if (!await clearWayToChat()) {
       throw VoiceCallStartException.refused(VoiceCallRefusal.chatCovered);
     }
+    if (overtaken()) return;
     if (!NavigationService.isChatOnTop) {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+    if (overtaken()) return;
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
     // A LibreChat chat may have opened during the waits above; the
@@ -88,13 +96,22 @@ class VoiceCallLauncher {
     _refuseOpenLibreChatChat(startNewConversation);
     // Asked again before the microphone opens: starting takes its time.
     var covered = false;
-    bool inSight() => !(covered = !NavigationService.closeOverChat());
+    bool inSight() =>
+        !overtaken() && !(covered = !NavigationService.closeOverChat());
     // What waits would come up over the call.
-    _ref.read(frontRequestsProvider).ask();
+    final requests = _ref.read(frontRequestsProvider);
+    if (asked == null) requests.ask();
     final result = await _ref
         .read(chatVoiceModeControllerProvider.notifier)
         .start(
           shouldStart: inSight,
+          onAdmitted: () {
+            if (!startNewConversation) return;
+            // One still loading would open over the call's new chat.
+            final moved = requests.moving();
+            _ref.read(conversationSelectionProvider.notifier).cancel();
+            moved();
+          },
           startNewConversation: startNewConversation,
           admittedModel: eligibility.model!,
           accounts: accounts,

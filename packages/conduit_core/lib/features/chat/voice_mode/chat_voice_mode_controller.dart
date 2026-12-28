@@ -490,6 +490,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    /// Called once nothing refuses the call any more, before it starts.
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
@@ -610,6 +612,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           _account?.close();
           _account = account;
           keepsAccount = true;
+          onAdmitted?.call();
 
           void cancelIfRequested() {
             if (cancellationRequested() ||
@@ -713,7 +716,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             cancelIfRequested();
             _startElapsedTimer(startToken);
             if (startNewConversation) {
-              startNewChat(ref, modelForNewConversation: model);
+              startNewChatUnchosen(ref, modelForNewConversation: model);
             }
             // Both directions at once, on the voice-chat route that cancels
             // echo.
@@ -757,7 +760,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           void begin() {
             cancelIfRequested();
             if (startNewConversation) {
-              startNewChat(ref, modelForNewConversation: model);
+              startNewChatUnchosen(ref, modelForNewConversation: model);
             } else {
               takeAgreedEarlierMessages(ref, agreed);
             }

@@ -321,8 +321,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val SHARE_STAGING_DIRECTORY_NAME = "conduit-shared-intents"
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
-    private val assistantLaunches = AssistantLaunchQueue()
-    private val conduitLinks = ConduitLinks()
+    internal val waiting = WaitingRequests()
+    private val sharedTexts = SharedTexts()
     private val keyboardShortcuts = KeyboardShortcuts()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
@@ -385,22 +385,24 @@ class MainActivity : FlutterFragmentActivity() {
         browserAuthBridge.setup(flutterEngine)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ASSISTANT_CHANNEL)
-        assistantLaunches.reset()
+        waiting.assistant.reset()
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takePendingAction" -> {
-                    result.success(assistantLaunches.startListening()?.toChannelValue())
+                    result.success(waiting.assistant.startListening()?.toChannelValue())
                 }
                 else -> result.notImplemented()
             }
         }
-        conduitLinks.attach(flutterEngine.dartExecutor.binaryMessenger)
+        waiting.links.attach(flutterEngine.dartExecutor.binaryMessenger)
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARE_TEXT_CHANNEL
         )
+        sharedTexts.reset()
         shareChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "takeSharedTexts" -> result.success(sharedTexts.startListening())
                 "takePendingMultipleShareText" -> {
                     result.success(takePendingMultipleShareText())
                 }
@@ -544,7 +546,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val sanitizedIntent = sanitizeLaunchIntent(intent, isRecreated = false) ?: intent
         setIntent(sanitizedIntent)
-        super.onNewIntent(sanitizedIntent)
+        super.onNewIntent(sharedTexts.keep(sanitizedIntent))
         if (::pushBridge.isInitialized) {
             pushBridge.handleNewIntent(sanitizedIntent)
         } else {
@@ -554,8 +556,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sanitizeLaunchIntent(intent: Intent?, isRecreated: Boolean): Intent? {
-        if (!isRecreated) dropWaitingRequests(intent, assistantLaunches, conduitLinks)
-        val launch = conduitLinks.keep(intent, isRecreated)
+        val launch = waiting.links.keep(intent, isRecreated)
+        if (!isRecreated) waiting.opened(launch)
         return sanitizeShareIntent(sanitizeHistoryHomeWidgetIntent(launch))
     }
 
@@ -1048,27 +1050,6 @@ class MainActivity : FlutterFragmentActivity() {
         return action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
     }
 
-    @Suppress("DEPRECATION")
-    private fun streamUriFromIntent(intent: Intent): Uri? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun streamUrisFromIntent(intent: Intent): List<Uri> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                ?: emptyList()
-        } else {
-            intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
-                ?.filterIsInstance<Uri>()
-                ?: emptyList()
-        }
-    }
-
     private fun mimeTypeAt(intent: Intent, index: Int): String? {
         return intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
             ?.getOrNull(index)
@@ -1556,7 +1537,7 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         Log.d("MainActivity", "Assistant asked for ${action.method}")
-        assistantLaunches.offer(action)?.let {
+        waiting.assistant.offer(action)?.let {
             methodChannel?.invokeMethod(it.method, it.arguments)
         }
     }
