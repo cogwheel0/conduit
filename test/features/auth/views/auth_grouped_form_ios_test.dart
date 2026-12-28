@@ -354,7 +354,8 @@ void main() {
       of: form,
       matching: find.byType(EditableText),
     );
-    await tester.enterText(fields.at(0), 'robin@example.com');
+    // Whether there is such a name is the server's to say.
+    await tester.enterText(fields.at(0), 'zoë@example.com');
     await tester.enterText(fields.at(1), 'not-the-password');
     await tester.pump();
     await tester.tap(find.byType(AuthPrimaryButton));

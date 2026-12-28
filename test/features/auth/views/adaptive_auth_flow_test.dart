@@ -1319,7 +1319,7 @@ void main() {
         of: find.byKey(const ValueKey('credentials_form')),
         matching: find.byType(TextField),
       );
-      await tester.enterText(fields.at(0), 'grace@example.com');
+      await tester.enterText(fields.at(0), 'wren.tide');
       await tester.enterText(fields.at(1), 'password');
       await tester.pumpAndSettle();
       await tester.tap(
@@ -1329,7 +1329,7 @@ void main() {
 
       check(actions.events).deepEquals([
         'save:server-1:oidc:conduit-app',
-        'password:grace@example.com',
+        'password:wren.tide',
       ]);
       await harness.unmount(tester);
     });
