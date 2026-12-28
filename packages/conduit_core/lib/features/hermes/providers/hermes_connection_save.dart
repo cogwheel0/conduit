@@ -15,6 +15,62 @@ extension HermesConnectionSave on HermesConfigController {
     }
   }
 
+  /// Moves what is unsent in the chats of [previous] to [next], the same
+  /// connection with another API key, gateway token or access headers. Nobody
+  /// can tell whose key it is, but it is the same connection in the same app. A
+  /// new sign-in can be another person's: then it goes ([_forgetPrevious]).
+  Future<void> _keepUnsent(
+    HermesCopiedHistoryStore Function() store,
+    HermesConnectionProfile? previous,
+    HermesConnectionProfile next,
+    HermesDesktopCredentials? before,
+    HermesDesktopCredentials? after,
+  ) async {
+    final (tokens, renewed) = (before?.nativeTokens, after?.nativeTokens);
+    if (previous == null ||
+        tokens?.accessToken != renewed?.accessToken ||
+        tokens?.refreshToken != renewed?.refreshToken) {
+      return;
+    }
+    final from = HermesConfigController.connectionIdentityFor(previous);
+    final to = HermesConfigController.connectionIdentityFor(next);
+    if (from == null || to == null || from == to) return;
+    try {
+      await store().renewConnection(from, to);
+    } catch (error) {
+      DebugLogger.warning(
+        'unsent-not-kept',
+        scope: 'hermes/config',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  /// The edit from [previous] to [next] has gone through. Copies' earlier
+  /// messages saved under the old endpoint or principal can no longer be
+  /// opened, so they go, and an open still in flight for them keeps nothing.
+  Future<void> _forgetPrevious(
+    HermesCopiedHistoryStore Function() store,
+    HermesConnectionProfile? previous,
+    HermesConnectionProfile next,
+  ) async {
+    if (previous == null) return;
+    final identity = HermesConfigController.connectionIdentityFor(previous);
+    if (identity == null ||
+        identity == HermesConfigController.connectionIdentityFor(next)) {
+      return;
+    }
+    try {
+      await store().forgetConnection(identity);
+    } catch (error) {
+      DebugLogger.warning(
+        'copied-history-cleanup-failed',
+        scope: 'hermes/config',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   /// Runs [action] with the identities of all saved connections, unless they
   /// can't all be told. In turn with the changes of connections: one under way
   /// can still be taken back.

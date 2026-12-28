@@ -200,6 +200,26 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     return _deleteHermes((other) => other == identity);
   }
 
+  /// The Hermes connection [identity] goes on as [renewed]: what its chats hold
+  /// unsent, new ones too, is that one's.
+  Future<void> renewHermesConnection(String identity, String renewed) =>
+      attachedDatabase.transaction(() async {
+        for (final (table, scope) in _unsent) {
+          for (final one in await _hermesScopes(table, scope)) {
+            if (hermesIdentityOf(one) != identity) continue;
+            await customUpdate(
+              'UPDATE ${table.actualTableName} SET ${scope.name} = ? '
+              'WHERE ${scope.name} = ?',
+              variables: [
+                Variable(one.replaceFirst(identity, renewed)),
+                Variable(one),
+              ],
+              updates: {table},
+            );
+          }
+        }
+      });
+
   /// Deletes what the chats of any Hermes connection but those of [saved] hold
   /// unsent.
   Future<void> keepHermesOf(Set<String> saved) =>

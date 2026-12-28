@@ -1244,6 +1244,22 @@ class HermesConfigController extends Notifier<HermesConfig> {
         }
       }
 
+      HermesCopiedHistoryStore copies() =>
+          ref.read(hermesCopiedHistoryStoreProvider);
+      // Before anything shows the connection as it is now.
+      if (!(endpointChanged ||
+          modeChanged ||
+          authKindChanged ||
+          profileChanged ||
+          sessionKeyChanged)) {
+        await _keepUnsent(
+          copies,
+          previousProfile,
+          nextProfile,
+          previousCredentials.desktop,
+          nextCredentials.desktop,
+        );
+      }
       if (target.runtime) {
         if (endpointChanged || identityChanged) {
           // Endpoint and secret changes can switch servers, accounts, or
@@ -1286,26 +1302,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
           }
         }
       }
-      // The edit has gone through. Copies' earlier messages saved under the
-      // old endpoint or principal can no longer be opened, so they go, and
-      // an open still in flight for them keeps nothing.
-      final previousIdentity = previousProfile == null
-          ? null
-          : connectionIdentityFor(previousProfile);
-      if (previousIdentity != null &&
-          previousIdentity != connectionIdentityFor(nextProfile)) {
-        try {
-          await ref
-              .read(hermesCopiedHistoryStoreProvider)
-              .forgetConnection(previousIdentity);
-        } catch (error) {
-          DebugLogger.warning(
-            'copied-history-cleanup-failed',
-            scope: 'hermes/config',
-            data: {'errorType': error.runtimeType.toString()},
-          );
-        }
-      }
+      await _forgetPrevious(copies, previousProfile, nextProfile);
     }
 
     if (serviceWillRotate) {

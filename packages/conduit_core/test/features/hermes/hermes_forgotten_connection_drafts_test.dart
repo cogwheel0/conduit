@@ -177,6 +177,122 @@ void main() {
     check(await _newChatOfAnyModel(container)).isNull();
   });
 
+  final signIn = HermesDesktopTokenSet(
+    accessToken: 'access-1',
+    refreshToken: 'refresh-1',
+    expiresAt: DateTime.utc(2030),
+  );
+  for (final (what, before, after, stays) in [
+    ('another API key', null, (apiKey: 'key-2', session: null, desktop: null), true),
+    ('another session key', null, (apiKey: null, session: 'mine', desktop: null), false),
+    (
+      'another API key and session key',
+      null,
+      (apiKey: 'key-2', session: 'mine', desktop: null),
+      false,
+    ),
+    (
+      'another gateway token',
+      HermesDesktopCredentials(legacyToken: 'token-1'),
+      (
+        apiKey: null,
+        session: null,
+        desktop: HermesDesktopCredentials(legacyToken: 'token-2'),
+      ),
+      true,
+    ),
+    (
+      'a new sign-in',
+      HermesDesktopCredentials(),
+      (
+        apiKey: null,
+        session: null,
+        desktop: HermesDesktopCredentials(nativeTokens: signIn),
+      ),
+      false,
+    ),
+    (
+      'other access headers',
+      HermesDesktopCredentials(legacyToken: 'token-1'),
+      (
+        apiKey: null,
+        session: null,
+        desktop: HermesDesktopCredentials(
+          legacyToken: 'token-1',
+          accessHeaders: const {'X-Door': 'open'},
+        ),
+      ),
+      true,
+    ),
+  ]) {
+    test('a connection with $what ${stays ? 'keeps' : 'drops'} what is unsent '
+        'in its chats, and leaves the other connection\'s', () async {
+      final (:container, :account, :device) = await start();
+      final config = container.read(hermesConfigProvider.notifier);
+      if (before != null) {
+        await config.saveConnection(
+          connectionId: _alpha,
+          baseUrl: _address(_alpha),
+          mode: HermesBackendMode.desktopGateway,
+          desktopCredentialsChanged: true,
+          desktopCredentials: before,
+        );
+      }
+      String identity() => HermesConfigController.connectionIdentityFor(
+        container
+            .read(hermesConnectionsProvider)
+            .singleWhere((profile) => profile.id == _alpha),
+      )!;
+      final was = identity();
+      const folder = 'local:atlas';
+      for (final scope in ['new:hermes:$was:', 'new:hermes:$was:$folder']) {
+        await _keep(account, scope, 'Half a thought');
+      }
+      await _keep(account, _newChat(_beta), 'The other one');
+      const chat = 'local:hermes_s1';
+      final chats = ComposerDraftStore(device);
+      await chats.save('hermes:$was', chat, 'The other half');
+      await device.composerRecordingsDao.create(
+        id: 'r1',
+        scope: 'hermes:$was',
+        chatId: chat,
+        createdAt: 1,
+      );
+
+      // What a message box finds as it hears of the change.
+      Future<String?>? shown;
+      container.listen(hermesConfigProvider, (_, _) {
+        shown ??= ComposerDraftStore(
+          account,
+        ).read('new:hermes:${identity()}:', '');
+      });
+      await config.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        apiKeyChanged: after.apiKey != null,
+        apiKey: after.apiKey,
+        sessionKeyChanged: after.session != null,
+        sessionKey: after.session,
+        desktopCredentialsChanged: after.desktop != null,
+        desktopCredentials: after.desktop,
+      );
+      final now = identity();
+      check(now).not((it) => it.equals(was));
+      check(await shown!).equals(stays ? 'Half a thought' : null);
+      check(await _scopes(account)).deepEquals({
+        _newChat(_beta),
+        if (stays) ...{'new:hermes:$now:', 'new:hermes:$now:$folder'},
+      });
+      check(
+        await chats.read('hermes:$now', chat),
+      ).equals(stays ? 'The other half' : null);
+      check(
+        await device.composerRecordingsDao.savedIds('hermes:$now', chat),
+      ).deepEquals([if (stays) 'r1']);
+      check(await _scopes(device)).deepEquals({if (stays) 'hermes:$now'});
+    });
+  }
+
   for (final (how, away, back) in [
     (
       'address',

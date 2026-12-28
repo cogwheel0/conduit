@@ -163,6 +163,13 @@ final class HermesCopiedHistoryStore {
     ]);
   }
 
+  /// The connection [identity] goes on as [renewed], with what its chats hold
+  /// unsent. To be done before [forgetConnection], which drops the rest.
+  Future<void> renewConnection(String identity, String renewed) => Future.wait([
+    for (final database in {_database, ?_account?.call()})
+      database.composerDraftsDao.renewHermesConnection(identity, renewed),
+  ]);
+
   static String? _key(String connectionIdentity, String sessionId) {
     final connection = connectionIdentity.trim();
     final session = validateHermesOpaqueIdentifier(sessionId);
