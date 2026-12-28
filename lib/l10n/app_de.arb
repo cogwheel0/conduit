@@ -4806,6 +4806,8 @@
   "chatStatusSearching": "Suche läuft",
   "chatStatusQuerying": "Abfrage läuft",
   "chatStatusSources": "{count, plural, =0{Keine Quellen gefunden} one{{count} Quelle abgerufen} other{{count} Quellen abgerufen}}",
+  "chatStatusArguments": "Argumente",
+  "chatStatusResult": "Ergebnis",
   "chatStatusProcessing": "Wird verarbeitet",
   "accountsSavedServers": "Gespeicherte Server",
   "computerEnabledDescription": "Desktop- und Browsersitzungen in Chats ansehen und steuern.",

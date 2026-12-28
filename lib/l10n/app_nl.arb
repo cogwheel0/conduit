@@ -4805,6 +4805,8 @@
   "chatStatusSearching": "Zoeken",
   "chatStatusQuerying": "Bevragen",
   "chatStatusSources": "{count, plural, =0{Geen bronnen gevonden} one{{count} bron opgehaald} other{{count} bronnen opgehaald}}",
+  "chatStatusArguments": "Argumenten",
+  "chatStatusResult": "Resultaat",
   "chatStatusProcessing": "Bezig met verwerken",
   "accountsSavedServers": "Opgeslagen servers",
   "computerEnabledDescription": "Bekijk en bedien desktop- en browsersessies in chats.",

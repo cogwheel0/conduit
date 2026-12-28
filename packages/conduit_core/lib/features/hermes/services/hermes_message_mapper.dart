@@ -432,7 +432,7 @@ void _completePersistedHermesTool(
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
     ?hermesStoredToolResultItem(
-      item['error'] != null ? 'Error' : 'Result',
+      item['error'] != null ? HermesToolDetail.error : HermesToolDetail.result,
       item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
       sensitiveValues: sensitiveValues,
     ),

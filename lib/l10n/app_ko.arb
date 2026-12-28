@@ -4578,6 +4578,8 @@
   "chatStatusSearching": "검색 중",
   "chatStatusQuerying": "질의 중",
   "chatStatusSources": "{count, plural, =0{출처를 찾지 못했습니다} other{출처 {count}개를 가져왔습니다}}",
+  "chatStatusArguments": "인수",
+  "chatStatusResult": "결과",
   "chatStatusProcessing": "처리 중",
   "accountsSavedServers": "저장된 서버",
   "computerEnabledDescription": "채팅에서 데스크톱 및 브라우저 세션을 보고 제어합니다.",
