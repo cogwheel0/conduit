@@ -23,6 +23,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import androidx.core.app.ActivityCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.cogwheel.conduit.push.PushBridge
@@ -256,6 +257,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val browserAuthBridge = BrowserAuthBridge(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ActivityCompat.setPermissionCompatDelegate(permissionQuestions)
         val action = intent?.action
         if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
             reconcileInterruptedShareImportIfNeeded()
@@ -322,6 +324,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
     internal val waiting = WaitingRequests()
+    private val permissionQuestions = PermissionQuestions()
     private val sharedTexts = SharedTexts()
     private val keyboardShortcuts = KeyboardShortcuts()
     private var shareChannel: MethodChannel? = null
@@ -537,6 +540,15 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onPause() {
         browserAuthBridge.onPause()
         super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        val (asked, results) = permissionQuestions.answer(requestCode, permissions, grantResults)
+        super.onRequestPermissionsResult(requestCode, asked, results)
     }
 
     override fun onNewIntent(intent: Intent) {
