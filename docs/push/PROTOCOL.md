@@ -250,7 +250,10 @@ the same body to it. The connector instance is the `sid`.
    shown quietly (no sound or banner), because the prompt has most likely
    expired. A `reply` or `reply_failed` push from Hermes takes away the
    `waiting` notifications still shown for its session, which has nothing
-   open once its turn ended.
+   open once its turn ended. It does so also where it is not shown itself (one
+   already shown, or a kind or account the user switched off), and leaves a
+   question whose `ts` is not before its own: it came late, and the next turn
+   asks by now.
    A `calendar` push shows its title and a line the device writes with the
    start time from `ids.start`, as a system notification in the foreground
    too, never left to the app's in-app banner: it may be the start's only

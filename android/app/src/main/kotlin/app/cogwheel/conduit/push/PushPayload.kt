@@ -37,6 +37,10 @@ data class PushPayload(
             return timestamp.takeIf { it > 0 && (kind == KIND_REPLY || kind == KIND_REPLY_FAILED || isMessage) }
         }
 
+    /** When the server says that the question of a waiting push was asked, in Unix seconds; null for any other. */
+    val askedTime: Long?
+        get() = timestamp.takeIf { it > 0 && kind == KIND_WAITING }
+
     /**
      * Whether nothing in this push's chat waits for the user any more: a
      * Hermes session's reply finished or failed. An Open WebUI chat can have

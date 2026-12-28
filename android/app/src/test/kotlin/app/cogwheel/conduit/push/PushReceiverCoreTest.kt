@@ -44,8 +44,8 @@ class PushReceiverCoreTest {
         override fun cancelLocal(localNotificationId: String) {
             cancelledLocal += localNotificationId
         }
-        override fun cancelWaiting(scope: String, group: String) {
-            cancelledWaiting += "$scope|$group"
+        override fun cancelWaiting(scope: String, group: String, replyTime: Long?) {
+            cancelledWaiting += "$scope|$group" + (replyTime?.let { " before $it" } ?: "")
         }
         override fun testReceived(sid: String, nonce: String) {
             tests += sid to nonce
@@ -112,6 +112,26 @@ class PushReceiverCoreTest {
         }
         // One answer of an Open WebUI chat can wait while another is done.
         val (sid, body) = body("owui_reply")
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledWaiting.isEmpty())
+    }
+
+    @Test
+    fun aHermesReplyThatIsNotShownEndsTheWaitToo() {
+        val json = """{"v":1,"k":"reply","src":"hermes","dk":"hermes:s1:t1","g":"hermes:s1","ts":1760000000}"""
+        val (sid, body) = custom("hermes_reply", json)
+        val scope = subscriptions.getValue(sid).scope
+        ledger.claim("$scope|hermes:s1:t1", "3")
+        core.handle(sid, body)
+        config.save(PushDisplayConfig.DEFAULT.copy(enabledKinds = setOf("waiting")))
+        core.handle(sid, body)
+        assertTrue(delivery.posted.isEmpty())
+        assertEquals(List(2) { "$scope|hermes:s1 before 1760000000" }, delivery.cancelledWaiting)
+
+        // One no key here opens says nothing, nor one of a removed account.
+        delivery.cancelledWaiting.clear()
+        core.handle(sid, body.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
+        subscriptions.remove(sid)
         core.handle(sid, body)
         assertTrue(delivery.cancelledWaiting.isEmpty())
     }

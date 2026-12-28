@@ -266,5 +266,21 @@ final class PushPayloadTests: XCTestCase {
       let answered = try payload(kind, "hermes:s1:t1", source: source)
       XCTAssertEqual(answered.endedWaiting(among: shown, scope: "hermes:c1"), gone, "\(kind) \(source)")
     }
+
+    // A reply's push that comes late: asked since is a question of the next turn.
+    func asked(_ time: String) throws -> [AnyHashable: Any] {
+      let json = #"{"v":1,"k":"waiting","src":"hermes","dk":"w","g":"hermes:s1"\#(time)}"#
+      return pushed(try PushPayload.parse(Data(json.utf8)))
+    }
+    let times = try [
+      ("before", asked(#","ts":100"#)), ("since", asked(#","ts":300"#)), ("no time", asked("")), ("own", own),
+    ].map { (id: $0.0, thread: "hermes:c1|hermes:s1", userInfo: $0.1) }
+    for (time, gone) in [
+      (#","ts":200"#, ["before", "no time", "own"]), ("", ["before", "since", "no time", "own"]),
+    ] {
+      let json = #"{"v":1,"k":"reply","src":"hermes","dk":"hermes:s1:t1","g":"hermes:s1"\#(time)}"#
+      let reply = try PushPayload.parse(Data(json.utf8))
+      XCTAssertEqual(reply.endedWaiting(among: times, scope: "hermes:c1"), gone, time)
+    }
   }
 }

@@ -99,24 +99,36 @@ public struct PushPayload: Equatable {
   }
 
   /// Those of `shown` that say this push's chat waits, pushed or the app's own,
-  /// when it no longer does.
+  /// when it no longer does. A question asked after the reply ended stays: this
+  /// push came late. The app's own has no time of the server's to tell by.
   public func endedWaiting(
     among shown: [(id: String, thread: String, userInfo: [AnyHashable: Any])], scope: String
   ) -> [String] {
     guard endsWaiting, let group else { return [] }
-    return shown.filter { $0.thread == "\(scope)|\(group)" && Self.waits($0.userInfo) }.map(\.id)
+    return shown.filter { notification in
+      guard notification.thread == "\(scope)|\(group)", let wait = Self.wait(notification.userInfo)
+      else { return false }
+      guard let asked = wait.asked, asked > 0, let timestamp, timestamp > 0 else { return true }
+      return asked < timestamp
+    }.map(\.id)
   }
 
-  /// Whether a notification with `userInfo` says that a chat waits.
-  private static func waits(_ userInfo: [AnyHashable: Any]) -> Bool {
+  /// A chat's wait, and when its question was asked, by its server's clock.
+  private struct Wait {
+    var asked: Int?
+  }
+
+  /// The wait a notification with `userInfo` tells of; nil when of none.
+  private static func wait(_ userInfo: [AnyHashable: Any]) -> Wait? {
     if let tap = userInfo[PushUserInfoKey.tap] as? [String: Any], let json = tap["payload"] as? String {
-      return (try? parse(Data(json.utf8)))?.kind == .waiting
+      guard let payload = try? parse(Data(json.utf8)), payload.kind == .waiting else { return nil }
+      return Wait(asked: payload.timestamp)
     }
     // As flutter_local_notifications keeps what the app gave it.
     guard let json = userInfo["payload"] as? String,
       let own = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-    else { return false }
-    return own["kind"] as? String == "chat_waiting"
+    else { return nil }
+    return own["kind"] as? String == "chat_waiting" ? Wait() : nil
   }
 
   /// The app-wide dedup key shared with socket-driven notifications.

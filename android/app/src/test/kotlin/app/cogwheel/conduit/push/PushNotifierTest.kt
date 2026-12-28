@@ -135,12 +135,36 @@ class PushNotifierTest {
         manager.notify(own, 41, builder.setGroup("$scope|hermes:s1").build())
         manager.notify(another, 42, builder.setGroup("$scope|hermes:s2").build())
 
-        notifier.cancelWaiting(scope, "hermes:s1")
+        notifier.cancelWaiting(scope, "hermes:s1", null)
 
         assertEquals(
             setOf("$scope|hermes:s1:t0", "$scope|hermes:s2:waiting:r2", another),
             shadowOf(manager).activeNotifications.map { it.tag }.toSet(),
         )
+    }
+
+    @Test
+    fun aLateReplyLeavesAQuestionAskedSince() {
+        val scope = "hermes:c1"
+        val own = "$scope|waiting:local:1.2:hermes:c1:r1"
+        fun ask(dk: String, time: String) {
+            val payload = """{"v":1,"k":"waiting","src":"hermes","dk":"hermes:s1:waiting:$dk","g":"hermes:s1"$time}"""
+            val shown = content(scope, dk).copy(tag = "$scope|hermes:s1:waiting:$dk", group = "$scope|hermes:s1")
+            notifier.post(scope, payload, shown)
+        }
+        fun left() = shadowOf(manager).activeNotifications.map { it.tag }.toSet()
+        for ((replyTime, stays) in listOf(200L to setOf("$scope|hermes:s1:waiting:since"), null to emptySet())) {
+            ask("before", ""","ts":100""")
+            ask("since", ""","ts":300""")
+            ask("no time", "")
+            manager.notify(
+                own, 41,
+                NotificationCompat.Builder(context, PushNotifier.CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_notify_chat).setGroup("$scope|hermes:s1").build(),
+            )
+            notifier.cancelWaiting(scope, "hermes:s1", replyTime)
+            assertEquals(stays, left())
+        }
     }
 
     @Test
