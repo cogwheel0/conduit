@@ -3941,6 +3941,9 @@ mod banner_tests;
 mod held_question_tests;
 
 #[cfg(test)]
+mod quit_tests;
+
+#[cfg(test)]
 mod request_keys_tests;
 
 #[cfg(test)]

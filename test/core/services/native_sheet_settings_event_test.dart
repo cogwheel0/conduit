@@ -623,6 +623,32 @@ void main() {
     check(row.value).equals(!before);
   });
 
+  testWidgets('Voice\'s switches each save their own setting', (tester) async {
+    final voices = _NoVoices()..loading = (Completer<void>()..complete());
+    final container = await pumpApp(
+      tester,
+      overrides: [textToSpeechServiceProvider.overrideWithValue(voices)],
+    );
+    await openPage(tester, container, 'voice');
+    (bool, bool) saved() {
+      final settings = container.read(appSettingsProvider);
+      return (settings.voiceBargeInEnabled, settings.voiceHoldToTalk);
+    }
+
+    final (bargeIn, holds) = saved();
+    check(holds).isFalse();
+    for (final (id, value, expected) in [
+      ('voice-hold-to-talk', true, (bargeIn, true)),
+      ('voice-barge-in', !bargeIn, (!bargeIn, true)),
+    ]) {
+      NativeSheetBridge.instance.onControlChanged(
+        PlatformNativeSheetControlChangedEvent(id: id, value: value),
+      );
+      await tester.pumpAndSettle();
+      check(saved()).equals(expected);
+    }
+  });
+
   testWidgets('the native Advanced toggle saves its boolean, and Chats, '
       'showing it already, is not sent again', (tester) async {
     final patches = _recordPatches();

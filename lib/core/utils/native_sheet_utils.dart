@@ -4,6 +4,8 @@ import 'package:conduit_core/features/release_notes/models/release_note.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../shared/utils/locale_display_formatters.dart';
+import '../../shared/widgets/sign_out_options_dialog.dart'
+    show signOutOptionsMessage;
 
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart'
@@ -42,6 +44,7 @@ import 'account_display.dart';
 import 'native_librechat_server_pages.dart';
 export 'native_memory_sheets.dart';
 import 'native_push_sheets.dart';
+import 'native_unread_account_section.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
 
@@ -314,7 +317,7 @@ class NativeProfileRootAccount {
 /// [otherAccountCount] counts the saved Open WebUI accounts besides the
 /// active one, and is null when they could not be read in time. There may
 /// be several then, and signing out signs out of every one, so the sign-out
-/// row says so.
+/// row says so. With [messagesWait], it says that those are lost.
 List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   AppLocalizations l10n, {
   required NativeProfileRootAccount? account,
@@ -322,6 +325,7 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   required ({String title, String? subtitle}) card,
   required String appLanguageTag,
   int? otherAccountCount = 0,
+  bool messagesWait = false,
 }) {
   final hasAccount = account != null;
   final notificationsItem = NativeSheetItemConfig(
@@ -509,6 +513,7 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
               title: otherAccountCount == null
                   ? l10n.accountsSignOutAll
                   : l10n.signOut,
+              messagesWait: messagesWait,
             ),
         ],
       ),
@@ -532,7 +537,8 @@ const nativeLibreChatPersonalizationActionId = 'librechat-personalization';
 /// [accounts] and [directProfiles] are null when they could not be read in
 /// time; [hermesInUseId] is null while Hermes is off. An account or
 /// connection whose push scope is in [pushAttention] says its push setup
-/// needs the user.
+/// needs the user. With [messagesWait], signing out of all says that those are
+/// lost.
 NativeSheetDetailConfig buildNativeAccountsDetail(
   AppLocalizations l10n, {
   required List<OpenWebUiAccountEntry>? accounts,
@@ -543,9 +549,11 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
   bool applePcc = false,
   bool libreChatEnabled = false,
   List<LibreChatAccount> libreChatAccounts = const [],
+  List<LibreChatUnreadAccount> libreChatUnread = const [],
   String? libreChatInChargeId,
   bool libreChatInChargeSignedIn = true,
   Set<String> pushAttention = const {},
+  bool messagesWait = false,
 }) {
   String? withAttention(String scope, String? subtitle) =>
       nativePushAttentionSubtitle(l10n, pushAttention, scope, subtitle);
@@ -671,6 +679,8 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               ),
           ],
         ),
+      for (final entry in libreChatUnread)
+        unreadLibreChatAccountSection(l10n, entry),
       NativeSheetSectionConfig(
         items: [
           // Hermes Agent's own page of Settings.
@@ -783,7 +793,11 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               sfSymbol: 'rectangle.portrait.and.arrow.right',
               showsDisclosure: true,
             ),
-            _nativeSignOutItem(l10n, title: l10n.accountsSignOutAll),
+            _nativeSignOutItem(
+              l10n,
+              title: l10n.accountsSignOutAll,
+              messagesWait: messagesWait,
+            ),
           ],
         ),
     ],
@@ -1023,10 +1037,11 @@ NativeSheetItemConfig _nativeAddItem(
 NativeSheetItemConfig _nativeSignOutItem(
   AppLocalizations l10n, {
   required String title,
+  required bool messagesWait,
 }) => NativeSheetItemConfig(
   id: nativeSignOutActionId,
   title: title,
-  placeholder: l10n.signOutOptionsDescription,
+  placeholder: signOutOptionsMessage(l10n, messagesWait: messagesWait),
   options: [
     NativeSheetOptionConfig(
       id: 'keep-server-details',
@@ -1535,6 +1550,14 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       kind: NativeSheetItemKind.toggle,
       value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
       disabled: bargeInUnavailable,
+    ),
+    NativeSheetItemConfig(
+      id: 'voice-hold-to-talk',
+      title: l10n.voiceHoldToTalk,
+      subtitle: l10n.voiceHoldToTalkDescription,
+      sfSymbol: 'hand.tap',
+      kind: NativeSheetItemKind.toggle,
+      value: appSettings.voiceHoldToTalk,
     ),
   ];
 

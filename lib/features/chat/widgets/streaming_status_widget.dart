@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
@@ -121,9 +122,10 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
                 )
                   NativeSheetItemConfig(
                     id: 'status-update-$index-detail-$itemIndex',
-                    title: _collectDetailItems(
-                      updates[index],
-                    )[itemIndex].title!,
+                    title: _detailTitle(
+                      context,
+                      _collectDetailItems(updates[index])[itemIndex],
+                    ),
                     value: _collectDetailItems(
                       updates[index],
                     )[itemIndex].snippet!,
@@ -365,7 +367,7 @@ class _MinimalHistoryTimeline extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(bottom: Spacing.xs),
                       child: SelectableText(
-                        '${detail.title}: ${detail.snippet}',
+                        '${_detailTitle(context, detail)}: ${detail.snippet}',
                         style: AppTypography.bodySmallStyle.copyWith(
                           color: theme.textSecondary,
                         ),
@@ -678,6 +680,18 @@ String _buildHermesToolGroupTitle(
       : l10n.markdownDetailsGroupCompleteTitle(summary);
 }
 
+/// What [item]'s text is called: the core's own titles in the app's language,
+/// else as it came.
+String _detailTitle(BuildContext context, ChatStatusItem item) {
+  final l10n = AppLocalizations.of(context)!;
+  return switch (HermesToolDetail.of(item)) {
+    HermesToolDetail.arguments => l10n.chatStatusArguments,
+    HermesToolDetail.result => l10n.chatStatusResult,
+    HermesToolDetail.error => l10n.error,
+    null => item.title!,
+  };
+}
+
 /// What [update] reads: the core's own lines in the app's language, else the
 /// server's words.
 String _statusText(BuildContext context, ChatStatusUpdate update) {
@@ -691,6 +705,9 @@ String _statusText(BuildContext context, ChatStatusUpdate update) {
     ChatStatusPhrase.sourcesRetrieved => l10n.chatStatusSources(update.count!),
     ChatStatusPhrase.processing => l10n.chatStatusProcessing,
     ChatStatusPhrase.hermesSavedMessage => l10n.answerErrorHermesSavedMessage,
+    ChatStatusPhrase.hermesToolFailed => l10n.toolCallFailed(
+      failedHermesTool(update)!,
+    ),
     null => resolveStatusDescription(update),
   };
 }

@@ -251,8 +251,12 @@ class ComposerDraftStore {
 
   /// Whether the chat [chatId] is stored, under this id or its later one.
   Future<bool> holdsChat(String chatId) async =>
-      await _database.chatsDao.getChat(await resolveChatId('chat', chatId)) !=
-      null;
+      await chatDeleted(chatId) != null;
+
+  /// Whether the chat [chatId] was deleted here; null where it is not stored.
+  Future<bool?> chatDeleted(String chatId) async => (await _database.chatsDao
+          .getChat(await resolveChatId('chat', chatId)))
+      ?.deleted;
 
   /// The stored uploads of this account.
   Future<List<AttachmentQueueData>> uploads() =>

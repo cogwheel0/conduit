@@ -84,6 +84,7 @@ part 'chat_voice_mode_earlier_cases.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_fake_input.dart';
 part 'chat_voice_mode_filler_cases.dart';
+part 'chat_voice_mode_hold_cases.dart';
 part 'chat_voice_mode_kept_words_cases.dart';
 part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
@@ -1993,6 +1994,7 @@ void main() {
 
   _replyEchoTests();
   _fillerSoundTests();
+  _holdToTalkTests();
   _muteTests();
   group('the account a call is in', _accountCases);
   group('a call that should end', _accountEndCases);

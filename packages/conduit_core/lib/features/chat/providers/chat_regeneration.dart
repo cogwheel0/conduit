@@ -1469,6 +1469,7 @@ Future<void> regenerateMessage(
       regenerationAttemptId: regenerationAttemptId,
     );
     regenerationPlaceholder = regenerationPlaceholderForAttempt;
+    _markThroughAccount(ref, openWebUiDirectRoute, turn: assistantMessageId);
     onAssistantPlaceholderCreated?.call(regenerationPlaceholderForAttempt);
     bool ownsLiveRegenerationPlaceholder() {
       try {

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +11,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
-import '../features/chat/voice_mode/voice_mode_error_text.dart';
+import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 import '../shared/services/navigation_service.dart';
 import '../core/services/media_upload_controller.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
@@ -282,14 +281,7 @@ class AndroidAssistantHandler {
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
-      final l10n = AppLocalizations.of(context);
-      final message = error is VoiceCallStartException && l10n != null
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n?.errorMessage ?? 'Unable to start a voice call.';
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(message)));
+      sayVoiceCallNotStarted(context, error);
     }
   }
 

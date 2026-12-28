@@ -91,7 +91,12 @@ final class _Person extends NullUiRequestPort {
   final told = <String>[];
 
   @override
-  void notify(UiNoticeLevel level, String message) => told.add(message);
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) => told.add(message);
 }
 
 enum _CallKind { ordinary, realtime, gptLive }

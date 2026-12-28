@@ -94,7 +94,8 @@ final class TerminalCoordinator<S extends TerminalScreen>
       next,
     ) {
       if (previous != next && _gateway.isActive) {
-        unawaited(_contextController.reloadBrowser());
+        // Only read: a chat can ask for this, and starting over may connect.
+        unawaited(_browserController.reload());
       }
     });
     _sessionScopeSubscription = listen<String>(terminalSessionScopeIdProvider, (
@@ -186,6 +187,8 @@ final class TerminalCoordinator<S extends TerminalScreen>
 
   bool get loadingFiles => _browserController.loadingFiles;
   bool get loadingPorts => _browserController.loadingPorts;
+  TerminalListState get filesState => _browserController.filesState;
+  TerminalListState get portsState => _browserController.portsState;
   bool get terminalSupported => _contextController.terminalSupported;
 
   /// Whether the selected terminal's ports open in the app: its preview or

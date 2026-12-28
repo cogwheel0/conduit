@@ -99,6 +99,23 @@ abstract class LibreChatAccountSummary with _$LibreChatAccountSummary {
       _$LibreChatAccountSummaryFromJson(json);
 }
 
+/// A saved LibreChat account that cannot be read. It cannot be used, but its
+/// server may still be held to Tailscale, so it is listed and
+/// `accounts.remove` takes its [id].
+@freezed
+abstract class LibreChatUnreadAccountSummary
+    with _$LibreChatUnreadAccountSummary {
+  const factory LibreChatUnreadAccountSummary({
+    required String id,
+
+    /// Its server's host, when it still says so.
+    String? host,
+  }) = _LibreChatUnreadAccountSummary;
+
+  factory LibreChatUnreadAccountSummary.fromJson(Map<String, dynamic> json) =>
+      _$LibreChatUnreadAccountSummaryFromJson(json);
+}
+
 /// Reply to `accounts.list`, and part of every account change's reply.
 @freezed
 abstract class AccountList with _$AccountList {
@@ -118,6 +135,10 @@ abstract class AccountList with _$AccountList {
     /// The saved LibreChat accounts.
     @Default(<LibreChatAccountSummary>[])
     List<LibreChatAccountSummary> libreChatAccounts,
+
+    /// Those saved that cannot be read.
+    @Default(<LibreChatUnreadAccountSummary>[])
+    List<LibreChatUnreadAccountSummary> unreadLibreChatAccounts,
 
     /// Who owns the chats. With [PrimaryAccount.libreChat] the window
     /// routes on [libreChatSession], not on `auth.status`.

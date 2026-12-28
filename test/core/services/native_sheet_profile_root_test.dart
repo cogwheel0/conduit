@@ -98,6 +98,7 @@ List<NativeSheetSectionConfig> _root({
   NativeProfileRootVisibility visibility = const NativeProfileRootVisibility(),
   int? otherAccountCount = 0,
   String appLanguageTag = 'system',
+  bool messagesWait = false,
 }) => buildNativeProfileRootSections(
   _l10n,
   account: account,
@@ -105,6 +106,7 @@ List<NativeSheetSectionConfig> _root({
   card: _card,
   appLanguageTag: appLanguageTag,
   otherAccountCount: otherAccountCount,
+  messagesWait: messagesWait,
 );
 
 
@@ -400,6 +402,7 @@ void main() {
       Set<String> pushAttention = const {},
       bool appleOnDevice = false,
       bool applePcc = false,
+      bool messagesWait = false,
     }) => buildNativeAccountsDetail(
       _l10n,
       accounts: accounts,
@@ -409,6 +412,7 @@ void main() {
       pushAttention: pushAttention,
       appleOnDevice: appleOnDevice,
       applePcc: applePcc,
+      messagesWait: messagesWait,
     );
 
     test('a card for each server, its accounts under it, the active one '
@@ -750,6 +754,28 @@ void main() {
         _item(page.sections, nativeSignOutActionId).title,
         _l10n.accountsSignOutAll,
       );
+    });
+
+    test('signing out of all says that waiting messages are lost, on both '
+        'pages', () {
+      for (final wait in [false, true]) {
+        final accounts = accountsPage(
+          accounts: [
+            _entry('alex-home', _home, name: 'Alex', isActive: true),
+            _entry('sam-home', _home, name: 'Sam'),
+          ],
+          messagesWait: wait,
+        );
+        for (final sections in [
+          _root(messagesWait: wait),
+          accounts.sections,
+        ]) {
+          final question = _item(sections, nativeSignOutActionId).placeholder!;
+          check(question).contains(_l10n.signOutOptionsDescription);
+          check(question.contains(_l10n.accountsSignOutLosesQueued))
+              .equals(wait);
+        }
+      }
     });
 
     // Signing out of one account leaves the others signed in; it asks

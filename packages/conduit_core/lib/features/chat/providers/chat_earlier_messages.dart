@@ -17,6 +17,7 @@ final class EarlierMessages {
     this.sendsDocuments = false,
     this.hermesKeeps = false,
     this.goAlong = true,
+    this._handsOver = false,
     this._connection,
   });
 
@@ -29,9 +30,13 @@ final class EarlierMessages {
   /// edited, so the ids alone would not tell.
   final String agreement;
 
-  /// The connection it goes to ([toldConnectionOf]); null for the account's
-  /// server.
+  /// The connection it goes to, by its mark in the chat ([toldConnectionOf],
+  /// [toldThroughAccount]); null where that is the account's server alone.
   final String? _connection;
+
+  /// Whether the chat goes on as one of the account's, whose server has not had
+  /// all of it.
+  final bool _handsOver;
 
   /// What the account's server or the connection is called, and its address
   /// where another one here is called the same.
@@ -46,8 +51,8 @@ final class EarlierMessages {
   /// Whether a document read on this device is among them whose text stays here.
   final bool hasDocuments;
 
-  /// Whether the text of such a document goes along: a connection is told it
-  /// with the rest, as for any question of a chat.
+  /// Whether the text of the chat's documents goes along: a connection is told
+  /// it with the rest, as for any question of a chat.
   final bool sendsDocuments;
 
   /// Whether Hermes answers, which keeps the question and the answer in a
@@ -122,7 +127,12 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   if (binding?.source == DirectModelSource.device) {
     return _notToldTo(ref, binding!, asked, chat, messages, told: told);
   }
-  if (told == null) return null;
+  final through = _throughAccount(ref, binding);
+  if (told == null) {
+    return through == null || _hasAllThroughAccount(ref, chat, through)
+        ? null
+        : _notToldThroughAccount(ref, through, asked, chat, messages);
+  }
   final server =
       (ref.read(activeServerProvider) as AsyncValue<ServerConfig?>).value;
   final others =
@@ -133,19 +143,129 @@ EarlierMessages? earlierMessagesNotSent(dynamic ref, {Model? model}) {
   final (name, address) = server == null
       ? ('', null)
       : _calledHere(_placeOf(server), others.map(_placeOf));
+  final sendsDocuments = through != null && messages.any(_hasServerDocument);
   return EarlierMessages._(
     chatId: chat.id,
     agreement:
         '${server?.id} ${chat.id} ${_fingerprintOf(server?.url, messages)}'
         // One object for as long as the connection asks the same place.
         '${binding == null ? '' : ' ${_connectionNumbers[binding] ??= ++_lastConnectionNumber}'}',
+    // Both get it: the server, and from here the account's own connection.
+    server: [name, ?through?.name].join(', '),
+    serverHost: address,
+    asked: asked,
+    hasDocuments: !sendsDocuments && messages.any(_hasDeviceDocument),
+    sendsDocuments: sendsDocuments,
+    handsOver: true,
+    connection: through == null ? null : connectionTold(through),
+  );
+}
+
+/// The connection of the account's own that [binding]'s model is asked on: an
+/// Open WebUI server before 0.13.4 hands the request, with the whole chat, back
+/// to this device, which sends it there. Null for any other model.
+DirectConnectionProfile? _throughAccount(
+  dynamic ref,
+  DirectModelBinding? binding,
+) => binding?.source != DirectModelSource.openWebUi
+    ? null
+    : _connectionsHere(ref)
+          .where((profile) => profile.id == binding!.profileId)
+          .firstOrNull;
+
+/// Whether [connection], one of the account's own, was asked last in [chat],
+/// and so has had all of it.
+bool _hasAllThroughAccount(
+  dynamic ref,
+  Conversation chat,
+  DirectConnectionProfile connection,
+) {
+  final told = toldThroughAccount(chat);
+  if (told == null || told.to != connectionTold(connection)) return false;
+  final relayed =
+      ref.read(openWebUiRelayedAnswersProvider) as Map<String, String>;
+  return told.turn == null || relayed[told.turn] == told.to;
+}
+
+/// [earlierMessagesNotSent] for a turn on [asked], a model of [connection], one
+/// of the account's own, in a chat the account's server has had.
+EarlierMessages? _notToldThroughAccount(
+  dynamic ref,
+  DirectConnectionProfile connection,
+  Model asked,
+  Conversation chat,
+  List<ChatMessage> messages,
+) {
+  if (messages.isEmpty) return null;
+  _NamedPlace named(DirectConnectionProfile profile) =>
+      (name: profile.name, url: profile.baseUrl);
+  final (name, address) = _calledHere(
+    named(connection),
+    _connectionsHere(ref).map(named),
+  );
+  final sendsDocuments = messages.any(_hasServerDocument);
+  final destination = connectionTold(connection);
+  return EarlierMessages._(
+    chatId: chat.id,
+    agreement:
+        'account $destination ${chat.id} '
+        '${_fingerprintOf(connection.baseUrl, messages)}',
     server: name,
     serverHost: address,
     asked: asked,
-    hasDocuments: messages.any(
-      (message) => messageFileIds(message).any(isDeviceDocumentId),
-    ),
+    hasDocuments: !sendsDocuments && messages.any(_hasDeviceDocument),
+    sendsDocuments: sendsDocuments,
+    connection: destination,
   );
+}
+
+bool _hasDeviceDocument(ChatMessage message) =>
+    messageFileIds(message).any(isDeviceDocumentId);
+
+/// Whether [message] was sent with something the account's server reads and
+/// puts, as text, into each request of the chat it hands back.
+bool _hasServerDocument(ChatMessage message) =>
+    message.role == 'user' &&
+    (message.files?.any(
+          (file) =>
+              !isFileOnNoServer(file) &&
+              !const {'image', 'video'}.contains(file['type']) &&
+              !isImageFileRecord(file),
+        ) ??
+        false);
+
+/// Marks the open temporary chat, one of the account's, as asked next by the
+/// answer [turn] on [route], a model of the account's own connection, or null
+/// for one of its server's: what is said from here on is for that one alone.
+void _markThroughAccount(
+  dynamic ref,
+  _ResolvedDirectRoute? route, {
+  required String? turn,
+}) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  if (chat == null ||
+      !isUnstoredChat(chat) ||
+      isHermesSessionConversation(chat)) {
+    return;
+  }
+  final connection = route?.profile;
+  if (connection == null
+      ? toldThroughAccount(chat) == null
+      : _hasAllThroughAccount(ref, chat, connection)) {
+    return;
+  }
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        asToldThroughAccount(
+          chat.copyWith(
+            messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+          ),
+          connection == null
+              ? null
+              : (to: connectionTold(connection), turn: turn),
+        ),
+      );
 }
 
 /// [earlierMessagesNotSent] for a turn on [asked], a model of this device's
@@ -336,18 +456,23 @@ final class EarlierMessagesYes {
   _TurnChoices? _choices;
   bool _taken = false;
 
+  /// The chat's id, once it went on as one of the account's.
+  String? _handedTo;
+
   /// Whether it holds on to its end for [now], a turn on the same connection in
   /// the same chat, which an edit has cut since. The chat is marked as told once
   /// that turn's request leaves ([_ToldMark]).
   bool _stillFor(EarlierMessages now) {
     final (to, asked) = (now._connection, agreed._connection);
-    return to != null && to == asked && now.chatId == agreed.chatId;
+    return to != null &&
+        to == asked &&
+        now.chatId == (_handedTo ?? agreed.chatId);
   }
 
   /// The turn's own, where the chat was taken along for it: it has nothing left
   /// to be refused for. Null for any other turn.
   _TurnChoices? get _takenChoices =>
-      _taken || agreed._connection != null ? _choices : null;
+      _taken || !agreed._handsOver ? _choices : null;
   _TurnUserSettings? get _takenSettings => _taken ? _ready?.settings : null;
 }
 
@@ -495,12 +620,13 @@ Future<void>? readyToTakeEarlierMessages(
     filterIds: asked == null ? const [] : selectedFilterIdsForModel(ref, asked),
     reasoningEffort: asked == null
         ? null
-        : yes.agreed._connection != null
+        : directBindingOf(asked)?.source == DirectModelSource.device ||
+              yes.agreed.hermesKeeps
         ? _reasoningEffortOf(ref, asked)
         : reasoningEffortForModel(ref.read, asked),
   );
   // A connection has nothing to wait for before its turn.
-  if (yes.agreed._connection != null) return null;
+  if (!yes.agreed._handsOver) return null;
   if (yes._ready case final ready? when _isStillReady(ref, ready)) return null;
   return () async {
     final api = _readApiServiceOrNull(ref);
@@ -573,21 +699,21 @@ bool takeAgreedEarlierMessages(
   final now = earlierMessagesNotSent(ref, model: asked);
   if (now == null) return false;
   requireEarlierMessagesSent(ref, yes, asked);
-  final connection = now._connection;
+  final handsOver = now._handsOver;
   final ready = yes!._ready;
-  if (connection == null && ready == null) throw EarlierMessagesNotSent(now);
-  if (connection == null && !_isStillReady(ref, ready!)) {
+  if (handsOver && ready == null) throw EarlierMessagesNotSent(now);
+  if (handsOver && !_isStillReady(ref, ready!)) {
     throw ChatSendNotSent('Not sent: the account or its connection changed.');
   }
   if (ref.read(isChatStreamingProvider) == true) {
     throw ChatSendNotSent('Not sent: the chat changed.');
   }
   // Any chat of an account not ready is cleared.
-  if (connection == null && !openWebUiAccountStorageIsCertified(ref)) {
+  if (handsOver && !openWebUiAccountStorageIsCertified(ref)) {
     throw ChatSendNotSent('Not sent: its account is not ready.');
   }
   yes.requireWanted?.call();
-  if (connection != null) {
+  if (!handsOver) {
     yes._taken = true;
     return false;
   }
@@ -600,7 +726,9 @@ bool takeAgreedEarlierMessages(
       updatedAt: DateTime.now(),
     ),
   );
-  yes._taken = true;
+  yes
+    .._taken = true
+    .._handedTo = next.id;
   ref
       .read(activeConversationInPlaceRemapProvider.notifier)
       .mark(fromId: chat.id, toId: next.id);
@@ -633,7 +761,7 @@ void takeEarlierMessagesToRegenerate(
       ChatBackendNotReady.modelCannotAnswer,
     );
   }
-  if (now._connection == null) {
+  if (now._handsOver) {
     _refuseRegeneratingDeviceDocuments(ref, question);
   }
   takeAgreedEarlierMessages(ref, agreed, turn);

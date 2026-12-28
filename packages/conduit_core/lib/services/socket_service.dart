@@ -117,6 +117,9 @@ class SocketService {
   bool _resumeReconnectInFlight = false;
   bool _signalReconnectOnConnect = false;
   bool _hasConnected = false;
+
+  /// Whether a try has failed for good, with no other transport left to try.
+  bool _hasFailed = false;
   bool _hasNetwork = true;
   int _backgroundActivityLeases = 0;
   final Set<String> _backgroundLeaseHandlerIds = <String>{};
@@ -182,6 +185,7 @@ class SocketService {
     transport: currentTransport,
     reconnectCount: _reconnectCount,
     lastHeartbeat: _lastSuccessfulHeartbeat,
+    tried: _hasConnected || _hasFailed || !_hasNetwork,
   );
 
   final Map<String, _ChatEventRegistration> _chatEventHandlers = {};
@@ -819,6 +823,7 @@ class SocketService {
     // says nothing about it once the network is back.
     if (!available) _forcePollingFallback = false;
     _applyTransportActivityPolicy();
+    if (!isConnected) _emitHealthUpdate();
     if (_mayMaintainTransport && !isConnected) {
       connectBestEffort(force: true, reason: 'network-available');
     }
@@ -998,6 +1003,7 @@ class SocketService {
       _setAutomaticReconnection(_mayMaintainTransport);
     } catch (_) {
       _isConnecting = false;
+      _noteFailed();
       _runPendingForcedConnectBestEffort(reason: 'socket-factory-failure');
       rethrow;
     }
@@ -1469,15 +1475,15 @@ class SocketService {
     _connectionCompleter?.complete();
     _connectionCompleter = null;
 
-    // Emit health update
-    _emitHealthUpdate();
-
     // Any connection after the first is a reconnect, however it came back:
     // Socket.IO reconnecting this socket (socket_io_client 3 sends
     // `reconnect` to the manager alone, so only `connect` arrives here), or a
     // new socket after the network gate, a resume or a chat's lease.
     final reconnected = _hasConnected;
     _hasConnected = true;
+
+    // Emit health update
+    _emitHealthUpdate();
     if (reconnected) {
       _clearPendingResumeReconnect();
       _announceReconnect();
@@ -1585,7 +1591,14 @@ class SocketService {
       );
       return;
     }
+    _noteFailed();
     _runPendingForcedConnectBestEffort(reason: 'connect-error');
+  }
+
+  void _noteFailed() {
+    if (_hasFailed) return;
+    _hasFailed = true;
+    _emitHealthUpdate();
   }
 
   /// Whether a connect error says the server could not be reached at all:

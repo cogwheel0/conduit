@@ -75,4 +75,24 @@ void main() {
       check(text(null, null)).isNull();
     });
   });
+
+  test('only words that are not the app\'s are foreign in a call that did not '
+      'start', () {
+    VoiceCallStartException start(ChatVoiceModeError kind, String message) =>
+        VoiceCallStartException(kind: kind, message: message);
+    for (final (error, foreign) in <(Object, bool)>[
+      (start(ChatVoiceModeError.message, 'raw'), true),
+      (start(ChatVoiceModeError.message, ''), false),
+      (start(ChatVoiceModeError.timeout, 'raw'), false),
+      (
+        VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
+        false,
+      ),
+      (StateError('raw'), true),
+      (Exception('raw'), false),
+    ]) {
+      check(because: '$error', voiceCallFailure(en, error).foreign)
+          .equals(foreign);
+    }
+  });
 }

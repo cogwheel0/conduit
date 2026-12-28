@@ -34,7 +34,12 @@ extension HermesServiceReadState on HermesService {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
     final shown = notificationsDeliveredNow(_container);
+    final marks = _marks;
+    final asOf = marks.now;
     await first?.call(key);
+    // A mark still on its way is older than this.
+    await marks.settled();
+    connection.stillCurrent(key);
     // Counted from here: the rooms are the connection's, whichever account's
     // server is in use.
     final generation = _serverGeneration;
@@ -57,7 +62,12 @@ extension HermesServiceReadState on HermesService {
         await _changingRow(id, () async {
           final session = await _summary(id);
           _stillServer(generation);
-          final marked = await _setUnread(session, false, shown: shown);
+          final marked = await _setUnread(
+            session,
+            false,
+            shown: shown,
+            asOf: asOf,
+          );
           _stillServer(generation);
           if (!_deleted.contains(id)) _known[id] = marked;
         });
@@ -72,6 +82,9 @@ extension HermesServiceReadState on HermesService {
         );
       }
     }
+    _container
+      ..invalidate(hermesArchivedSessionsProvider)
+      ..invalidate(hermesHiddenSessionsProvider);
     _announce();
     HermesSessions after;
     try {
@@ -127,11 +140,14 @@ extension HermesServiceReadState on HermesService {
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
   /// [update] makes it, or as one of several. [shown] is what the system
-  /// showed as it was asked for ([HermesSessionsController.setUnread]).
+  /// showed as it was asked for, and [asOf] when that was for several
+  /// ([HermesSessionsController.setUnread]): one marked by itself since stays
+  /// as it is.
   Future<HermesSessionSummary> _setUnread(
     HermesSessionSummary session,
     bool unread, {
     Future<List<DeliveredNotification>>? shown,
+    int? asOf,
   }) async {
     final controller = _sessions();
     if (session.unread == null) {
@@ -143,31 +159,17 @@ extension HermesServiceReadState on HermesService {
     // Asked of the connection in use now: after each wait, another
     // connection's gateway is never written to, nor its list filled.
     final began = connection.current;
-    // A mark made on screen holds until the session is shown again;
-    // a refused one puts back what was there.
-    final markedBefore = _unreadHere.contains(session.id);
-    if (unread && _isOnScreen(session.id)) {
-      _unreadHere.add(session.id);
-    } else if (!unread) {
-      _unreadHere.remove(session.id);
-    }
+    final bool marked;
     try {
-      // An automatic read still out lands first, or it would undo a
-      // Mark as Unread made after it.
-      await _reading[session.id];
+      marked = await controller.setUnread(
+        session,
+        unread,
+        shown: shown,
+        asOf: asOf,
+      );
+    } finally {
       connection.stillCurrent(began);
-      await controller.setUnread(session, unread, shown: shown);
-      connection.stillCurrent(began);
-    } on Object {
-      if (connection.current == began) {
-        if (markedBefore) {
-          _unreadHere.add(session.id);
-        } else {
-          _unreadHere.remove(session.id);
-        }
-      }
-      rethrow;
     }
-    return session.copyWith(unread: unread);
+    return marked ? session.copyWith(unread: unread) : session;
   }
 }

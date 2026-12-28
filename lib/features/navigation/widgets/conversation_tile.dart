@@ -402,6 +402,7 @@ class SidebarListTileContent extends StatelessWidget {
     this.trailing,
     this.emphasizeTitle = false,
     this.titleFontWeight,
+    this.unread = false,
   });
 
   final String title;
@@ -413,11 +414,14 @@ class SidebarListTileContent extends StatelessWidget {
   final bool emphasizeTitle;
   final FontWeight? titleFontWeight;
 
+  /// Something is new here: the dot leads the title, as a chat row's does.
+  final bool unread;
+
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final hasSubtitle = subtitle?.trim().isNotEmpty ?? false;
-    final titleIsPrimary = selected || emphasizeTitle;
+    final titleIsPrimary = selected || emphasizeTitle || unread;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: kConversationTileMinHeight),
@@ -437,19 +441,32 @@ class SidebarListTileContent extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.sidebarTitleStyle.copyWith(
-                      // Titles read in the label colour, as chat rows do;
-                      // selection shows through the row highlight and weight.
-                      color: theme.textPrimary,
-                      fontWeight:
-                          titleFontWeight ??
-                          (titleIsPrimary ? FontWeight.w600 : FontWeight.w400),
-                      height: 1.4,
-                    ),
+                  Row(
+                    children: [
+                      if (unread) ...[
+                        const SidebarUnreadDot(),
+                        const SizedBox(width: Spacing.sm),
+                      ],
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.sidebarTitleStyle.copyWith(
+                            // Titles read in the label colour, as chat rows
+                            // do; selection shows through the row highlight
+                            // and weight.
+                            color: theme.textPrimary,
+                            fontWeight:
+                                titleFontWeight ??
+                                (titleIsPrimary
+                                    ? FontWeight.w600
+                                    : FontWeight.w400),
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (hasSubtitle) ...[
                     const SizedBox(height: Spacing.xxs),
@@ -714,15 +731,9 @@ class ConversationTileContent extends StatelessWidget {
           ? MediaQuery.textScalerOf(context).scale(textStyle.fontSize!) *
                 textStyle.height!
           : null,
-      child: Center(
-        child: Container(
-          key: const ValueKey<String>('conversation-unread-indicator'),
-          width: kSidebarUnreadDotDiameter,
-          height: kSidebarUnreadDotDiameter,
-          decoration: BoxDecoration(
-            color: theme.textPrimary,
-            shape: BoxShape.circle,
-          ),
+      child: const Center(
+        child: SidebarUnreadDot(
+          key: ValueKey<String>('conversation-unread-indicator'),
         ),
       ),
     );
@@ -757,6 +768,21 @@ class ConversationTileContent extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The dot of a sidebar row with something new.
+class SidebarUnreadDot extends StatelessWidget {
+  const SidebarUnreadDot({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: kSidebarUnreadDotDiameter,
+    height: kSidebarUnreadDotDiameter,
+    decoration: BoxDecoration(
+      color: context.conduitTheme.textPrimary,
+      shape: BoxShape.circle,
+    ),
+  );
 }
 
 /// A tappable conversation tile with hover and selection states.

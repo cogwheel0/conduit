@@ -23,6 +23,15 @@ final libreChatFixtures = <String, Object>{
     baseUrl: 'https://chat.example.org/chat',
     title: 'chat.example.org',
   ),
+  'libreChatUnreadAccountSummary': const LibreChatUnreadAccountSummary(
+    id: 'librechat-unread:5b0f3a7c91de2468',
+    host: 'tide.example.org',
+  ),
+  'unreadLibreChatAccountList': const AccountList(
+    unreadLibreChatAccounts: <LibreChatUnreadAccountSummary>[
+      LibreChatUnreadAccountSummary(id: 'librechat-unread:5b0f3a7c91de2468'),
+    ],
+  ),
   'libreChatFeatures': const LibreChatFeatures(
     prompts: true,
     memories: true,

@@ -286,7 +286,8 @@ final class PendingPhotoPick {
         libreChat == null ||
         account == 'local' ||
         openWebUi.any((saved) => saved.id == account) ||
-        libreChat.accounts.any((saved) => saved.id == account);
+        libreChat.accounts.any((saved) => saved.id == account) ||
+        libreChat.unread.any((saved) => saved.accountId == account);
   }
 
   /// Waits after a start until chat can be used in this pick's account. False
