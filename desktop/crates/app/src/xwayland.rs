@@ -101,10 +101,13 @@ pub unsafe fn enter() {
     unsafe { remove_var("WAYLAND_DISPLAY") };
     const SCALE: &str = "GPUI_X11_SCALE_FACTOR";
     let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| is_gnome(&d));
+    let given = var_os(SCALE).is_some_and(|v| !v.is_empty());
+    // With the size given, only the input method is worth a wait.
+    let limit = Duration::from_millis(if given { 500 } else { 2000 });
     if gnome
         && let Ok(display) = std::env::var("DISPLAY")
-        && let Some(scale) = gnomes_scale(display, Duration::from_secs(2))
-        && var_os(SCALE).is_none_or(|v| v.is_empty())
+        && let Some(scale) = gnomes_scale(display, limit)
+        && !given
     {
         // SAFETY: the caller's.
         unsafe { set_var(SCALE, scale.to_string()) };

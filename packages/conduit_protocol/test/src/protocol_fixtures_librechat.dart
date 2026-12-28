@@ -60,6 +60,7 @@ final libreChatFixtures = <String, Object>{
       ldap: true,
       ldapUsesUsername: true,
     ),
+    httpsAddress: 'https://chat.example.org:3443',
   ),
   'libreChatSignIn': const LibreChatSignIn(
     url: 'https://chat.example.org',
@@ -99,6 +100,7 @@ final libreChatFixtures = <String, Object>{
   'libreChatSignInResult': const LibreChatSignInResult(
     outcome: LibreChatSignInOutcome.twoFactorRequired,
     flowId: 'flow-1',
+    httpsAddress: 'https://chat.example.org:3443',
   ),
   'libreChatComposerTarget': const LibreChatComposerTarget(
     modelId: 'librechat-model-1',

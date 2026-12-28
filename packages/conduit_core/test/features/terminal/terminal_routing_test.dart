@@ -6,6 +6,7 @@ import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:test/test.dart';
 
 typedef _Row = Map<String, dynamic>;
@@ -55,6 +56,17 @@ void main() {
         servers.where(folder.explainsLockOn).map((s) => s.selectionId).toList(),
       ).deepEquals(row['explain']);
     }
+  });
+
+  test("a folder's machine is taken as usable while nobody knows whether the "
+      'server offers it', () {
+    final folder = Folder(id: 'f', name: 'Lab', data: {'machine_id': 'm'});
+    String? usable(List<TerminalServerInfo>? servers) =>
+        folderMachineFor(folder, servers)!.selectionId;
+    check(usable(null)).equals('m');
+    check(usable(HalfReadTerminalServers(const [], StackTrace.empty)))
+        .equals('m');
+    check(usable(const [])).isNull();
   });
 
   test('browser sessions, computer control and address entry', () {

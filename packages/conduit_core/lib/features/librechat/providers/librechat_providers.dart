@@ -25,6 +25,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -75,7 +76,15 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
         false) {
       return _finishInterruptedClear(store);
     }
-    return store.read();
+    return _read(store);
+  }
+
+  Future<LibreChatRegistry> _read(LibreChatRegistryStore store) async {
+    final registry = await store.read();
+    for (final account in registry.accounts) {
+      unawaited(store.clearUnnamedSession(account));
+    }
+    return registry;
   }
 
   /// A full sign-out could not forget the accounts: none of what it left
@@ -162,6 +171,41 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
           activate: activate,
         );
       });
+
+  /// Saves the account [accountId], saved at [from], as [change] makes it of
+  /// what is saved as this writes: moved to another address, where its session
+  /// is stored already ([LibreChatAccount.movedTo]). In use from then on when
+  /// [activate]. All of it is one write, so the account is wholly at one
+  /// address whenever that ends.
+  ///
+  /// A write can fail and have stored what it was given: what is stored then
+  /// says whether the account moved. Throws when it did not.
+  Future<void> move(
+    String accountId, {
+    required String from,
+    required LibreChatAccount Function(LibreChatAccount saved) change,
+    required bool activate,
+  }) async {
+    LibreChatAccount? moved;
+    try {
+      await _update((current) {
+        final saved = current.byId(accountId);
+        if (saved == null || saved.server.baseUrl != from) {
+          throw StateError('The LibreChat account is not at that address.');
+        }
+        final next = change(saved);
+        // As the accounts there reach that server, when it has some.
+        moved = next.copyWith(
+          server: current.savedServerAt(next.server.baseUrl),
+        );
+        return current.upsert(moved!, activate: activate);
+      });
+    } catch (_) {
+      final stored = await _store.read();
+      if (!_appDataClearBlocked) state = AsyncData(stored);
+      if (moved == null || stored.byId(accountId) != moved) rethrow;
+    }
+  }
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
   /// [mayWrite], asked just before this writes and given the accounts it
@@ -264,14 +308,17 @@ final libreChatSessionProvider =
 class LibreChatSessionController extends AsyncNotifier<LibreChatSessionState> {
   @override
   Future<LibreChatSessionState> build() async {
-    // Read again only for another account. One saved with other settings (how
-    // its server is reached, its name) keeps its session: loading it again
-    // would tell everything that listens that nobody is signed in.
-    ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+    // Read again only for another session: another account's, or that of one
+    // that moved to another address. One saved with other settings (how its
+    // server is reached, its name) keeps its session: loading it again would
+    // tell everything that listens that nobody is signed in.
+    ref.watch(
+      activeLibreChatAccountProvider.select((account) => account?.sessionId),
+    );
     var account = ref.read(activeLibreChatAccountProvider);
-    final accountId = account?.id;
+    final sessionId = account?.sessionId;
     ref.listen(activeLibreChatAccountProvider, (_, next) {
-      if (next == null || next.id != accountId) return;
+      if (next == null || next.sessionId != sessionId) return;
       account = next;
       switch (state) {
         case AsyncData(value: LibreChatSignedInState(:final handle)):
@@ -300,7 +347,7 @@ class LibreChatSessionController extends AsyncNotifier<LibreChatSessionState> {
       return Completer<LibreChatSessionState>().future;
     }
     final store = ref.read(libreChatRegistryStoreProvider).sessionStore(
-      account.id,
+      account.sessionId,
     );
     final saved = await store.read();
     if (saved == null) return LibreChatNeedsSignIn(current());
@@ -464,8 +511,8 @@ final libreChatDatabaseManagerProvider = Provider<DatabaseManager>((ref) {
 
 /// The signed-in LibreChat account's local database, or null.
 ///
-/// An account id is derived from its server and user, so an account's file
-/// can only ever hold that user's chats; the session's user was checked
+/// An account id is derived from its user and the server's address at the first
+/// sign-in, so an account's file can only ever hold that user's chats; the session's user was checked
 /// against the account before it was signed in.
 ///
 /// Switching A -> B -> A quickly can ask for A while its first connection is
@@ -514,13 +561,18 @@ final class LibreChatAccounts {
   /// screens save without activating and switch through
   /// `PrimaryAccountSwitcher`, which asks before stopping a reply.
   ///
+  /// [routing] is how the server is to be reached when that was picked for
+  /// this sign-in, Automatic too: an account that moves to [server] goes by
+  /// it, else it keeps how it is reached.
+  ///
   /// [stillCurrent], from a sign-in step, is asked after every wait and
-  /// last just before the session is written: once it answers false the
-  /// step was superseded, nothing is saved and [AccountChangeSuperseded]
-  /// is thrown.
+  /// last just before the session, or an account's new address, is written:
+  /// once it answers false the step was superseded, nothing is saved and
+  /// [AccountChangeSuperseded] is thrown.
   Future<LibreChatAccount> saveSignedIn({
     required LibreChatServer server,
     required LibreChatSession session,
+    ServerTailscaleRouting? routing,
     LibreChatServerInfo? info,
     bool activate = true,
     bool Function()? stillCurrent,
@@ -540,34 +592,67 @@ final class LibreChatAccounts {
     final clears = store.clears;
     final registry = await _ref.read(libreChatRegistryProvider.future);
     requireCurrent();
-    final id = LibreChatAccount.idFor(server.baseUrl, session.user.id);
-    final existing = registry.byId(id);
-    final account =
-        (existing?.copyWith(server: server).withUser(session.user) ??
-                LibreChatAccount.forUser(server, session.user))
-            .copyWith(
-              serverTitle: info?.appTitle,
-              lastUsedAt: DateTime.now().toUtc(),
-            );
+    final userId = session.user.id;
+    final mover = registry.of(userId, server.baseUrl) == null
+        ? await _movingTo(server, userId, registry)
+        : null;
+    requireCurrent();
+    late LibreChatAccount account;
     await _accountChanges.synchronized(() async {
-      // Every account was signed out of while this waited: the sign-in is
-      // from before that, and is not saved into the storage cleared since.
-      if (store.clears != clears) {
-        throw StateError('LibreChat accounts were cleared meanwhile.');
-      }
-      requireCurrent();
-      // A session this replaces may still be saving a renewal or a cookie:
-      // what it is writing lands first, and nothing it writes later
-      // overwrites this one.
-      await store.retireSessionStores(account.id);
-      try {
-        // That can wait on a session still ending, across a full sign-out:
-        // asked again, so the sign-in is not saved into what it cleared.
+      // Asked after each wait. Every account can have been signed out of
+      // meanwhile: the sign-in is from before that, and is not saved into the
+      // storage cleared since.
+      void requireWanted() {
         if (store.clears != clears) {
           throw StateError('LibreChat accounts were cleared meanwhile.');
         }
         requireCurrent();
-        await store.sessionStore(account.id).write(session);
+      }
+
+      requireWanted();
+      // As they are now: another sign-in can have saved an account at that
+      // address, or moved this one there, while the server was asked.
+      final saved = await _ref.read(libreChatRegistryProvider.future);
+      final there = saved.of(userId, server.baseUrl);
+      LibreChatAccount signedIn(LibreChatAccount account) =>
+          account.withUser(session.user).copyWith(
+            serverTitle: info?.appTitle,
+            lastUsedAt: DateTime.now().toUtc(),
+          );
+      final from = there == null && mover != null ? saved.byId(mover.id) : null;
+      if (from != null && from.server.baseUrl == mover!.server.baseUrl) {
+        account = from;
+        await _move(
+          from,
+          session,
+          change: (saved) {
+            requireWanted();
+            final moved = signedIn(saved.movedTo(server.baseUrl));
+            return routing == null
+                ? moved
+                : moved.copyWith(server: moved.server.withRouting(routing));
+          },
+          requireWanted: requireWanted,
+          activate: activate,
+        );
+        return;
+      }
+      account = signedIn(
+        there?.copyWith(server: server) ??
+            LibreChatAccount.forUser(
+              server,
+              session.user,
+              id: saved.newIdFor(userId, server.baseUrl),
+            ),
+      );
+      // A session this replaces may still be saving a renewal or a cookie:
+      // what it is writing lands first, and nothing it writes later
+      // overwrites this one.
+      await store.retireSessionStores(account.sessionId);
+      try {
+        // That can wait on a session still ending, across a full sign-out.
+        requireWanted();
+        await store.sessionStore(account.sessionId).write(session);
         await _ref
             .read(libreChatRegistryProvider.notifier)
             .save(account, activate: activate);
@@ -590,6 +675,98 @@ final class LibreChatAccounts {
     }
     return _ref.read(libreChatRegistryProvider).value?.byId(account.id) ??
         account;
+  }
+
+  /// Moves [from] to the address [session] was given at, as [change] makes it
+  /// of what is saved then. The session is stored first, by a name nobody
+  /// reads; the one write that changes the address names it. Until then the
+  /// session before stays in use and saves its renewals; after it, nothing
+  /// reads that one, and it is deleted.
+  Future<void> _move(
+    LibreChatAccount from,
+    LibreChatSession session, {
+    required LibreChatAccount Function(LibreChatAccount saved) change,
+    required void Function() requireWanted,
+    required bool activate,
+  }) async {
+    final store = _store;
+    final next = from.otherSessionId;
+    // One left there by an earlier try may still be being deleted.
+    await store.retireSessionStores(next);
+    requireWanted();
+    final sessions = store.sessionStore(next);
+    try {
+      await sessions.write(session);
+      await _ref
+          .read(libreChatRegistryProvider.notifier)
+          .move(
+            from.id,
+            from: from.server.baseUrl,
+            change: change,
+            activate: activate,
+          );
+    } catch (_) {
+      await _clearUnnamed(sessions, next, of: from.id);
+      rethrow;
+    }
+    await store.retireSessionStores(from.sessionId);
+    await _clearUnnamed(
+      store.sessionStore(from.sessionId),
+      from.sessionId,
+      of: from.id,
+    );
+  }
+
+  /// Deletes the session [sessionId], in [sessions], unless the account [of]
+  /// is saved with it. Best effort: one left behind is read by nobody, and goes
+  /// at the next start.
+  Future<void> _clearUnnamed(
+    LibreChatSessionStore sessions,
+    String sessionId, {
+    required String of,
+  }) async {
+    try {
+      final saved = (await _store.read()).byId(of);
+      if (saved?.sessionId != sessionId) await sessions.clear();
+    } catch (error) {
+      DebugLogger.warning(
+        'unnamed-session-clear-failed',
+        scope: 'librechat/accounts',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  /// The account of [userId], who just signed in at [server], that is saved at
+  /// an http address of the same host which sends a sign-in on to [server] now.
+  /// Saved with [server], it moves there with its id, and so with its chats,
+  /// drafts and what waits. Null when there is none: then the sign-in is a new
+  /// account's.
+  Future<LibreChatAccount?> _movingTo(
+    LibreChatServer server,
+    String userId,
+    LibreChatRegistry registry,
+  ) async {
+    final to = Uri.parse(server.baseUrl);
+    if (!to.isScheme('https')) return null;
+    for (final account in registry.accounts) {
+      final from = Uri.parse(account.server.baseUrl);
+      if (account.userId != userId ||
+          !from.isScheme('http') ||
+          from.host != to.host) {
+        continue;
+      }
+      final asking = LibreChatAuthService(
+        account.server,
+        adapter: _ref.read(libreChatHttpAdapterProvider),
+      );
+      try {
+        if (await asking.httpsOfSignIn() == server.baseUrl) return account;
+      } finally {
+        asking.close();
+      }
+    }
+    return null;
   }
 
   void _scopeEnded(String scope) {
@@ -623,7 +800,9 @@ final class LibreChatAccounts {
   Future<void> _forget(String accountId) async {
     final registry = await _ref.read(libreChatRegistryProvider.future);
     final account = registry.byId(accountId);
-    var session = await _store.sessionStore(accountId).read();
+    var session = account == null
+        ? null
+        : await _store.sessionStore(account.sessionId).read();
     // The session in use ends first: a renewal or cookie it is still
     // saving lands before the clear, and none it makes later reaches the
     // store. It can be newer than what is stored.
@@ -634,9 +813,11 @@ final class LibreChatAccounts {
     }
     // So does one switched away from, which can still be saving: what it
     // is writing lands first, and nothing it writes later is kept.
-    await _store.retireSessionStores(accountId);
-    // Through a store handed out now: the one read above is retired.
-    await _store.sessionStore(accountId).clear();
+    for (final sessionId in LibreChatAccount.sessionIdsOf(accountId)) {
+      await _store.retireSessionStores(sessionId);
+      // Through a store handed out now: the one read above is retired.
+      await _store.sessionStore(sessionId).clear();
+    }
     // Nothing here knows the session from now on: asked also when the
     // account can't be removed, which a later try could not make up for.
     if (account != null && session != null) _endOnServer(account, session);
@@ -758,7 +939,7 @@ final class LibreChatAccounts {
     for (final account in registry.accounts) {
       LibreChatSession? session;
       try {
-        session = await _store.sessionStore(account.id).read();
+        session = await _store.sessionStore(account.sessionId).read();
       } catch (error) {
         DebugLogger.warning(
           'sign-out-session-unreadable',

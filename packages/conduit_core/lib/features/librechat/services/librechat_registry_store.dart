@@ -12,7 +12,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 /// The saved LibreChat accounts, in secure storage under
 /// `librechat_registry_v1`. Their sessions sit beside it, one entry per
-/// account (`librechat_session_v1:<accountId>`).
+/// account, by the name its account gives
+/// (`librechat_session_v1:<LibreChatAccount.sessionId>`).
 final class LibreChatRegistryStore {
   LibreChatRegistryStore(this._store);
 
@@ -93,26 +94,54 @@ final class LibreChatRegistryStore {
         (account) => current.byId(account.id)?.server == account.server,
       );
 
-  /// The session store of account [accountId].
-  LibreChatSessionStore sessionStore(String accountId) => _GatedSessionStore(
-    SecureLibreChatSessionStore(_store, accountId),
-    this,
-    accountId,
-    _signOuts[accountId] ?? 0,
-  );
+  /// The store of the session named [sessionId]
+  /// ([LibreChatAccount.sessionId]).
+  LibreChatSessionStore sessionStore(String sessionId) {
+    _handedOut.add(sessionId);
+    return _GatedSessionStore(
+      SecureLibreChatSessionStore(_store, sessionId),
+      this,
+      sessionId,
+      _retired[sessionId] ?? 0,
+    );
+  }
 
-  /// How many times each account was signed out in this run. A store handed
-  /// out before one of them writes nothing after it.
-  final Map<String, int> _signOuts = <String, int>{};
+  /// The sessions a store was handed out for in this run.
+  final Set<String> _handedOut = <String>{};
 
-  /// Before account [accountId] is signed out or signed in to again: refuses
-  /// session writes and clears from every store handed out for it so far --
-  /// a session switched away from can still be saving a renewal or a cookie,
-  /// or ending -- and waits for those already under way, so none lands after
-  /// this. A store asked for after this works as usual.
-  Future<void> retireSessionStores(String accountId) async {
-    _signOuts[accountId] = (_signOuts[accountId] ?? 0) + 1;
+  /// How many times each session's stores were retired in this run. A store
+  /// handed out before one of them writes nothing after it.
+  final Map<String, int> _retired = <String, int>{};
+
+  /// Before the session named [sessionId] is ended or replaced: refuses
+  /// writes and clears from every store handed out for it so far -- a session
+  /// switched away from can still be saving a renewal or a cookie, or ending
+  /// -- and waits for those already under way, so none lands after this. A
+  /// store asked for after this works as usual.
+  Future<void> retireSessionStores(String sessionId) async {
+    _retired[sessionId] = (_retired[sessionId] ?? 0) + 1;
     await Future.wait([..._sessionWrites, ..._sessionClears]);
+  }
+
+  /// Deletes the session that [account] no longer names, or never did
+  /// ([LibreChatAccount.otherSessionId]): what a move that ended halfway
+  /// leaves. Not one that is in use in this run. Best effort: the next start
+  /// tries again.
+  Future<void> clearUnnamedSession(LibreChatAccount account) async {
+    final sessionId = account.otherSessionId;
+    final session = SecureLibreChatSessionStore(_store, sessionId);
+    try {
+      if (!await session.isStored() || _handedOut.contains(sessionId)) return;
+      final clear = session.clear();
+      _track(_sessionClears, clear);
+      await clear;
+    } catch (error) {
+      DebugLogger.warning(
+        'unnamed-session-clear-failed',
+        scope: 'librechat/registry',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
   }
 
   bool _sessionWritesBlocked = false;
@@ -171,16 +200,16 @@ final class _GatedSessionStore implements LibreChatSessionStore {
   _GatedSessionStore(
     this._inner,
     this._owner,
-    this._accountId,
-    this._signOuts,
+    this._sessionId,
+    this._retired,
   );
 
   final LibreChatSessionStore _inner;
   final LibreChatRegistryStore _owner;
-  final String _accountId;
+  final String _sessionId;
 
-  /// The account's sign-outs when this store was handed out.
-  final int _signOuts;
+  /// How often the session's stores were retired when this one was handed out.
+  final int _retired;
 
   @override
   Future<LibreChatSession?> read() => _inner.read();
@@ -190,7 +219,7 @@ final class _GatedSessionStore implements LibreChatSessionStore {
     if (_owner._sessionWritesBlocked) {
       return Future.error(StateError('LibreChat accounts are being cleared.'));
     }
-    if ((_owner._signOuts[_accountId] ?? 0) != _signOuts) {
+    if ((_owner._retired[_sessionId] ?? 0) != _retired) {
       return Future.error(StateError('This LibreChat account signed out.'));
     }
     final write = _inner.write(session);
@@ -203,7 +232,7 @@ final class _GatedSessionStore implements LibreChatSessionStore {
   /// must not take its successor with it.
   @override
   Future<void> clear() {
-    if ((_owner._signOuts[_accountId] ?? 0) != _signOuts) {
+    if ((_owner._retired[_sessionId] ?? 0) != _retired) {
       return Future<void>.value();
     }
     final clear = _inner.clear();

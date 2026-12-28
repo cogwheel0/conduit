@@ -285,18 +285,6 @@ extension _FailedSend on TurnsService {
       backendRefusal(reason, model: ''),
     _ => null,
   };
-
-  /// What a send that failed with [error] tells the window.
-  String _describe(Object error) => switch (error) {
-    ChatCompletionHttpException() ||
-    ChatBackendNotReadyException() => chatErrorContentForException(error),
-    _ when tailscaleAlwaysRefusalMessage(error) != null =>
-      tailscaleAlwaysRefusalMessage(error)!,
-    LibreChatApiException() => libreChatRefusalText(error),
-    RpcError(:final debugMessage?) => debugMessage,
-    StateError(:final message) => message,
-    _ => '$error',
-  };
 }
 
 /// Save Chat for an account that may only have temporary chats: its server

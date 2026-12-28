@@ -105,6 +105,7 @@ fn an_earlier_probe_never_replaces_the_server_signed_in_to(cx: &mut TestAppConte
                     ldap_uses_username: false,
                     sso_providers: vec![],
                 }),
+                https_address: None,
             })
             .unwrap(),
         )
