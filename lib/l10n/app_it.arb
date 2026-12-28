@@ -455,6 +455,7 @@
   "voiceProviderTranscriptionModel": "Modello di trascrizione",
   "voiceProviderSpeechModel": "Modello di sintesi vocale",
   "voiceProviderModelsHint": "Usa i nomi dei modelli elencati dal tuo provider. Se lasci vuoto un campo, per quella direzione verrà usato questo dispositivo.",
+  "voiceProviderNotSetUp": "Per trascrivere su un server, le chat Direct e Apple hanno bisogno di un provider vocale con un modello di trascrizione. Configuralo in Impostazioni › Voce.",
   "voiceProviderRealtimeModel": "Modello in tempo reale",
   "voiceProviderRealtimeInstructions": "Istruzioni",
   "voiceProviderRealtimeInstructionsHint": "Lascia vuoto per usare quelle di Conduit.",

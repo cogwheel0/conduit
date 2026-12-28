@@ -455,6 +455,7 @@
   "voiceProviderTranscriptionModel": "轉寫模型",
   "voiceProviderSpeechModel": "語音合成模型",
   "voiceProviderModelsHint": "請使用供應商列出的模型名稱。留空的方向會改用此裝置處理。",
+  "voiceProviderNotSetUp": "要在服務器上轉寫，Direct 和 Apple 聊天需要一個設有轉寫模型的語音供應商。請在「設定 › 語音」中進行設定。",
   "voiceProviderRealtimeModel": "實時模型",
   "voiceProviderRealtimeInstructions": "指示",
   "voiceProviderRealtimeInstructionsHint": "留空則使用 Conduit 內建的指示。",

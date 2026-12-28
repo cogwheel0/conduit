@@ -50,9 +50,27 @@ extension _NativeRecognition on VoiceCapture {
   /// opened yet, and they are closed: the caller gets [error] from what it is
   /// handed.
   Future<Stream<String>> _failStart(Object error) async {
+    final reported = _orNoVoiceProvider(error);
     await _stopListening();
-    _startFailure = error;
-    return Stream<String>.error(error);
+    _startFailure = reported;
+    return Stream<String>.error(reported);
+  }
+
+  /// [error] of this device's recognizer, unless it only stood in for a Voice
+  /// Provider that is not set up: that is what there is to put right.
+  Object _orNoVoiceProvider(Object error) {
+    final speech = _serverSpeech();
+    return switch (error) {
+      VoiceInputUnavailableException() ||
+      VoiceInputSpeechRefusedException() ||
+      VoiceInputDeviceFailedException() ||
+      VoiceInputLanguageMissingException()
+          when _preference == SttPreference.serverOnly &&
+              speech?.source == ServerSpeechSource.direct &&
+              !speech!.canTranscribe =>
+        VoiceProviderNotSetUpException(error.toString()),
+      _ => error,
+    };
   }
 
   void _handleLocalRecognizerError(Object? error) {

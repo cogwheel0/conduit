@@ -461,6 +461,7 @@
   "voiceProviderTranscriptionModel": "Модель транскрибации",
   "voiceProviderSpeechModel": "Модель синтеза речи",
   "voiceProviderModelsHint": "Используйте названия моделей, которые указывает ваш провайдер. Если оставить поле пустым, для этого направления будет использоваться это устройство.",
+  "voiceProviderNotSetUp": "Чтобы расшифровывать речь на сервере, чатам Direct и Apple нужен голосовой провайдер с моделью транскрибации. Настройте его в разделе Настройки › Голос.",
   "voiceProviderRealtimeModel": "Модель реального времени",
   "voiceProviderRealtimeInstructions": "Инструкции",
   "voiceProviderRealtimeInstructionsHint": "Оставьте пустым, чтобы использовать инструкции Conduit.",

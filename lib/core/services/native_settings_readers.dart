@@ -51,6 +51,7 @@ import 'native_sheet_bridge.dart';
 import '../../features/settings/pages/push_page_ids.dart'
     show buildPushTargetLoadingPage;
 
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import '../../shared/theme/theme_providers.dart';
@@ -114,12 +115,15 @@ NativeVoiceEngineAvailability readNativeVoiceEngineAvailability(
   NativeSheetProviderReader read,
 ) {
   final tts = read(textToSpeechServiceProvider);
+  final server = read(serverSpeechProviderProvider);
   return NativeVoiceEngineAvailability(
     deviceRecognition:
         read(localVoiceRecognitionAvailableProvider).value ?? true,
     serverRecognition: read(serverVoiceRecognitionAvailableProvider),
+    lacksVoiceProvider:
+        server?.source == ServerSpeechSource.direct && !server!.canTranscribe,
     deviceSpeech: tts.deviceEngineAvailable || !tts.isInitialized,
-    serverSpeech: read(serverSpeechProviderProvider)?.canSynthesize == true,
+    serverSpeech: server?.canSynthesize == true,
     voiceSamples: read(voiceSamplesAllowedProvider),
   );
 }

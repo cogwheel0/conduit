@@ -9725,6 +9725,8 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
   case serverUnavailable
   case whisperNeedsModel
   case transcriptionFailed
+  /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+  case voiceProviderNotSetUp
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9736,6 +9738,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case "serverUnavailable": self = .serverUnavailable
     case "whisperNeedsModel": self = .whisperNeedsModel
     case "transcriptionFailed": self = .transcriptionFailed
+    case "voiceProviderNotSetUp": self = .voiceProviderNotSetUp
     default: self = .unknown(rawValue)
     }
   }
@@ -9749,6 +9752,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case .serverUnavailable: return "serverUnavailable"
     case .whisperNeedsModel: return "whisperNeedsModel"
     case .transcriptionFailed: return "transcriptionFailed"
+    case .voiceProviderNotSetUp: return "voiceProviderNotSetUp"
     case .unknown(let raw): return raw
     }
   }
@@ -20115,7 +20119,8 @@ public struct DictationStatus: Codable, Equatable, Sendable {
   /// Whether the target's backend transcribes speech.
   public var serverAvailable: Bool
   /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-  /// `libreChat`; null when there is none.
+  /// `libreChat`; null when there is none. A Direct or Apple chat's is
+  /// `direct` also while no Voice Provider is set up to transcribe.
   public var serverSource: String?
   /// Whether this build transcribes on the device at all: whisper's
   /// library on a computer, the system's recognizer on a phone.
@@ -61098,7 +61103,7 @@ let wireEntries: [UInt64] = [
   0xce3a0128714d, // enum BulkChatAction
   0x6a4daabd1943, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
-  0x062555aec0f6, // enum CallListenFailure
+  0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
   0xa863fa3520e9, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase

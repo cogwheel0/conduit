@@ -457,6 +457,7 @@
   "voiceProviderTranscriptionModel": "Transkriptionsmodell",
   "voiceProviderSpeechModel": "Sprachausgabemodell",
   "voiceProviderModelsHint": "Verwende die Modellnamen, die dein Anbieter auflistet. Bleibt ein Feld leer, nutzt diese Richtung stattdessen dieses Gerät.",
+  "voiceProviderNotSetUp": "Für die Transkription auf einem Server brauchen Direct- und Apple-Chats einen Sprachanbieter mit Transkriptionsmodell. Richte ihn unter Einstellungen › Stimme ein.",
   "voiceProviderRealtimeModel": "Echtzeitmodell",
   "voiceProviderRealtimeInstructions": "Anweisungen",
   "voiceProviderRealtimeInstructionsHint": "Leer lassen, um die Anweisungen von Conduit zu nutzen.",

@@ -1712,6 +1712,7 @@
   "voiceProviderTranscriptionModel": "文字起こしモデル",
   "voiceProviderSpeechModel": "音声合成モデル",
   "voiceProviderModelsHint": "プロバイダーが提示するモデル名を使用してください。空欄にした方向は、代わりにこのデバイスで処理されます。",
+  "voiceProviderNotSetUp": "サーバーで文字起こしするには、Direct と Apple のチャットに文字起こしモデルを指定した音声プロバイダーが必要です。設定 › 音声で設定してください。",
   "voiceProviderRealtimeModel": "リアルタイムモデル",
   "voiceProviderRealtimeInstructions": "指示",
   "voiceProviderRealtimeInstructionsHint": "空欄にすると Conduit の指示を使用します。",

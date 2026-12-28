@@ -8840,6 +8840,7 @@
   "voiceProviderTranscriptionModel": "Model transkrypcji",
   "voiceProviderSpeechModel": "Model mowy",
   "voiceProviderModelsHint": "Użyj nazw modeli podanych przez dostawcę. Kierunek pozostawiony pusty korzysta z tego urządzenia.",
+  "voiceProviderNotSetUp": "Do transkrypcji na serwerze czaty Direct i Apple potrzebują dostawcy głosu z modelem transkrypcji. Skonfiguruj go w Ustawienia › Głos.",
   "voiceProviderRealtimeModel": "Model na żywo",
   "voiceProviderRealtimeInstructions": "Instrukcje",
   "voiceProviderRealtimeInstructionsHint": "Pozostaw puste, aby użyć instrukcji Conduit.",

@@ -6096,6 +6096,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               setState(() => _isRecording = false);
               final l10n = AppLocalizations.of(context)!;
               final why = voiceInputFailureText(l10n, error);
+              if (error is VoiceProviderNotSetUpException) {
+                // Not what the system refused: that only stood in for it.
+                return _showVoiceUnavailable(
+                  why!,
+                  duration: const Duration(seconds: 6),
+                );
+              }
               // A kept recording has its own notice, which does not say why.
               if (why != null || !saved) {
                 unawaited(

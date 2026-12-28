@@ -29,6 +29,8 @@ void main() {
           .equals(en.speechRecognitionPermissionDenied);
       check(text(ChatVoiceModeError.inputUnavailable, 'raw'))
           .equals(en.voiceInputUnavailable);
+      check(text(ChatVoiceModeError.voiceProviderNotSetUp, 'raw'))
+          .equals(en.voiceProviderNotSetUp);
       check(text(ChatVoiceModeError.timeout, 'raw'))
           .equals(en.voiceCallStartTimeout);
       check(text(ChatVoiceModeError.noSpeech, 'raw'))

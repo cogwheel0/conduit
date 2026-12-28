@@ -565,6 +565,7 @@
   "voiceProviderTranscriptionModel": "전사 모델",
   "voiceProviderSpeechModel": "음성 합성 모델",
   "voiceProviderModelsHint": "공급자가 제공하는 모델 이름을 사용하세요. 비워 둔 방향은 대신 이 기기에서 처리됩니다.",
+  "voiceProviderNotSetUp": "서버에서 전사하려면 Direct 및 Apple 채팅에 전사 모델이 지정된 음성 공급자가 필요합니다. 설정 › 음성에서 설정하세요.",
   "voiceProviderRealtimeModel": "실시간 모델",
   "voiceProviderRealtimeInstructions": "지침",
   "voiceProviderRealtimeInstructionsHint": "비워 두면 Conduit 기본 지침을 사용합니다.",

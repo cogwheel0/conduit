@@ -2168,6 +2168,10 @@
   "@voiceProviderModelsHint": {
     "description": "Hint under the Voice provider's model fields."
   },
+  "voiceProviderNotSetUp": "To transcribe on a server, Direct and Apple chats need a Voice Provider with a transcription model. Set it up in Settings › Voice.",
+  "@voiceProviderNotSetUp": {
+    "description": "Why dictation or a call could not listen in a Direct or Apple chat: Speech to Text is set to Server, no Voice Provider (voiceProviderTitle) is chosen or it has no Transcription Model (voiceProviderTranscriptionModel), and this device could not listen instead. Voice is the page of Settings (voice)."
+  },
   "voiceProviderRealtimeModel": "Realtime Model",
   "@voiceProviderRealtimeModel": {
     "description": "Label of the field for the Voice provider's realtime call model."
