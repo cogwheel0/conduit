@@ -90,6 +90,71 @@ void main() {
     });
   }
 
+  test('the recordings go whatever becomes of the databases', () async {
+    final own = await record('owui');
+    final other = await record('work');
+    final broken = ProviderContainer(
+      overrides: [
+        noteAudioUploadStoreProvider.overrideWithValue(store),
+        databaseManagerProvider.overrideWithValue(_Stuck()),
+      ],
+    );
+    addTearDown(broken.dispose);
+    await check(
+      broken.read(openWebUiDatabasePurgeProvider)('owui'),
+    ).throws<FileSystemException>();
+    check(isHere(own)).isFalse();
+    check(isHere(other)).isTrue();
+    await check(
+      broken.read(openWebUiDatabaseSweepProvider)(),
+    ).throws<FileSystemException>();
+    check(isHere(other)).isFalse();
+  });
+
+  for (final keep in [true, false]) {
+    test('one that could not be deleted is out of reach at once, and gone after '
+        'the next start${keep ? ', the server kept, too' : ''}', () async {
+      final item = File((await record('owui')).localPath);
+      final stuck = item.parent;
+      Future<void> mode(String mode) =>
+          Process.run('chmod', [mode, stuck.path]).then((_) {});
+      Iterable<File> files() => folder
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => p.basename(file.path) == p.basename(item.path));
+      await mode('500');
+      addTearDown(() async {
+        for (final file in files()) {
+          await Process.run('chmod', ['700', file.parent.path]);
+        }
+      });
+      await app
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: keep);
+      check(await store.holds()).isFalse();
+
+      for (final file in files().toList()) {
+        await Process.run('chmod', ['700', file.parent.path]);
+      }
+      await clean();
+      check(files()).isEmpty();
+    }, testOn: '!windows');
+  }
+
+  test('one bad record leaves the clean-up of the others alone', () async {
+    final bad = await record('gone', noteId: 'bad');
+    final left = await record('gone');
+    final manifest = File(
+      p.join(File(bad.localPath).parent.path, 'manifest.json'),
+    );
+    await manifest.writeAsString(
+      (await manifest.readAsString()).replaceAll(bad.id, 'another-id'),
+    );
+    check(await clean()).equals(1);
+    check(isHere(bad)).isTrue();
+    check(isHere(left)).isFalse();
+  });
+
   test('of those left by earlier sign-outs, only what nobody can find '
       'goes', () async {
     final database = app.read(appDatabaseProvider)!;
@@ -159,4 +224,15 @@ void main() {
     check(runs).equals(1);
     container.dispose();
   }));
+}
+
+/// Databases that can't be deleted.
+final class _Stuck extends DatabaseManager {
+  @override
+  Future<void> deleteFor(String serverId) =>
+      throw const FileSystemException('busy');
+
+  @override
+  Future<void> deleteAllServerDatabases({Set<String>? only}) =>
+      throw const FileSystemException('busy');
 }

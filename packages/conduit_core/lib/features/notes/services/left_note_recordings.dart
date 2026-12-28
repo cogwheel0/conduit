@@ -9,14 +9,16 @@ import 'package:riverpod/riverpod.dart';
 /// Deletes the recordings that sign-outs left before they took them along, and
 /// says how many it deleted. One goes only where it is certain that nobody
 /// finds it any more: its account is neither saved nor stored here, and no
-/// stored note of any account is the one it was made for. Throws, with nothing
-/// deleted, where that can't be told.
+/// stored note of any account is the one it was made for. Throws, with none of
+/// them deleted, where that can't be told. What a sign-out put out of reach
+/// ([NoteAudioUploadStore.finishRemovals]) goes in any case.
 final removeLeftNoteRecordingsProvider = Provider<Future<int> Function()>((
   ref,
 ) {
   return () async {
     final store = ref.read(noteAudioUploadStoreProvider);
     if (store == null) return 0;
+    await store.finishRemovals();
     // First: an account is saved before anything is recorded in it.
     final found = await store.readable();
     if (found.isEmpty) return 0;
@@ -34,8 +36,16 @@ final removeLeftNoteRecordingsProvider = Provider<Future<int> Function()>((
           stored.noteIds.contains(recording.noteId)) {
         continue;
       }
-      await store.remove(recording);
-      removed++;
+      try {
+        await store.remove(recording);
+        removed++;
+      } catch (error) {
+        DebugLogger.warning(
+          'left-recording-not-removed',
+          scope: 'notes/audio',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
     }
     return removed;
   };

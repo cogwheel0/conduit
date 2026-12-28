@@ -185,27 +185,34 @@ Future<void> _finishPendingAccountDatabaseWipe(DatabaseManager manager) async {
 typedef OpenWebUiDatabasePurge = Future<void> Function(String serverId);
 
 /// Testable deletion boundary used by account-session isolation: an account's
-/// database, then the recordings that wait for its notes.
+/// database and the recordings that wait for its notes, each whatever becomes of
+/// the other.
 final openWebUiDatabasePurgeProvider = Provider<OpenWebUiDatabasePurge>((ref) {
   final manager = ref.watch(databaseManagerProvider);
   final recordings = ref.watch(noteAudioUploadStoreProvider);
   return (serverId) async {
-    await manager.deleteFor(serverId);
-    await recordings?.removeAll(serverId: serverId);
+    try {
+      await recordings?.removeAll(serverId: serverId);
+    } finally {
+      await manager.deleteFor(serverId);
+    }
   };
 });
 
 typedef OpenWebUiDatabaseSweep = Future<void> Function();
 
 /// Testable boundary deleting every Open WebUI account's database and the
-/// recordings that wait for its notes, used by
+/// recordings that wait for its notes, each whatever becomes of the other, used by
 /// the full-data sign-out.
 final openWebUiDatabaseSweepProvider = Provider<OpenWebUiDatabaseSweep>((ref) {
   final manager = ref.watch(databaseManagerProvider);
   final recordings = ref.watch(noteAudioUploadStoreProvider);
   return () async {
-    await manager.deleteAllServerDatabases();
-    await recordings?.removeAll();
+    try {
+      await recordings?.removeAll();
+    } finally {
+      await manager.deleteAllServerDatabases();
+    }
   };
 });
 

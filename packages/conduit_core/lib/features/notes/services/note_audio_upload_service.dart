@@ -821,10 +821,45 @@ class NoteAudioUploadStore {
   Future<bool> holds({String? serverId}) async =>
       !await _items(serverId: serverId).isEmpty;
 
-  /// Deletes every recording of account [serverId], or all there are.
+  /// Deletes every recording of account [serverId], or all there are. They are
+  /// put out of reach first, in one step: what can't be deleted now goes with
+  /// [finishRemovals], and no account finds it again.
   Future<void> removeAll({String? serverId}) async {
     final directory = await _directoryOf(serverId);
-    if (await directory.exists()) await directory.delete(recursive: true);
+    if (!await directory.exists()) return;
+    final removed = await _removedDirectory();
+    await removed.create(recursive: true);
+    await _delete(
+      await directory.rename(path.join(removed.path, const Uuid().v4())),
+    );
+  }
+
+  /// Deletes what [removeAll] could not, also in an earlier run.
+  Future<void> finishRemovals() async {
+    final removed = await _removedDirectory();
+    if (!await removed.exists()) return;
+    await for (final entity in removed.list(followLinks: false)) {
+      await _delete(entity);
+    }
+  }
+
+  Future<Directory> _removedDirectory() async => Directory(
+    path.join(
+      (await _applicationSupportDirectory()).path,
+      '${_storeDirectoryName}_removed',
+    ),
+  );
+
+  static Future<void> _delete(FileSystemEntity entity) async {
+    try {
+      await entity.delete(recursive: true);
+    } on FileSystemException catch (error) {
+      DebugLogger.warning(
+        'removed-recordings-not-deleted',
+        scope: 'notes/audio',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
   }
 
   /// The recordings of every account whose own record says whose they are, as
@@ -845,7 +880,8 @@ class NoteAudioUploadStore {
           jsonDecode(await manifest.readAsString()) as Map<String, dynamic>,
           itemDirectory: item,
         );
-        if (recording.serverScope == path.basename(account.parent.path) &&
+        if (recording.id == path.basename(item.path) &&
+            recording.serverScope == path.basename(account.parent.path) &&
             recording.accountScope == path.basename(account.path) &&
             _scope(recording.noteId) == path.basename(note.path)) {
           readable.add(recording);
