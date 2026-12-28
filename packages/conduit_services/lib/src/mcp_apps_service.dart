@@ -8,6 +8,7 @@ import 'package:conduit_core/features/artifacts/made_artifact.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host_page.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
@@ -47,6 +48,7 @@ final class McpAppsService {
     this._container,
     this._events, {
     UiRequestsService? uiRequests,
+    this.ruleWait = const Duration(minutes: 1),
     this.startTimeout = const Duration(seconds: 30),
     this.embedNetwork = WebEmbedNetwork.blocked,
     this.embedReady,
@@ -75,6 +77,9 @@ final class McpAppsService {
 
   /// How long an app has to finish its handshake.
   final Duration startTimeout;
+
+  /// How long a page waits for the rule in one request.
+  final Duration ruleWait;
 
   /// Whether an embed's page may reach the network
   /// ([ProtocolHostPorts.embedNetwork]).
@@ -297,6 +302,7 @@ final class McpAppsService {
         webEmbedPage(
           source,
           argsText: embed.argsText,
+          serverRule: await _serverRule(),
           network: embedNetwork,
           fillAvailableHeight: true,
         ),
@@ -332,9 +338,52 @@ final class McpAppsService {
     );
   }
 
+  /// The rule the server's admin set for embedded pages. No page is made while it
+  /// isn't known: whoever asks for one waits, for [ruleWait] at most, and is the
+  /// page that waits ([webEmbedServerRuleWaitProvider]). A window whose page still
+  /// waits then asks again. What another server says meanwhile is no rule for it.
+  Future<String> _serverRule() async {
+    if (_container.read(webEmbedServerRuleProvider) case final rule?) {
+      return rule;
+    }
+    String? server() =>
+        settledServerAnswer(_container.read(activeServerProvider))?.id;
+    var asked = server();
+    final said = Completer<String?>();
+    final heard = _container.listen<String?>(webEmbedServerRuleProvider, (
+      _,
+      rule,
+    ) {
+      final now = server();
+      asked ??= now;
+      if (rule == null || said.isCompleted) return;
+      said.complete(now == asked ? rule : null);
+    });
+    final limit = Timer(ruleWait, () {
+      if (!said.isCompleted) said.complete(null);
+    });
+    final release = _container.read(webEmbedServerRuleWaitProvider).begin();
+    try {
+      if (await said.future case final rule?) return rule;
+    } finally {
+      release();
+      limit.cancel();
+      heard.close();
+    }
+    throw const RpcError(
+      code: ConduitErrorCodes.connectionFailed,
+      debugMessage: "the server's rule for this page isn't known",
+      retryable: true,
+    );
+  }
+
   /// `embeds.htmlFile`.
-  Future<HtmlFileDocument> htmlFile(HtmlFileQuery request) =>
-      htmlFileDocument(request, _container.read(workerManagerProvider));
+  Future<HtmlFileDocument> htmlFile(HtmlFileQuery request) async =>
+      htmlFileDocument(
+        request,
+        _container.read(workerManagerProvider),
+        serverRule: _serverRule,
+      );
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
   /// the account in use. It is [window]'s alone, and goes with it

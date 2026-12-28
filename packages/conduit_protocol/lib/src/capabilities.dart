@@ -130,6 +130,13 @@ abstract class Capabilities with _$Capabilities {
     /// A LibreChat account owns the chats, and what its role may use there.
     /// Null otherwise.
     LibreChatFeatures? libreChat,
+
+    /// The content security policy the admin of the account's Open WebUI server
+    /// set for pages made of someone else's HTML in its chats and terminals: a
+    /// tool's, a preview of code, a file. It stands beside the page's own, before
+    /// anything of the page. Empty for none. Null while it isn't known: such a
+    /// page is not shown then.
+    String? embedRule,
   }) = _Capabilities;
 
   factory Capabilities.fromJson(Map<String, dynamic> json) =>

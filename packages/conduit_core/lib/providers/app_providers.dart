@@ -185,6 +185,8 @@ import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearReadChatThreads;
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart'
+    show webEmbedServerRuleWaitProvider;
 
 export 'package:conduit_core/providers/storage_providers.dart';
 

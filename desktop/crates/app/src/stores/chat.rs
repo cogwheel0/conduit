@@ -69,7 +69,7 @@ use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
 mod code_runs;
-pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
+pub use code_runs::{AccountMark, CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
