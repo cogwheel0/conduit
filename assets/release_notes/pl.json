@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "Co nowego",
+      "intro": "Cześć! Conduit potrafi teraz przeczytać na głos każdą odpowiedź, gdy tylko jest gotowa, i sam wysłać to, co dyktujesz. Czaty tymczasowe pytają, zanim to, co w nich padło, trafi w nowe miejsce. Notatki zachowują tabele i listy podczas edycji, arabski i hebrajski czyta się od prawej, a to, co mówisz, i to, co czeka na wysłanie, zostaje przy koncie, do którego należy.",
+      "bullets": [
+        {
+          "text": "Głos: włącz opcję Automatycznie odtwarzaj odpowiedź w Ustawieniach › Głos, a każda odpowiedź w czacie na ekranie zostanie przeczytana na głos, gdy będzie gotowa. Opcja Wyślij automatycznie na tej samej stronie wysyła to, co dyktujesz, gdy zrobisz pauzę lub stukniesz Stop. W czatach Open WebUI obie opcje idą za ustawieniami twojego konta: jeśli masz je włączone w przeglądarce, teraz są włączone także tutaj. Głosu z listy możesz posłuchać, zanim go wybierzesz, a kaszlnięcie lub „yyy” w rozmowie nie jest już wysyłane jako wiadomość.",
+          "icon": "polish"
+        },
+        {
+          "text": "Czaty tymczasowe: zanim to, co w nich padło, trafi na twój serwer Open WebUI, do innego połączenia bezpośredniego, do Private Cloud Compute firmy Apple lub do Hermesa, Conduit pyta i mówi, kto to dostanie. Jeśli odmówisz, nic nie zostanie wysłane. Hermes zapisuje każdy czat, więc nowy czat tymczasowy nie może się tam zacząć. Długi czat tymczasowy w Open WebUI nie zapomina już swojego środka, a Zapisz czat zachowuje to, co jest jeszcze w polu wiadomości.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notatki: podczas edycji tabele, listy zagnieżdżone, bloki kodu i wzory zostają takie, jakie były. Gdy notatka została zmieniona na dwóch urządzeniach, zostają oba teksty, jeden z nich w kopii konfliktowej. Jeśli ktoś usunie notatkę gdzie indziej, gdy w niej piszesz, twój tekst trafia do nowej notatki, a aplikacja o tym mówi. Pliki, strony i notatki dodane do wiadomości zostają teraz przy swoim czacie, gdy otworzysz inny.",
+          "icon": "direct"
+        },
+        {
+          "text": "Odpowiedzi: arabski, hebrajski, perski i urdu czyta się od prawej. Wzory mają swoje kolory i całe wysokie nawiasy, a długie etykiety mieszczą się w polach diagramu. Gdy odpowiedź się nie uda, aplikacja mówi w twoim języku dlaczego i co możesz zrobić. Strony i notatki, które model tworzy w Open WebUI, otwierają się z odpowiedzi, a linki do twoich czatów i kanałów otwierają się w aplikacji.",
+          "icon": "polish"
+        },
+        {
+          "text": "Konta: po zmianie konta aplikacja przenosi cię do czatu. Oczekująca wiadomość nie jest już wysyłana, gdy opuszczasz jej konto, a to, co dyktujesz lub co jest czytane na głos, trafia tylko do serwera lub dostawcy, do którego należy. Jeśli sesja skończy się podczas wysyłania wiadomości, wiadomość wyjdzie po ponownym zalogowaniu. Gdy serwer zapisany z http prowadzi do https, Conduit proponuje adres https. Możesz się zalogować dowolną nazwą użytkownika lub adresem e-mail, które zna twój serwer.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }
