@@ -4669,6 +4669,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-harbour',
   ),
   'speechProgress': const SpeechProgress(
+    sampleVoice: 'heron',
     status: SpeechStatus.speaking,
     reading: 3,
     chatId: 'chat-harbour',
@@ -4703,7 +4704,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'speechSeek': const SpeechSeek(by: -1),
   'speechSeekSentence': const SpeechSeek(sentence: 2),
-  'speechPreview': const SpeechPreview(text: 'This is how I sound.'),
+  'speechPreview': const SpeechPreview(
+    text: 'This is how I sound.',
+    voice: 'heron',
+  ),
   'speechCommandSpeak': const SpeechCommand(
     id: 7,
     kind: SpeechCommandKind.deviceSpeak,

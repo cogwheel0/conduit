@@ -44007,6 +44007,9 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
   /// The message read: an answer's id (a version's while one is shown),
   /// or `tts_preview` for Settings' preview.
   public var messageId: String?
+  /// The voice heard without choosing it ([SpeechPreview.voice]), while its
+  /// sample plays or has failed.
+  public var sampleVoice: String?
   public var engine: SpeechEngine?
   /// The sentence being said, or -1.
   public var sentence: Int
@@ -44032,6 +44035,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     reading: Int = 0,
     chatId: String? = nil,
     messageId: String? = nil,
+    sampleVoice: String? = nil,
     engine: SpeechEngine? = nil,
     sentence: Int = -1,
     wordStart: Int? = nil,
@@ -44048,6 +44052,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     self.reading = reading
     self.chatId = chatId
     self.messageId = messageId
+    self.sampleVoice = sampleVoice
     self.engine = engine
     self.sentence = sentence
     self.wordStart = wordStart
@@ -44066,6 +44071,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     case reading
     case chatId
     case messageId
+    case sampleVoice
     case engine
     case sentence
     case wordStart
@@ -44085,6 +44091,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     self.reading = try container.decodeIfPresent(Int.self, forKey: .reading) ?? 0
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.messageId = try container.decodeIfPresent(String.self, forKey: .messageId)
+    self.sampleVoice = try container.decodeIfPresent(String.self, forKey: .sampleVoice)
     self.engine = try container.decodeIfPresent(SpeechEngine.self, forKey: .engine)
     self.sentence = try container.decodeIfPresent(Int.self, forKey: .sentence) ?? -1
     self.wordStart = try container.decodeIfPresent(Int.self, forKey: .wordStart)
@@ -44104,6 +44111,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     try container.encode(self.reading, forKey: .reading)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.messageId, forKey: .messageId)
+    try container.encodeIfPresent(self.sampleVoice, forKey: .sampleVoice)
     try container.encodeIfPresent(self.engine, forKey: .engine)
     try container.encode(self.sentence, forKey: .sentence)
     try container.encodeIfPresent(self.wordStart, forKey: .wordStart)
@@ -44222,28 +44230,37 @@ public struct SpeechSeek: Codable, Equatable, Sendable {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 public struct SpeechPreview: Codable, Equatable, Sendable {
   public var text: String
+  /// A voice of the engine to hear without choosing it (empty: the engine's
+  /// default). Null reads in the voice chosen. A window offers none during
+  /// a call, which has the speech.
+  public var voice: String?
 
   public init(
-    text: String
+    text: String,
+    voice: String? = nil
   ) {
     self.text = text
+    self.voice = voice
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
+    case voice
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decode(String.self, forKey: .text)
+    self.voice = try container.decodeIfPresent(String.self, forKey: .voice)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.voice, forKey: .voice)
   }
 }
 
@@ -61067,8 +61084,8 @@ let wireEntries: [UInt64] = [
   0x2292161bdeae, // dto SkillList
   0x51b3c5867d86, // dto SkillSummary
   0x292b657a0d61, // dto SpeechCommand
-  0xc88e2968cd0b, // dto SpeechPreview
-  0x71289dfe54bc, // dto SpeechProgress
+  0x1b482879ca31, // dto SpeechPreview
+  0xaeaef44f5af9, // dto SpeechProgress
   0x9b8fe71ce732, // dto SpeechReport
   0x05b02f1b9fc7, // dto SpeechSeek
   0xe9e57bfa421d, // dto SpeechState

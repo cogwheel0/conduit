@@ -43,6 +43,10 @@ use crate::views::not_loaded;
 
 use super::controls::{self, Choice, popup};
 
+mod voices;
+
+pub use voices::VoiceList;
+
 /// Settings' preview, as the daemon names it (the phone's id).
 const PREVIEW_ID: &str = "tts_preview";
 
@@ -69,6 +73,7 @@ pub struct AudioPane {
     voices_failed: bool,
     models_failed: bool,
     pub device_voices: Vec<DeviceVoice>,
+    pub voice_list: VoiceList,
     pub providers: Option<VoiceProviderOptions>,
     /// Whisper's models, and how far a download has got.
     pub models: Option<VoiceModels>,
@@ -131,7 +136,13 @@ impl AudioPane {
             },
         )
         .detach();
-        cx.observe(&stores.speech, |_, _, cx| cx.notify()).detach();
+        cx.observe(&stores.speech, |this: &mut Self, _, cx| {
+            this.say_sample_failed(cx);
+            cx.notify()
+        })
+        .detach();
+        // A call dims the voices' play buttons.
+        cx.observe(&stores.call, |_, _, cx| cx.notify()).detach();
         cx.observe(&stores.interface, |_, _, cx| cx.notify())
             .detach();
         // A Whisper download's progress, and the model it leaves ready.
@@ -162,6 +173,7 @@ impl AudioPane {
             voices_failed: false,
             models_failed: false,
             device_voices: speech::voices(),
+            voice_list: VoiceList::default(),
             providers: None,
             models: None,
             transcription_model,
@@ -416,7 +428,6 @@ impl AudioPane {
                 };
                 self.set(patch, cx);
             }
-            "audio-tts-voice" => self.choose_voice(value, cx),
             "audio-voice-provider" => {
                 // A choice made (None too): the saved one never replaces it.
                 self.provider_filled = true;
@@ -519,11 +530,13 @@ impl AudioPane {
         self.stores.speech.read(cx).is_reading(PREVIEW_ID)
     }
 
-    /// Stops Preview Voice (the pane was left, or Settings closed).
+    /// Stops Preview Voice and a voice's sample (the pane was left, or
+    /// Settings closed).
     pub fn stop_preview(&mut self, cx: &mut Context<Self>) {
         if self.previewing(cx) {
             self.stores.speech.update(cx, |s, cx| s.stop(cx));
         }
+        self.stop_sample(cx);
     }
 
     pub fn save_provider(&mut self, cx: &mut Context<Self>) {
@@ -934,6 +947,7 @@ impl AudioPane {
         let device = s.tts_engine != "server";
         let store = self.store();
         let engines = ["device", "server"];
+        let view = cx.entity().downgrade();
         let engine = Segmented::new(
             "tts-engine",
             l10n.tts_settings(),
@@ -941,6 +955,8 @@ impl AudioPane {
             usize::from(!device),
         )
         .on_select(Rc::new(move |i, _, cx| {
+            // The list shows the other engine's voices from now on.
+            let _ = view.update(cx, |v, cx| v.stop_sample(cx));
             store.update(cx, |st, cx| {
                 st.set(
                     AppSettingsPatch {
@@ -951,32 +967,6 @@ impl AudioPane {
                 )
             });
         }));
-        let mut voices = vec![Choice::new("", l10n.tts_system_default())];
-        let selected = if device {
-            let language = cx.l10n().locale().to_string();
-            for (i, v) in speech::voices_for(&self.device_voices, &language)
-                .iter()
-                .enumerate()
-            {
-                let label = format!("{} ({})", v.name, v.language);
-                let choice = Choice::new(v.id.clone(), label);
-                voices.push(if i == 0 { choice.separated() } else { choice });
-            }
-            s.tts_voice.clone().unwrap_or_default()
-        } else {
-            if let Some(list) = &self.server_voices {
-                for (i, v) in list.voices.iter().enumerate() {
-                    let label = if v.name.is_empty() {
-                        v.id.clone()
-                    } else {
-                        v.name.clone()
-                    };
-                    let choice = Choice::new(v.id.clone(), label);
-                    voices.push(if i == 0 { choice.separated() } else { choice });
-                }
-            }
-            s.tts_server_voice_id.clone().unwrap_or_default()
-        };
         let speed = s.tts_speed;
         let store = self.store();
         let speeds = Segmented::new(
@@ -1022,20 +1012,6 @@ impl AudioPane {
         .on_click(Rc::new(move |_, window, cx| {
             let _ = view.update(cx, |v, cx| v.preview(window, cx));
         }));
-        let voice_control = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(popup(
-                "audio-tts-voice",
-                &l10n.tts_voice(),
-                voices,
-                &selected,
-                false,
-                window,
-                cx,
-            ))
-            .child(preview);
         // Not only when the server is known to speak: out of reach, it could not
         // say that either.
         let voices_unread = (self.voices_failed && !device).then(|| {
@@ -1060,14 +1036,10 @@ impl AudioPane {
                 cx,
             )
             .into_any_element(),
-            settings_row(
-                Some(IconName::AudioLines),
-                l10n.tts_voice(),
-                None,
-                voice_control,
-                cx,
-            )
-            .into_any_element(),
+        ];
+        rows.extend(self.voice_rows(s, preview.into_any_element(), l10n, window, cx));
+        rows.extend(voices_unread);
+        rows.push(
             settings_row(
                 Some(IconName::SkipForward),
                 l10n.tts_playback_speed(),
@@ -1076,10 +1048,7 @@ impl AudioPane {
                 cx,
             )
             .into_any_element(),
-        ];
-        if let Some(row) = voices_unread {
-            rows.insert(2, row);
-        }
+        );
         settings_section(
             l10n.tts_settings(),
             // The server's engine is chosen and the server can't speak.
