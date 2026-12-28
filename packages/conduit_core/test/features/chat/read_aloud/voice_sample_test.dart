@@ -297,11 +297,10 @@ void main() {
       owner: _Owner(() => server),
     );
     final gate = config.gate = Completer<void>();
+    final ended = manager.events.firstWhere((event) => event is TtsCancelled);
     final asked = speech(c)
         .toggleVoiceSample(voiceId: 'heron', text: text, list: list);
     await config.asked.future;
-    final ended = manager.events.firstWhere((event) => event is TtsCancelled);
-    await manager.stop();
     await ended;
     check(sample(c)).equals((playing: true, failed: false, voiceId: 'heron'));
 

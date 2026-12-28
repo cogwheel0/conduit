@@ -127,6 +127,7 @@ void main() {
     List<ChatMessage> messages = const [],
     bool defaults = false,
     Future<List<Model>>? listed,
+    Future<List<Model>>? discovered,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -143,7 +144,9 @@ void main() {
         apiServiceProvider.overrideWithValue(openWebUi),
         openWebUiDictationSwitchedOnProvider.overrideWithValue(true),
         directModelRegistryProvider.overrideWithValue(registry),
-        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        directModelDiscoveryProvider.overrideWith(
+          () => _Discovery(discovered ?? Future.value([offered['direct']!])),
+        ),
         directHttpClientPoolProvider.overrideWithValue(pool),
         directVoiceProviderProvider.overrideWithValue((
           profile: voice,
@@ -410,15 +413,17 @@ void main() {
           final model = offered[service]!.id;
           final writer = seen != 'a version'
               ? writerOf(answers[index])
-              : shownAnswerWriter(shown, shown.single.id, index == 0 ? 0 : null);
+              : shownAnswerWriter(
+                  shown,
+                  shown.single.id,
+                  index == 0 ? 0 : null,
+                );
           expect(await heardBy(await readFor(container, writer)), {
             service,
           }, reason: 'read aloud');
-          expect(
-            await heardBy(speechOfReply(container.read, model)),
-            {service},
-            reason: 'in a call',
-          );
+          expect(await heardBy(speechOfReply(container.read, model)), {
+            service,
+          }, reason: 'in a call');
         }
       });
     }
@@ -547,22 +552,62 @@ void main() {
     expect(await heardBy(speech), {'direct'});
   });
 
-  test('a list of models that never comes keeps nobody waiting for long', () {
-    fakeAsync((time) {
-      final container = app(
-        chat: chats['an Open WebUI chat a Direct connection answered in']!.$1,
-        listed: Completer<List<Model>>().future,
-      );
-      final found = <ServerSpeechSource?>[];
-      for (final model in ['harbor', goneDirect]) {
-        unawaited(
-          readBy(container, model).then((speech) => found.add(speech?.source)),
+  // Whose words they are is mostly known without any list. Where it is not,
+  // nobody waits for long.
+  final account = chat('a', kept: ChatStorageKind.openWebUi);
+  final (onDirect, _) =
+      chats['an Open WebUI chat a Direct connection answered in']!;
+  for (final (what, open, model, direct, speaks, waits) in [
+    ('the server\'s model', account, 'harbor', true, 'openWebUi', false),
+    // As one of a connection kept in the account is stored.
+    ('a model no list has', account, 'tide', true, 'openWebUi', false),
+    ('a new chat\'s', null, 'harbor', true, 'openWebUi', false),
+    ('a connection\'s model', account, 'direct', true, 'direct', false),
+    ('a gone connection\'s', onDirect, goneDirect, true, null, false),
+    ('a connection not read yet', account, 'direct', false, null, true),
+    (
+      'a Hermes session\'s',
+      chat('local:hermes_d'),
+      null,
+      true,
+      'hermes',
+      false,
+    ),
+    ('a Hermes model\'s in another chat', account, 'hermes', true, null, true),
+    (
+      'a LibreChat chat\'s',
+      chat('c', kept: ChatStorageKind.libreChat),
+      'heron',
+      true,
+      'libreChat',
+      false,
+    ),
+  ]) {
+    test('with a list of models that never comes, an answer is read aloud '
+        '${waits ? 'after ten seconds' : 'at once'}: $what', () {
+      fakeAsync((time) {
+        final never = Completer<List<Model>>().future;
+        final container = app(
+          chat: open,
+          listed: never,
+          discovered: direct ? null : never,
         );
-      }
-      time.elapse(const Duration(seconds: 10));
-      expect(found, unorderedEquals([ServerSpeechSource.openWebUi, null]));
+        ServerSpeechProvider? speech;
+        Duration? after;
+        final id = offered[model]?.id ?? model;
+        final transport = model == 'direct' ? 'direct' : null;
+        unawaited(
+          readFor(container, (model: id, transport: transport)).then((found) {
+            speech = found;
+            after = time.elapsed;
+          }),
+        );
+        time.elapse(const Duration(seconds: 10));
+        expect(after, waits ? const Duration(seconds: 10) : Duration.zero);
+        expect(speech?.source.name, speaks);
+      });
     });
-  });
+  }
 
   test('with no model in a new chat, nobody hears it', () async {
     expect(await heardBy(await callSpeech(app())), isEmpty);
@@ -703,7 +748,9 @@ class _Models extends Models {
 }
 
 class _Discovery extends DirectModelDiscoveryController {
+  _Discovery(this._models);
+  final Future<List<Model>> _models;
   @override
   Future<DirectModelDiscoveryState> build() async =>
-      DirectModelDiscoveryState();
+      DirectModelDiscoveryState(models: await _models);
 }
