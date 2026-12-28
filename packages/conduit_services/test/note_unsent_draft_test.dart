@@ -370,7 +370,11 @@ void main() {
           'content': {'md': 'Two ropes\n\nOne hook'},
           'pages': [page('main', 'Two ropes'), page('p2', 'One hook')],
         };
-      final pages = [page('main', 'Three ropes'), page('p2', 'Three hooks')];
+      final pages = [
+        // The server gives the main page the note's title.
+        {...page('main', 'Three ropes'), 'title': 'Rope list'},
+        page('p2', 'Three hooks'),
+      ];
       await db
           .into(db.notes)
           .insert(
@@ -394,8 +398,45 @@ void main() {
       check(noteDirtyPageIds(data)).deepEquals(['main']);
       check(row.dirtyData).isTrue();
       check(row.dirtyTitle).isFalse();
-      if (!readable) continue;
       check(row.title).equals('Rope list');
+      if (!readable) {
+        // What the server has there isn't known: nothing is shown for it, and
+        // nothing of it is written over, though the right comes back.
+        check(row.data).not((it) => it.contains('Three hooks'));
+        check(after!.pageId).equals('p2');
+        check(after.markdown).isEmpty();
+        await db.notesDao.storeNoteAccessProjection(
+          'rope-list',
+          writeAccess: true,
+        );
+        api.write = true;
+        await check(
+          notes.save(
+            const NoteSave(
+              id: 'rope-list',
+              title: 'Rope list',
+              markdown: 'Ten hooks',
+              pageId: 'p2',
+            ),
+          ),
+        ).throws<RpcError>();
+        final kept = decodeNoteData((await db.notesDao.getNote('rope-list'))!.data);
+        check(noteDirtyPageIds(kept)).deepEquals(['main']);
+        // Read again, it is the server's, and the other page's words stay.
+        api
+          ..status = 200
+          ..data = {
+            'content': {'md': 'Two ropes\n\nOne hook'},
+            'pages': [page('main', 'Two ropes'), page('p2', 'One hook')],
+          };
+        await db.notesDao.mergeServerNote(serverRaw: await api.getNoteById('rope-list'));
+        check((await notes.get('rope-list', pageId: 'p2'))!.markdown)
+            .equals('One hook');
+        check((await notes.get('rope-list', pageId: 'main'))!.markdown)
+            .equals('Three ropes');
+        api.write = false;
+        continue;
+      }
       check(after!.markdown).equals('One hook');
       check(after.unsentDraft).isFalse();
       final other = (await notes.get('rope-list', pageId: 'main'))!;

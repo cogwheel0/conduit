@@ -76,6 +76,9 @@ class _Notes extends ApiService {
   bool write = true;
   bool reached = true;
 
+  /// Whether the account may not even read it any more.
+  bool forbidden = false;
+
   /// While set, a read of the note waits for it.
   Completer<void>? holds;
 
@@ -106,6 +109,14 @@ class _Notes extends ApiService {
     await holds?.future;
     if (!reached) {
       throw DioException(requestOptions: RequestOptions(path: '/$id'));
+    }
+    if (forbidden) {
+      final options = RequestOptions(path: '/$id');
+      throw DioException(
+        requestOptions: options,
+        type: DioExceptionType.badResponse,
+        response: Response(requestOptions: options, statusCode: 403),
+      );
     }
     return {
       'id': id,
@@ -391,6 +402,19 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('are gone once given up in a note that can\'t be read any '
+        'more', (tester) async {
+      final l10n = await write(tester);
+      api.forbidden = true;
+      await tester.tap(find.byKey(discard));
+      await settle(tester);
+      await settle(tester);
+      expect(find.textContaining('Low at noon'), findsNothing);
+      expect(find.text(l10n.noteNotFound), findsOneWidget);
+      expect(await db.notesDao.getNote(_tides), isNull);
+      await close(tester);
+    });
+
     Future<void> merge() async => db.notesDao.mergeServerNote(
       serverRaw: await api.getNoteById(_tides),
       readerId: 'ada',
@@ -513,8 +537,10 @@ void main() {
       await close(tester);
     });
 
+    for (final forbidden in [false, true]) {
     testWidgets('are given up on the page shown, and stay offered on the '
-        'other', (tester) async {
+        'other${forbidden ? ', in a note that can\'t be read any more' : ''}',
+        (tester) async {
       Map<String, dynamic> page(String id, String text) => {
         'id': id,
         'title': id,
@@ -545,8 +571,18 @@ void main() {
       await write(tester, opens: false);
       expect(shown(tester), 'Low at noon. Buoys');
 
+      api.forbidden = forbidden;
       await tester.tap(find.byKey(discard));
       await tester.pumpAndSettle();
+      if (forbidden) {
+        await go('main');
+        expect(shown(tester), 'Wind. High at six');
+        expect(find.byKey(discard), findsOneWidget);
+        await go('p2');
+        expect(shown(tester), isEmpty);
+        expect(find.byKey(discard), findsNothing);
+        return close(tester);
+      }
       expect(shown(tester), 'Buoys');
       expect(find.byKey(discard), findsNothing);
       await go('main');
@@ -562,6 +598,7 @@ void main() {
       expect((await db.notesDao.getNote(_tides))!.dirtyData, isFalse);
       await close(tester);
     });
+    }
 
     testWidgets('leave what was recorded on another page with the shared note', (
       tester,

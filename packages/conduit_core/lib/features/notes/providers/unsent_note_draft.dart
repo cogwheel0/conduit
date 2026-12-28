@@ -124,11 +124,21 @@ Future<bool> discardUnsentNoteDraft(
     if (others.isEmpty) {
       await db.notesDao.dropRefusedDelete(id);
     } else {
+      // What the server has in their place is kept nowhere here. Where it can't
+      // be read, the page is shown empty, not with what was given up.
+      final unknown =
+          there == null && noteDirtyPageIds(data).contains(pageId);
       await db.notesDao.keepUnsentOnly(
         row,
         title: false,
         text: true,
-        data: {...data, kNoteDirtyPagesKey: others},
+        data: {
+          ...unknown ? noteDataWithoutPageText(data, pageId) : data,
+          kNoteDirtyPagesKey: others,
+        },
+        shownTitle: there == null && row.dirtyTitle
+            ? noteTitleThere(data) ?? ''
+            : null,
       );
     }
     if (there != null) {
