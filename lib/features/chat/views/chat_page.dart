@@ -223,6 +223,7 @@ import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/transcript_time_line.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 export 'package:conduit_core/features/chat/composer/composer_placeholder.dart'
     show kChatComposerPlaceholderMaxNameLength;
@@ -6419,6 +6420,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (context) => ModelSelectorSheet(models: models),
     );

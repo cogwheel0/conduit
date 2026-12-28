@@ -5,6 +5,7 @@ import 'package:conduit/features/chat/widgets/model_selector_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -107,6 +108,9 @@ void main() {
     Future<void> pickSecond(String name) async {
       await tester.tap(find.byKey(const ValueKey<String>('comparison-slot-1')));
       await settle(tester);
+      // A chat that has to be seen closes the model list.
+      final list = tester.element(find.byType(ModelSelectorSheet));
+      expect(ModalRoute.of(list)!.settings, isA<ClosesForChat>());
       await tester.tap(
         find.descendant(
           of: find.byType(ModelSelectorSheet),

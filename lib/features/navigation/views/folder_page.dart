@@ -504,6 +504,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
       await ThemedSheets.showCustom<void>(
         context: context,
+        routeSettings: const ClosesForChat(),
         isScrollControlled: true,
         builder: (sheetContext) => ModelSelectorSheet(
           models: models,
