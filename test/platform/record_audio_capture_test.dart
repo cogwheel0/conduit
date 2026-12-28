@@ -85,6 +85,59 @@ void main() {
     });
   });
 
+  // A headset's microphone can list two channels only, and record_android then
+  // records two.
+  group('two channels where one was asked for', () {
+    const words = [100, -200, 300, 32767, -32768, 7];
+    Uint8List pcm(Iterable<int> samples) =>
+        Uint8List.sublistView(Int16List.fromList(samples.toList()));
+    List<int> samples(List<Uint8List> chunks) =>
+        Int16List.sublistView(
+          Uint8List.fromList([for (final chunk in chunks) ...chunk]),
+        ).toList();
+
+    Future<List<int>> heard(
+      List<Uint8List> chunks, {
+      int? given,
+      AudioCaptureProfile profile = AudioCaptureProfile.voiceCall,
+    }) async {
+      final recorder = _Recorder()
+        ..sound = chunks
+        ..given = given;
+      final capture = RecordAudioCapture(recorder, _Route());
+      final stream = await capture.startStream(
+        AudioCaptureConfig(profile: profile),
+      );
+      return samples(await stream.toList());
+    }
+
+    test('are one with each sample once, in a call and in a dictation, wherever '
+        'the sound is cut', () async {
+      final both = pcm([for (final word in words) ...[word, word]]);
+      for (final profile in AudioCaptureProfile.values) {
+        for (var at = 0; at <= both.length; at++) {
+          final cut = [both.sublist(0, at), both.sublist(at)];
+          check(
+            because: '$profile, cut at $at',
+            await heard(cut, given: 2, profile: profile),
+          ).deepEquals(words);
+        }
+      }
+    });
+
+    test('are their mean where they differ', () async {
+      check(
+        await heard([
+          pcm([100, 300, 0, -400, 32767, 32767]),
+        ], given: 2),
+      ).deepEquals([200, -200, 32767]);
+    });
+
+    test('are not made of one', () async {
+      check(await heard([pcm(words)])).deepEquals(words);
+    });
+  });
+
   group('android routing', () {
     test('uses speech recognition routing outside voice calls', () {
       final config = RecordAudioCapture.androidConfigFor(
@@ -213,11 +266,24 @@ class _Route extends Fake implements AndroidDictationRoute {
 
 class _Recorder extends Fake implements AudioRecorder {
   final started = <RecordConfig>[];
+  List<Uint8List> sound = const [];
+
+  /// How many channels the platform records in place of those asked for.
+  int? given;
+  void Function(RecordConfig config)? _changed;
+
+  @override
+  Future<void> setOnConfigChanged(
+    void Function(RecordConfig config)? callback,
+  ) async => _changed = callback;
 
   @override
   Future<Stream<Uint8List>> startStream(RecordConfig config) async {
     started.add(config);
-    return const Stream.empty();
+    if (given case final channels?) {
+      _changed?.call(config.copyWith(numChannels: channels));
+    }
+    return Stream.fromIterable(sound);
   }
 
   @override
