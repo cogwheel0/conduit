@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -14,6 +15,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart'
+    show LibreChatUser;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -228,6 +231,61 @@ void main() {
     check(selector().onChanged).isNotNull();
   });
 
+  for (final (picked, expected) in [
+    (null, ServerTailscaleRouting.never),
+    (ServerTailscaleRouting.auto, ServerTailscaleRouting.auto),
+  ]) {
+    testWidgets('the https address offered shows the routing it is asked and '
+        'saved by, ${picked == null ? 'that of the server that led '
+              'there' : 'Automatic once that is picked'}', (tester) async {
+      const http = 'http://chat.example.com:3080';
+      const https = 'https://chat.example.com:3443';
+      fake.addUser();
+      final container = await pumpForm(tester);
+      Future<void> signIn() async {
+        await tapKey(tester, 'librechat-continue');
+        await type(tester, 'librechat-email-field', 'dev@example.com');
+        await type(tester, 'librechat-password-field', 'devpassword');
+        await tapKey(tester, 'librechat-sign-in');
+      }
+
+      await type(tester, 'librechat-server-field', http);
+      await signIn();
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(http, ServerTailscaleRouting.never);
+      for (final path in ['/api/config', '/api/auth/login']) {
+        fake.on(
+          'GET',
+          path,
+          (request, _) => request.uri.isScheme('http')
+              ? FakeLibreChatResponse(301, headers: {'location': '$https$path'})
+              : FakeLibreChatResponse.json(fake.startupConfig),
+        );
+      }
+      await tapKey(tester, 'librechat-change-server');
+      await tapKey(tester, 'librechat-continue');
+      await type(tester, 'librechat-server-field', https);
+
+      TailscaleServerRoutingSelector selector() => tester.widget(
+        find.byKey(const Key('librechat-tailscale-routing')),
+      );
+      check(selector().value).equals(ServerTailscaleRouting.never);
+      if (picked != null) {
+        selector().onChanged!(picked);
+        await tester.pump();
+      }
+      check(selector().value).equals(expected);
+      await signIn();
+
+      final registry = container.read(libreChatRegistryProvider).requireValue;
+      check(registry.accounts.single.server).equals(
+        LibreChatServer(baseUrl: https, tailscaleRouting: expected),
+      );
+      check(signedIn.last.id).equals(signedIn.first.id);
+    });
+  }
+
   testWidgets('Always saved elsewhere during a sign-in that picked nothing '
       'stays', (tester) async {
     fake
@@ -406,7 +464,7 @@ void main() {
     fake.addUser();
     var gate = 'one';
     final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async =>
+      saveSignedIn: ({required server, required session, routing, info}) async =>
           LibreChatAccount.forUser(server, session.user),
       asSaved: (asked) async => LibreChatServer(
         baseUrl: asked.baseUrl,
@@ -434,7 +492,7 @@ void main() {
     final network = _SendsOnToHttps(fake);
     LibreChatServer? saved;
     final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async {
+      saveSignedIn: ({required server, required session, routing, info}) async {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
@@ -478,7 +536,7 @@ void main() {
     );
     LibreChatServer? saved;
     final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async {
+      saveSignedIn: ({required server, required session, routing, info}) async {
         saved = server;
         return LibreChatAccount.forUser(server, session.user);
       },
@@ -499,6 +557,143 @@ void main() {
       check(because: request.path, request.header('X-Gate')).equals('open');
     }
   });
+
+  test('the https address a server saved at http leads to is asked as that '
+      'server is, once it is typed', () async {
+    fake
+      ..addUser()
+      ..on(
+        'GET',
+        '/api/config',
+        (request, _) => request.uri.isScheme('http')
+            ? FakeLibreChatResponse(
+                301,
+                headers: const {
+                  'location': 'https://chat.example.com:3443/api/config',
+                },
+              )
+            : FakeLibreChatResponse.json(fake.startupConfig),
+      );
+    const before = LibreChatServer(
+      baseUrl: 'http://chat.example.com:3080',
+      customHeaders: {'X-Gate': 'open'},
+      allowSelfSignedCertificates: true,
+      tailscaleRouting: ServerTailscaleRouting.never,
+    );
+    const user = LibreChatUser(id: 'from-before');
+    const https = LibreChatServer(baseUrl: 'https://chat.example.com:3443');
+    final changed = LibreChatServer(
+      baseUrl: before.baseUrl,
+      tailscaleRouting: ServerTailscaleRouting.always,
+    );
+    for (final (at, later, picked, expected) in [
+      ([before], [before], null, before.at(https.baseUrl)),
+      // Saved there, too: as it is there.
+      ([before, https], [before, https], null, https),
+      // As it is by the time it is asked, not as it was when it led there.
+      ([before], [changed], null, changed.at(https.baseUrl)),
+      ([before], <LibreChatServer>[], null, https),
+      (
+        [before],
+        [before],
+        ServerTailscaleRouting.auto,
+        before.at(https.baseUrl).withRouting(ServerTailscaleRouting.auto),
+      ),
+    ]) {
+      LibreChatRegistry of(List<LibreChatServer> servers) => LibreChatRegistry(
+        accounts: [
+          for (final server in servers) LibreChatAccount.forUser(server, user),
+        ],
+      );
+      var registry = of(at);
+      LibreChatServer? saved;
+      ServerTailscaleRouting? named;
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, routing, info}) async {
+          saved = server;
+          named = routing;
+          return LibreChatAccount.forUser(server, session.user);
+        },
+        asSaved: (asked) async => registry.asSaved(asked),
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.startAt(before.baseUrl);
+      check(controller.issue).equals(LibreChatSignInIssue.needsHttps);
+      registry = of(later);
+      if (picked != null) controller.chooseRouting(picked);
+      await controller.startAt(controller.httpsAddress!);
+      controller.email.text = 'dev@example.com';
+      controller.password.text = 'devpassword';
+      await controller.signIn();
+
+      check(saved?.toJson()).isNotNull().deepEquals(expected.toJson());
+      check(named).equals(picked);
+    }
+  });
+
+  for (final (what, now) in [
+    ('answers by itself', 200),
+    ('leads elsewhere', 301),
+    ('is no LibreChat', 404),
+    ('can\'t be reached', null),
+  ]) {
+    test('the https address a server saved at http led to is '
+        '${now == null ? 'still' : 'no longer'} asked as that server is once '
+        'its http one $what', () async {
+      const http = 'http://chat.example.com:3080';
+      const https = 'https://chat.example.com:3443';
+      int? status = 301;
+      var leadsTo = https;
+      fake.on('GET', '/api/config', (request, _) {
+        if (request.uri.isScheme('https') || status == 200) {
+          return FakeLibreChatResponse.json(fake.startupConfig);
+        }
+        return status == 301
+            ? FakeLibreChatResponse(
+                301,
+                headers: {'location': '$leadsTo/api/config'},
+              )
+            : FakeLibreChatResponse.text('Not Found', statusCode: status!);
+      });
+      fake.onRequest = (request) {
+        if (status == null && request.uri.isScheme('http')) {
+          throw const SocketException('synthetic');
+        }
+      };
+      final registry = LibreChatRegistry(
+        accounts: [
+          LibreChatAccount.forUser(
+            const LibreChatServer(
+              baseUrl: http,
+              customHeaders: {'X-Gate': 'open'},
+            ),
+            const LibreChatUser(id: 'from-before'),
+          ),
+        ],
+      );
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, routing, info}) =>
+            fail('nothing to save'),
+        asSaved: (asked) async => registry.asSaved(asked),
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.startAt(http);
+      check(controller.httpsAddress).equals(https);
+      status = now;
+      leadsTo = 'https://chat.example.com:4443';
+      await controller.startAt(http);
+      if (controller.step == LibreChatSignInStep.methods) controller.back();
+      await controller.startAt(https);
+
+      check(controller.step).equals(LibreChatSignInStep.methods);
+      check(fake.requests.last.header('X-Gate'))
+          .equals(now == null ? 'open' : null);
+    });
+  }
 
   test('a server saved only at https is checked there as it is saved, when '
       'typed with http', () async {
@@ -524,7 +719,7 @@ void main() {
       ],
     );
     final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async =>
+      saveSignedIn: ({required server, required session, routing, info}) async =>
           fail('nothing to save'),
       asSaved: (asked) async => registry.asSaved(asked),
       adapter: _SendsOnToHttps(fake),
@@ -541,7 +736,7 @@ void main() {
       'sent', () async {
     var readable = false;
     final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async =>
+      saveSignedIn: ({required server, required session, routing, info}) async =>
           fail('nothing to save'),
       asSaved: (asked) async =>
           readable ? asked : throw StateError('the storage is locked'),
@@ -578,7 +773,7 @@ void main() {
         backupCodes: ['sample-backup'],
       );
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info}) async {
+        saveSignedIn: ({required server, required session, routing, info}) async {
           fail('A cancelled sign-in must not save an account');
         },
         adapter: fake,
@@ -718,7 +913,7 @@ void main() {
 
     LibreChatSignInController controllerFor() {
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info}) async =>
+        saveSignedIn: ({required server, required session, routing, info}) async =>
             LibreChatAccount.forUser(server, session.user),
         adapter: fake,
       );
