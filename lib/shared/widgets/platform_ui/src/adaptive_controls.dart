@@ -819,8 +819,8 @@ class AdaptivePopupMenuButton<T> {
   }) => _showWidgetMenu<T>(anchorContext, items, onSelected);
 
   /// From iOS 26 the menu is the system's, anchored to [context]. A menu
-  /// with an item the system one cannot show, such as an image, or one the
-  /// system fails to present, opens the Flutter menu instead.
+  /// with an item the system one cannot show, such as an image or a section's
+  /// title, or one the system fails to present, opens the Flutter menu instead.
   static Future<void> _showWidgetMenu<T>(
     BuildContext context,
     List<AdaptivePopupMenuEntry> items,
@@ -865,7 +865,11 @@ class AdaptivePopupMenuButton<T> {
     final options = <IosNativeDropdownOption>[];
     for (final (position, (index: _, item: entry)) in flat.indexed) {
       if (entry == null) continue;
-      if (entry.imageBytes != null || entry.label.isEmpty) return null;
+      if (entry is _MenuTitle<T> ||
+          entry.imageBytes != null ||
+          entry.label.isEmpty) {
+        return null;
+      }
       final subtitle = entry.subtitle;
       options.add(
         IosNativeDropdownOption(
@@ -1145,7 +1149,7 @@ class AdaptivePopupMenuButton<T> {
         if (item.subtitle?.isNotEmpty == true) item.subtitle!,
       ].join('\n'),
       excludeSemantics: true,
-      child: IgnorePointer(child: action),
+      child: ExcludeFocus(child: IgnorePointer(child: action)),
     );
   }
 

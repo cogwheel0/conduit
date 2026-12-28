@@ -448,6 +448,33 @@ void main() {
       ),
     );
 
+    testWidgets('with a section title open the menu that can draw it', (
+      tester,
+    ) async {
+      final selections = <(int, String?)>[];
+      await tester.pumpWidget(
+        menu(const [
+          AdaptivePopupMenuSection<String>(
+            title: 'Export failed',
+            items: [
+              AdaptivePopupMenuItem<String>(label: 'Export', value: 'export'),
+            ],
+          ),
+        ], (index, entry) => selections.add((index, entry.value))),
+      );
+      await tester.tap(find.byKey(triggerKey));
+      await tester.pumpAndSettle();
+
+      expect(requests, isEmpty);
+      expect(
+        tester.getSemantics(find.text('Export failed')),
+        isSemantics(label: 'Export failed', isHeader: true),
+      );
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
+      expect(selections, [(0, 'export')]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     for (final longPress in [false, true]) {
       testWidgets('open the system menu over the widget '
           '(${longPress ? 'long press' : 'tap'})', (tester) async {
