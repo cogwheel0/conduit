@@ -494,7 +494,7 @@ final class _SettingsRead {
     required bool Function(_SettingsRead read) counts,
     required bool Function() mayHaveNone,
     required void Function(_SettingsRead read) onAnswer,
-  }) : _age = time.stopwatch()..start() {
+  }) : _age = steadyStopwatch(time)..start() {
     unawaited(_run(first, again, counts, mayHaveNone, onAnswer));
   }
 
