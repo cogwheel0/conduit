@@ -312,7 +312,7 @@ final class DataService {
     }
     final health = service.currentHealth;
     return ConnectionHealth(
-      available: true,
+      available: health.isConnected || health.tried,
       connected: health.isConnected,
       transport: switch (health.transport) {
         'websocket' || 'polling' => health.transport,
