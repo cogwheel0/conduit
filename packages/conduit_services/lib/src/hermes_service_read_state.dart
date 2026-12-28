@@ -87,6 +87,7 @@ extension HermesServiceReadState on HermesService {
       connection.stillCurrent(key);
       try {
         await _changingRow(id, () async {
+          final deletes = _deletes;
           final session = await _summary(id);
           _stillServer(generation);
           final marked = await _setUnread(
@@ -96,7 +97,9 @@ extension HermesServiceReadState on HermesService {
             asOf: asOf,
           );
           _stillServer(generation);
-          if (!_deleted.contains(id)) _known[id] = marked;
+          if (!_deleted.contains(id) && !_deletedSince(id, deletes)) {
+            _known[id] = marked;
+          }
         });
       } on Object catch (error) {
         connection.stillCurrent(key);
