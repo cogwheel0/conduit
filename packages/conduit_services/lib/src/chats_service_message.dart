@@ -175,21 +175,6 @@ extension _ChatsServiceMessage on ChatsService {
       return false;
     }
   }
-}
-
-/// A reader that answers [activeConversationProvider] with one chat and
-/// everything else from the account's container: how the daemon asks a
-/// core rule written for the open chat about any chat.
-final class _ConversationReader {
-  _ConversationReader(this._container, this._conversation);
-
-  final ProviderContainer _container;
-  final Conversation _conversation;
-
-  T read<T>(ProviderListenable<T> provider) =>
-      identical(provider, activeConversationProvider)
-      ? _conversation as T
-      : _container.read(provider);
 
   /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
   /// undo left stale, only what its gateway answers now.
@@ -212,4 +197,19 @@ final class _ConversationReader {
       throw ChatsService._staleNotRead(error);
     }
   }
+}
+
+/// A reader that answers [activeConversationProvider] with one chat and
+/// everything else from the account's container: how the daemon asks a
+/// core rule written for the open chat about any chat.
+final class _ConversationReader {
+  _ConversationReader(this._container, this._conversation);
+
+  final ProviderContainer _container;
+  final Conversation _conversation;
+
+  T read<T>(ProviderListenable<T> provider) =>
+      identical(provider, activeConversationProvider)
+      ? _conversation as T
+      : _container.read(provider);
 }
