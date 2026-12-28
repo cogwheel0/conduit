@@ -41742,7 +41742,7 @@ public struct DirectVoiceProviderDto: Codable, Equatable, Sendable {
 }
 
 /// The settings core keeps in `AppSettings` that the phone's Settings pages
-/// expose (Chats, Personalization, Data & Connection, Audio, Voice
+/// expose (Chats, Personalization, Data & Connection, Voice, Voice
 /// Provider), named as core names them so a host reads them by the same
 /// names. Reply to `settings.get` and `settings.set`. `settings.changed`
 /// carries no payload: read them again with `settings.get`.
@@ -52676,7 +52676,7 @@ public enum Methods {
   }
 
   /// Core's `AppSettings` (the Chats, Personalization, Data & Connection,
-  /// Audio and Voice Provider settings); `settings.changed` follows them.
+  /// Voice and Voice Provider settings); `settings.changed` follows them.
   ///
   /// `settings.get`: no params -> AppSettingsDto.
   public enum SettingsGet: ConduitMethod {
