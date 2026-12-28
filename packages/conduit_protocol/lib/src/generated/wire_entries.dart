@@ -923,7 +923,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum BulkChatAction': 0xce3a0128714d,
   'enum CallCommandKind': 0x6a4daabd1943,
   'enum CallErrorKind': 0xef9224decb8f,
-  'enum CallListenFailure': 0x062555aec0f6,
+  'enum CallListenFailure': 0x508852bfe8db,
   'enum CallMode': 0x77f56efaf29e,
   'enum CallNotice': 0xa863fa3520e9,
   'enum CallPhase': 0xe968ddb4b5f9,

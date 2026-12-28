@@ -308,6 +308,7 @@ pub fn notice_text(notice: &Notice, l10n: &L10n) -> String {
         Notice::SpeechDenied => l10n.desktop_speech_recognition_off(),
         Notice::NotOnThisMac(locale) => l10n.desktop_speech_not_on_this_mac(locale),
         Notice::ServerUnavailable => l10n.desktop_server_does_not_transcribe(),
+        Notice::VoiceProviderNotSetUp => l10n.voice_provider_not_set_up(),
         Notice::WhisperNeedsModel => l10n.desktop_whisper_needs_model(),
         Notice::TranscriptionFailed(Some(_)) => l10n.recording_transcription_failed(),
         Notice::TranscriptionFailed(None) => l10n.desktop_transcription_failed(),

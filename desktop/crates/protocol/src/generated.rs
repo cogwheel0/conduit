@@ -4411,6 +4411,9 @@ pub enum CallListenFailure {
     WhisperNeedsModel,
     #[serde(rename = "transcriptionFailed")]
     TranscriptionFailed,
+    /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+    #[serde(rename = "voiceProviderNotSetUp")]
+    VoiceProviderNotSetUp,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -8777,7 +8780,8 @@ pub struct DictationStatus {
     #[serde(default)]
     pub server_available: bool,
     /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-    /// `libreChat`; null when there is none.
+    /// `libreChat`; null when there is none. A Direct or Apple chat's is
+    /// `direct` also while no Voice Provider is set up to transcribe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_source: Option<String>,
     /// Whether this build transcribes on the device at all: whisper's
@@ -35362,7 +35366,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xce3a0128714d, // enum BulkChatAction
     0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
-    0x062555aec0f6, // enum CallListenFailure
+    0x508852bfe8db, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
     0xa863fa3520e9, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase

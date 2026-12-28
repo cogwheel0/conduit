@@ -36,8 +36,10 @@ use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 mod call_words;
 mod failures;
 mod target;
+mod voice_provider;
 
 pub use target::Target;
+use voice_provider::provider_first;
 
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
@@ -66,6 +68,8 @@ pub enum Notice {
     NotOnThisMac(String),
     /// The chat's backend does not transcribe.
     ServerUnavailable,
+    /// A Direct or Apple chat's, for want of a Voice Provider that does.
+    VoiceProviderNotSetUp,
     /// Whisper is chosen but has no model yet.
     WhisperNeedsModel,
     /// A recording's transcription failed; the recording is kept.
@@ -93,6 +97,7 @@ impl Notice {
             self,
             Self::NotOnThisMac(_)
                 | Self::ServerUnavailable
+                | Self::VoiceProviderNotSetUp
                 | Self::WhisperNeedsModel
                 | Self::SpeechDenied
         )
@@ -462,7 +467,8 @@ impl DictationStore {
                     return;
                 }
                 if engine == "device" && !speech_allowed().await {
-                    let _ = this.update(cx, |s, cx| s.refuse(generation, Notice::SpeechDenied, cx));
+                    let notice = provider_first(Notice::SpeechDenied, &status);
+                    let _ = this.update(cx, |s, cx| s.refuse(generation, notice, cx));
                     return;
                 }
                 let _ = this.update(cx, |s, cx| s.listen(generation, status, engine, cx));
@@ -679,7 +685,10 @@ impl DictationStore {
                 self.finish_recording(keep, cx);
                 self.session = None;
                 self.phase = Phase::Idle;
-                self.notice = Some(notice);
+                self.notice = Some(match &self.status {
+                    Some(status) => provider_first(notice, status),
+                    None => notice,
+                });
                 cx.emit(DictationEvent::Ended { restore: false });
                 cx.notify();
             }
@@ -1117,7 +1126,7 @@ fn engine_for(status: &DictationStatus, recognizer: bool) -> Result<&'static str
         "local" if status.local_ready => Ok("local"),
         "local" => Err(Notice::WhisperNeedsModel),
         "server" if status.server_available => Ok("server"),
-        "server" if !recognizer => Err(Notice::ServerUnavailable),
+        "server" if !recognizer => Err(provider_first(Notice::ServerUnavailable, status)),
         _ => Ok("device"),
     }
 }

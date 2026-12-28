@@ -1351,6 +1351,7 @@ fn failure_of(notice: &Notice) -> Option<CallListenFailure> {
         Notice::SpeechDenied => Some(CallListenFailure::SpeechDenied),
         Notice::NotOnThisMac(_) => Some(CallListenFailure::NotOnThisMac),
         Notice::ServerUnavailable => Some(CallListenFailure::ServerUnavailable),
+        Notice::VoiceProviderNotSetUp => Some(CallListenFailure::VoiceProviderNotSetUp),
         Notice::WhisperNeedsModel => Some(CallListenFailure::WhisperNeedsModel),
         Notice::TranscriptionFailed(_)
         | Notice::SaveFailed

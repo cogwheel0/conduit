@@ -1717,6 +1717,7 @@
   "voiceProviderTranscriptionModel": "Model přepisu",
   "voiceProviderSpeechModel": "Model syntézy řeči",
   "voiceProviderModelsHint": "Použijte názvy modelů, které uvádí váš poskytovatel. Pokud pole necháte prázdné, daný směr použije toto zařízení.",
+  "voiceProviderNotSetUp": "K přepisu na serveru potřebují chaty Direct a Apple poskytovatele hlasu s modelem přepisu. Nastavte ho v Nastavení › Hlas.",
   "voiceProviderRealtimeModel": "Model v reálném čase",
   "voiceProviderRealtimeInstructions": "Pokyny",
   "voiceProviderRealtimeInstructionsHint": "Nechte prázdné, aby se použily pokyny Conduit.",

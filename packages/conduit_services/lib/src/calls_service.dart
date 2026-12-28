@@ -525,7 +525,9 @@ final class CallsService {
       switch (kind) {
         null => null,
         ChatVoiceModeError.microphoneDenied => CallErrorKind.microphoneDenied,
-        ChatVoiceModeError.inputUnavailable => CallErrorKind.inputUnavailable,
+        ChatVoiceModeError.inputUnavailable ||
+        ChatVoiceModeError.voiceProviderNotSetUp =>
+          CallErrorKind.inputUnavailable,
         ChatVoiceModeError.timeout => CallErrorKind.timeout,
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||

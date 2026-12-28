@@ -457,6 +457,7 @@
   "voiceProviderTranscriptionModel": "Modèle de transcription",
   "voiceProviderSpeechModel": "Modèle de synthèse vocale",
   "voiceProviderModelsHint": "Utilisez les noms de modèles indiqués par votre fournisseur. Si un champ reste vide, cet appareil s'en charge à la place.",
+  "voiceProviderNotSetUp": "Pour transcrire sur un serveur, les chats Direct et Apple ont besoin d’un fournisseur vocal avec un modèle de transcription. Configurez-le dans Paramètres › Voix.",
   "voiceProviderRealtimeModel": "Modèle temps réel",
   "voiceProviderRealtimeInstructions": "Instructions",
   "voiceProviderRealtimeInstructionsHint": "Laissez vide pour utiliser celles de Conduit.",

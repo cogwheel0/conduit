@@ -457,6 +457,7 @@
   "voiceProviderTranscriptionModel": "Transcriptiemodel",
   "voiceProviderSpeechModel": "Spraakmodel",
   "voiceProviderModelsHint": "Gebruik de modelnamen die je provider vermeldt. Blijft een veld leeg, dan gebruikt die richting dit apparaat.",
+  "voiceProviderNotSetUp": "Voor transcriptie op een server hebben Direct- en Apple-chats een spraakprovider met een transcriptiemodel nodig. Stel die in via Instellingen › Stem.",
   "voiceProviderRealtimeModel": "Realtime-model",
   "voiceProviderRealtimeInstructions": "Instructies",
   "voiceProviderRealtimeInstructionsHint": "Laat leeg om die van Conduit te gebruiken.",

@@ -262,6 +262,9 @@ enum CallListenFailure {
   serverUnavailable,
   whisperNeedsModel,
   transcriptionFailed,
+
+  /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+  voiceProviderNotSetUp,
 }
 
 /// Params for `calls.report`: a command's answer ([id]) and/or what a
