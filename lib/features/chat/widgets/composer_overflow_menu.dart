@@ -1074,7 +1074,6 @@ class _ComposerAttachmentKeyState extends State<ComposerAttachmentKey> {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = _enabled ? theme.textPrimary : theme.iconDisabled;
     // The same quiet monochrome fill as the suggestion buttons, a step
     // stronger while pressed.
     final fill = theme.textPrimary.withValues(
@@ -1121,7 +1120,7 @@ class _ComposerAttachmentKeyState extends State<ComposerAttachmentKey> {
                 alignment: Alignment.center,
                 child: Icon(
                   widget.icon,
-                  color: foreground,
+                  color: theme.textPrimary,
                   size: MediaQuery.textScalerOf(context)
                       .scale(ComposerAttachmentKey.glyphSize),
                 ),
@@ -1135,7 +1134,7 @@ class _ComposerAttachmentKeyState extends State<ComposerAttachmentKey> {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: AppTypography.labelSmallStyle.copyWith(
-                  color: foreground,
+                  color: theme.textPrimary,
                   height: 1.15,
                 ),
               ),

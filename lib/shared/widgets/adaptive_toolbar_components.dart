@@ -830,7 +830,7 @@ class ConduitAdaptiveAppBarTextButton extends StatelessWidget {
           : AdaptiveButtonStyle.plain,
       color: nativeProminent ? theme.buttonPrimary : null,
       textColor: onPressed == null
-          ? theme.buttonDisabledText
+          ? theme.iconDisabled
           : nativeProminent
           ? theme.buttonPrimaryText
           : theme.accentText,
