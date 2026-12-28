@@ -1,6 +1,9 @@
 /// The message box's drafts, without a widget: what is sent, saved and left.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
@@ -16,8 +19,16 @@ final class _Store extends ComposerDraftStore {
   final rows = <String, String>{};
   final fails = <String>{};
 
+  /// Holds the next write until it is completed, with an error to refuse it.
+  Completer<void>? held;
+
+  final unreadable = <String>{};
+
   @override
-  Future<String?> read(String scope, String chatId) async => rows[chatId];
+  Future<String?> read(String scope, String chatId) async =>
+      unreadable.contains(chatId)
+      ? throw StateError('Synthetic disk failure')
+      : rows[chatId];
 
   @override
   Future<void> saveOver(
@@ -25,8 +36,12 @@ final class _Store extends ComposerDraftStore {
     String chatId,
     String Function(String row) content,
   ) async {
+    final held = this.held;
+    this.held = null;
+    await held?.future;
+    final text = content(rows[chatId] ?? '');
     if (fails.contains(chatId)) throw StateError('Synthetic disk failure');
-    rows[chatId] = content(rows[chatId] ?? '');
+    rows[chatId] = text;
   }
 
   @override
@@ -222,4 +237,184 @@ void main() {
       },
     );
   }
+
+  test(
+    'words left in another chat whose write is on its way as the box closes, '
+    'and fails then, are written after all',
+    () async {
+      await box.bind(chat('local:tide', temporary: true));
+      await type('Half a thought');
+      await box.bind(chat('other'));
+      final write = store.held = Completer<void>();
+      final aside = boxes.savedAside('local:tide', chat('stored'));
+      final closed = box.dispose();
+      await pumpEventQueue();
+      check(store.rows['stored']).isNull();
+      write.completeError(StateError('Synthetic disk failure'));
+      await (aside, closed).wait;
+      check(store.rows['stored']).equals('Half a thought');
+    },
+  );
+
+  test('words on screen whose write is on its way as the box closes, and fails '
+      'then, are written after all', () async {
+    await box.bind(chat('tide'));
+    final write = store.held = Completer<void>();
+    await type('Half a thought');
+    final closed = box.dispose();
+    await pumpEventQueue();
+    write.completeError(StateError('Synthetic disk failure'));
+    await closed;
+    check(store.rows['tide']).equals('Half a thought');
+  });
+
+  group('words that failed, tried again where another box stored since,', () {
+    String draft(String text) => jsonEncode({'v': 1, 'text': text});
+    String text(String? stored) => switch (stored) {
+      null || '' => '',
+      _ => (jsonDecode(stored) as Map)['text'] as String,
+    };
+    (String, String) held(String id) {
+      final (:shown, :covered) = uncoverDraft(store.rows[id] ?? '');
+      return (text(shown), text(covered?.draft));
+    }
+
+    late ComposerDraftContext here;
+    Future<void> fail(String words) async {
+      store.fails.add(here.chatId);
+      await type(draft(words));
+      store.fails.clear();
+    }
+
+    setUp(() => here = chat('tide'));
+
+    for (final (what, again) in <(String, Future<void> Function())>[
+      ('the chat is left', () => box.bind(chat('kiln'))),
+      ('the box is flushed', () => box.flush()),
+      ('the box is closed', () => box.dispose()),
+      ('the caret moves', () => type(input.text)),
+    ]) {
+      test('are kept with those as $what', () async {
+        await box.bind(here);
+        await fail('Old words');
+        store.rows['tide'] = draft('Newer words');
+        await again();
+        await pumpEventQueue();
+        check(held('tide')).equals(('Old words', 'Newer words'));
+      });
+    }
+
+    test('are written alone without any, also after a message', () async {
+      await box.bind(here);
+      await type(draft('Sent'));
+      await box.markSent(here, draft('Sent'));
+      await fail('Old words');
+      await box.flush();
+      check(held('tide')).equals(('Old words', ''));
+    });
+
+    for (final (what, newer) in [
+      ('with those', 'Newer words'),
+      ('alone without any', ''),
+    ]) {
+      test('or whose new id could not be read, are kept $what as the chat is '
+          'moved', () async {
+        await box.bind(here);
+        await type(draft('Old words'));
+        store.unreadable.add('stored');
+        await box.bind(chat('stored'), remapped: true);
+        if (newer.isNotEmpty) store.rows['stored'] = draft(newer);
+        await type(draft('Old words, and more'));
+        check(held('stored')).equals(('Old words, and more', newer));
+      });
+    }
+
+    test('are kept with those from a chat left before', () async {
+      await box.bind(here);
+      store.fails.add('tide');
+      await type(draft('Old words'));
+      await box.bind(chat('kiln'));
+      store
+        ..fails.clear()
+        ..rows['tide'] = draft('Newer words');
+      await box.flush();
+      check(held('tide')).equals(('Old words', 'Newer words'));
+    });
+
+    test('are on screen as the chat is opened again, and typing on keeps '
+        'both', () async {
+      await box.bind(here);
+      await fail('Old words');
+      store.rows['tide'] = draft('Newer words');
+      await box.bind(chat('kiln'));
+      await box.bind(here);
+      check(text(input.text)).equals('Old words');
+      await type(draft('Old words, and more'));
+      check(held('tide')).equals(('Old words, and more', 'Newer words'));
+      await type('');
+      check(text(input.text)).equals('Newer words');
+    });
+
+    for (final (what, row) in [
+      ('says the same', draft('Old words')),
+      ('ends with them', draft('Newer words\nOld words')),
+      (
+        'has them under others',
+        coverDraft(draft('Put in'), (
+          draft: draft('Old words'),
+          since: DateTime(2026),
+        )),
+      ),
+    ]) {
+      test('are not there twice where the row $what', () async {
+        await box.bind(here);
+        await fail('Old words');
+        store.rows['tide'] = row;
+        await box.flush();
+        check(store.rows['tide']).equals(row);
+      });
+    }
+
+    for (final (what, words) in [
+      ('only ends in the same letters', 'words'),
+      ('has no draft under it and they say null', 'null'),
+    ]) {
+      test('are kept where the row $what', () async {
+        await box.bind(here);
+        await fail(words);
+        store.rows['tide'] = draft('Newer words');
+        await box.flush();
+        check(held('tide')).equals((words, 'Newer words'));
+      });
+    }
+
+    test('are kept where the row names another by the same name', () async {
+      String naming(String id) => jsonEncode({
+        'v': 1,
+        'text': '@wren',
+        'mentions': [
+          {'start': 0, 'end': 5, 'id': id},
+        ],
+      });
+      await box.bind(here);
+      store.fails.add('tide');
+      await type(naming('one'));
+      store
+        ..fails.clear()
+        ..rows['tide'] = naming('other');
+      await box.flush();
+      final (:shown, :covered) = uncoverDraft(store.rows['tide']!);
+      check((shown, covered?.draft)).equals((naming('one'), naming('other')));
+    });
+
+    test('are kept without the draft under them twice', () async {
+      final under = (draft: draft('Beneath'), since: DateTime(2026));
+      store.rows['tide'] = coverDraft(draft('Put in'), under);
+      await box.bind(here);
+      await fail('Old words');
+      store.rows['tide'] = coverDraft(draft('Newer words'), under);
+      await box.flush();
+      check(held('tide')).equals(('Old words', 'Beneath\nNewer words'));
+    });
+  });
 }

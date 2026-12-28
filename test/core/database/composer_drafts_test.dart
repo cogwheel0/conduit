@@ -91,6 +91,22 @@ void main() {
     },
   );
 
+  test('send cleanup takes a sent draft out from under one put over it '
+      'since', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final store = ComposerDraftStore(db);
+    const failed = '{"v":1,"text":"Failed"}';
+    const sent = '{"v":1,"text":"Sent"}';
+    const other = '{"v":1,"text":"Other"}';
+    final row = coverDraft(failed, (draft: sent, since: DateTime(2026)));
+    await store.save('new:project', '', row);
+    await store.clearIfUnchanged('new:project', '', other);
+    expect(await store.read('new:project', ''), row);
+    await store.clearIfUnchanged('new:project', '', sent);
+    expect(await store.read('new:project', ''), failed);
+  });
+
   test('a cleared input stays cleared after older queued edits', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

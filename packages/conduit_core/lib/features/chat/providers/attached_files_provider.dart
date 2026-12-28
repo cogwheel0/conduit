@@ -12,6 +12,7 @@ import 'package:conduit_core/services/file_refusal.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
@@ -144,6 +145,10 @@ class FileUploadState {
   /// Where it was going when it was attached; null until its upload has asked,
   /// which then sets it, once.
   AttachedFor? attachedFor;
+
+  /// What its draft stores it by. The states that take this one's place have the
+  /// same.
+  late String storedId = const Uuid().v4();
 
   FileUploadState({
     required this.file,
@@ -294,6 +299,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
+      next.storedId = previous.storedId;
       _addedIn[next] ??= _addedIn[previous];
       replaced(previous, next);
     }
@@ -398,7 +404,11 @@ final class QueuedDraftAttachment {
   bool get retriesUpload => upload.retriesUpload;
 
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
-      QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
+      QueuedDraftAttachment(
+        id: id,
+        queueId: queueId,
+        upload: next..storedId = upload.storedId,
+      );
 }
 
 /// Files of queued drafts. Their uploads keep running after they leave the

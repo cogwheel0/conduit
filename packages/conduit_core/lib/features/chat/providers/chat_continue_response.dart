@@ -71,6 +71,9 @@ Future<void> continueOpenWebUiAnswer(
     throw StateError('Only the last finished answer can be continued.');
   }
   final modelId = continuedAnswerModelId(original);
+  if (waitForAnswerer(ref, conversation, modelId) case final waiting?) {
+    await waiting;
+  }
   final model = modelId == null
       ? null
       : _listedModel(ref, modelId, TurnModel.chosenNow(ref, conversation));

@@ -1152,7 +1152,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             authSessionEpoch,
             channelId,
             operationGeneration,
-          )) {
+          ) ||
+          !_isChannelShown(channelId)) {
         return;
       }
       AdaptiveSnackBar.show(context, message: l10n.errorMessage);

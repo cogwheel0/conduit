@@ -4,10 +4,15 @@ library;
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/daos/app_cache_dao.dart'
+    show kChatConnectionKeyPrefix;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
+    show ChatConnectionNote, encodeChatNotes;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -48,6 +53,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -324,6 +330,72 @@ void main() {
       check(await models.modelFor(null)).equals(standIn.id);
     });
   }
+
+  test('a window\'s chat is asked of nobody while its notes cannot be read, '
+      'and of whom they name once they are', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.appCacheDao.setValue(
+      '${kChatConnectionKeyPrefix}chat',
+      encodeChatNotes({'shared': const ChatConnectionNote.account('shared')}),
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await db.customStatement('ALTER TABLE app_cache RENAME TO away');
+    final registry = DirectModelRegistry();
+    final kept = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'second',
+        name: 'second',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://second.example/v1',
+      ),
+      [DirectRemoteModel(id: 'shared')],
+      source: DirectModelSource.openWebUi,
+      openWebUiUrlIndex: 0,
+    ).single;
+    const own = core.Model(id: 'shared', name: 'Shared');
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(_AgentApi()),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        appDatabaseProvider.overrideWithValue(db),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        modelsProvider.overrideWith(() => _Listed([own, kept])),
+        directModelRegistryProvider.overrideWithValue(registry),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery([kept])),
+        defaultModelProvider.overrideWith((ref) async => null),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Harbour',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              model: 'shared',
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    final models = ModelsService(container);
+    addTearDown(models.dispose);
+
+    const chat = ModelListQuery(chatId: 'chat');
+    check((await models.list(chat)).selectedId).isNull();
+    await check(models.modelFor('chat')).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.args['reason'], 'reason').equals('modelsUnread')
+        ..has((e) => e.retryable, 'retryable').equals(true),
+    );
+
+    await db.customStatement('ALTER TABLE away RENAME TO app_cache');
+    check(await models.modelFor('chat')).equals('shared');
+  });
 
   test(
     'a Direct model picked in one window\'s chat and gone since stands in no '

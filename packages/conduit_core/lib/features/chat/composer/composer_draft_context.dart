@@ -62,6 +62,10 @@ final _composerDraftStoreProvider =
       (ref, database) => ComposerDraftStore(database),
     );
 
+/// The store of the drafts in [database].
+ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>
+    ref.read(_composerDraftStoreProvider(database));
+
 /// Reads a provider: `ref.watch` in [composerDraftContextProvider], or a
 /// container's `read` for a host that names the chat itself.
 typedef ComposerDraftRead = T Function<T>(ProviderListenable<T> provider);

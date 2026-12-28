@@ -862,9 +862,9 @@ final class ComposerService {
     final List<FileInfo> files;
     if (q.isEmpty) {
       _container.invalidate(userFilesProvider);
-      files = await readSettled(_container, userFilesProvider.future);
+      files = await readFirstAnswer(_container, userFilesProvider);
     } else {
-      files = await readSettled(_container, searchUserFilesProvider(q).future);
+      files = await readFirstAnswer(_container, searchUserFilesProvider(q));
     }
     account.require('the server files are answered');
     final sorted = List<FileInfo>.of(files)

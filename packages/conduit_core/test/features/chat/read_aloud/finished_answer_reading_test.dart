@@ -524,7 +524,7 @@ void main() {
   run('an answer waits for one the person has read, however far that is', () {
     speech.readShown(
       messageId: 'a0',
-      owner: AnswerOwner.open(container.read, model: 'heron'),
+      owner: AnswerOwner.open(container.read, writer: (model: 'heron', transport: null)),
       text: 'Earlier.',
     );
     answer('a1', 'Noon.');
@@ -716,7 +716,7 @@ void main() {
     pass();
     speech.readShown(
       messageId: 'a0',
-      owner: AnswerOwner.open(container.read, model: 'heron'),
+      owner: AnswerOwner.open(container.read, writer: (model: 'heron', transport: null)),
       text: 'Earlier.',
     );
     pass();

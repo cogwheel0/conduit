@@ -4,6 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/app_cache_dao.dart'
+    show kChatConnectionKeyPrefix;
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -12,6 +16,8 @@ import 'package:conduit_core/database/local_conversation_loader.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
+    show modelSavedWithChat;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -31,6 +37,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -54,6 +61,8 @@ import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+part 'lost_direct_model_notes.dart';
 
 const _server = ServerConfig(
   id: 'account',
@@ -89,6 +98,13 @@ final class _Api extends ApiService {
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
   }) async => [_accountDefault, ...more, if (includeHidden) ...hidden];
+
+  /// The chat as the server has it, saying nothing of where it is kept.
+  @override
+  Future<Conversation> getConversation(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _chat('shared', id: id).copyWith(metadata: const {});
 
   /// What the server offers beside its default.
   static List<Model> more = const [];
@@ -217,106 +233,144 @@ final class _Chats implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-typedef _App = ({
+final class _Config extends BackendConfigNotifier {
+  _Config(this.version);
+  final String? version;
+
+  @override
+  Future<BackendConfig?> build() async =>
+      BackendConfig(serverId: _server.id, version: version);
+}
+
+final class _Connections extends OpenWebUiDirectConnectionsController {
+  _Connections(this.profiles);
+  final List<DirectConnectionProfile> profiles;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async =>
+      OpenWebUiDirectConnectionsSnapshot(
+        serverId: _server.id,
+        accountId: 'user',
+        documentRevision: '1',
+        ui: const {},
+        records: [
+          for (final (index, profile) in profiles.indexed)
+            OpenWebUiDirectConnectionRecord(
+              index: index,
+              profile: profile,
+              revision: '1',
+              contentRevision: '1',
+              rawConfig: const {},
+              authType: 'bearer',
+              compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+            ),
+        ],
+      );
+}
+
+typedef ModelsApp = ({
   ProviderContainer container,
   _Discovery discovery,
   DirectModelRegistry registry,
 });
 
-void main() {
-  final localId = DirectModelId.encode('local', 'sample');
+final localId = DirectModelId.encode('local', 'sample');
 
-  /// Mints [profile]'s one model, as reading its connection does.
-  Model mint(_App app, String profile) => app.registry.replaceProfileModels(
-    _profile(profile),
-    [DirectRemoteModel(id: 'sample')],
-  ).single;
+/// Mints [profile]'s one model, as reading its connection does.
+Model mint(ModelsApp app, String profile) => app.registry.replaceProfileModels(
+  _profile(profile),
+  [DirectRemoteModel(id: 'sample')],
+).single;
 
-  Future<_App> start({
-    required bool signedIn,
-    PreferredBackend? primary,
-    bool gateway = false,
-    List<Override> overrides = const [],
-  }) async {
-    _Api.more = const [];
-    _Api.hidden = const [];
-    final workers = WorkerManager();
-    final api = signedIn ? _Api(workers) : null;
-    final discovery = _Discovery();
-    final registry = DirectModelRegistry();
-    final container = ProviderContainer(
-      overrides: [
-        reviewerModeProvider.overrideWithValue(false),
-        preferredBackendProvider.overrideWith(
-          () => _Preferred(
-            primary ??
-                (signedIn ? PreferredBackend.owui : PreferredBackend.direct),
-          ),
+Future<ModelsApp> start({
+  required bool signedIn,
+  PreferredBackend? primary,
+  bool gateway = false,
+  AppDatabase? database,
+  List<Override> overrides = const [],
+}) async {
+  _Api.more = const [];
+  _Api.hidden = const [];
+  final workers = WorkerManager();
+  final api = signedIn ? _Api(workers) : null;
+  final discovery = _Discovery();
+  final registry = DirectModelRegistry();
+  final container = ProviderContainer(
+    overrides: [
+      reviewerModeProvider.overrideWithValue(false),
+      preferredBackendProvider.overrideWith(
+        () => _Preferred(
+          primary ??
+              (signedIn ? PreferredBackend.owui : PreferredBackend.direct),
         ),
-        isAuthenticatedProvider2.overrideWithValue(signedIn),
-        isAuthLoadingProvider2.overrideWithValue(false),
-        authStatusProvider.overrideWithValue(
-          signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
-        ),
-        authTokenProvider3.overrideWithValue(signedIn ? 'token' : null),
-        activeServerProvider.overrideWith(
-          (ref) async => signedIn ? _server : null,
-        ),
-        apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
-        appSettingsProvider.overrideWith(_Settings.new),
-        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-        ...openWebUiStorageOpenOverrides(),
-        activeConversationProvider.overrideWith(_OpenChat.new),
-        hermesConfigProvider.overrideWith(
-          gateway || primary == PreferredBackend.hermes
-              ? _Gateway.new
-              : _Hermes.new,
-        ),
-        directModelRegistryProvider.overrideWithValue(registry),
-        directModelDiscoveryProvider.overrideWith(() => discovery),
-        ...overrides,
-      ],
-    );
-    addTearDown(() {
-      container.dispose();
-      api?.dispose();
-      workers.dispose();
-    });
-    await container.read(activeServerProvider.future);
-    if (signedIn) {
-      container
-          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
-          .set(_server.id);
-    }
+      ),
+      isAuthenticatedProvider2.overrideWithValue(signedIn),
+      isAuthLoadingProvider2.overrideWithValue(false),
+      authStatusProvider.overrideWithValue(
+        signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
+      ),
+      authTokenProvider3.overrideWithValue(signedIn ? 'token' : null),
+      activeServerProvider.overrideWith(
+        (ref) async => signedIn ? _server : null,
+      ),
+      apiServiceProvider.overrideWithValue(api),
+      socketServiceProvider.overrideWithValue(null),
+      appSettingsProvider.overrideWith(_Settings.new),
+      optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+      ...openWebUiStorageOpenOverrides(database: database),
+      activeConversationProvider.overrideWith(_OpenChat.new),
+      hermesConfigProvider.overrideWith(
+        gateway || primary == PreferredBackend.hermes
+            ? _Gateway.new
+            : _Hermes.new,
+      ),
+      directModelRegistryProvider.overrideWithValue(registry),
+      directModelDiscoveryProvider.overrideWith(() => discovery),
+      ...overrides,
+    ],
+  );
+  addTearDown(() {
+    container.dispose();
+    api?.dispose();
+    workers.dispose();
+  });
+  await container.read(activeServerProvider.future);
+  if (signedIn) {
     container
-      ..listen(chatMessagesProvider, (_, _) {})
-      ..listen(modelsProvider, (_, _) {})
-      ..listen(selectedModelProvider, (_, _) {})
-      ..listen(defaultModelProvider, (_, _) {})
-      ..listen(defaultModelSettingSelectionProvider, (_, _) {});
-    return (container: container, discovery: discovery, registry: registry);
+        .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+        .set(_server.id);
   }
+  container
+    ..listen(chatMessagesProvider, (_, _) {})
+    ..listen(modelsProvider, (_, _) {})
+    ..listen(selectedModelProvider, (_, _) {})
+    ..listen(defaultModelProvider, (_, _) {})
+    ..listen(defaultModelSettingSelectionProvider, (_, _) {});
+  return (container: container, discovery: discovery, registry: registry);
+}
 
-  void open(_App app, Conversation chat) =>
-      app.container.read(activeConversationProvider.notifier).set(chat);
+void open(ModelsApp app, Conversation chat) =>
+    app.container.read(activeConversationProvider.notifier).set(chat);
 
-  void pick(_App app, Model model, {bool selectFirst = false}) {
-    final manual = app.container.read(isManualModelSelectionProvider.notifier);
-    if (!selectFirst) manual.set(true);
-    app.container.read(selectedModelProvider.notifier).set(model);
-    if (selectFirst) manual.set(true);
-  }
+void pick(ModelsApp app, Model model, {bool selectFirst = false}) {
+  final manual = app.container.read(isManualModelSelectionProvider.notifier);
+  if (!selectFirst) manual.set(true);
+  app.container.read(selectedModelProvider.notifier).set(model);
+  if (selectFirst) manual.set(true);
+}
 
-  Model? selected(_App app) => app.container.read(selectedModelProvider);
+Model? selected(ModelsApp app) => app.container.read(selectedModelProvider);
 
-  Future<void> refused(_App app) =>
-      check(Future<void>.sync(() => prepareChatTurnBackend(app.container)))
-          .throws<ChatBackendNotReadyException>(
-            (it) => it
-                .has((error) => error.reason, 'reason')
-                .equals(ChatBackendNotReady.modelUnavailable),
-          );
+Future<void> refused(
+  ModelsApp app, [
+  ChatBackendNotReady reason = ChatBackendNotReady.modelUnavailable,
+]) => check(Future<void>.sync(() => prepareChatTurnBackend(app.container)))
+    .throws<ChatBackendNotReadyException>(
+      (it) => it.has((error) => error.reason, 'reason').equals(reason),
+    );
+
+void main() {
+  _withNotes();
 
   for (final signedIn in [true, false]) {
     group(signedIn ? 'signed in:' : 'no account:', () {
@@ -597,6 +651,14 @@ void main() {
       check(await saveTemporaryChat(app.container))
           .equals(TemporaryChatSaveOutcome.saved);
       check(selected(app)?.id).equals(picked.id);
+      await pumpEventQueue();
+      final notes = app.container.read(chatConnectionNotesProvider.notifier);
+      await app.container.read(chatConnectionNotesProvider.future);
+      check(notes.allOf('server-chat').values.map((note) => note.profileId))
+          .deepEquals([
+            if (source != DirectModelSource.device)
+              source == null ? null : 'local',
+          ]);
 
       // A device's connection is told apart; the account knows its own by the
       // provider's id.
@@ -1260,4 +1322,5 @@ void main() {
     await preparing;
     check(selected(app)).identicalTo(local);
   });
+
 }

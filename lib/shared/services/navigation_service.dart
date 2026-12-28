@@ -182,10 +182,15 @@ class NavigationService {
     // The top-most route, which a push through the router replaces.
     return router.state.matchedLocation ==
             router.namedLocation(name, pathParameters: pathParameters) &&
-        // A page covering this one, or a branch not shown, mutes its tickers.
-        TickerMode.valuesOf(context).enabled &&
-        (ModalRoute.isCurrentOf(context) ?? true);
+        isShowing(context);
   }
+
+  /// Whether what [context] belongs to is on screen, as far as the pages and
+  /// tabs around it say. A page covering it, or a branch or sidebar tab not
+  /// shown, mutes its tickers.
+  static bool isShowing(BuildContext context) =>
+      TickerMode.valuesOf(context).enabled &&
+      (ModalRoute.isCurrentOf(context) ?? true);
 
   /// Drops the route named [name] with [pathParameters] from the pages back
   /// returns to, as once the page it shows is gone. Nothing navigates: a page
@@ -223,6 +228,11 @@ class NavigationService {
     }
     return router.state.matchedLocation;
   }
+
+  /// Whether the chat is the page on top. [currentRoute] cannot tell: it still
+  /// names the chat while Settings, pushed over it, covers it.
+  static bool get isChatOnTop =>
+      (topMatchedLocation ?? currentRoute) == Routes.chat;
 
   /// Calls [onLeft] once another page than the one on screen, or the chat's,
   /// is on top, until the function returned is called.

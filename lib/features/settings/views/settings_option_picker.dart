@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
@@ -103,6 +104,7 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final visible = _visible;
+    final nothingFound = visible.isEmpty && _query.trim().isNotEmpty;
     final groups = _groups;
     final tall = _searchable || groups.isNotEmpty;
     return Stack(
@@ -178,9 +180,10 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
                     child: ListView.builder(
                       controller: scrollController,
                       padding: EdgeInsets.zero,
-                      itemCount: visible.length,
-                      itemBuilder: (context, index) =>
-                          _optionRow(context, visible[index]),
+                      itemCount: nothingFound ? 1 : visible.length,
+                      itemBuilder: (context, index) => nothingFound
+                          ? _noResults(context)
+                          : _optionRow(context, visible[index]),
                     ),
                   ),
                 ],
@@ -191,6 +194,21 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
       ],
     );
   }
+
+  Widget _noResults(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: Spacing.xxl),
+    child: Center(
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          AppLocalizations.of(context)!.noResults,
+          style: context.conduitTheme.bodyMedium?.copyWith(
+            color: context.conduitTheme.textSecondary,
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _groupChip(String label, String? group) => Padding(
     padding: const EdgeInsets.only(right: Spacing.xs),

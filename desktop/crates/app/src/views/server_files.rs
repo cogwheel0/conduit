@@ -180,7 +180,19 @@ impl Render for ServerFilesPicker {
             .collect();
         let empty = match &self.files {
             None => Some(note(l10n.desktop_loading(), &t, false)),
-            Some(Err(())) => Some(note(l10n.desktop_server_files_failed(), &t, true)),
+            Some(Err(())) => {
+                let retry = std::rc::Rc::new(cx.listener(|this, _, _, cx| {
+                    this.files = None;
+                    this.run_search(this.query.clone(), cx);
+                }));
+                let text = l10n.desktop_server_files_failed();
+                Some(
+                    crate::views::not_loaded::line("server-files-retry", text, retry, cx)
+                        .px(px(10.))
+                        .py(px(8.))
+                        .into_any_element(),
+                )
+            }
             Some(Ok(f)) if f.is_empty() => Some(note(l10n.desktop_no_files_match(), &t, false)),
             _ => None,
         };

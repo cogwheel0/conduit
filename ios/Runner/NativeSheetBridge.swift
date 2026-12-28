@@ -8171,6 +8171,9 @@ private final class NativeModelSelectorTableViewController: UITableViewControlle
         searchResults = isSearching
             ? nativeModelSelectorMatches(searchQuery, in: models)
             : []
+        if isViewLoaded {
+            tableView.showNoResults(isSearching && searchResults.isEmpty)
+        }
     }
 
     private func rebuildSections() {
@@ -8511,7 +8514,9 @@ private final class NativeMoreModelsTableViewController: UITableViewController, 
 
     private func applyFilter() {
         filteredModels = nativeMoreModels(models, all: allModels, query: query)
-        if isViewLoaded { tableView.reloadData() }
+        guard isViewLoaded else { return }
+        tableView.reloadData()
+        tableView.showNoResults(!query.isEmpty && filteredModels.isEmpty)
     }
 }
 

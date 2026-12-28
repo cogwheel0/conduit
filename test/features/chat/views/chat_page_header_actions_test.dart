@@ -207,7 +207,11 @@ Future<ProviderContainer> _pumpChatPage(
       if (!models) defaultModelProvider.overrideWith((ref) => defaultModel?.call()),
       chatMessagesProvider.overrideWith(_Messages.new),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-      isChatStreamingProvider.overrideWith((ref) => false),
+      isChatStreamingProvider.overrideWith(
+        (ref) => ref
+            .watch(chatMessagesProvider)
+            .any((message) => message.isStreaming),
+      ),
       conversationsProvider.overrideWith(_Conversations.new),
       modelsProvider.overrideWith(models ? _Models.new : _NoModels.new),
       foldersProvider.overrideWith(_Folders.new),
@@ -550,6 +554,44 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     named('More');
+    semantics.dispose();
+    await _tearDown(tester);
+  });
+
+  testWidgets('Save Chat waits for the answer that is being written', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final container = await _pumpChatPage(tester, android: true);
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_conversation.copyWith(id: 'local:herb-chat'));
+    final messages =
+        container.read(chatMessagesProvider.notifier) as _Messages;
+    for (final answering in [true, false]) {
+      messages.show([
+        ..._firstTurn,
+        ChatMessage(
+          id: 'turn-answer',
+          role: 'assistant',
+          content: 'Basil and thyme.',
+          timestamp: DateTime.utc(2026, 10, 1),
+          model: 'fixture-model',
+          isStreaming: answering,
+        ),
+      ]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Save Chat')),
+        isSemantics(
+          label: 'Save Chat',
+          isButton: true,
+          isEnabled: !answering,
+          hasTapAction: !answering,
+        ),
+      );
+    }
     semantics.dispose();
     await _tearDown(tester);
   });

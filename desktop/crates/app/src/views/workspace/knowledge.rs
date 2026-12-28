@@ -41,6 +41,7 @@ use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::server_files::{ServerFilesEvent, ServerFilesPicker};
 use crate::views::sheet::{self, SheetBody};
 
@@ -100,6 +101,8 @@ pub struct KnowledgeEditor {
     submitted: bool,
     failure: Option<String>,
     files_failure: Option<String>,
+    /// The folder opened last couldn't be listed.
+    files_unread: bool,
     /// A row whose menu is open.
     context_target: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -162,6 +165,7 @@ impl KnowledgeEditor {
             submitted: false,
             failure: None,
             files_failure: None,
+            files_unread: false,
             context_target: None,
             _subscriptions: subscriptions,
             _load: None,
@@ -237,6 +241,8 @@ impl KnowledgeEditor {
             return;
         };
         self.directory = directory.clone();
+        self.files_failure = None;
+        self.files_unread = false;
         let call = self
             .rpc
             .call::<methods::WorkspaceFiles>(&WorkspaceFilesQuery {
@@ -252,12 +258,10 @@ impl KnowledgeEditor {
                         Ok(files) => {
                             s.directory = files.directory_id.clone();
                             s.files = Some(files);
-                            s.files_failure = None;
                         }
                         Err(e) => {
                             log::warn!("workspace.files: {e}");
-                            s.files_failure =
-                                Some(cx.l10n().desktop_workspace_knowledge_files_load_failed());
+                            s.files_unread = true;
                         }
                     }
                     cx.notify();
@@ -289,6 +293,7 @@ impl KnowledgeEditor {
                     Ok(files) => {
                         s.directory = files.directory_id.clone();
                         s.files = Some(files);
+                        s.files_unread = false;
                         if let Some(done) = done {
                             s.stores
                                 .toasts
@@ -1038,17 +1043,24 @@ impl KnowledgeEditor {
             );
         }
         let mut index = 0usize;
+        let unread = self.files_unread.then(|| {
+            let retry =
+                Rc::new(cx.listener(|s, _, _, cx| s.open_directory(s.directory.clone(), cx)));
+            let text = l.desktop_workspace_knowledge_files_load_failed();
+            not_loaded::line("knowledge-files-retry", text, retry, cx)
+                .px(px(12.))
+                .py(px(10.))
+                .into_any_element()
+        });
+        rows.extend(unread);
         match &files {
+            None if self.files_unread => {}
             None => rows.push(
                 div()
                     .px(px(12.))
                     .py(px(10.))
                     .text_color(r.text_subtle)
-                    .child(
-                        self.files_failure
-                            .clone()
-                            .unwrap_or_else(|| l.desktop_loading()),
-                    )
+                    .child(l.desktop_loading())
                     .into_any_element(),
             ),
             Some(files) => {
@@ -1162,7 +1174,7 @@ impl KnowledgeEditor {
             }
         }
         let busy = self.busy.clone();
-        let failure = self.files_failure.clone().filter(|_| files.is_some());
+        let failure = self.files_failure.clone();
         let has_failed = files.as_ref().is_some_and(|f| {
             f.pending
                 .iter()

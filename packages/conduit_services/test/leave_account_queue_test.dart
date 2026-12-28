@@ -136,6 +136,8 @@ void main() {
         text: 'Is the kettle on?',
       ),
     );
+    // The send can return first, while another drain of the outbox runs.
+    await owui.chats.taskStarted.future;
     final settled = Completer<void>();
     events.attach('window', (event) {
       if (event.event != ConduitEvents.queueChanged || settled.isCompleted) {

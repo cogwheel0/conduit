@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
+import 'package:conduit_core/utils/noted_body.dart';
 
 /// The id Conduit installs the function under and looks for. Open WebUI
 /// lowercases ids, and the function reads its own id from the module name.
@@ -428,8 +429,32 @@ final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
   @override
   void close() => _onClose?.call();
 
-  Future<Map<String, dynamic>?> _readValves() async =>
-      _map((await _dio.get('$_function/valves/user', options: _options)).data);
+  /// The user's valves: null when they have none yet.
+  Future<Map<String, dynamic>?> _readValves() async {
+    final response = await _dio.get(
+      '$_function/valves/user',
+      options: _options..responseDecoder = notingItsBody,
+    );
+    final data = response.data;
+    if (answeredNull(response)) return null;
+    if (data is Map &&
+        (data.isEmpty ||
+            data.containsKey('subscriptions') ||
+            // JSON text, which a proxy's own "status" isn't.
+            switch (data['status']) {
+              final String text => text.startsWith('{'),
+              _ => false,
+            })) {
+      return _map(data);
+    }
+    throw _notItsAnswer;
+  }
+
+  /// A proxy in front of the server can answer in its place with a 200. Taken
+  /// for "none", it would end a clean-up that never reached the server.
+  static const _notItsAnswer = PushBackendException(
+    PushFailure(PushFailureReason.serverUnreachable),
+  );
 
   /// Writes [subscriptions] with the `status` of [read], the valves they
   /// were worked out from. The update replaces every user valve, and the
@@ -452,7 +477,7 @@ final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
 
   Future<Map<String, dynamic>?> _installedFunction() async {
     final data = (await _dio.get('$_functions/', options: _options)).data;
-    if (data is! List) return null;
+    if (data is! List) throw _notItsAnswer;
     for (final item in data) {
       if (item is Map && item['id'] == kConduitPushFunctionId) {
         return Map<String, dynamic>.from(item);

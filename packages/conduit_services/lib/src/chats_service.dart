@@ -6,7 +6,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withShownText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
-    show AnswerOwner, speechAccounts;
+    show AnswerOwner, AnswerWriter, speechAccounts, writerOf, writerOfVersion;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
@@ -45,9 +45,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show libreChatSyncEngineProvider;
+    show LibreChatChatUnavailableException, libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
-    show LibreChatApiException;
+    show LibreChatApiException, LibreChatSessionExpiredException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
 import 'package:conduit_core/services/shown_answers.dart';
@@ -1016,10 +1016,8 @@ final class ChatsService {
     final appTemporary = turns?.appChatTemporary(id) ?? false;
     Conversation? full = open;
     try {
-      full ??= await readStoredChat(_container, id);
+      full ??= await _read(id);
     } on Object catch (error, stackTrace) {
-      // A transcript that will not load is worth showing the envelope for
-      // rather than pretending the conversation does not exist.
       DebugLogger.error(
         'chat-load-failed',
         scope: 'daemon/chats',
@@ -1027,6 +1025,10 @@ final class ChatsService {
         stackTrace: stackTrace,
         data: <String, Object?>{'id': id},
       );
+      if (!account.isCurrent) return null;
+      if (_notRead(error) case final notRead?) throw notRead;
+      // Any other transcript that will not load is worth showing the envelope
+      // for rather than pretending the conversation does not exist.
     }
     final conversation = full ?? summary;
     if (conversation == null) return null;
@@ -1078,6 +1080,43 @@ final class ChatsService {
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
     );
+  }
+
+  /// Chat [id] for a window that opens it: what its server said, or that it
+  /// said nothing, is told at once. Any other failure (a sign-in still
+  /// settling) is tried again.
+  Future<Conversation> _read(String id) async {
+    try {
+      return await readStoredChat(_container, id, once: true);
+    } on Object catch (error) {
+      if (error is DioException ||
+          error is LibreChatApiException ||
+          error is LibreChatChatUnavailableException ||
+          error is LibreChatSessionExpiredException) {
+        rethrow;
+      }
+      return readStoredChat(_container, id);
+    }
+  }
+
+  /// Why a chat whose load failed with [error] could not be read; null where
+  /// its server has no such chat, or that can't be told.
+  static RpcError? _notRead(Object error) {
+    final code = switch (error) {
+      DioException() => switch (mutations.sharedChatRefusal(error)) {
+        mutations.SharedChatRefusal.unavailable => null,
+        mutations.SharedChatRefusal.signedOut =>
+          ConduitErrorCodes.sessionExpired,
+        null => failedOrNotReachedCode(error),
+      },
+      LibreChatSessionExpiredException() => ConduitErrorCodes.sessionExpired,
+      LibreChatApiException(statusCode: 404) => null,
+      LibreChatApiException() => failedOrNotReachedCode(error),
+      _ => null,
+    };
+    return code == null
+        ? null
+        : RpcError(code: code, debugMessage: 'the chat could not be read');
   }
 
   /// What [conversation] offers, as the core decides it for a phone; none
@@ -2005,10 +2044,11 @@ final class ChatsService {
       messages = conversation.messages;
       botTitle = chatHermesBotPresentation(conversation)?.title;
     }
-    AnswerOwner owner(String? model) => AnswerOwner(
+    AnswerOwner owner(AnswerWriter writer) => AnswerOwner(
       chatId: chatId,
       chat: chat,
-      model: model,
+      model: writer.model,
+      transport: writer.transport,
       accounts: accounts,
     );
     // A grouped answer is read whole, from its row's part, as the phone does.
@@ -2017,11 +2057,11 @@ final class ChatsService {
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText(messages, parts);
-        return (content: whole ?? message.content, owner: owner(message.model));
+        return (content: whole ?? message.content, owner: owner(writerOf(message)));
       }
       for (final version in message.versions) {
         if (version.id == messageId) {
-          return (content: version.content, owner: owner(version.model));
+          return (content: version.content, owner: owner(writerOfVersion(version)));
         }
       }
     }

@@ -1070,9 +1070,12 @@ void main() {
       check(await database.attachmentQueueDao.getAll()).isEmpty();
     });
 
-    test(
-      'legacy terminal row without content identity preserves its pathname',
-      () async {
+    for (final status in [
+      QueuedAttachmentStatus.completed,
+      QueuedAttachmentStatus.cancelled,
+    ]) {
+      test('legacy ${status.name} row without content identity preserves its '
+          'pathname', () async {
         final database = AppDatabase(NativeDatabase.memory());
         addTearDown(database.close);
         final stagingDirectory = Directory(
@@ -1093,7 +1096,7 @@ void main() {
           database,
           id: 'legacy-terminal-owner',
           filePath: source.path,
-          status: QueuedAttachmentStatus.cancelled,
+          status: status,
           fileSize: bytes.length,
         );
 
@@ -1104,15 +1107,18 @@ void main() {
           database: () => database,
         );
 
-        check(queue.queue.single.id).equals('legacy-terminal-owner');
-        check(await database.attachmentQueueDao.getAll()).length.equals(1);
         check(await source.readAsBytes()).deepEquals(bytes);
+        // Nobody waits for the end of a cancelled one.
+        final waits = status == QueuedAttachmentStatus.completed;
+        check(queue.queue).length.equals(waits ? 1 : 0);
+        check(await database.attachmentQueueDao.getAll()).length
+            .equals(waits ? 1 : 0);
 
         await queue.acknowledgeTerminal('legacy-terminal-owner');
         check(queue.queue).isEmpty();
         check(await database.attachmentQueueDao.getAll()).isEmpty();
-      },
-    );
+      });
+    }
 
     test('same-tick enqueues receive distinct durable identities', () async {
       final uploadResult = Completer<String>();

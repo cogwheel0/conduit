@@ -50,8 +50,9 @@ public struct PushDelivery: Equatable {
   public let presentation: PushPresentation
   /// The app's own notification for the same item, to remove first.
   public let replacesLocalNotificationId: String?
-  /// It alerts in place of the app's reminder, still pending, that it takes
-  /// back: shown as the reminder would be, never left to the app to decide.
+  /// It alerts in place of the app's reminder, only planned or not alerted
+  /// yet, that it takes back: shown as the reminder would be, never left to
+  /// the app to decide.
   public var takesOverReminder: Bool = false
   /// When this push claimed its dedup key afresh, so a push not shown gives
   /// that claim back ([PushReceiver.publication]).
@@ -229,12 +230,11 @@ public final class PushReceiver {
         }
         guard let handOver = take() else { return .alreadyHandedOver }
         if let localId = delivery.replacesLocalNotificationId {
-          if delivery.takesOverReminder {
-            // Unrecorded, a repeat of the push could alert again: no reason
-            // not to show this one.
-            try? ledger.takeOverLocked(key, localNotificationId: localId)
-          }
+          // Unrecorded, a repeat of the push could alert again: no reason
+          // not to show this one.
+          let held = delivery.takesOverReminder ? try? ledger.takeOverLocked(key) : nil
           removeLocal(localId)
+          if let held, held != localId { removeLocal(held) }
         }
         handOver()
         return .handedOver

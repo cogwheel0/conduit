@@ -8,7 +8,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
-    show shownAnswerModel;
+    show shownAnswerWriter;
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
@@ -195,11 +195,16 @@ void main() {
     };
   }
 
-  /// Who reads an answer [model] wrote in the open chat.
+  Future<ServerSpeechProvider?> readFor(
+    ProviderContainer container,
+    AnswerWriter writer,
+  ) => AnswerOwner.open(container.read, writer: writer).speech(container);
+
+  /// Who reads an answer [model] wrote in the open chat, which says no more.
   Future<ServerSpeechProvider?> readBy(
     ProviderContainer container,
     String? model,
-  ) => AnswerOwner.open(container.read, model: model).speech(container);
+  ) => readFor(container, (model: model, transport: null));
 
   /// What a call names for its replies, once the LibreChat server has said how
   /// it speaks.
@@ -354,6 +359,71 @@ void main() {
     });
   }
 
+  // Its chat kept by Open WebUI, one was asked of the server and the other of a
+  // connection saved here.
+  for (final order in [
+    ['direct', 'openWebUi'],
+    ['openWebUi', 'direct'],
+  ]) {
+    for (final seen in ['stored', 'live', 'a version', 'a window']) {
+      test('in a chat answered by $order each answer is read aloud by the one '
+          'that wrote it: $seen', () async {
+        ChatMessage by(String service, String id) => ChatMessage(
+          id: id,
+          role: 'assistant',
+          content: 'Two herons.',
+          timestamp: DateTime.utc(2026),
+          model: offered[service]!.id,
+          metadata: {if (service == 'direct') 'transport': 'direct'},
+        );
+        final answers = [for (final service in order) by(service, service)];
+        final shown = seen != 'a version'
+            ? answers
+            : [
+                answers.last.copyWith(
+                  versions: [
+                    ChatMessageVersion(
+                      id: 'older',
+                      content: 'One heron.',
+                      timestamp: DateTime.utc(2026),
+                      model: offered[order.first]!.id,
+                      transport: order.first == 'direct' ? 'direct' : null,
+                    ),
+                  ],
+                ),
+              ];
+        final container = app(
+          chat: chat(
+            'a',
+            model: offered[order.last]!.id,
+            kept: ChatStorageKind.openWebUi,
+            messages: switch (seen) {
+              'live' => const [],
+              'a window' => [answers.last],
+              _ => shown,
+            },
+          ),
+          messages: seen == 'a window' ? answers : shown,
+        );
+        await container.read(modelsProvider.future);
+        for (final (index, service) in order.indexed) {
+          final model = offered[service]!.id;
+          final writer = seen != 'a version'
+              ? writerOf(answers[index])
+              : shownAnswerWriter(shown, shown.single.id, index == 0 ? 0 : null);
+          expect(await heardBy(await readFor(container, writer)), {
+            service,
+          }, reason: 'read aloud');
+          expect(
+            await heardBy(speechOfReply(container.read, model)),
+            {service},
+            reason: 'in a call',
+          );
+        }
+      });
+    }
+  }
+
   test('an older version is read aloud by the service that wrote it, not by '
       'that of the answer in its place', () async {
     final answer = ChatMessage(
@@ -377,8 +447,8 @@ void main() {
     );
     // Written again, an answer keeps its id.
     for (final (version, service) in [(null, 'openWebUi'), (0, 'direct')]) {
-      final model = shownAnswerModel([answer], 'answer', version);
-      expect(await heardBy(await readBy(container, model)), {service});
+      final writer = shownAnswerWriter([answer], 'answer', version);
+      expect(await heardBy(await readFor(container, writer)), {service});
     }
   });
 
@@ -407,7 +477,10 @@ void main() {
         final container = app(
           chat: chat(what == 'a Hermes' ? 'local:hermes_d' : 'a', kept: kept),
         );
-        final owner = AnswerOwner.open(container.read, model: model);
+        final owner = AnswerOwner.open(
+          container.read,
+          writer: (model: model, transport: null),
+        );
         expect(owner.isCurrent(container.read), isTrue);
         switch (changed) {
           case 'openWebUi':

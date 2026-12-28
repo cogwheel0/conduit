@@ -386,9 +386,25 @@ class AuthStateManager extends _$AuthStateManager {
   /// browser sign-in, so a burst of refused requests renews once.
   String? _renewingRejectedToken;
 
-  /// The token of a session that is over and ends once the messages on their
-  /// way are sent: refused meanwhile, it is not asked about again.
-  String? _endOwedFor;
+  /// How many sign-ins storage has taken for good: one rolled back after it
+  /// was shown is none. A token alone doesn't tell them apart: older servers
+  /// can give each the same one.
+  int _signInsCommitted = 0;
+
+  /// How many sign-ins are being stored, silent ones among them: shown by the
+  /// end of it, and not counted in [_signInsCommitted] yet.
+  int _signInsBeingStored = 0;
+
+  /// Whether a sign-in is under way that the end of the session in use waits
+  /// for.
+  bool get _signInComesFirst =>
+      _browserSignInsUnderWay > 0 ||
+      _replacingAttempt == _authAttemptRevision ||
+      _signInsBeingStored > 0;
+
+  /// The session that is over and ends once the messages on their way are
+  /// sent: refused meanwhile, it is not asked about again.
+  _OwedEnd? _endOwed;
 
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
@@ -397,6 +413,13 @@ class AuthStateManager extends _$AuthStateManager {
   /// Completes once the renewal of [_renewingRejectedToken] has ended, and
   /// the renewal it hands a refusal meanwhile on to with it.
   Completer<void>? _renewingDone;
+
+  /// Whether the session in use is over and only waits for its end.
+  bool get _endIsOwed => switch (_endOwed) {
+    null => false,
+    final owed =>
+      owed.token == _current.token && owed.signIn == _signInsCommitted,
+  };
   int _authAttemptRevision = 0;
   int _authAttemptSafetyEpoch = 0;
   int _sessionSafetyEpoch = 0;
@@ -701,6 +724,7 @@ class AuthStateManager extends _$AuthStateManager {
         : _current;
     final publicationSafetyEpoch = _sessionSafetyEpoch;
     var publicationAttempted = false;
+    _signInsBeingStored++;
     try {
       final committed = await storage.commitExistingServerSession(
         ownership: ownership,
@@ -753,7 +777,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         },
       );
-      if (committed) _releaseFailedResetHold(attemptRevision);
+      if (committed) _sessionKept(attemptRevision);
       // Rolled back after it was shown: what was shown before comes back.
       if (!committed && publicationAttempted) {
         _restoreRolledBackAuthPublication(
@@ -777,12 +801,16 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
   /// A session is kept, not only shown: what a failed reset left shows
   /// again, unless a newer attempt (another reset, say) is under way.
-  void _releaseFailedResetHold(int attemptRevision) {
+  void _sessionKept(int attemptRevision) {
+    _signInsCommitted++;
     if (_authAttemptSuperseded(attemptRevision)) return;
     ref.read(failedResetHoldProvider.notifier).set(false);
   }
@@ -1562,6 +1590,7 @@ class AuthStateManager extends _$AuthStateManager {
       return await signIn();
     } finally {
       _browserSignInsUnderWay--;
+      _signalAuthChange();
       _revokeAbandonedBrowserGrants();
     }
   }
@@ -3645,6 +3674,7 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Perform silent auto-login with saved credentials
   Future<bool> silentLogin() async {
+    if (_endIsOwed) return false;
     // Coalesce concurrent calls (e.g., UI + interceptor retry)
     if (_silentLoginFuture != null) {
       return await _silentLoginFuture!;
@@ -3844,6 +3874,9 @@ class AuthStateManager extends _$AuthStateManager {
     bool renewBrowserSignIn = false,
     _AttemptThroughProxy? attempt,
   }) async {
+    // Every way to sign in again with what is saved comes through here: the
+    // server has refused that already.
+    if (_endIsOwed) return false;
     final storage = ref.read(optimizedStorageServiceProvider);
 
     if (savedCredentials == null) {
@@ -4344,6 +4377,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
     }
 
+    _signInsBeingStored++;
     try {
       if (commitPersistenceAndPublish != null) {
         final committed = await commitPersistenceAndPublish(
@@ -4351,7 +4385,7 @@ class AuthStateManager extends _$AuthStateManager {
           publish: publishSession,
         );
         if (committed) {
-          _releaseFailedResetHold(commitRevision);
+          _sessionKept(commitRevision);
           DebugLogger.auth('Silent login successful');
         }
         return committed;
@@ -4376,7 +4410,7 @@ class AuthStateManager extends _$AuthStateManager {
         },
       );
       if (committed) {
-        _releaseFailedResetHold(commitRevision);
+        _sessionKept(commitRevision);
         DebugLogger.auth('Silent login successful');
       } else if (publicationAttempted) {
         // Rolled back after it was shown: what was shown before comes back.
@@ -4401,6 +4435,9 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
@@ -4491,7 +4528,7 @@ class AuthStateManager extends _$AuthStateManager {
         return false;
       }
       final storage = ref.read(optimizedStorageServiceProvider);
-      Future<void> end() => _endRefusedSignIn(
+      Future<void> end(bool Function()? canCommit) => _endRefusedSignIn(
         storage,
         errorMessage: errorMessage,
         attemptedCredentials: attemptedCredentials,
@@ -4504,23 +4541,12 @@ class AuthStateManager extends _$AuthStateManager {
           : ref.read(messagesOnTheirWayProvider).sent;
       if (token != null && sent != null) {
         DebugLogger.auth('Session end waits for messages on their way');
-        _endOwedFor = token;
+        final owed = _endOwed = _OwedEnd(token, _signInsCommitted);
         // Not awaited: a message's own request can be waiting for this answer.
-        unawaited(
-          sent.then((_) async {
-            if (_endOwedFor == token) _endOwedFor = null;
-            if (!ref.mounted ||
-                _current.token != token ||
-                !_canCommitAuth(canCommit)) {
-              return;
-            }
-            await end();
-            await _dropRefusedToken(storage, token);
-          }),
-        );
+        unawaited(sent.then((_) => _endOwedSession(storage, owed, end)));
         return false;
       }
-      await end();
+      await end(canCommit);
       return false;
     } else if (isNetworkError) {
       DebugLogger.auth(
@@ -4785,6 +4811,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// Handle token invalidation (called by API service for explicit token expiry)
   /// This is only used when we need to clear the token for re-login attempts
   Future<void> onTokenInvalidated() async {
+    // Known, and answered once the messages on their way are sent.
+    if (_endIsOwed) return;
     // Capture the token being rejected up-front — synchronously, before any
     // await or revision bump — so every cleanup path below deletes only THIS
     // token and never a fresh one that a concurrent foreground login may have

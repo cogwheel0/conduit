@@ -242,8 +242,9 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
 
   /// Dart claims before it posts and again, with the same id, right after.
   /// A push the extension showed in between had no local copy to remove
-  /// yet, so the second claim removes it. A reminder claims once per sync
-  /// with the time it alerts; false then means a push alerted instead.
+  /// yet, so the second claim removes it. A reminder is claimed with the time
+  /// it alerts, before it is handed over and again after, and once per sync;
+  /// false then means a push alerted instead.
   func claimNotification(
     dedupKey: String, localNotificationId: String?, alertsAtMillis: Int64?
   ) throws -> Bool {

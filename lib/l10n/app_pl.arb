@@ -11193,6 +11193,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu. Przełącz opcję Zamiana mowy na tekst na Serwer w Ustawienia → Głos.",
+  "onDeviceSpeechLanguageMissing": "Rozpoznawania mowy dla tego języka nie ma na tym urządzeniu. Pobierz je w ustawieniach Androida lub wybierz inny język rozpoznawania.",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },

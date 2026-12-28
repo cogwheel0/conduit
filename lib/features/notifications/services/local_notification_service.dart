@@ -474,7 +474,7 @@ class LocalNotificationService
         playSound: playSound,
         // Android lists posted notifications without their payload; the tag
         // is what [cancelScope] finds them by.
-        tag: '$scope|calendar|${reminder.key}',
+        tag: _reminderTag(scope, reminder.key),
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -514,6 +514,16 @@ class LocalNotificationService
     if (!_initialized) await initialize();
     await _plugin.cancel(id: id);
   }
+
+  @override
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  }) => cancel(id, tag: _reminderTag(scope, key));
+
+  static String _reminderTag(String scope, String key) =>
+      '$scope|calendar|$key';
 
   /// Clears all posted message notifications — used when signing out of
   /// everything, so nothing deep-links into data that is gone.

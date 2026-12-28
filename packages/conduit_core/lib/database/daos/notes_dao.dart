@@ -37,6 +37,7 @@ class NoteListEntry {
     required this.updatedAt,
     required this.isPinned,
     required this.isConflictCopy,
+    required this.writeAccess,
   });
 
   final String id;
@@ -49,6 +50,9 @@ class NoteListEntry {
   final int updatedAt;
   final bool isPinned;
   final bool isConflictCopy;
+
+  /// What the server last said of the right to edit it; null before it did.
+  final bool? writeAccess;
 }
 
 /// Result of [NotesDao.mergeServerNote]: `mustPush` tells the pull path whether
@@ -115,6 +119,7 @@ SELECT
   updated_at,
   is_pinned,
   is_conflict_copy,
+  json_extract(raw_extra, '\$.write_access') AS write_access,
   substr(
     CASE
       WHEN json_valid(data) THEN COALESCE(json_extract(data, '\$.content.md'), '')
@@ -1103,6 +1108,7 @@ WHERE deleted = 0
       updatedAt: row.read<int>('updated_at'),
       isPinned: row.read<int>('is_pinned') != 0,
       isConflictCopy: row.read<int>('is_conflict_copy') != 0,
+      writeAccess: row.read<bool?>('write_access'),
     );
   }
 

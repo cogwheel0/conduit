@@ -17,6 +17,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -262,6 +263,9 @@ void main() {
         activeServerProvider.overrideWith((_) async => _home),
         serverConfigsProvider.overrideWith((_) async => const [_home]),
         isAuthenticatedProvider2.overrideWithValue(true),
+        messagesOnTheirWayProvider.overrideWithValue(
+          MessagesOnTheirWay(pause: (_) => Completer<void>().future),
+        ),
         reviewerModeProvider.overrideWithValue(false),
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
         temporaryChatAllowedProvider.overrideWithValue(mayHaveOne),
@@ -520,7 +524,10 @@ void main() {
     await tester.enterText(editor.first, 'Spring tide?');
     await tester.tap(find.text(en.save));
     await settle(tester);
+    // The session does not end under what is asked about.
+    expect(container.read(messagesOnTheirWayProvider).sent, isNotNull);
     await answer(tester, en.cancel);
+    expect(container.read(messagesOnTheirWayProvider).sent, isNull);
     expect(said(), ['High tide?', 'At noon.']);
     expect(
       tester.widget<EditableText>(editor.first).controller.text,

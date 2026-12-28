@@ -253,10 +253,17 @@ the same body to it. The connector instance is the `sid`.
    start time from `ids.start`, as a system notification in the foreground
    too, never left to the app's in-app banner: it may be the start's only
    alert. The device schedules its own reminders too, and claims each one's
-   key in the shared ledger with the time the reminder alerts. A push for
-   that occurrence (step 5) after that time does not alert again, even after
-   the reminder was dismissed: iOS lists it quietly in the reminder's place,
-   and Android drops it. Nor does one within 5 seconds before that time: the
+   key in the shared ledger with the time the reminder alerts: once before it
+   hands the reminder to the system, and again, under the same id, once the
+   system has it. A push that finds only the first claim alerts whatever the
+   time, because the app may have been stopped in between and the reminder
+   may never come; one alert too many is better than none. A reminder that is
+   already due, and so posted at once, is claimed twice before it is posted: a
+   push for it comes at that very moment, and would alert beside it. An app
+   stopped between that claim and the post loses the alert. Otherwise a push
+   for that occurrence (step 5) after that time does not alert again, even
+   after the reminder was dismissed: iOS lists it quietly in the reminder's
+   place, and Android drops it. Nor does one within 5 seconds before that time: the
    reminder stays pending with its claim and alerts, iOS lists the push
    quietly beside it, and Android drops it. One earlier alerts, and the
    device takes the pending reminder back as it shows the push. Only a
