@@ -1,8 +1,11 @@
 import 'package:conduit_core/error/error_parser.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show answerServerWords;
+    show answerErrorCodeOf, answerServerWords, kMaxAnswerServerWords;
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatFailureCode;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
+import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
 import 'package:conduit_core/services/api_service.dart'
     show KnowledgeUploadRefused;
 import 'package:dio/dio.dart';
@@ -14,20 +17,24 @@ typedef ServerSaid = ({String name, String words});
 
 /// [raw] as [ServerSaid] by the server called [name], filtered as the words
 /// under an answer's error are ([answerServerWords]). Null when nothing is
-/// left. [raw] keeps its lines, which can each be about a file of their own.
+/// left. [raw] keeps its lines, which can each be about a file of their own; all
+/// of them together are as long as one may be, and end with a whole line.
 ServerSaid? serverSaidIn(
   String? raw, {
   required String name,
   Iterable<String> secrets = const <String>[],
 }) {
-  final lines = [
-    for (final line in (raw ?? '').split('\n'))
-      ?answerServerWords(line, sensitiveValues: secrets),
-  ];
-  if (lines.isEmpty || answerServerWords(raw, sensitiveValues: secrets) == null) {
-    return null;
+  if (answerServerWords(raw, sensitiveValues: secrets) == null) return null;
+  final lines = <String>[];
+  var length = 0;
+  for (final part in raw!.split('\n')) {
+    final line = answerServerWords(part, sensitiveValues: secrets);
+    if (line == null) continue;
+    length += line.runes.length + (lines.isEmpty ? 0 : 1);
+    if (length > kMaxAnswerServerWords) break;
+    lines.add(line);
   }
-  return (name: name, words: lines.join('\n'));
+  return lines.isEmpty ? null : (name: name, words: lines.join('\n'));
 }
 
 /// Where [keepServerSaid] keeps it.
@@ -41,14 +48,26 @@ void keepServerSaid(DioException error, ServerSaid? Function(String?) said) {
 }
 
 /// What the server said in [error], or null when it said nothing fit to show.
+/// A refusal without [keepServerSaid] is the app's own: nothing was asked.
 ServerSaid? serverSaid(Object error) => switch (error) {
-  DioException(:final response?) =>
-    response.extra.containsKey(_kept)
-        ? response.extra[_kept] as ServerSaid?
-        : serverSaidIn(_reasonIn(response, error), name: 'Open WebUI'),
+  DioException(:final response?) => response.extra[_kept] as ServerSaid?,
   KnowledgeUploadRefused(:final said) => said,
   LibreChatApiException(said: true, :final message, :final sent) =>
     serverSaidIn(message, name: 'LibreChat', secrets: sent),
+  _ => null,
+};
+
+/// Why LibreChat did not do what was asked, where the app has a sentence for
+/// it: it takes the place of the general one. Null for a refusal that LibreChat
+/// gave its own reason for ([serverSaid]), and for any other error.
+AnswerErrorCode? refusalCode(Object error) => switch (error) {
+  LibreChatApiException() =>
+    libreChatFailureCode(error) ??
+        (error.needsHttps
+            ? AnswerErrorCode.httpsOnly
+            : error.statusCode != null && serverSaid(error) == null
+            ? answerErrorCodeOf(status: error.statusCode)
+            : null),
   _ => null,
 };
 

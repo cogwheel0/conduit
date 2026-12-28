@@ -1,6 +1,10 @@
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
-    show LibreChatApiException;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show kMaxAnswerServerWords;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart'
+    show libreChatErrorOf;
+import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
 import 'package:conduit_core/services/api_service.dart'
     show KnowledgeUploadRefused;
 import 'package:conduit_core/services/server_said.dart';
@@ -18,6 +22,13 @@ void main() {
         data: body,
       ),
     );
+  }
+
+  /// As a request to the server called Harbour keeps it.
+  DioException answered(Object? body, {int status = 400}) {
+    final error = refused(body, status: status);
+    keepServerSaid(error, (raw) => serverSaidIn(raw, name: 'Harbour'));
+    return error;
   }
 
   test('what a server said is its own reason, never a page, JSON or the app\'s '
@@ -45,7 +56,7 @@ void main() {
     ]) {
       check(
         because: '$body',
-        serverSaid(refused(body, status: 422))?.words,
+        serverSaid(answered(body, status: 422))?.words,
       ).equals(words);
     }
     final request = RequestOptions(path: '/');
@@ -58,6 +69,10 @@ void main() {
       ),
     ).isNull();
     check(serverSaid(StateError('a text for developers'))).isNull();
+    // Refused by the app itself, before anything was asked.
+    check(
+      serverSaid(refused({'detail': 'Authentication required'}, status: 401)),
+    ).isNull();
   });
 
   test('what the account sends is taken out where the error is read', () {
@@ -85,6 +100,19 @@ void main() {
     );
     check(said?.words).equals('tides.pdf: too large\nharbour.txt: empty');
     check(serverSaid(KnowledgeUploadRefused('x', said: said))).equals(said);
+
+    // All of them together are as long as one may be, and end with a whole one.
+    final many = serverSaidIn(
+      [for (var i = 100; i < 200; i++) 'tides-$i.pdf: too large'].join('\n'),
+      name: 'Harbour',
+    )!.words;
+    check(many.runes.length)
+      ..isLessOrEqual(kMaxAnswerServerWords)
+      ..isGreaterThan(kMaxAnswerServerWords - 25);
+    check(many).endsWith('.pdf: too large');
+    check(
+      serverSaidIn('${'ß' * 900}\nmore', name: 'Harbour')!.words.runes,
+    ).length.equals(kMaxAnswerServerWords);
   });
 
   test('LibreChat\'s own words count, the app\'s about LibreChat do not', () {
@@ -95,5 +123,41 @@ void main() {
     ).equals((name: 'LibreChat', words: 'Too many memories.'));
     check(serverSaid(const LibreChatApiException(message: 'No answer came.')))
         .isNull();
+  });
+
+  test('why LibreChat did not do it is the app\'s to say, unless LibreChat '
+      'said so', () {
+    LibreChatApiException answeredBy(int status, [Object? body]) =>
+        libreChatErrorOf(refused(body, status: status));
+    LibreChatApiException unanswered(DioExceptionType type) => libreChatErrorOf(
+      DioException(requestOptions: RequestOptions(path: '/'), type: type),
+    );
+    for (final (error, code) in <(Object, AnswerErrorCode?)>[
+      (const LibreChatSessionExpiredException(), AnswerErrorCode.signedOut),
+      (const LibreChatBannedException(), AnswerErrorCode.accountBlocked),
+      (
+        answeredBy(403, {'message': LibreChatApiException.bannedMessage}),
+        AnswerErrorCode.accountBlocked,
+      ),
+      (const LibreChatIllegalRequestException(), AnswerErrorCode.refused),
+      (
+        unanswered(DioExceptionType.connectionError),
+        AnswerErrorCode.unreachable,
+      ),
+      (unanswered(DioExceptionType.receiveTimeout), AnswerErrorCode.timedOut),
+      (
+        const LibreChatApiException(message: 'x', needsHttps: true),
+        AnswerErrorCode.httpsOnly,
+      ),
+      (answeredBy(429), AnswerErrorCode.tooManyRequests),
+      (answeredBy(500), AnswerErrorCode.serverProblem),
+      (answeredBy(502, '<html>Bad Gateway</html>'), AnswerErrorCode.serverProblem),
+      (answeredBy(403), AnswerErrorCode.refused),
+      (answeredBy(400, {'message': 'Too many memories.'}), null),
+      (const LibreChatApiException(message: 'No answer came.'), null),
+      (answered({'detail': 'No tides today.'}), null),
+    ]) {
+      check(because: '$error', refusalCode(error)).equals(code);
+    }
   });
 }

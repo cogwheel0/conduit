@@ -104,6 +104,10 @@ void main() {
           ),
         ),
       };
+      if (error is DioException) {
+        // As the request that failed keeps it.
+        keepServerSaid(error, (raw) => serverSaidIn(raw, name: 'Harbour'));
+      }
       check(automationFailure(error).name).equals(row['kind'] as String);
       check(serverSaid(error)?.words).equals(row['shown'] as String?);
     }

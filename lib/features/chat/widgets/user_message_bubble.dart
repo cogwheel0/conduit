@@ -1,5 +1,4 @@
 import 'package:conduit/shared/utils/server_said_text.dart';
-import 'package:conduit_core/services/server_said.dart';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -232,7 +231,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       case LibreChatApiException():
         AdaptiveSnackBar.show(
           context,
-          message: withServerSaid(l10n, l10n.errorMessage, serverSaid(refusal)),
+          message: libreChatRefusalSentence(
+            l10n,
+            l10n.errorMessage,
+            refusal,
+          ),
           maxLines: AdaptiveSnackBar.foreignWordLines,
           whileMeant: whileChatShown(context),
         );

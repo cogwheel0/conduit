@@ -1,4 +1,8 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/features/chat/services/tailscale_held_answer.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show answerErrorSentence;
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
@@ -14,6 +18,27 @@ String withServerSaid(
   if (said != null) l10n.answerErrorServerSays(said.name, said.words),
   // It may start with a word ("the provider") in place of a name.
 ].map(_capitalized).join('\n');
+
+/// [withServerSaid] for a LibreChat request that failed with [error]: the app's
+/// own sentence for why, as an answer's error has it, takes the place of
+/// [sentence].
+String libreChatRefusalSentence(
+  AppLocalizations l10n,
+  String sentence,
+  Object error,
+) => withServerSaid(
+  l10n,
+  tailscaleHeldAnswerText(l10n, error) ??
+      switch (refusalCode(error)) {
+        final code? => answerErrorSentence(
+          code,
+          strings: CoreStrings.of(l10n.localeName),
+          kind: 'LibreChat',
+        ),
+        null => sentence,
+      },
+  serverSaid(error),
+);
 
 String _capitalized(String line) {
   final first = line.characters.firstOrNull ?? '';
