@@ -101,6 +101,13 @@ extension _HoldToTalk on ChatVoiceModeController {
     return talk;
   }
 
+  /// The call is over: neither a hold nor what one has still to send is left.
+  void _forgetTalks() {
+    _leaveTalk();
+    _said = null;
+    _unsent.clear();
+  }
+
   /// The call is muted: what the hold has heard goes with the last words the
   /// microphone has as it closes, or alone when it has none.
   void _sendHeld() {

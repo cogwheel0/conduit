@@ -2502,9 +2502,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   void _resetRuntime({EarlierMessagesYes? firstTurn}) {
-    _leaveTalk();
-    _said = null;
-    _unsent.clear();
+    _forgetTalks();
     _dropsLastWords = false;
     _firstTurn = firstTurn;
     _bargeInSettingSub?.close();
