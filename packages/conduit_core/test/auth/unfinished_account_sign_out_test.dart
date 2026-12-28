@@ -5,13 +5,17 @@ library;
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/address_check_client.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:test/test.dart';
 
 import '../support/sign_out_device.dart';
@@ -208,6 +212,56 @@ void main() {
       check(UnfinishedSignOuts.stored().accounts).deepEquals({'a'});
     });
   });
+
+  for (final inUse in ['a', 'b']) {
+    test('with $inUse in use, A\'s keeps A\'s cookie off every client made for '
+        'A, and off no other account\'s', () async {
+      await open();
+      addTearDown(close);
+      final process = await device.start();
+      if (inUse == 'b') {
+        await process.auth.switchToAccount('b');
+        await process.settled();
+      }
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .mark(accounts: {'a'}, publishState: false);
+
+      bool sendsCookie(ApiService api) {
+        addTearDown(api.dispose);
+        return !api.cookieCustomHeaderSuppressed;
+      }
+
+      ServerConfig server(String id) => ServerConfig(
+        id: id,
+        name: id,
+        url: 'https://$id.example',
+        customHeaders: {'Cookie': 'proxy_session=$id'},
+      );
+      for (final id in ['a', 'b', 'being-added']) {
+        check(
+          because: 'saved sign-in of $id',
+          sendsCookie(
+            process.container.read(savedCredentialAuthApiFactoryProvider)(
+              serverConfig: server(id),
+              workerManager: process.container.read(workerManagerProvider),
+            ),
+          ),
+        ).equals(id != 'a');
+        check(
+          because: 'address check with the cookie of $id',
+          sendsCookie(
+            buildAddressCheckApi(
+              process.container,
+              server('draft'),
+              cookieOf: id,
+              route: (routing: ServerTailscaleRouting.auto, routerFor: null),
+            ),
+          ),
+        ).equals(id != 'a');
+      }
+    });
+  }
 
   test('a full sign-out cut short clears everybody, also beside one of '
       'A\'s', () async {

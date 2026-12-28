@@ -735,7 +735,8 @@ final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
           try {
             return ref
                 .read(incompleteLogoutFenceProvider.notifier)
-                .holdsInUse;
+                .left
+                .hold(server.id);
           } catch (_) {
             // A request racing provider teardown cannot safely reattach a
             // configured proxy session cookie.

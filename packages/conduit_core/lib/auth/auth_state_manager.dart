@@ -214,10 +214,14 @@ SavedCredentialAuthApiFactory savedCredentialAuthApiFactory(Ref ref) =>
       // but it is still created from the configured server headers. Keep the
       // incomplete-logout Cookie fence on that client too: otherwise silent
       // login can reattach a surviving reverse-proxy session while logout
-      // cleanup is pending. Fail closed if provider teardown races creation.
+      // cleanup is pending. Asked for the client's own account, which need not
+      // be the one in use. Fail closed if provider teardown races creation.
       bool shouldSuppressCookieHeader() {
         try {
-          return ref.read(incompleteLogoutFenceProvider.notifier).holdsInUse;
+          return ref
+              .read(incompleteLogoutFenceProvider.notifier)
+              .left
+              .hold(serverConfig.id);
         } catch (_) {
           return true;
         }
