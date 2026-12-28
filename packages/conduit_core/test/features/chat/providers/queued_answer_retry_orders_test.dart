@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -14,6 +15,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -101,6 +103,26 @@ void main() {
   );
   Future<void> refused(int seq) =>
       db.outboxDao.markParked(seq, error: 'Bad request');
+  // The server's copy, which has no mark of this device's request.
+  Future<void> answered(List<int> sent, {required String content}) async {
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      MessagesCompanion(
+        content: Value(content),
+        payload: Value(
+          jsonEncode({
+            'id': 'a1',
+            'role': 'assistant',
+            'content': content,
+            'done': true,
+          }),
+        ),
+      ),
+    );
+    for (final seq in sent) {
+      await db.outboxDao.markDone(seq);
+    }
+  }
+
   late void Function() rebuildClient;
   final orders =
       <
@@ -200,6 +222,47 @@ void main() {
             await db.outboxDao.markDone(change);
           },
           says: QueuedRetry.asked,
+          answerGoes: false,
+        ),
+        'the server took the request, which failed for good since': (
+          before: null,
+          meanwhile: (change, request, next) async {
+            await db.chatsDao.recordCompletionSubmitted(
+              chatId: 'local:c1',
+              messageId: 'a1',
+            );
+            await db.outboxDao.markDone(next);
+            await refused(request);
+            await db.outboxDao.markDone(change);
+          },
+          says: QueuedRetry.asked,
+          answerGoes: true,
+        ),
+        'a pull brings the finished answer': (
+          before: null,
+          meanwhile: (change, request, next) =>
+              answered(content: 'High tide is at six.', [next, request, change]),
+          says: QueuedRetry.asked,
+          answerGoes: false,
+        ),
+        'a pull brings an answer that ended without words': (
+          before: null,
+          meanwhile: (change, request, next) =>
+              answered(content: '', [next, request, change]),
+          says: QueuedRetry.asked,
+          answerGoes: false,
+        ),
+        'the answer, which a message follows, is taken back': (
+          before: null,
+          meanwhile: (change, _, _) async {
+            await db.chatsDao.cancelQueuedCompletion(
+              'local:c1',
+              assistantMessageId: 'a1',
+              followed: const {'a1'},
+            );
+            await fails(change);
+          },
+          says: QueuedRetry.notWaiting,
           answerGoes: false,
         ),
       };

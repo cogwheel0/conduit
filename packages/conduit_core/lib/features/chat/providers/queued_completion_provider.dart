@@ -33,6 +33,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kSettledHereMetadataKey;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
@@ -814,8 +816,11 @@ class QueuedCompletionActions {
           if (requestCompletionStopped(request.payload)) {
             return QueuedRetry.notWaiting;
           }
+          // One the server took and that failed for good since is looked for
+          // again, not sent again.
           if (request.status == OutboxStatus.inFlight ||
-              requestCompletionSubmitted(request.payload)) {
+              request.status != OutboxStatus.failed &&
+                  requestCompletionSubmitted(request.payload)) {
             return QueuedRetry.asked;
           }
           final ahead = [
@@ -887,7 +892,8 @@ class QueuedCompletionActions {
   }
 
   /// Whether the request of answer [messageId], which has none left, was sent,
-  /// and not taken back.
+  /// and not taken back. The server's copy of the answer has no mark of the
+  /// request, but it is over; one taken back is over by this device's word.
   static Future<bool> _wentOut(
     AppDatabase db,
     String chatId,
@@ -898,8 +904,13 @@ class QueuedCompletionActions {
       messageId,
     );
     if (row == null) return false;
-    final metadata = (jsonDecode(row.payload) as Map)['metadata'];
-    return metadata is Map && metadata['completionSubmitted'] == true;
+    final payload = jsonDecode(row.payload) as Map;
+    final metadata = payload['metadata'];
+    if (metadata is Map) {
+      if (metadata['completionSubmitted'] == true) return true;
+      if (metadata[kSettledHereMetadataKey] == true) return false;
+    }
+    return payload['done'] == true || row.content.trim().isNotEmpty;
   }
 
   Future<int> cancel(QueuedCompletionInfo info) async {
