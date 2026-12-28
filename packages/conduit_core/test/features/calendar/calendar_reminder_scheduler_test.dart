@@ -262,6 +262,7 @@ class _Harness {
       releaseAlert: claiming
           ? (key, id) async => ledger.release(key, id)
           : null,
+      onPlanned: () => planned++,
     );
   }
 
@@ -284,6 +285,9 @@ class _Harness {
         ),
     ];
   }
+
+  /// How often a sync found a reminder to come.
+  int planned = 0;
 
   Future<void> sync() => withClock(Clock(() => now), scheduler.sync);
 
@@ -502,6 +506,10 @@ void main() {
 
       check(h.notifications.scheduled.single.id).equals(id);
       check(h.notifications.cancelled).isEmpty();
+      check(h.planned).equals(2);
+      h.agenda = [];
+      await h.sync();
+      check(h.planned).equals(2);
     });
 
     test('posts an alert that is already due at once, and once only', () async {

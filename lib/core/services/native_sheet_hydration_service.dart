@@ -44,6 +44,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
     show calendarAvailableProvider;
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart'
     show notificationTargetsAvailableProvider;
 
@@ -180,6 +181,11 @@ class NativeSheetHydrationService {
       if (previous == next) return;
       if (!_appearanceDetailPresented && _profileRoot == null) return;
       unawaited(_rehydrateAfterLocaleChange());
+    });
+    // It can have changed in the system's settings while its page was open.
+    _ref.listen(notificationPermissionProvider, (_, _) {
+      if (_openPage != NativeSheetRoutes.notificationSettings) return;
+      unawaited(hydrateDetail(NativeSheetRoutes.notificationSettings));
     });
   }
 
@@ -755,6 +761,11 @@ class NativeSheetHydrationService {
       _followAccounts();
     } else {
       stopFollowing(nativeAccountsDetailId);
+    }
+    if (detailId == NativeSheetRoutes.notificationSettings) {
+      unawaited(
+        _ref.read(notificationPermissionProvider.notifier).pageOpened(),
+      );
     }
     return _newLanguagePages.containsKey(detailId)
         ? _showInNewLanguage(detailId)

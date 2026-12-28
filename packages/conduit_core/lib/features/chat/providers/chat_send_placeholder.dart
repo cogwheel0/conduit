@@ -385,6 +385,15 @@ Future<void> durableSend(
   EarlierMessagesYes? agreed,
 }) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
+  void committed() {
+    // First: [onCommitted] may close the chat's scope. A call covers the page,
+    // and goes on.
+    if (voice == null && !isVoiceMode) {
+      ref.read(notificationPermissionProvider.notifier).messageSent();
+    }
+    onCommitted?.call();
+  }
+
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
       case final ready?) {
     await ready;
@@ -431,7 +440,7 @@ Future<void> durableSend(
       pendingFolderIdOverride,
       (handle) {
         if (shown == null) onAssistantPlaceholderCreated?.call(handle);
-        onCommitted?.call();
+        committed();
       },
       voice,
       onTurnStarted,
@@ -959,7 +968,7 @@ Future<void> durableSend(
         ),
       );
     }
-    onCommitted?.call();
+    committed();
 
     // Context attachments (web page / YouTube transcript / KB doc) have now been
     // folded into the persisted user message + durable rows, so clear them —

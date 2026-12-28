@@ -131,6 +131,10 @@ final class PreferenceKeys {
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';
+
+  /// Android only: this device was asked whether the app may notify.
+  static const String notificationPermissionAsked =
+      'notification_permission_asked';
   static const String notificationSound = 'notification_sound';
   static const String notificationSoundAlways = 'notification_sound_always';
   static const String notificationInAppBanner = 'notification_in_app_banner';

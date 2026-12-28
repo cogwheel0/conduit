@@ -25,6 +25,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 const model1 = Model(id: 'model-1', name: 'Model 1');
@@ -307,6 +308,7 @@ class ChatApp {
     this.db,
     AppDatabase device,
     ChatSyncClient client, {
+    List<Override> also = const [],
     required this.online,
     FakeOpenWebUiServer? answering,
   }) {
@@ -324,6 +326,7 @@ class ChatApp {
     final session = Object();
     container = ProviderContainer(
       overrides: [
+        ...also,
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(device),
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),

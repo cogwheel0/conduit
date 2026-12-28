@@ -8,6 +8,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
 import 'package:conduit_core/features/push/models/push_status.dart'
     show PushAndroidTransport;
@@ -720,10 +721,10 @@ class SettingsController {
             );
             if (value) {
               // Best-effort OS permission on opt-in; OS governs delivery.
-              final granted = await ref
-                  .read(localNotificationServiceProvider)
-                  .requestPermissions();
-              if (!granted) {
+              final answer = await ref
+                  .read(notificationPermissionProvider.notifier)
+                  .request();
+              if (answer != NotificationPermission.allowed) {
                 _showMessage((l10n) => l10n.notificationsPermissionDenied);
               }
             }
