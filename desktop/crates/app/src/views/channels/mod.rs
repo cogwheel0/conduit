@@ -58,6 +58,7 @@ use crate::stores::composer::ComposerStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
+use crate::views::chat::error_words::refusal_text;
 use timeline::{ChannelTimeline, Source};
 use words::ChannelWords;
 
@@ -401,9 +402,9 @@ impl ChannelPane {
                     Failure::React => l.desktop_channel_react_failed(),
                     Failure::Pin => l.desktop_channel_pin_failed(),
                     Failure::LoadOlder => l.desktop_channel_older_failed(),
-                    Failure::AppAction { detail, .. } => detail
-                        .clone()
-                        .unwrap_or_else(|| l.channel_app_error_fallback()),
+                    Failure::AppAction { error, .. } => {
+                        refusal_text(l.channel_app_error_fallback(), error, &l)
+                    }
                 };
                 self.toast(NoticeLevel::Error, text, cx);
             }

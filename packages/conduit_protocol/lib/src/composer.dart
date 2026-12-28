@@ -188,9 +188,14 @@ abstract class ComposerOptions with _$ComposerOptions {
 
     /// "Compare Models" may send one message to two models: an Open WebUI
     /// account that may, and its model, a stored chat, and the Advanced setting
-    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
-    /// models chosen before: the first one answers, and the composer says so.
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. It says
+    /// whether the command shows; what was chosen goes by [comparedAnswer].
     @Default(false) bool compareModels,
+
+    /// Models chosen to answer beside this one may do so (the core's
+    /// `comparisonAnswersFor`), also with Advanced off, which only hides the
+    /// command. If not, the first one answers, and the composer says so.
+    @Default(false) bool comparedAnswer,
 
     /// The quick pills Settings › Chats chose that this model can turn on,
     /// in their order (the core's `composerQuickPills`, as mobile's composer

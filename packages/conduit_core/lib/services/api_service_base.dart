@@ -299,6 +299,10 @@ abstract class _ApiServiceBase {
         // `dart.vm.product` is the same signal without it.
         logErrors: !const bool.fromEnvironment('dart.vm.product'),
         throwApiErrors: true, // Transform DioExceptions to include ApiError
+        onRefused: (error) => keepServerSaid(
+          error,
+          (raw) => said(raw, typed: typedSecrets(error.requestOptions)),
+        ),
       ),
     );
   }
@@ -2418,6 +2422,13 @@ abstract class _ApiServiceBase {
     ..._authInterceptor.sentTokens,
     ...serverSentSecrets(authToken, serverConfig.customHeaders),
   };
+
+  ServerSaid? said(String? raw, {Iterable<String> typed = const []}) =>
+      serverSaidIn(
+        raw,
+        name: serverConfig.name,
+        secrets: {...sentSecrets, ...typed},
+      );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

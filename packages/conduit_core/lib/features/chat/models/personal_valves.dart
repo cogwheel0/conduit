@@ -1,3 +1,4 @@
+import 'package:conduit_core/services/server_said.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
@@ -74,13 +75,13 @@ enum PersonalValvesFailureReason {
 }
 
 class PersonalValvesFailure implements Exception {
-  const PersonalValvesFailure(this.reason, {this.detail});
+  const PersonalValvesFailure(this.reason, {this.said});
 
   final PersonalValvesFailureReason reason;
 
   /// The server's explanation for [PersonalValvesFailureReason.invalid]. It
   /// may echo submitted input, so it is shown to the user but never logged.
-  final String? detail;
+  final ServerSaid? said;
 
   @override
   String toString() => 'PersonalValvesFailure(${reason.name})';

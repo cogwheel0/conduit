@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use conduit_daemon::RpcError;
 use conduit_protocol::{
     ChannelAppAction, ChannelAppReplyEvent, ChannelDetails, ChannelFocus, ChannelMessageDto,
     ChannelMessageEdit, ChannelMessageRef, ChannelMessages, ChannelMessagesChanged,
@@ -275,7 +276,7 @@ pub enum Failure {
     /// An app's button, with the server's own reason when it gave one.
     AppAction {
         message_id: String,
-        detail: Option<String>,
+        error: RpcError,
     },
 }
 
@@ -911,7 +912,7 @@ impl ChannelStore {
                         log::warn!("channels.appAction: {e}");
                         cx.emit(ChannelStoreEvent::Failed(Failure::AppAction {
                             message_id: message_id.clone(),
-                            detail: e.args.get("detail").cloned(),
+                            error: e,
                         }));
                     }
                 }
@@ -1350,7 +1351,7 @@ pub mod tests {
         refused
             .args
             .insert("detail".into(), "App is not connected".into());
-        daemon.once::<methods::ChannelsAppAction>(Err(refused));
+        daemon.once::<methods::ChannelsAppAction>(Err(refused.clone()));
         let failures: Rc<RefCell<Vec<ChannelStoreEvent>>> = Rc::default();
         cx.update(|cx| {
             let failures = failures.clone();
@@ -1367,7 +1368,7 @@ pub mod tests {
             *failures.borrow(),
             [ChannelStoreEvent::Failed(Failure::AppAction {
                 message_id: "m1".into(),
-                detail: Some("App is not connected".into()),
+                error: refused,
             })]
         );
     }

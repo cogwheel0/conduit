@@ -59,6 +59,17 @@ abstract class AutomationSummary with _$AutomationSummary {
       _$AutomationSummaryFromJson(json);
 }
 
+/// What a server said as it refused something, and what the person calls it.
+/// Untrusted: plain text for a line under the app's own sentence, never alone.
+@freezed
+abstract class ServerSaidDto with _$ServerSaidDto {
+  const factory ServerSaidDto({required String name, required String words}) =
+      _ServerSaidDto;
+
+  factory ServerSaidDto.fromJson(Map<String, dynamic> json) =>
+      _$ServerSaidDtoFromJson(json);
+}
+
 /// Reply to `automations.list` and the calls that change the list.
 @freezed
 abstract class AutomationList with _$AutomationList {
@@ -68,6 +79,9 @@ abstract class AutomationList with _$AutomationList {
 
     /// Nothing could be read: `unavailable`, `accountChanged` or `failed`.
     String? failure,
+
+    /// What the server said about [failure], for a line under the app's own.
+    ServerSaidDto? said,
 
     /// A change went through but reading the list back failed.
     @Default(false) bool stale,
@@ -218,9 +232,12 @@ abstract class AutomationRunProgress with _$AutomationRunProgress {
     /// The run it produced, once recorded.
     AutomationRunDto? run,
 
-    /// Why the request was refused, when it was: the server's own words,
-    /// or `accountChanged` / `unavailable`.
+    /// Why the request was refused, when it was: `accountChanged`,
+    /// `unavailable`, `notFound` or `failed`.
     String? failure,
+
+    /// What the server said about [failure], for a line under the app's own.
+    ServerSaidDto? said,
   }) = _AutomationRunProgress;
 
   factory AutomationRunProgress.fromJson(Map<String, dynamic> json) =>
@@ -382,8 +399,12 @@ abstract class AutomationDraftState with _$AutomationDraftState {
     @Default(false) bool saved,
     String? id,
 
-    /// The server refused the save, in its own words when it gave some.
+    /// Why the save was refused, when it was: `accountChanged`,
+    /// `unavailable`, `notFound` or `failed`.
     String? failure,
+
+    /// What the server said about [failure], for a line under the app's own.
+    ServerSaidDto? said,
   }) = _AutomationDraftState;
 
   factory AutomationDraftState.fromJson(Map<String, dynamic> json) =>

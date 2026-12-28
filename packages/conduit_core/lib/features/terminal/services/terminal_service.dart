@@ -508,8 +508,8 @@ class TerminalService with _TerminalShellsApi {
           ),
         );
       } on DioException catch (error, stackTrace) {
-        // Another session's by now: neither address has said anything.
-        if (CancelToken.isCancel(error)) rethrow;
+        // Neither address has said anything.
+        if (ApiAuthInterceptor.neverSent(error)) rethrow;
         if (lists || !_hasNoRoute(error)) failure ??= (error, stackTrace);
         continue;
       }
@@ -579,19 +579,34 @@ class TerminalService with _TerminalShellsApi {
   Future<List<TerminalServerInfo>> _readAvailableServers(
     ApiAuthSnapshot session,
   ) async {
+    // Given up with its session, the client's too, a half did not fail: nobody
+    // has been told anything yet.
+    bool givenUp(Object error) =>
+        error is DioException && ApiAuthInterceptor.neverSent(error) ||
+        api.isDisposed ||
+        !api.authSnapshotIsCurrent(session);
     // Both to their end, also where one fails: the next read begins then.
     StackTrace? failure;
-    final (settings, systemServers) = await (
-      api.getUserSettings(authSnapshot: session),
-      _readSystemTerminalServers(session).catchError(
-        (Object _, StackTrace stackTrace) {
-          failure = stackTrace;
-          return const <TerminalServerInfo>[];
-        },
-        // Refused as another session's by now, not by the server.
-        test: (error) => !(error is DioException && CancelToken.isCancel(error)),
-      ),
-    ).wait.orFirstFailure;
+    final Map<String, dynamic> settings;
+    final List<TerminalServerInfo> systemServers;
+    try {
+      (settings, systemServers) = await (
+        api.getUserSettings(authSnapshot: session),
+        _readSystemTerminalServers(session).catchError(
+          (Object _, StackTrace stackTrace) {
+            failure = stackTrace;
+            return const <TerminalServerInfo>[];
+          },
+          test: (error) => !givenUp(error),
+        ),
+      ).wait.orFirstFailure;
+    } catch (error) {
+      if (!givenUp(error)) rethrow;
+      throw DioException.requestCancelled(
+        requestOptions: RequestOptions(),
+        reason: 'The session this was read for is over.',
+      );
+    }
     final direct = parseDirectTerminalServers(settings);
     return switch (failure) {
       null => <TerminalServerInfo>[...direct, ...systemServers],

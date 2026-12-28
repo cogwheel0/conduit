@@ -74,6 +74,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     if (!_sessionProfiles.containsKey(binding.storedId)) {
       await _applySessionOptions(binding, options, cancelToken: cancelToken);
     }
+    await _followThinkingSetting(binding);
     final attached = await _attachInput(binding.runtimeId, input);
     var text = attached.text;
     final stagedPaths = attached.paths;
@@ -277,6 +278,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // A classified failure's text is its error copy, not an answer,
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
+          if (answer.unheardThought(payload['reasoning']) case final thought?) {
+            controller.add(thought);
+          }
           final whole = errorCopy ? null : answer.complete(content);
           if (whole != null) controller.add(HermesFinalOutput(whole));
           // A queued prompt Hermes settled before it ran (cancelled from

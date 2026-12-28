@@ -278,6 +278,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
     show kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';

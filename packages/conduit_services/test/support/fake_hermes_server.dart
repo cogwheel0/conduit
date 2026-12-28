@@ -614,6 +614,12 @@ final class FakeHermesServer {
     }
     final words = answer.split(' ');
     try {
+      if (input.startsWith('think:')) {
+        for (final delta in const ['The moon ', 'decides.']) {
+          send(<String, dynamic>{'event': 'reasoning.delta', 'delta': delta});
+        }
+        await response.flush();
+      }
       for (final (index, word) in words.indexed) {
         final delta = index == words.length - 1 ? word : '$word ';
         send(<String, dynamic>{'event': 'message.delta', 'delta': delta});
@@ -657,6 +663,7 @@ final class FakeHermesServer {
           'id': _id('msg'),
           'role': 'assistant',
           'content': answer,
+          if (input.startsWith('think:')) 'reasoning': 'The moon decides.',
         });
     }
   }

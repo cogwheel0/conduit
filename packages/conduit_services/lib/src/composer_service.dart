@@ -417,6 +417,12 @@ final class ComposerService {
         chat: conversation,
         temporary: query.temporary,
       ),
+      comparedAnswer: comparisonAnswersFor(
+        read,
+        model: answersFor,
+        chat: conversation,
+        temporary: query.temporary,
+      ),
       quickPills: <QuickPillOption>[
         for (final pill in quickPills)
           QuickPillOption(

@@ -27,6 +27,7 @@
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,

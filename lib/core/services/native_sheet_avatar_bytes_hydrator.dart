@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
@@ -155,7 +156,7 @@ class NativeSheetAvatarBytesHydrator {
     }
 
     final hydrated = List<NativeSheetModelOption>.of(options);
-    final stopwatch = Stopwatch()..start();
+    final stopwatch = clock.stopwatch()..start();
     var nextIndex = 0;
 
     // A fixed worker pool advances as each request settles. A single custom-TLS

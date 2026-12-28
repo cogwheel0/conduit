@@ -1047,6 +1047,15 @@ impl Render for MainWindow {
         let acts = |command: ChatCommand| {
             chat_menu && (!choosing || crate::views::sidebar::bulk_action(&command).is_some())
         };
+        // With the keyboard in the list, Delete… is about the row there, not
+        // about the open chat: the list answers it, or nobody does.
+        let deletes = if self.sidebar.read(cx).list_has_focus(window) {
+            false
+        } else if choosing {
+            self.sidebar.read(cx).deletes_selected(cx)
+        } else {
+            offered.delete
+        };
         let archive = if archived {
             ChatCommand::Unarchive
         } else {
@@ -1381,7 +1390,7 @@ impl Render for MainWindow {
                     )
                 }))
             })
-            .when(acts(ChatCommand::Delete), |d| {
+            .when(deletes && acts(ChatCommand::Delete), |d| {
                 d.on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
                     this.chat_command(|_| ChatCommand::Delete, window, cx)
                 }))
@@ -1652,7 +1661,7 @@ pub(crate) mod chat_menu_tests {
         let now = Local::now().timestamp_millis();
         let all = serde_json::json!({
             "share": true, "duplicate": true, "move": true,
-            "markUnread": true, "generateTitle": true, "export": true,
+            "markUnread": true, "generateTitle": true, "export": true, "delete": true,
         });
         let chats = serde_json::json!([
             {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now, "menu": all},
@@ -2730,7 +2739,8 @@ pub(crate) mod chat_menu_tests {
     fn commands_the_open_chat_does_not_offer_are_unavailable(cx: &mut TestAppContext) {
         let daemon = chats();
         let (stores, _, vcx) = bench(&daemon, cx);
-        let offered: [(&str, Box<dyn Action>); 4] = [
+        let offered: [(&str, Box<dyn Action>); 5] = [
+            ("Delete…", Box::new(DeleteChat)),
             ("Share Chat…", Box::new(ShareChat)),
             ("Mark as Unread", Box::new(MarkChatUnread)),
             ("Generate Title", Box::new(GenerateChatTitle)),

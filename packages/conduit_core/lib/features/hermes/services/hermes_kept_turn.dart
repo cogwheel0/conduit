@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 
 import '../../../models/chat_message.dart';
+import 'hermes_answer_text.dart';
 import 'hermes_message_mapper.dart';
 import 'hermes_tool_details.dart';
 
@@ -352,7 +353,13 @@ List<ChatMessage> _withKept(
           if (!_isTool(status) && !isThere(status)) status,
         ...last.statusHistory,
       ],
-      metadata: {...?answer.metadata, ...?last.metadata},
+      metadata: {
+        // The places of its thoughts are those in the text of all rows.
+        ...?rows.length > 1
+            ? withHermesThoughts(answer.metadata, const [])
+            : answer.metadata,
+        ...?last.metadata,
+      },
       error: last.error ?? (failure ? answer.error : null),
     ),
   ];

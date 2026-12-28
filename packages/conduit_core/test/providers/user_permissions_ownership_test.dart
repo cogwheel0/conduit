@@ -19,6 +19,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
@@ -59,6 +61,15 @@ class _Epoch extends Notifier<Object> {
 }
 
 final _epochProvider = NotifierProvider<_Epoch, Object>(_Epoch.new);
+
+class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set({required bool online}) => state = online;
+}
+
+final _onlineProvider = NotifierProvider<_Online, bool>(_Online.new);
 
 /// An Open WebUI server's permissions route, answering per bearer token. It
 /// sits behind the real [ApiService] auth interceptor, so what it records is
@@ -212,6 +223,7 @@ void main() {
         ),
         authTokenProvider3.overrideWithValue('token-a'),
         backendConfigProvider.overrideWith(() => config),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_onlineProvider)),
         activeServerProvider.overrideWith((ref) async => api.serverConfig),
         isAuthenticatedProvider2.overrideWithValue(true),
         selectedTerminalIdProvider.overrideWithValue(null),
@@ -767,6 +779,46 @@ void main() {
       expect(access.canEditSystemPrompt, isTrue);
       expect(access.canEditParameters, isTrue);
     });
+
+    test(
+      'no chat action is off until the server says so, and it is asked again '
+      'when the connection is back',
+      () async {
+        const a = 'Bearer token-a';
+        final gate = adapter.gates[a] = Completer<void>();
+        adapter
+          ..failing.add(a)
+          ..bodies[a] = const {
+            'chat': {'export': false, 'import': true},
+          };
+        final c = container();
+        final export = openWebUiChatActionAllowedProvider('export');
+        c.listen(export, (_, _) {});
+        final offered = <bool>[];
+        c.listen(
+          openWebUiChatActionOfferedProvider('export'),
+          (_, allowed) => offered.add(allowed),
+          fireImmediately: true,
+        );
+        final forPress = c.read(export.future);
+        gate.complete();
+        expect(await forPress, isTrue);
+        expect(await c.read(openWebUiChatImportAllowedProvider.future), isTrue);
+        expect(offered, everyElement(isTrue));
+        expect(adapter.calls, 1);
+
+        adapter.failing.clear();
+        c.listen(isOnlineProvider, (_, _) {});
+        c.read(_onlineProvider.notifier).set(online: false);
+        await pumpEventQueue();
+        expect(adapter.calls, 1);
+        c.read(_onlineProvider.notifier).set(online: true);
+        await pumpEventQueue();
+        expect(adapter.calls, 2);
+        expect(offered.last, isFalse);
+        expect(await c.read(openWebUiChatImportAllowedProvider.future), isTrue);
+      },
+    );
 
     test('feature availability keeps its assume-available fallback', () async {
       adapter.failing.add('Bearer token-a');

@@ -1,9 +1,9 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:conduit_core/features/automations/providers/automation_providers.dart'
-    show automationErrorDetail;
 import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
@@ -182,5 +182,5 @@ String calendarErrorText(
         return l10n.calendarNotFound;
     }
   }
-  return automationErrorDetail(error) ?? fallback;
+  return withServerSaid(l10n, fallback, serverSaid(error));
 }

@@ -300,15 +300,9 @@ ChatMenuAvailability chatMenuAvailability(
     libreChatSharedLinks: _libreChatSharedLinks(ref),
     markUnreadSupported: read(() => ref.read(chatMarkUnreadSupportedProvider)),
     exportAllowed: read(
-      () => (ref.read(
-        openWebUiChatActionAllowedProvider('export'),
-      ) as AsyncValue<bool>).asData?.value,
+      () => ref.read(openWebUiChatActionOfferedProvider('export')),
     ),
-    importAllowed: read(
-      () => (ref.read(
-        openWebUiChatImportAllowedProvider,
-      ) as AsyncValue<bool>).asData?.value,
-    ),
+    importAllowed: read(() => ref.read(openWebUiChatImportOfferedProvider)),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
     permissions: chatPermissionsFor(

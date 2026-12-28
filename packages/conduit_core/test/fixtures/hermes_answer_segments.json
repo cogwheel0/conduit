@@ -4,6 +4,7 @@
     {
       "name": "a sentence, a tool, a sentence (recorded, Hermes 1.0.4)",
       "answer": "I look it up.\n\nThey leave at 18:10.",
+      "thoughts": [[13, "Second thought: it is after dusk."]],
       "events": [
         ["message.delta", {"text": "I look it up.", "turn_id": "turn-1", "segment": 0, "offset": 0}],
         ["tool.generating", {"name": "terminal"}],
@@ -11,6 +12,53 @@
         ["tool.start", {"name": "terminal"}],
         ["tool.complete", {"name": "terminal", "result": "{}"}],
         ["message.delta", {"text": "\n\nThey leave at 18:10.", "turn_id": "turn-1", "segment": 1, "offset": 0}],
+        ["message.complete", {"text": "They leave at 18:10.", "status": "complete", "reasoning": "Second thought: it is after dusk."}]
+      ]
+    },
+    {
+      "name": "a thought before each sentence (recorded, Hermes 1.0.4)",
+      "answer": "I look it up.\n\nThey leave at 18:10.",
+      "thoughts": [[0, "First thought: the tide decides."], [13, "Second thought: it is after dusk."]],
+      "events": [
+        ["reasoning.delta", {"text": "First "}],
+        ["reasoning.delta", {"text": "thought: "}],
+        ["reasoning.delta", {"text": "the "}],
+        ["reasoning.delta", {"text": "tide "}],
+        ["reasoning.delta", {"text": "decides. "}],
+        ["message.delta", {"text": "I look it up.", "turn_id": "turn-1", "segment": 0, "offset": 0}],
+        ["tool.generating", {"name": "terminal"}],
+        ["message.interim", {"text": "I look it up.", "already_streamed": true, "turn_id": "turn-1", "segment": 0}],
+        ["tool.start", {"name": "terminal"}],
+        ["tool.complete", {"name": "terminal", "result": "{}"}],
+        ["reasoning.delta", {"text": "Second "}],
+        ["reasoning.delta", {"text": "thought: "}],
+        ["reasoning.delta", {"text": "it "}],
+        ["reasoning.delta", {"text": "is "}],
+        ["reasoning.delta", {"text": "after "}],
+        ["reasoning.delta", {"text": "dusk. "}],
+        ["message.delta", {"text": "\n\nThey leave at 18:10.", "turn_id": "turn-1", "segment": 1, "offset": 0}],
+        ["message.complete", {"text": "They leave at 18:10.", "status": "complete", "reasoning": "Second thought: it is after dusk."}]
+      ]
+    },
+    {
+      "name": "thoughts with only a tool between them",
+      "answer": "They leave at 18:10.",
+      "thoughts": [[0, "The tide decides.\n\nIt is after dusk."]],
+      "events": [
+        ["reasoning.delta", {"text": "The tide decides."}],
+        ["tool.start", {"name": "terminal"}],
+        ["tool.complete", {"name": "terminal", "result": "{}"}],
+        ["reasoning.delta", {"text": "It is after dusk."}],
+        ["message.delta", {"text": "They leave at 18:10.", "turn_id": "turn-1", "segment": 0, "offset": 0}],
+        ["message.complete", {"text": "They leave at 18:10.", "status": "complete", "reasoning": "Second thought: it is after dusk."}]
+      ]
+    },
+    {
+      "name": "a thought last, before an answer that never streamed",
+      "answer": "They leave at 18:10.",
+      "thoughts": [[0, "It is after dusk."]],
+      "events": [
+        ["reasoning.delta", {"text": "It is after dusk."}],
         ["message.complete", {"text": "They leave at 18:10.", "status": "complete", "reasoning": "Second thought: it is after dusk."}]
       ]
     },

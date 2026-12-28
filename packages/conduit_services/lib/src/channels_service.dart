@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
@@ -42,6 +43,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
@@ -890,14 +892,9 @@ final class ChannelsService {
         actionId: action.actionId,
       );
     } on DioException catch (error) {
-      final data = error.response?.data;
-      final detail = data is Map ? data['detail'] : null;
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{
-          if (detail is String && detail.trim().isNotEmpty)
-            'detail': detail.trim(),
-        },
+        args: saidArgs(serverSaid(error)),
         debugMessage: 'app interaction failed: ${error.response?.statusCode}',
       );
     }

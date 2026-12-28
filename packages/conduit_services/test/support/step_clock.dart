@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show OpenWebUiUserSettingsCache, openWebUiUserSettingsCacheProvider;
+import 'package:conduit_core/sync/clock.dart' show SyncClock;
 import 'package:riverpod/misc.dart' show Override;
 
 /// A clock for [TurnsService]'s waits (its `now` and `pause`) that moves
@@ -85,6 +86,24 @@ final class StepClock {
       }
     });
   }
+}
+
+/// The outbox's clock: it moves only as a test passes time, or with the
+/// device's while it [runs].
+///
+/// It counts whole seconds. On the device's own, a request that fails right
+/// before a second ends is tried again at once, not a second later, and a test
+/// that looks at what waits finds it under way.
+final class OutboxClock implements SyncClock {
+  OutboxClock({this.runs = false});
+
+  bool runs;
+  int now = _device();
+
+  static int _device() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+  @override
+  int nowEpochSeconds() => runs ? now = _device() : now;
 }
 
 /// Has the waits for the account's settings go by [clock]: a read a test holds

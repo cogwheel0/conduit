@@ -180,6 +180,50 @@ fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppC
     assert!(store.read_with(vcx, |s, _| s.is_streaming()));
 }
 
+/// An answer waits for its turn as Read Aloud is switched off: it is not read
+/// once that comes, nor later.
+#[gpui_kit::test]
+fn an_answer_waiting_is_not_read_once_the_account_may_not(cx: &mut TestAppContext) {
+    let messages = serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]);
+    let (daemon, stores, pane, vcx, store) = auto_playback(cx, messages.clone());
+    speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
+    turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+    assert_eq!(pane.read_with(vcx, |p, _| p.playback.waiting.len()), 1);
+    let mut chat = chat_a(messages);
+    chat.chat.as_mut().unwrap().abilities.read_aloud = false;
+    daemon.returns::<methods::ChatsGet>(chat);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    speech_is(reading(1, None), &daemon, &stores, vcx);
+    assert!(read_aloud(&daemon).is_empty());
+    assert!(pane.read_with(vcx, |p, _| p.playback.waiting.is_empty()));
+}
+
+/// Where the account may not have answers read aloud, or run again,
+/// the Chat menu offers neither, and Auto-Playback reads nothing.
+#[gpui_kit::test]
+fn what_the_account_may_not_do_is_in_no_menu_and_not_played(cx: &mut TestAppContext) {
+    let messages = serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]);
+    let (daemon, _stores, pane, vcx, store) = auto_playback(cx, messages.clone());
+    let offers = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            (p.can_read_aloud(cx), p.can_regenerate_last(cx))
+        })
+    };
+    assert_eq!(offers(vcx), (true, true));
+    let mut chat = chat_a(messages);
+    if let Some(d) = chat.chat.as_mut() {
+        d.abilities.read_aloud = false;
+        d.abilities.regenerate = false;
+    }
+    daemon.returns::<methods::ChatsGet>(chat);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    assert_eq!(offers(vcx), (false, false));
+    turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+    assert!(read_aloud(&daemon).is_empty());
+}
+
 /// Turning Auto-Playback off drops the answers waiting to be read.
 #[gpui_kit::test]
 fn turning_auto_playback_off_drops_what_waits(cx: &mut TestAppContext) {

@@ -114,10 +114,16 @@ final class WebSignInRig {
   /// How many times clearing the window's store was begun.
   int storeClears = 0;
 
+  ProviderContainer get _app =>
+      ProviderScope.containerOf(find.byType(SizedBox).evaluate().first);
+
+  /// A sign-out that couldn't be finished, begun while the page is open.
+  Future<void> leaveSignOutUnfinished() => _app
+      .read(incompleteLogoutFenceProvider.notifier)
+      .mark(publishState: false);
+
   /// The app reads its saved accounts again.
-  void refreshAccounts() => ProviderScope.containerOf(
-    find.byType(SizedBox).evaluate().first,
-  ).invalidate(serverConfigsProvider);
+  void refreshAccounts() => _app.invalidate(serverConfigsProvider);
 
   /// The hosts any were put there for.
   final windowCookiesFor = <String>{};

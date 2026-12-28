@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_clone.dart';
@@ -26,6 +27,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'event_bus.dart';
 import 'https_only_args.dart';
 import 'settled.dart';
@@ -1570,7 +1572,7 @@ final class WorkspaceService {
       // The server's own reason (a limit, a file it could not read): shown.
       throw RpcError(
         code: ConduitErrorCodes.conflict,
-        args: <String, String>{'detail': error.reason},
+        args: saidArgs(error.said),
         debugMessage: 'the knowledge base refused the files',
       );
     } on StateError catch (error) {
@@ -1588,7 +1590,7 @@ final class WorkspaceService {
 
   static RpcError _fromDio(DioException error) {
     final status = error.response?.statusCode;
-    final detail = _detailOf(error);
+    final detail = serverSaid(error)?.words;
     return switch (status) {
       401 => const RpcError(code: ConduitErrorCodes.sessionExpired),
       403 => RpcError(
@@ -1598,7 +1600,7 @@ final class WorkspaceService {
       404 => RpcError(code: ConduitErrorCodes.notFound, debugMessage: detail),
       400 || 409 || 422 => RpcError(
         code: ConduitErrorCodes.conflict,
-        args: <String, String>{'detail': ?detail},
+        args: saidArgs(serverSaid(error)),
         debugMessage: detail,
       ),
       _ => RpcError(
@@ -1612,18 +1614,8 @@ final class WorkspaceService {
     };
   }
 
-  /// Open WebUI's reason for a refusal, when it gave one.
-  static String? _detailOf(DioException error) {
-    final data = error.response?.data;
-    final detail = data is Map ? data['detail'] : null;
-    return switch (detail) {
-      final String text when text.isNotEmpty => text,
-      _ => null,
-    };
-  }
-
   static String _reason(Object error) => switch (error) {
-    DioException() => _detailOf(error) ?? 'HTTP ${error.response?.statusCode}',
+    DioException() => serverSaid(error)?.words ?? 'HTTP ${error.response?.statusCode}',
     WorkspaceModelBaseRequiredException() => 'needs a base model',
     _ => error.toString(),
   };
