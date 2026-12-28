@@ -110,6 +110,9 @@ abstract class DataActionResult with _$DataActionResult {
 
     /// The 0-based position of the chat a restore refused, when it names one.
     int? index,
+
+    /// For Delete All: the chats that are gone.
+    @Default(<String>[]) List<String> deletedIds,
   }) = _DataActionResult;
 
   factory DataActionResult.fromJson(Map<String, dynamic> json) =>
