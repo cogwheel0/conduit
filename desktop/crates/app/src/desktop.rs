@@ -3147,7 +3147,6 @@ mod tests {
         use crate::shell::continuity_camera::{ImportTarget, Imported};
         let target = ImportTarget {
             scope: Some("a".into()),
-            draft: None,
             round: 3,
         };
         let staged = stage_import(Imported {

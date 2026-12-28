@@ -50,6 +50,14 @@ enum AuthFailureKind {
 /// Consistent authentication interceptor for all API requests
 /// Implements security requirements from OpenAPI specification
 class ApiAuthInterceptor extends Interceptor {
+  static const String _neverSentExtraKey = 'conduit.api.never_sent';
+
+  /// Whether [error] is this client's own word, on a request that never went
+  /// out for want of its session, or was given up: the server said nothing.
+  static bool neverSent(DioException error) =>
+      CancelToken.isCancel(error) ||
+      error.requestOptions.extra[_neverSentExtraKey] == true;
+
   static const String authSnapshotExtraKey = 'conduit.api.auth_snapshot';
   static const String candidateAuthTokenExtraKey =
       'conduit.api.candidate_auth_token';
@@ -336,6 +344,7 @@ class ApiAuthInterceptor extends Interceptor {
 
     if (authMode == _EndpointAuthMode.required) {
       if (token == null || token.isEmpty) {
+        options.extra[_neverSentExtraKey] = true;
         final error = DioException(
           requestOptions: options,
           response: Response(

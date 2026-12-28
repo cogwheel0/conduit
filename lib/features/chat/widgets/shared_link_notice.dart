@@ -107,8 +107,7 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
 
   @override
   Widget build(BuildContext context) {
-    final allowed =
-        ref.watch(openWebUiChatImportAllowedProvider).asData?.value ?? false;
+    final allowed = ref.watch(openWebUiChatImportOfferedProvider);
     if (!allowed) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.sm),

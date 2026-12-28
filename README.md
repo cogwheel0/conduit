@@ -369,8 +369,9 @@ Releases are tagged `desktop-v<version>` on
 
 ## Privacy
 
-- Chats, notes, and drafts are stored on your device. Notes and drafts stay
-  available without a connection.
+- Chats, notes, and drafts are stored on your device, a draft with a copy of
+  its files until it is sent. Notes and drafts stay available without a
+  connection.
 - Credentials use platform secure storage: Keychain on iOS, Keystore on
   Android. The desktop app keeps them in an encrypted store whose key sits in
   the macOS Keychain, Windows Credential Manager or the Linux Secret Service.

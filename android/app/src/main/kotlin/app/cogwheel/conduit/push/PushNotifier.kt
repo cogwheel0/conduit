@@ -210,6 +210,10 @@ internal object PushTaps {
     var drops = 0
         private set
 
+    /** [read], and [onTaken] when there is one. */
+    fun take(context: Context, intent: Intent?, onTaken: () -> Unit): PlatformPushTap? =
+        read(context, intent)?.also { onTaken() }
+
     /** Keeps the tap that launched the app until Dart asks for it. */
     fun stash(tap: PlatformPushTap) = synchronized(this) {
         pendingLaunchTap = tap

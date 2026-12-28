@@ -476,6 +476,31 @@ fn told_finished(
     finished
 }
 
+/// Auto-Copy of an answer whose end was missed: its overlay is gone, and its
+/// words are those its stored copy draws, without its thinking.
+#[gpui_kit::test]
+fn a_missed_answers_words_are_its_stored_ones(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    let finished = told_finished(&store, cx);
+    let thought = "<details type=\"reasoning\">\n&gt; Which?\n</details>\nHigh water at six";
+    let mut messages = answered(thought, false);
+    messages[1].blocks = vec![
+        empty_block(MessageBlockKind::Reasoning),
+        text_block("High water at six"),
+    ];
+    now(&daemon, messages, facts(false, false));
+    gap(&store, cx);
+    assert_eq!(
+        *finished.borrow(),
+        [("a1".to_string(), thought.to_string())]
+    );
+    store.read_with(cx, |s, _| {
+        assert!(s.live.is_none());
+        assert_eq!(s.finished_words("a1", thought), "High water at six");
+    });
+}
+
 /// A retry keeps its answer's id, and the failed attempt as a version under
 /// it: only the retry's own end is told.
 #[gpui_kit::test]

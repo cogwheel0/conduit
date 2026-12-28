@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -254,7 +255,10 @@ TerminalListState terminalServerListState(
   // unless they asked for it.
   if (servers.isLoading && asked) return TerminalListState.loading;
   if (servers.asData == null) {
-    return servers.isLoading && !servers.retrying
+    // Given up as the session settled, a read says nothing of the list yet.
+    final error = servers.error;
+    final givenUp = error is DioException && CancelToken.isCancel(error);
+    return servers.isLoading && (!servers.retrying || givenUp)
         ? TerminalListState.loading
         : TerminalListState.failed;
   }

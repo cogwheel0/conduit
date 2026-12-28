@@ -112,6 +112,7 @@ fn context(item: &RowItem, cx: &mut App) -> Option<RowContext> {
     Some(RowContext {
         store: store.downgrade(),
         pane: Some(pane.downgrade()),
+        quick_ask: None,
         key: item.key.clone(),
         target,
         parts: item.group.parts().to_vec(),

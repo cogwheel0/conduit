@@ -3,5 +3,9 @@
   "count": 3,
   "stored": 2,
   "messages": 12,
-  "index": 1
+  "index": 1,
+  "deletedIds": [
+    "chat-1",
+    "chat-2"
+  ]
 }

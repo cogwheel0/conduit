@@ -36,7 +36,13 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
         directAttachmentLimits,
         directFileVerdict;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendNotSent, attachmentRouteForChat, chatTurnModel;
+    show
+        ChatSendNotSent,
+        attachmentRouteForChat,
+        chatTurnModel,
+        openChatModelStandingProvider;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';

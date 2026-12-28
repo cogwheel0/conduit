@@ -1,5 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:go_router/go_router.dart';
 
 import '../widgets/closes_for_chat.dart';
@@ -61,6 +62,7 @@ class NavigationService {
     _router = router;
     _lastRoute = router.routeInformationProvider.value.uri.toString();
     _routeRevision += 1;
+    _renamed.clear();
     _history
       ..clear()
       ..add(_pageOf(_lastRoute!));
@@ -255,9 +257,40 @@ class NavigationService {
   /// Drops the pages at [path] from the pages back returns to, as
   /// [forgetNamed] does.
   static void forgetPath(String path) {
-    _history.removeWhere(
-      (location) => (Uri.tryParse(location)?.path ?? location) == path,
-    );
+    _history.removeWhere((location) => isAt(location, path));
+  }
+
+  /// Whether [location] is a page at [path]. A location that was made from a
+  /// route's name has its ids encoded.
+  static bool isAt(String? location, String path) {
+    if (location == null) return false;
+    final uri = Uri.tryParse(location);
+    return uri == null
+        ? location == path
+        : listEquals(uri.pathSegments, Uri.parse(path).pathSegments);
+  }
+
+  /// Where the pages are that got another path, by the one they had.
+  static final _renamed = <String, String>{};
+
+  /// The path the page at [path] has now.
+  static String presentPath(String path) => _renamed[path] ?? path;
+
+  /// What was at [from] is at [to] from now on, wherever it is written down.
+  static void renamedPath(String from, String to) {
+    _renamed
+      ..updateAll((_, now) => now == from ? to : now)
+      ..[from] = to;
+    movedPath(from, to);
+  }
+
+  /// The page at [from] is at [to] from now on: back returns to it there.
+  static void movedPath(String from, String to) {
+    for (final (index, location) in _history.indexed) {
+      if (isAt(location, from)) {
+        _history[index] = to;
+      }
+    }
   }
 
   /// The current location reported by GoRouter.

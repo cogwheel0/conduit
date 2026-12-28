@@ -24,6 +24,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::chat_list::ChatsDeleted;
 use crate::views::forms;
 
 use super::controls;
@@ -634,6 +635,8 @@ impl DataControlsPane {
         let ask = present_sheet(window, spec, cx);
         let rpc = self.rpc(cx);
         let confirmed_for = self.account(cx);
+        let stores = self.stores.clone();
+        let scope = stores.accounts.read(cx).scope_key();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -667,6 +670,17 @@ impl DataControlsPane {
                         .await
                     }
                 };
+                // Settings can be closed by now.
+                if let Ok(r) = &result
+                    && !r.deleted_ids.is_empty()
+                {
+                    let gone = ChatsDeleted(r.deleted_ids.clone());
+                    let _ = cx.update(|_, cx| {
+                        if stores.accounts.read(cx).scope_key() == scope {
+                            stores.chat_list.update(cx, |_, cx| cx.emit(gone));
+                        }
+                    });
+                }
                 let _ = this.update_in(cx, |s, window, cx| {
                     let l10n = cx.l10n().clone();
                     let outcome = match result {
@@ -1173,6 +1187,12 @@ mod tests {
         stores.accounts.update(cx, |a, cx| {
             a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
         });
+        daemon.returns::<methods::DataDeleteAll>(DataActionResult {
+            count: 2,
+            deleted_ids: vec!["c1".into(), "c2".into()],
+            ..Default::default()
+        });
+        let gone = crate::stores::chat_list::gone_for_test(&stores.chat_list, cx);
         let s = stores.clone();
         let (view, vcx) =
             cx.add_window_view(move |window, cx| DataControlsPane::new(s, window, cx));
@@ -1199,6 +1219,43 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["confirmationId"], "summary-1");
         assert_eq!(sent[0]["discardUnsent"], true);
+        assert_eq!(*gone.borrow(), ["c1", "c2"]);
+    }
+
+    /// Settings closed while Delete All is on its way: the chats that are gone are
+    /// said to be all the same.
+    #[gpui_kit::test]
+    fn chats_deleted_after_settings_closed_are_gone(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DataSummary>(
+            serde_json::from_value(serde_json::json!({"available": true, "canDelete": true}))
+                .unwrap(),
+        );
+        daemon.returns::<methods::DataDeleteAll>(DataActionResult {
+            count: 1,
+            deleted_ids: vec!["c1".into()],
+            ..Default::default()
+        });
+        let answer = daemon.hold::<methods::DataDeleteAll>();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let gone = crate::stores::chat_list::gone_for_test(&stores.chat_list, cx);
+        let vcx = cx.add_empty_window();
+        let pane = vcx.update(|window, cx| cx.new(|cx| DataControlsPane::new(stores, window, cx)));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.bulk(Bulk::Delete, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::DataDeleteAll>().len(), 1);
+        drop(pane);
+        vcx.run_until_parked();
+        answer.release();
+        vcx.run_until_parked();
+        assert_eq!(*gone.borrow(), ["c1"]);
     }
 
     #[gpui_kit::test]

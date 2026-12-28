@@ -1083,7 +1083,9 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     return request;
   }
 
-  Future<void> startVoiceCallFromExternal() => _startVoiceCall();
+  /// [asked] as in [openChatFromExternal].
+  Future<void> startVoiceCallFromExternal({FrontRequest? asked}) =>
+      _startVoiceCall(asked: asked);
 
   Future<void> _prepareChatWithOptions({
     String? prompt,
@@ -1143,11 +1145,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     ).web;
   }
 
-  Future<void> _startVoiceCall() async {
+  Future<void> _startVoiceCall({FrontRequest? asked}) async {
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
-        .launch(startNewConversation: true);
+        .launch(startNewConversation: true, asked: asked);
   }
 
   Future<File> _validatedNativeStagingFile(String rawPath) async {

@@ -25,6 +25,30 @@ void main() {
       expect(stripped, isNot(contains('https://example.com')));
       expect(stripped, contains('text'));
     });
+
+    test('leaves a footnote where it is, also one shaped like a link reference '
+        'definition', () {
+      for (final (written, kept) in [
+        ('Open.[^1]\n\n[^1]: Mostly', null),
+        ('Open.[^1]\n\n[^1]: Except\n    on Sunday.\n\nBye.', null),
+        ('Open.[^a]\n\n[^a]: https://a.example/hours', null),
+        ('Open.\n\n[^1]: Except on Sunday.', null),
+        // Not a footnote's name.
+        (
+          'See it.\n\n[^my link]: https://a.example/x\n\nBye.',
+          'See it.\n\nBye.',
+        ),
+        ('See it.\n\n[1]: https://a.example/x\n\nBye.', 'See it.\n\nBye.'),
+        // As before: under other words it is text.
+        ('Then:\n[Alice]: hello\n[^1]: Bob', null),
+      ]) {
+        expect(
+          ConduitMarkdownPreprocessor.normalize(written),
+          kept ?? written,
+          reason: written,
+        );
+      }
+    });
   });
 
   group('citations', () {

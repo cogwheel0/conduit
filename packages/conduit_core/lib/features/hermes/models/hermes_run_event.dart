@@ -30,13 +30,16 @@ final class HermesTokenDelta extends HermesRunEvent {
 
 /// Incremental reasoning/thinking text, when the agent exposes it.
 final class HermesReasoningDelta extends HermesRunEvent {
-  const HermesReasoningDelta(this.content, {this.terminal = false});
+  const HermesReasoningDelta(this.content, {this.terminal = false, this.at});
 
   final String content;
 
   /// Whether this is the whole reasoning repeated by a terminal response,
   /// which duplicates any reasoning already streamed as deltas.
   final bool terminal;
+
+  /// Where in the answer's text a [terminal] one belongs, when that is known.
+  final int? at;
 }
 
 /// A tool the agent is running (started / progressing / completed).
