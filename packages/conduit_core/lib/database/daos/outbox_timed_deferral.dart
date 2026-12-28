@@ -159,7 +159,8 @@ extension OutboxTimedDeferral on OutboxDao {
                 OutboxKind.noteUpdate.name,
                 OutboxKind.notePin.name,
               ]) &
-              (earlier.status.equals(OutboxStatus.failed) |
+              (earlier.status.equals(OutboxStatus.failed) &
+                      earlier.kind.equals(OutboxKind.noteUpdate.name).not() |
                   earlier.status.equals(OutboxStatus.pending) &
                       earlier.nextAttemptAt.isBiggerThan(
                         outboxOps.nextAttemptAt,

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'conduit_platform_apis.g.dart';
+import 'phone_notification_permission.dart' show noteNotificationsAsked;
 
 /// The mobile [PushPlatformPort]: the pigeon `PushHostApi` and
 /// `PushFlutterApi`, converted to the core's types.
@@ -82,7 +83,11 @@ class MobilePushPlatform
   }
 
   @override
-  Future<bool> requestPermission() => _call(_host.requestPermission);
+  Future<bool> requestPermission() async {
+    final granted = await _call(_host.requestPermission);
+    await noteNotificationsAsked();
+    return granted;
+  }
 
   /// Reads the notification permission without prompting, through
   /// permission_handler, a dependency the app already has.

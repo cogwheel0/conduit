@@ -52,6 +52,7 @@ import 'context_compaction_line.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
+import 'not_sent_notice.dart';
 
 // Pre-compiled regex for extracting file IDs from URLs (performance optimization)
 // Handles both /api/v1/files/{id} and /api/v1/files/{id}/content formats
@@ -224,13 +225,23 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         AdaptiveSnackBar.show(
           context,
           message: l10n.chatDataControlsResponseRunning,
+          whileMeant: whileChatShown(context),
         );
       case FileRefusalException(refusal: final file):
         showSendFileRefused(context, file);
       case LibreChatApiException():
-        AdaptiveSnackBar.show(context, message: libreChatRefusalText(refusal));
+        AdaptiveSnackBar.show(
+          context,
+          message: libreChatRefusalText(refusal),
+          maxLines: AdaptiveSnackBar.foreignWordLines,
+          whileMeant: whileChatShown(context),
+        );
       default:
-        AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.errorMessage,
+          whileMeant: whileChatShown(context),
+        );
     }
   }
 

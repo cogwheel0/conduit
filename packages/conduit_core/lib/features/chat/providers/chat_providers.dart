@@ -139,6 +139,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         asItsOwners,
         asTheAccounts,
         asToldBefore,
+        asToldThroughAccount,
         asToldTo,
         asToldToHermes,
         chatOwnerOf,
@@ -146,7 +147,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         hermesTold,
         isAskedNext,
         keptByHermes,
-        toldConnectionOf;
+        toldConnectionOf,
+        toldThroughAccount;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -355,6 +357,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearReadChatThreads, notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
     show
@@ -392,6 +395,7 @@ part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_session_cleanup.dart';
+part 'chat_hermes_session_reuse.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
 part 'chat_librechat_pauses.dart';

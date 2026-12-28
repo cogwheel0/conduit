@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_session_tile.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
 import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
@@ -12,9 +13,12 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
+import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -258,6 +262,56 @@ void main() {
     expect(find.text(_l10n.hermesMarkAllReadPartly(1)), findsOneWidget);
     await tester.pumpAndSettle(const Duration(seconds: 10));
   });
+
+  for (final chats in [false, true]) {
+    testWidgets(
+      'Mark All as Read stands beside the ${chats ? 'chats' : 'rooms '
+                'where there is no chat'}, once',
+      (tester) async {
+        const seen = 'desktop_hermes_room_seen_v1';
+        PreferencesStore.debugOverride(
+          InMemoryKeyValueStore({seen: '{"news":4}'}),
+        );
+        final service = _ReadStateService({if (chats) 'Tide tables': false});
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWithValue(service),
+            hermesRoomCapabilitiesProvider.overrideWith(
+              (ref) async => const HermesRoomCapabilities(),
+            ),
+            hermesRoomsProvider.overrideWith(
+              (ref) async => const [
+                HermesRoom(id: 'news', name: 'Harbour watch', latestSeq: 5),
+              ],
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+        await tester.pumpAndSettle();
+        final dot = find.byType(SidebarUnreadDot);
+        expect(dot, findsOneWidget);
+        final menu = find.byKey(const ValueKey<String>('hermes-sessions-menu'));
+        expect(menu, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(HermesRoomsSection),
+            matching: menu,
+            skipOffstage: false,
+          ),
+          chats ? findsNothing : findsOneWidget,
+        );
+
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(_l10n.markAllAsRead));
+        await tester.pumpAndSettle();
+        expect(dot, findsNothing);
+        expect(PreferencesStore.getString(seen), '{"news":5}');
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      },
+    );
+  }
 
   testWidgets('a gateway that keeps no read state offers no Mark All as Read', (
     tester,

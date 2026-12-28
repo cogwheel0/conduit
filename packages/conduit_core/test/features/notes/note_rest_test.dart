@@ -410,8 +410,8 @@ void main() {
 
   for (final (what, kind, then) in [
     (
-      'given up',
-      OutboxKind.noteUpdate,
+      'a pin given up',
+      OutboxKind.notePin,
       const OutboxOpsCompanion(status: Value(OutboxStatus.failed)),
     ),
     (
@@ -446,15 +446,30 @@ void main() {
       Future<void> put(OutboxOpsCompanion as) => (db.update(
         db.outboxOps,
       )..where((t) => t.seq.equals(first.seq))).write(as);
-      await put(
-        const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
-      );
+      await put(const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)));
       await write(app, db, 'Two and three');
       check(await db.outboxDao.earliestTimedDeferral()).isNotNull();
       await put(then.copyWith(kind: Value(kind.name)));
       check(await db.outboxDao.earliestTimedDeferral()).isNull();
     });
   }
+
+  noteTest('an update behind one that is given up goes at its time', (
+    db,
+    open,
+    _,
+  ) async {
+    final app = open();
+    await write(app, db, 'Two');
+    await seconds(1);
+    await db
+        .update(db.outboxOps)
+        .write(const OutboxOpsCompanion(status: Value(OutboxStatus.failed)));
+    await write(app, db, 'Two and three');
+    await seconds(6);
+    check(_onServer(app)).equals('Two and three');
+    check(await db.select(db.outboxOps).get()).isEmpty();
+  });
 
   noteTest('one that failed keeps the time of its next try', (
     db,

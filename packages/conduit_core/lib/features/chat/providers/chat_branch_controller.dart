@@ -154,6 +154,13 @@ bool _branchMutationContextIsCurrent(
       token.openWebUiAuthSessionEpoch,
     );
 
+/// Asked after each wait, before [ref] is read again: the page may be closed, or
+/// another account in use.
+void _requireBranchMutationContext(dynamic ref, ChatMutationOwnerToken token) {
+  if (_branchMutationContextIsCurrent(ref, token)) return;
+  throw const ChatBranchException(ChatBranchFailure.ownerChanged);
+}
+
 /// A service bound to [token]'s database and credentials. [loadBody] lets it
 /// fetch a chat whose body is not stored yet; a UI that only asks what exists
 /// leaves it off.
@@ -185,6 +192,7 @@ ChatBranchService _chatBranchServiceFor(
               api.getChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot)
         : null,
     responseIsRunning: (chatId) {
+      _requireBranchMutationContext(ref, token);
       final active = ref.read(activeConversationProvider) as Conversation?;
       // Only the chat on screen has an in-memory stream to wait for.
       return active?.id == chatId &&
@@ -215,9 +223,7 @@ AppDatabase _requireBranchableChat(
       )) {
     throw const ChatBranchException(ChatBranchFailure.unavailable);
   }
-  if (!_branchMutationContextIsCurrent(ref, token)) {
-    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
-  }
+  _requireBranchMutationContext(ref, token);
   return database;
 }
 
@@ -332,17 +338,16 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
   final api = token.openWebUiApi as ApiService;
   final branches = _chatBranchServiceFor(ref, token, database, loadBody: true);
   await branches.requireNothingOwed(conversation.id);
+  _requireBranchMutationContext(ref, token);
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
   if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
-  if (!_branchMutationContextIsCurrent(ref, token)) {
-    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
-  }
+  _requireBranchMutationContext(ref, token);
 
-  final answerers = await _answerersOf(ref);
+  final answerers = await _answerersOf(ref, token);
   final outcome = await branches.forkAt(
     chatId: conversation.id,
     messageId: messageId,
@@ -356,6 +361,9 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     },
   );
   await answerers.keepFor(database, outcome.chatId);
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    return (chatId: outcome.chatId, opened: false);
+  }
 
   final fork = await _loadStoredOpenWebUiConversation(
     ref,
@@ -403,8 +411,17 @@ Future<String> cloneChatOnServer(
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
-  Future<void> refuseWhileOneIsOwed() =>
-      refuseWithAnswerToCome(database, conversation.id, answering: answering);
+  Future<void> refuseWhileOneIsOwed() async {
+    await refuseWithAnswerToCome(
+      database,
+      conversation.id,
+      answering: () {
+        _requireBranchMutationContext(ref, token);
+        return answering();
+      },
+    );
+    _requireBranchMutationContext(ref, token);
+  }
 
   await refuseWhileOneIsOwed();
   if (ref.read(isOnlineProvider) == false) {
@@ -416,9 +433,7 @@ Future<String> cloneChatOnServer(
   if (await ref.read(openWebUiChatImportAllowedProvider.future) != true) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
-  if (!_branchMutationContextIsCurrent(ref, token)) {
-    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
-  }
+  _requireBranchMutationContext(ref, token);
   try {
     await (ref.read(syncEngineProvider.notifier) as SyncEngine)
         .drainNowForDatabase(database)
@@ -427,10 +442,8 @@ Future<String> cloneChatOnServer(
     // What is still queued keeps the clone below from being asked for.
     DebugLogger.error('clone-drain-failed', scope: 'chat/branch', error: error);
   }
-  if (!_branchMutationContextIsCurrent(ref, token)) {
-    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
-  }
-  final answerers = await _answerersOf(ref);
+  _requireBranchMutationContext(ref, token);
+  final answerers = await _answerersOf(ref, token);
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
     request: (chatId) async {
@@ -459,13 +472,17 @@ final class _Answerers {
 
 /// Refuses the copy while nobody can say who answers its chat: it would look
 /// like a chat from before.
-Future<_Answerers> _answerersOf(dynamic ref) async {
+Future<_Answerers> _answerersOf(
+  dynamic ref,
+  ChatMutationOwnerToken token,
+) async {
   if (!accountMayKeepConnections(ref.read)) return _Answerers(null);
   try {
     await readChatConnectionNotes(ref.read);
   } catch (_) {
     throw const ChatBranchException(ChatBranchFailure.unavailable);
   }
+  _requireBranchMutationContext(ref, token);
   return _Answerers(ref.read(chatConnectionNotesProvider.notifier));
 }
 
@@ -488,9 +505,7 @@ Future<String?> editableChatAnswerText(
       isTemporaryChat(conversation.id)) {
     throw const ChatBranchException(ChatBranchFailure.unavailable);
   }
-  if (!_branchMutationContextIsCurrent(ref, token)) {
-    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
-  }
+  _requireBranchMutationContext(ref, token);
   return _chatBranchServiceFor(
     ref,
     token,

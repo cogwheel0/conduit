@@ -16,15 +16,12 @@ import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
-import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
-import '../features/chat/voice_mode/voice_mode_error_text.dart';
+import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 
-import '../l10n/app_localizations.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import 'app_intents_service.dart';
 import 'conduit_links.dart';
@@ -278,13 +275,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
           .openChatFromExternal(focusComposer: true, resetChat: true);
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
-      final l10n = AppLocalizations.of(context);
-      final message = error is VoiceCallStartException && l10n != null
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n?.errorMessage ?? 'Unable to start a voice call.';
-      AdaptiveSnackBar.show(context, message: message);
+      sayVoiceCallNotStarted(context, error);
     }
   }
 

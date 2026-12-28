@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/router/app_router.dart';
@@ -21,6 +22,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -124,6 +126,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   List<DirectConnectionProfile> profiles, {
   bool signedIn = false,
+  Map<String, String> stored = const {},
 }) async {
   PreferencesStore.debugOverride(InMemoryKeyValueStore(<String, Object?>{}));
   addTearDown(PreferencesStore.debugReset);
@@ -134,6 +137,7 @@ Future<ProviderContainer> _pump(
           'direct_connection_profiles_v1': DirectConnectionProfilesDocument(
             profiles,
           ).encode(),
+          ...stored,
         }),
       ),
       reviewerModeProvider.overrideWithValue(false),
@@ -291,6 +295,60 @@ void main() {
     check(container.read(directConnectionProfilesProvider).requireValue).length
         .equals(1);
     check(_open(tester)).deepEquals([directConnectionsPageId]);
+  });
+
+  testWidgets('Remove on a saved account that cannot be read asks, then takes '
+      'it off Accounts and out of the store', (tester) async {
+    const stored = {
+      'id': 'librechat:tern',
+      'server': {'baseUrl': 'https://tide.example.com'},
+    };
+    final container = await _pump(
+      tester,
+      const [],
+      signedIn: true,
+      stored: {
+        LibreChatRegistryStore.key: jsonEncode({
+          'version': 1,
+          'accounts': [stored],
+        }),
+      },
+    );
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final entry = find.text(l10n.libreChatAccountUnread);
+    final remove = find.text(l10n.browserSignInRemove);
+    Future<List<Object?>> saved() async =>
+        (jsonDecode(
+              (await container
+                  .read(secureStorageProvider)
+                  .read(key: LibreChatRegistryStore.key))!,
+            ) as Map)['accounts']
+            as List;
+    await tester.scrollUntilVisible(
+      remove,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsDetailPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    check(entry.evaluate()).isNotEmpty();
+    check(await saved()).deepEquals([stored]);
+
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove.last);
+    await tester.pumpAndSettle();
+    check(entry.evaluate()).isEmpty();
+    check(await saved()).isEmpty();
+    check(_open(tester)).deepEquals([nativeAccountsDetailId]);
   });
 
   testWidgets('signing out leads away from a page of Settings and the one '

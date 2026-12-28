@@ -35,6 +35,9 @@ abstract interface class TerminalBrowserGateway {
   String get sessionScopeId;
   String get currentPath;
 
+  /// Whether the user or a chat went to [currentPath].
+  bool get currentPathChosen;
+
   /// Whether the Open WebUI server relays its terminals' events socket and
   /// browser sessions (0.13 and later). Direct terminals do not go through
   /// it.
@@ -47,9 +50,9 @@ abstract interface class TerminalBrowserGateway {
   /// The host names of the app's Open WebUI servers, lower case.
   Set<String> get openWebUiHosts;
 
-  void setCurrentPath(String path);
-  void setEntries(List<TerminalFileEntry> entries);
-  void setListeningPorts(List<TerminalListeningPort> ports);
+  void setCurrentPath(String path, {bool chosen});
+  abstract TerminalList<TerminalFileEntry> files;
+  abstract TerminalList<TerminalListeningPort> ports;
   void requestRefresh();
   WebSocketChannel openChannel(
     Uri uri, {
@@ -78,9 +81,13 @@ abstract interface class TerminalContextGateway {
   TerminalServerInfo? get selectedServer;
   String get sessionScopeId;
   bool get autoConnect;
+  String get currentPath;
+
+  /// Whether the user or a chat went to [currentPath].
+  bool get currentPathChosen;
 
   Future<void> selectServer(TerminalServerInfo server);
-  void setCurrentPath(String path);
+  void setCurrentPath(String path, {bool chosen});
   void setConnectionState(TerminalConnectionState state);
 }
 
@@ -159,15 +166,26 @@ final class RiverpodTerminalControllerGateway
       _read(terminalSelectionControllerProvider).select(server);
 
   @override
-  void setCurrentPath(String path) =>
-      _read(terminalCurrentPathProvider.notifier).set(path);
+  bool get currentPathChosen =>
+      _read(terminalCurrentPathProvider.notifier).chosen;
 
   @override
-  void setEntries(List<TerminalFileEntry> entries) =>
-      _read(terminalEntriesProvider.notifier).set(entries);
+  void setCurrentPath(String path, {bool chosen = false}) =>
+      _read(terminalCurrentPathProvider.notifier).set(path, chosen: chosen);
 
   @override
-  void setListeningPorts(List<TerminalListeningPort> ports) =>
+  TerminalList<TerminalFileEntry> get files => _read(terminalEntriesProvider);
+
+  @override
+  set files(TerminalList<TerminalFileEntry> files) =>
+      _read(terminalEntriesProvider.notifier).set(files);
+
+  @override
+  TerminalList<TerminalListeningPort> get ports =>
+      _read(terminalListeningPortsProvider);
+
+  @override
+  set ports(TerminalList<TerminalListeningPort> ports) =>
       _read(terminalListeningPortsProvider.notifier).set(ports);
 
   @override

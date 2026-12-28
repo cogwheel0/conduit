@@ -67,6 +67,7 @@
 "native.selectDateTitle" = "Select Date";
 "native.send" = "Send";
 "native.sheet.code.tab" = "Tab";
+"native.sheet.noResults" = "No results";
 "native.sheet.searches" = "Searches";
 "native.sheet.sources" = "Sources";
 "native.unablePresentDropdown" = "Unable to present native dropdown";

@@ -54,6 +54,11 @@ abstract final class PlatformUiCapabilities {
   static bool get namesTextFields =>
       !isAndroid || (debugAndroidSdkIntOverride ?? _androidSdkInt ?? 28) >= 28;
 
+  /// Whether the system asks before an app may notify, which Android does from
+  /// version 13 on (API 33). True when the system does not say.
+  static bool get asksToNotify =>
+      !isAndroid || (debugAndroidSdkIntOverride ?? _androidSdkInt ?? 33) >= 33;
+
   static Future<void> initialize() =>
       _initialization ??= _initializePlatformEnvironment();
 

@@ -44,6 +44,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
     show calendarAvailableProvider;
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart'
     show notificationTargetsAvailableProvider;
 
@@ -180,6 +181,11 @@ class NativeSheetHydrationService {
       if (previous == next) return;
       if (!_appearanceDetailPresented && _profileRoot == null) return;
       unawaited(_rehydrateAfterLocaleChange());
+    });
+    // It can have changed in the system's settings while its page was open.
+    _ref.listen(notificationPermissionProvider, (_, _) {
+      if (_openPage != NativeSheetRoutes.notificationSettings) return;
+      unawaited(hydrateDetail(NativeSheetRoutes.notificationSettings));
     });
   }
 
@@ -756,6 +762,11 @@ class NativeSheetHydrationService {
     } else {
       stopFollowing(nativeAccountsDetailId);
     }
+    if (detailId == NativeSheetRoutes.notificationSettings) {
+      unawaited(
+        _ref.read(notificationPermissionProvider.notifier).pageOpened(),
+      );
+    }
     return _newLanguagePages.containsKey(detailId)
         ? _showInNewLanguage(detailId)
         : hydrateDetail(detailId);
@@ -816,6 +827,21 @@ class NativeSheetHydrationService {
           readNativeAccountSignOutDetail(_ref.read, l10n),
         );
         return;
+      case nativeAccountsAddItemId:
+        // Accounts hands it over filled in, but it can be open when every
+        // page is forgotten, or be opened before Accounts is read again.
+        final known = _ref.read(settingsPagesProvider);
+        await _applyNativeDetail(
+          readNativeAddAccountDetail(_ref.read, l10n),
+          detailSheets: [
+            for (final page in [
+              ...buildHermesAccountsDetails(l10n),
+              ..._directAccountsPages(l10n),
+            ])
+              if (!known.contains(page.id)) page,
+          ],
+        );
+        return;
       case nativeAccountsDetailId:
         // As they are now: the Direct providers may have been read since the
         // sheet opened, and a pushed page comes back to this one.
@@ -825,7 +851,6 @@ class NativeSheetHydrationService {
         // to loading.
         if (!identical(shown, _accountsShown)) return;
         final accounts = readNativeAccountsDetail(_ref.read, l10n);
-        final apple = _ref.read(applePccPlatformSupportedProvider);
         await _surface.applyDetailPatch(
           detailId: nativeAccountsDetailId,
           title: accounts.title,
@@ -855,14 +880,7 @@ class NativeSheetHydrationService {
               ),
             ...readLibreChatServerLoadingPages(_ref.read, l10n),
             // Direct's pages and its accounts', and the editor adding one.
-            ...directAccountsChildPages(
-              l10n,
-              profiles:
-                  _ref.read(directConnectionProfilesProvider).value ??
-                  const [],
-              appleOnDevice: apple && _ref.read(appleOnDeviceEnabledProvider),
-              applePcc: apple && _ref.read(applePccEnabledProvider),
-            ),
+            ..._directAccountsPages(l10n),
           ],
         );
         return;
@@ -909,6 +927,17 @@ class NativeSheetHydrationService {
         await _hydrateNativeMemoryDetail(ctx, l10n);
         return;
     }
+  }
+
+  /// Direct's pages that Accounts and Add Account open.
+  List<NativeSheetDetailConfig> _directAccountsPages(AppLocalizations l10n) {
+    final apple = _ref.read(applePccPlatformSupportedProvider);
+    return directAccountsChildPages(
+      l10n,
+      profiles: _ref.read(directConnectionProfilesProvider).value ?? const [],
+      appleOnDevice: apple && _ref.read(appleOnDeviceEnabledProvider),
+      applePcc: apple && _ref.read(applePccEnabledProvider),
+    );
   }
 
   /// The server's name and version, or null when they can't be read: About

@@ -207,10 +207,10 @@ void main() {
     held.complete();
     await pull;
 
-    check(await outcome)
-        .isA<ResourceAccessException>()
-        .has((e) => e.failure, 'failure')
-        .equals(ResourceAccessFailure.sessionChanged);
+    check(await outcome).isA<ResourceAccessException>()
+      ..has((e) => e.failure, 'failure')
+          .equals(ResourceAccessFailure.sessionChanged)
+      ..has((e) => e.sent, 'sent').isTrue();
     final stored = decodeJsonMap((await db.notesDao.getNote('n1'))!.rawExtra);
     check(stored['access_grants']).isA<List>().isEmpty();
   });

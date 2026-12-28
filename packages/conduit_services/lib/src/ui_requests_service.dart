@@ -539,7 +539,12 @@ final class UiRequestsService implements UiRequestPort {
       respond(UiResponse(requestId: requestId, choice: choice));
 
   @override
-  void notify(UiNoticeLevel level, String message) {
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {
     _events.emit(
       ConduitEventSpecs.notifyShow,
       Notice(

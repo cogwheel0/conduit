@@ -840,6 +840,8 @@ class ConduitAdaptiveAppBarTextButton extends StatelessWidget {
   }
 }
 
+Color _offColor(Color color) => color.withValues(alpha: color.a * 0.35);
+
 /// Adaptive floating app-bar icon button for route-level toolbar actions.
 class ConduitAdaptiveAppBarIconButton extends StatelessWidget {
   /// Creates an adaptive toolbar icon button.
@@ -861,11 +863,10 @@ class ConduitAdaptiveAppBarIconButton extends StatelessWidget {
   /// Invoked when the control is tapped.
   final VoidCallback? onPressed;
 
-  /// Optional icon tint.
+  /// Optional icon tint, dimmed while [onPressed] is null.
   final Color? iconColor;
 
-  /// Accessibility label. Without it, VoiceOver reads the native glass
-  /// button's generated SF Symbol description (e.g. "drag").
+  /// Without it, VoiceOver reads the symbol's generated name (e.g. "drag").
   final String? semanticLabel;
 
   @override
@@ -891,7 +892,8 @@ class ConduitAdaptiveAppBarIconButton extends StatelessWidget {
   }
 
   Widget _buildButton(BuildContext context) {
-    final effectiveIconColor = iconColor ?? context.conduitTheme.textPrimary;
+    final color = iconColor ?? context.conduitTheme.textPrimary;
+    final effectiveIconColor = onPressed == null ? _offColor(color) : color;
     final controlExtent = conduitScaledControlExtent(context);
     final iconExtent = conduitScaledIconExtent(context, IconSize.appBar);
     final nativeSymbol = conduitToolbarSfSymbolForIcon(
@@ -1123,8 +1125,7 @@ class ConduitNativeToolbarActionGroup extends StatelessWidget {
   /// Pre-colored symbols skip UIKit's disabled dimming, so apply it here.
   static Color? _symbolColor(ConduitNativeToolbarAction action) {
     final color = action.tintColor;
-    if (color == null || action.enabled) return color;
-    return color.withValues(alpha: color.a * 0.35);
+    return color == null || action.enabled ? color : _offColor(color);
   }
 
   Widget _buildAction(ConduitNativeToolbarAction action, double extent) {

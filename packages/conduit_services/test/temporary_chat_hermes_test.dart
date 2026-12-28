@@ -167,8 +167,17 @@ void main() {
     turns.forgetIdle(chat);
     await say('And owls?', agent, chatId: chat);
     check(heron.runRequests).length.equals(2);
+    // Both in the session the chat began, until Hermes has it no more.
+    check(heron.runRequests.map((run) => run['session_id']).toSet())
+        .deepEquals({session});
     check(await unread()).equals(false);
     show(null);
+
+    heron.sessions.remove(session);
+    await say('And terns?', agent, chatId: chat);
+    check(heron.sessions.keys.single).not((it) => it.equals(session));
+    check(heron.runRequests.last['session_id'])
+        .equals(heron.sessions.keys.single);
 
     // What Hermes said has not been to the account's server.
     final back = await refusal(say('And gulls?', 'harbor-model', chatId: chat));

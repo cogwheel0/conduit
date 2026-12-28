@@ -4037,7 +4037,11 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         if (map != null) {
           final notifType = map['type']?.toString() ?? 'info';
           final content = map['content']?.toString() ?? '';
-          uiRequests.notify(_noticeLevel(notifType), content);
+          uiRequests.notify(
+            _noticeLevel(notifType),
+            content,
+            foreignWords: true,
+          );
         }
       } else if (type == 'request:user_input' && payload != null) {
         if (!matchesCurrentStreamSession(incomingSessionId)) {

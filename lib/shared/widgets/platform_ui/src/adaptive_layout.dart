@@ -2,6 +2,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme/theme_extensions.dart' show Alpha;
 import 'foldable_scope.dart';
 import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
@@ -876,7 +877,11 @@ Future<void> showAdaptiveContextMenu({
           child: Text(
             actions[index].title,
             style: actions[index].isDestructive
-                ? const TextStyle(color: Colors.red)
+                ? TextStyle(
+                    color: actions[index].isDisabled
+                        ? Colors.red.withValues(alpha: Alpha.disabled)
+                        : Colors.red,
+                  )
                 : null,
           ),
         ),

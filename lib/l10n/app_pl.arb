@@ -2485,6 +2485,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "Mogła zostać usunięta na innym urządzeniu.",
   "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
@@ -7843,6 +7844,7 @@
   "resourceSharingLoadFailed": "Nie udało się wczytać listy osób z dostępem.",
   "resourceSharingSaveFailed": "Nie udało się zapisać dostępu. Spróbuj ponownie.",
   "resourceSharingNotConfirmed": "Serwer nie potwierdził zmiany, więc nie wiadomo, czy została zapisana. Zanim spróbujesz ponownie, sprawdź, kto ma dostęp.",
+  "resourceSharingSessionChangedUnconfirmed": "Zalogowane konto zostało zmienione i nie wiadomo, czy Twoja zmiana została zapisana. Zamknij to okno i otwórz je ponownie.",
   "resourceAudiencePrivateHint": "Otworzyć mogą to tylko osoby i grupy wymienione poniżej.",
   "resourceAudienceOpenHint": "Każdy, kto ma link, może to wyświetlić.",
   "channelMembersSearchHint": "Szukaj członków",
@@ -9107,6 +9109,8 @@
       }
     }
   },
+  "chatStatusArguments": "Argumenty",
+  "chatStatusResult": "Wynik",
   "chatStatusProcessing": "Przetwarzanie",
   "accountsSavedServers": "Zapisane serwery",
   "computerEnabledDescription": "Obserwuj i kontroluj sesje pulpitu i przeglądarki w czatach.",
@@ -9160,6 +9164,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Zaloguj się na swój serwer LibreChat, aby synchronizować czaty, agentów i nie tylko.",
+  "libreChatAccountUnread": "Nie można odczytać tego konta",
   "libreChatAddAccount": "Dodaj konto LibreChat",
   "libreChatFileSearch": "Wyszukiwanie w plikach",
   "libreChatFileSearchDescription": "Szuka odpowiedzi w przesłanych plikach.",

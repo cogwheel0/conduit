@@ -95,6 +95,12 @@ final connectivityPortProvider = Provider<ConnectivityPort>(
   (ref) => const AlwaysOnlineConnectivityPort(),
 );
 
+/// The device's own question before an app may show notifications. Defaults to
+/// a device that can't tell, and is never asked.
+final notificationPermissionPortProvider = Provider<NotificationPermissionPort>(
+  (ref) => const NullNotificationPermissionPort(),
+);
+
 /// Schedules coalesced streaming flushes.
 ///
 /// Unlike the ports above, this one does not default to a fixed value: it

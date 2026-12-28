@@ -321,9 +321,9 @@ AttachmentRoute attachmentRouteForChat(
 /// then leaves nothing in the chat; a failure after it is the answer's.
 ///
 /// [onTurnStarted] runs once a Hermes or Direct turn is in the chat and
-/// handed to its run. The send itself returns only when that run ends,
-/// which an approval or a question can hold open for as long as the user
-/// takes.
+/// handed to its run, or a Direct one failed or was stopped with its message
+/// stored. The send itself returns only when that run ends, which an approval
+/// or a question can hold open for as long as the user takes.
 ///
 /// [contextAttachments] replaces the composer's context attachments for this
 /// send and leaves the composer's own untouched.
@@ -385,6 +385,12 @@ Future<void> durableSend(
   EarlierMessagesYes? agreed,
 }) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
+  void committed() {
+    onCommitted?.call();
+    // A call covers the page, and goes on.
+    if (voice == null && !isVoiceMode) noteMessageSent(ref);
+  }
+
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])
       case final ready?) {
     await ready;
@@ -431,7 +437,7 @@ Future<void> durableSend(
       pendingFolderIdOverride,
       (handle) {
         if (shown == null) onAssistantPlaceholderCreated?.call(handle);
-        onCommitted?.call();
+        committed();
       },
       voice,
       onTurnStarted,
@@ -961,7 +967,7 @@ Future<void> durableSend(
         ),
       );
     }
-    onCommitted?.call();
+    committed();
 
     // Context attachments (web page / YouTube transcript / KB doc) have now been
     // folded into the persisted user message + durable rows, so clear them —

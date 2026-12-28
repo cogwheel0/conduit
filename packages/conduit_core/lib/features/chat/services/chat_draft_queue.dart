@@ -25,6 +25,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
@@ -1103,7 +1104,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       // An answer for one draft is for no other.
       final alone = _alone.remove(queueId);
       final mayUse = alone == null || draftIds.every((id) => id == alone);
-      return await _admitClaimed(queueId, draftIds, mayUse ? answers : null);
+      // What the batch waits for before its send counts it is on its way, too.
+      return await onItsWay(
+        ref,
+        () => _admitClaimed(queueId, draftIds, mayUse ? answers : null),
+      );
     } finally {
       _admitting.remove(queueId);
       if (ref.mounted) {

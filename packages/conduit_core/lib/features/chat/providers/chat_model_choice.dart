@@ -427,7 +427,7 @@ class ChatModelSaveQueue extends Notifier<void> {
   }
 
   Future<void> _drain() async {
-    while (_pending.isNotEmpty) {
+    while (ref.mounted && _pending.isNotEmpty) {
       // A list another account picked is dropped.
       final account = _account();
       _pending.removeWhere((_, pending) => pending.account != account);
@@ -450,7 +450,6 @@ class ChatModelSaveQueue extends Notifier<void> {
         // read, and Riverpod pauses the listeners of a provider nothing
         // listens to.
         await Future<void>.delayed(const Duration(milliseconds: 250));
-        if (!ref.mounted) return;
         continue; // A newer list may have come in meanwhile.
       }
       final queued = _pending.remove(chatId)!;
@@ -478,6 +477,7 @@ class ChatModelSaveQueue extends Notifier<void> {
         });
       } catch (error) {
         _logFailure(chatId, error);
+        if (!ref.mounted) return;
         // A pull may put the old list back before a later push of the chat
         // sends this one: it is sent again after a wait, a few times, unless
         // a newer list for the chat came in meanwhile.

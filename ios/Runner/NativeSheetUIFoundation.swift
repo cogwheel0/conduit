@@ -169,6 +169,8 @@ final class NativeSheetTheme {
         } else if let collectionView = view as? UICollectionView {
             collectionView.backgroundColor = background
             collectionView.reloadData()
+        } else if let noResults = view as? NativeSheetNoResultsLabel {
+            noResults.textColor = secondaryForeground
         }
 
         view.setNeedsDisplay()
@@ -401,6 +403,36 @@ func applyNativeSheetSegmentedControlTheme(_ control: UISegmentedControl) {
     )
 }
 
+
+extension UITableView {
+    /// Says under a searched list that nothing matches, and to VoiceOver when
+    /// that begins, after what it is saying of the typing.
+    func showNoResults(_ shows: Bool) {
+        guard shows != (tableFooterView is NativeSheetNoResultsLabel) else { return }
+        guard shows else {
+            tableFooterView = nil
+            return
+        }
+        let text = nativeLocalized("native.sheet.noResults", "No results")
+        let label = NativeSheetNoResultsLabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = NativeSheetSettingsStyle.secondaryForeground
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        let height = label.sizeThatFits(CGSize(width: bounds.width, height: .infinity)).height
+        label.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height + 64)
+        label.autoresizingMask = .flexibleWidth
+        tableFooterView = label
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: NSAttributedString(
+                string: text, attributes: [.accessibilitySpeechQueueAnnouncement: true]))
+    }
+}
+
+private final class NativeSheetNoResultsLabel: UILabel {}
 
 enum NativeSheetSettingsStyle {
     static let defaultCellHeight: CGFloat = 48

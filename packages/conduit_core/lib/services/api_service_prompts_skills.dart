@@ -101,11 +101,10 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
       '/api/v1/skills/id/${Uri.encodeComponent(id)}/access/update',
       data: {'access_grants': workspaceGrantInputs(grants)},
     );
-    return response.data is Map
-        ? WorkspaceSkillSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
-          )
-        : null;
+    // Any other answer is a proxy's: what became of the change is not known.
+    return WorkspaceSkillSummary.fromJson(
+      _requireResponseMap(response.data, 'updateWorkspaceSkillAccess'),
+    );
   }
 
   Future<List<WorkspaceSkillDetail>> exportWorkspaceSkills() async {
@@ -222,11 +221,10 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
       '/api/v1/prompts/id/$id/access/update',
       data: {'access_grants': workspaceGrantInputs(grants)},
     );
-    return response.data is Map
-        ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
-          )
-        : null;
+    // Any other answer is a proxy's: what became of the change is not known.
+    return WorkspacePromptSummary.fromJson(
+      _requireResponseMap(response.data, 'updateWorkspacePromptAccess'),
+    );
   }
 
   Future<WorkspacePromptDetail?> updateWorkspacePromptMetadata(

@@ -2236,7 +2236,9 @@ final class ChatsService {
   /// its server is that account's, and kept to show read-only; one of the
   /// account's own is answered with its id, once it is here or was read. A
   /// link to another account's server, or to one no account is on, is
-  /// answered with that, and nothing is fetched.
+  /// answered with that, and nothing is fetched. One the server refuses is
+  /// `resource.notFound`, with `reason: signedOut` where it refused the
+  /// account's session and so says nothing of the chat.
   Future<SharedLinkOpened> openShared(SharedLinkRef request) async {
     final link = mutations.parseChatLink(request.url);
     if (link == null) {
@@ -2274,10 +2276,14 @@ final class ChatsService {
           read = mutations.SharedChatRead.own(chatId);
       }
     } on DioException catch (error) {
-      if (mutations.sharedChatRefusal(error) != null) {
-        throw const RpcError(
+      if (mutations.sharedChatRefusal(error) case final refusal?) {
+        throw RpcError(
           code: ConduitErrorCodes.notFound,
           debugMessage: 'no chat this account may read at that link',
+          args: {
+            if (refusal == mutations.SharedChatRefusal.signedOut)
+              'reason': 'signedOut',
+          },
         );
       }
       final offline =

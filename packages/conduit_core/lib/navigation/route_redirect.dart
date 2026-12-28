@@ -31,6 +31,7 @@ final List<ProviderListenable<Object?>> routeRedirectDependencies = [
   primaryAuthNavigationStateProvider,
   // Startup finishing a change of the primary account cut short.
   primaryBootRecoveryPendingProvider,
+  accountChangeUnderWayProvider,
   workspaceCapabilitiesProvider,
   // Hermes-only routing: re-evaluate when the preferred backend changes or
   // the Hermes config becomes usable (secrets finish loading).
@@ -140,6 +141,13 @@ String? resolveRouteRedirect(
   // settled first: until then, which account is in charge is not known.
   if (read(primaryBootRecoveryPendingProvider)) {
     return location == Routes.splash ? null : Routes.splash;
+  }
+
+  // While the account in charge changes, there can be none for a moment. The
+  // page stays until the change is done, wherever it ends. Not the splash
+  // screen: at the start it has waited as long as it should.
+  if (read(accountChangeUnderWayProvider) && location != Routes.splash) {
+    return null;
   }
 
   if (_opensFromSignIn(location, over)) return null;

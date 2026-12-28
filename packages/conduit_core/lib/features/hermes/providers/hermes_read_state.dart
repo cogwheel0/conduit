@@ -2,8 +2,13 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openChatIsOnAnotherHermesConnection;
+import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
+    show hermesRoomsProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
@@ -37,20 +42,21 @@ final class HermesReadMarks {
 
   final _last = <String, Future<void>>{};
 
-  /// When the person last marked each session by itself, in [now]'s count.
-  final _marked = <String, int>{};
+  /// When the person marked each session by itself, in [now]'s count: the marks
+  /// on their way and the last one made, never one that failed.
+  final _marked = <String, Set<int>>{};
   int _count = 0;
 
-  /// Sessions marked unread here: they stay so while on screen, until they
-  /// are shown again.
-  final _heldUnread = <String>{};
+  /// Those of them that say unread, from when they were asked for: the session
+  /// stays so while on screen, until it is shown again.
+  final _heldUnread = <String, Set<int>>{};
 
   /// For a write that is as old as this moment, whenever its turn comes.
   int get now => _count;
 
-  void shownAgain(Iterable<String> ids) => _heldUnread.removeAll(ids);
+  void shownAgain(Iterable<String> ids) => ids.forEach(_heldUnread.remove);
 
-  bool holdsUnread(String id) => _heldUnread.contains(id);
+  bool holdsUnread(String id) => _heldUnread[id]?.isNotEmpty ?? false;
 
   /// Once no write asked for by now is out.
   Future<void> settled() => Future.wait([..._last.values]);
@@ -121,23 +127,32 @@ final class HermesReadMarks {
     int? asOf,
     bool automatic = false,
   }) async {
-    if (asOf == null && !automatic) _marked[id] = ++_count;
-    final since = asOf ?? _count;
+    final byItself = asOf == null && !automatic;
+    final since = asOf ?? (automatic ? _count : ++_count);
+    if (byItself) {
+      (_marked[id] ??= {}).add(since);
+      if (unread) (_heldUnread[id] ??= {}).add(since);
+    }
     final before = _last[id];
     final done = Completer<void>();
     _last[id] = done.future;
     try {
       if (before != null) await before;
-      if ((_marked[id] ?? 0) > since && (asOf != null || automatic) ||
+      if (!byItself && (_marked[id]?.any((mark) => mark > since) ?? false) ||
           automatic && holdsUnread(id)) {
         return false;
       }
-      await save();
-      if (unread) {
-        _heldUnread.add(id);
-      } else {
-        _heldUnread.remove(id);
+      try {
+        await save();
+      } on Object {
+        if (byItself) {
+          _marked[id]?.remove(since);
+          _heldUnread[id]?.remove(since);
+        }
+        rethrow;
       }
+      if (byItself) _marked[id]?.removeWhere((mark) => mark < since);
+      if (!unread) _heldUnread[id]?.removeWhere((mark) => mark <= since);
       return true;
     } finally {
       if (identical(_last[id], done.future)) _last.remove(id);
@@ -253,6 +268,13 @@ bool _openOnAnotherConnection(Ref ref, String id) =>
     ref.read(activeConversationProvider)?.metadata['hermesSessionId'] == id &&
     openChatIsOnAnotherHermesConnection(ref);
 
+/// Reads what is on screen of Hermes, its sessions and its rooms.
+final hermesOnScreenReadProvider = Provider<void>((ref) {
+  ref
+    ..listen(hermesShownSessionsReadProvider, (_, _) {})
+    ..listen(hermesShownRoomsReadProvider, (_, _) {});
+});
+
 /// Whether [session]'s row draws the unread dot. One on screen is read.
 bool hermesSessionShowsUnread(
   HermesSessionSummary session, {
@@ -261,12 +283,20 @@ bool hermesSessionShowsUnread(
   required bool markingAll,
 }) => session.unread == true && !selected && !generating && !markingAll;
 
-/// Whether Mark All as Read is offered over [sessions], every session the
-/// lists show: null where the gateway keeps no read state, false with
-/// nothing to read.
-bool? hermesMarkAllReadOffer(Iterable<HermesSessionSummary> sessions) {
-  final kept = sessions.where((session) => session.unread != null);
-  return kept.isEmpty ? null : kept.any((session) => session.unread == true);
+/// Whether Mark All as Read is offered over [sessions] and [rooms], all the
+/// lists show: null where neither has read state (the gateway keeps the
+/// sessions', this device what it has [seen] of the rooms), false with nothing
+/// to read.
+bool? hermesMarkAllReadOffer(
+  Iterable<HermesSessionSummary> sessions, {
+  Iterable<HermesRoom> rooms = const [],
+  Map<String, int> seen = const {},
+}) {
+  if (rooms.isEmpty && sessions.every((session) => session.unread == null)) {
+    return null;
+  }
+  return sessions.any((session) => session.unread == true) ||
+      rooms.any((room) => hermesRoomShowsUnread(room, seen, shown: false));
 }
 
 /// Mark All as Read on Hermes's side: true while one runs, when no session
@@ -286,9 +316,11 @@ class HermesMarkAllRead extends Notifier<bool> {
     return false;
   }
 
-  /// Marks each session with news read on the gateway, of those the lists
-  /// show ([hermesListedSessions]), archived ones too, one after the other,
-  /// and answers how many it would not mark: they keep their dot. One the
+  /// Marks every room read as far as it was listed, kept here at once, then
+  /// each session with news on the gateway, of those the lists show
+  /// ([hermesListedSessions]), archived ones too, one after the other, and
+  /// answers how many of those it would not mark: they keep their dot. With
+  /// the rooms' marks not kept, no session is asked about. One the
   /// person marks by itself meanwhile is left as they said. It belongs to the
   /// connection in use when it is asked; another coming into use stops it
   /// before its next request. A notification that arrives while it runs stays.
@@ -317,6 +349,15 @@ class HermesMarkAllRead extends Notifier<bool> {
     state = true;
     var notMarked = 0;
     try {
+      final rooms = ref.read(hermesRoomsProvider.exists)
+          ? hermesStillRead(service, ref.read(hermesRoomsProvider))
+          : null;
+      if (rooms != null && rooms.isNotEmpty) {
+        await ref.read(hermesRoomSeenProvider.notifier).markAll({
+          for (final room in rooms) room.id: ?room.latestSeq,
+        }, stillWanted: requireInUse);
+        requireInUse();
+      }
       // A mark still on its way is older than this, and the lists may not
       // have it yet.
       await marks.settled();

@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Улучшение…",
   "desktopNoteGeneratingTitle": "Создание названия…",
   "desktopNoteLoadFailed": "Не удалось открыть заметку.",
-  "desktopNoteMissingMessage": "Возможно, она была удалена на другом устройстве.",
   "desktopNoteCopyKept": "Эта заметка была изменена в двух местах. Другая версия находится в конфликтной копии.",
   "desktopNoteOpenCopy": "Открыть копию",
   "desktopNoteUnsavedTitle": "Сохранить изменения в «{title}»?",

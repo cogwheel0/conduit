@@ -1249,7 +1249,7 @@
     "description": "Error notice when archiving/unarchiving fails."
   },
   "markAllAsRead": "Mark All as Read",
-  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes room and chat read, archived chats too, so no unread dot is left on them."},
   "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
   "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
@@ -2715,6 +2715,10 @@
   "noteNotFound": "Note not found",
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
+  },
+  "noteMissingMessage": "It may have been deleted on another device.",
+  "@noteMissingMessage": {
+    "description": "Shown under Note not found: the note is gone."
   },
   "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
   "@noteNotOnDevice": {
@@ -8604,6 +8608,8 @@
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
   "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
   "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
+  "resourceSharingSessionChangedUnconfirmed": "The signed-in account changed, and it isn't known whether your change was saved. Close this and open it again.",
+  "@resourceSharingSessionChangedUnconfirmed": {"description": "Shown in place of resourceSharingSessionChanged when a change of who has access had been sent before the account changed."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -10922,6 +10928,14 @@
       }
     }
   },
+  "chatStatusArguments": "Arguments",
+  "@chatStatusArguments": {
+    "description": "In the details of a tool a Hermes agent used: what stands before the arguments it was called with, as in \"Arguments: …\"."
+  },
+  "chatStatusResult": "Result",
+  "@chatStatusResult": {
+    "description": "In the details of a tool a Hermes agent used: what stands before what it gave back, as in \"Result: …\"."
+  },
   "chatStatusProcessing": "Processing",
   "@chatStatusProcessing": {
     "description": "A line of an answer's status timeline for an update that says nothing more."
@@ -11049,6 +11063,10 @@
   "libreChatChooserSubtitle": "Sign in to your LibreChat server for synced chats, agents, and more.",
   "@libreChatChooserSubtitle": {
     "description": "Subtitle of the LibreChat option on the first-run backend chooser."
+  },
+  "libreChatAccountUnread": "This account can't be read",
+  "@libreChatAccountUnread": {
+    "description": "Title of a row in Accounts for a saved LibreChat account whose stored entry cannot be read. Its server's host may stand under it, and Remove follows."
   },
   "libreChatAddAccount": "Add LibreChat Account",
   "@libreChatAddAccount": {
@@ -13761,7 +13779,7 @@
   },
   "toolCallFailed": "Failed {name}",
   "@toolCallFailed": {
-    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "description": "Says that a tool the model or a Hermes agent used failed: the title of its sheet, and its line in the answer; {name} is the tool's name.",
     "placeholders": {
       "name": {
         "type": "String"

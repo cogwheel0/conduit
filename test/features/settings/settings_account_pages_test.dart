@@ -9,6 +9,7 @@ import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
 import 'package:conduit/features/settings/views/settings_profile_editors.dart';
+import 'package:conduit/features/settings/views/settings_rows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/app_package_info.dart';
@@ -432,15 +433,53 @@ void main() {
         .read(nativeSheetHydrationServiceProvider)
         .openDetail(nativeAccountsDetailId);
     check(rig.ticked()).deepEquals(['Account a']);
+    await tester.pumpAndSettle();
+    final page = find.byType(SettingsPageView);
+    // What is on screen: the title, the rows and how many lead on.
+    (int, int, int) drawn() => (
+      find.text(_l10n.accountsTitle).evaluate().length,
+      find.text('Account a').evaluate().length,
+      find
+          .byWidgetPredicate((row) => row is SettingsRow && row.navigable)
+          .evaluate()
+          .length,
+    );
+    final before = drawn();
+    check(before.$2).equals(1);
+    check(before.$3).isGreaterThan(0);
+    final state = tester.state(page);
 
     active = 'b';
     final read = reading = Completer<void>();
     rig.container.invalidate(openWebUiAccountsProvider);
+    // It stays drawn as it was, frame by frame, while it is described again.
     rig.signIn(_user('b'));
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump();
+      check(because: 'frame $frame', drawn()).equals(before);
+    }
+    check(identical(tester.state(page), state)).isTrue();
     await tester.pumpAndSettle();
     read.complete();
     await tester.pumpAndSettle();
     check(rig.ticked()).deepEquals(['Account b']);
+  });
+
+  testWidgets('Add Account fills itself in, opened while Settings has '
+      'forgotten its pages and left open as it forgets them', (tester) async {
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsAddItemId),
+      overrides: [optimizedStorageServiceProvider.overrideWithValue(_Storage())],
+    );
+    // Hermes and a provider: the forms that open in Settings.
+    final forms = find.byWidgetPredicate(
+      (row) => row is SettingsRow && row.navigable,
+    );
+    check(because: 'opened', forms.evaluate()).length.equals(2);
+    rig.signIn(_user('b'));
+    await tester.pumpAndSettle();
+    check(because: 'left open', forms.evaluate()).length.equals(2);
   });
 
   group('Accounts left open, with a LibreChat account in charge,', () {

@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Verbeteren…",
   "desktopNoteGeneratingTitle": "Titel genereren…",
   "desktopNoteLoadFailed": "Kan deze notitie niet openen.",
-  "desktopNoteMissingMessage": "Hij is mogelijk op een ander apparaat verwijderd.",
   "desktopNoteCopyKept": "Deze notitie is op twee plaatsen gewijzigd. De andere versie staat in een conflictkopie.",
   "desktopNoteOpenCopy": "Kopie openen",
   "desktopNoteUnsavedTitle": "Je wijzigingen in ‘{title}’ bewaren?",

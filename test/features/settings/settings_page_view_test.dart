@@ -366,6 +366,41 @@ void main() {
     ).isNotEmpty();
   });
 
+  testWidgets('a search in a picker that matches nothing says so, until it '
+      'matches again', (tester) async {
+    await _pumpPage(
+      tester,
+      _detail([
+        NativeSheetItemConfig(
+          id: 'folder',
+          title: 'Folder',
+          kind: NativeSheetItemKind.segment,
+          value: 'folder-0',
+          options: [
+            for (var i = 0; i < 9; i++)
+              NativeSheetOptionConfig(id: 'folder-$i', label: 'Shelf $i'),
+          ],
+        ),
+      ]),
+    );
+    await tester.tap(_row('folder'));
+    await tester.pumpAndSettle();
+    final search = find.byType(EditableText);
+    final nothing = find.text('No results');
+    check(nothing.evaluate()).isEmpty();
+
+    await tester.enterText(search, 'lighthouse');
+    await tester.pump();
+    check(nothing.evaluate()).isNotEmpty();
+
+    await tester.enterText(search, 'shelf 4');
+    await tester.pump();
+    check(nothing.evaluate()).isEmpty();
+    check(
+      find.byKey(const ValueKey<String>('settings-option-folder-4')).evaluate(),
+    ).isNotEmpty();
+  });
+
   testWidgets('a date row shows its day and sends the day picked, at the time '
       'it held; a time row shows its time', (tester) async {
     final controller = await _pumpPage(
