@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_format.dart';
 import 'package:conduit_core/features/automations/automation_run_tracking.dart';
@@ -103,8 +104,12 @@ void main() {
           ),
         ),
       };
+      if (error is DioException) {
+        // As the request that failed keeps it.
+        keepServerSaid(error, (raw) => serverSaidIn(raw, name: 'Harbour'));
+      }
       check(automationFailure(error).name).equals(row['kind'] as String);
-      check(automationErrorDetail(error)).equals(row['shown'] as String?);
+      check(serverSaid(error)?.words).equals(row['shown'] as String?);
     }
   });
   test('run timestamps follow the local clock preference', () {

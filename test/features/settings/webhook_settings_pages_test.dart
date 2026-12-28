@@ -207,7 +207,11 @@ void main() {
         await session.change(webhookRowId('save', _ops), true);
 
         final rows = session.rows(_ops);
-        expect(rows.first.title, 'Invalid URL');
+        expect(
+          rows.first.title,
+          'Something went wrong. Please try again.\n'
+          'Test Server says: "Invalid URL"',
+        );
         expect(
           rows.singleWhere((row) => row.id == webhookRowId('url', _ops)).value,
           'https://rejected.example/relay',
@@ -290,7 +294,11 @@ void main() {
 
       await session.change(webhookRowId('test', _ops), true);
 
-      expect(session.rows(_ops).first.title, 'Webhook delivery failed');
+      expect(
+        session.rows(_ops).first.title,
+        'The test notification couldn\'t be delivered.\n'
+        'Test Server says: "Webhook delivery failed"',
+      );
     });
 
     testWidgets('a save that ends after the page was left and opened again '

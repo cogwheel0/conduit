@@ -223,6 +223,95 @@ void main() {
       expect(server.askedAs, isEmpty);
     });
 
+    test('is still loading where the first read was given up as the session '
+        'settled, until the next one ends', () async {
+      for (final (settles, status) in [
+        for (final status in [HttpStatus.ok, HttpStatus.internalServerError])
+          for (final settles in [
+            'while the version is read',
+            // As the app does at its start: the request never goes out.
+            'as the request is made',
+            // Its connection goes with the session.
+            'with the request out',
+            // Its token is gone for a moment.
+            'without a token',
+          ])
+            (settles, status),
+      ]) {
+        connect();
+        void settle() => api.updateAuthToken('token-ada-settled');
+        final asMade = settles == 'as the request is made';
+        final noToken = settles == 'without a token';
+        server.machinesStatus = status;
+        final container = ProviderContainer(
+          retry: (_, _) => Duration.zero,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+        final version = server.holdNextConfig();
+        final first = settles == 'with the request out'
+            ? server.holdNext()
+            : null;
+        final shown = <TerminalListState>[];
+        container.listen(
+          terminalAvailableServersProvider,
+          (_, servers) => shown.add(terminalServerListState(servers, null)),
+          fireImmediately: true,
+        );
+        await version.reached;
+        if (first != null) {
+          version.answerWith([]);
+          await first.reached;
+        }
+        final second = server.holdNext();
+        if (noToken) {
+          api.updateAuthToken(null);
+          version.answerWith([]);
+          await pumpEventQueue(times: 200);
+          expect(shown.toSet(), {TerminalListState.loading}, reason: settles);
+          settle();
+        } else if (asMade) {
+          var settled = false;
+          api.dio.interceptors.insert(
+            0,
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                if (!settled && options.path.contains('machines')) {
+                  settled = true;
+                  settle();
+                }
+                handler.next(options);
+              },
+            ),
+          );
+        } else {
+          settle();
+        }
+        if (first != null) {
+          first.drop();
+        } else if (!noToken) {
+          version.answerWith([]);
+        }
+        await second.reached;
+        await pumpEventQueue();
+        expect(
+          shown.toSet(),
+          {TerminalListState.loading},
+          reason: '$settles, $status',
+        );
+
+        second.answerWith(['box']);
+        await container.read(terminalAvailableServersProvider.future);
+        await pumpEventQueue();
+        expect(shown.toSet(), {
+          TerminalListState.loading,
+          status == HttpStatus.ok
+              ? TerminalListState.read
+              : TerminalListState.failed,
+        }, reason: '$settles, $status');
+      }
+    });
+
     group('never tells one account of another\'s terminals, when that signs in '
         'while the server is asked for its version:', () {
       /// What [ask] gives where [server] lists nothing to the next account.
@@ -623,9 +712,13 @@ final class _MachineServer {
         status = machinesStatus;
         final held = _held;
         _held = null;
+        final answer = await held?.answer;
+        if (held?.dropped ?? false) {
+          (await request.response.detachSocket(writeHeaders: false)).destroy();
+          return;
+        }
         body = [
-          for (final id in await held?.answer ?? machines)
-            {'id': id, 'name': id},
+          for (final id in answer ?? machines) {'id': id, 'name': id},
         ];
     }
     final html = page && request.uri.path.contains(RegExp('machines|terminals'));
@@ -655,4 +748,12 @@ final class _HeldRead {
 
   void answerWith(List<String> machines) => _answer.complete(machines);
   void fail() => _answer.complete(null);
+
+  /// Its connection breaks without an answer.
+  void drop() {
+    dropped = true;
+    _answer.complete(null);
+  }
+
+  bool dropped = false;
 }

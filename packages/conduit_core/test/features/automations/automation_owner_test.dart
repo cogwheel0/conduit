@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/automation_draft.dart';
 import 'package:conduit_core/features/automations/automation_schedule.dart';
@@ -615,7 +616,7 @@ void main() {
       }
 
       check(caught).isNotNull();
-      check(automationErrorDetail(caught!))
+      check(serverSaid(caught!)?.words)
           .equals('Schedule too frequent. Minimum interval is 3600 seconds.');
     });
   });

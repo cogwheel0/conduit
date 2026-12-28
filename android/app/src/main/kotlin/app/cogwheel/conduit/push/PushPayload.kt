@@ -37,11 +37,24 @@ data class PushPayload(
             return timestamp.takeIf { it > 0 && (kind == KIND_REPLY || kind == KIND_REPLY_FAILED || isMessage) }
         }
 
+    /** When the server says that the question of a waiting push was asked, in Unix seconds; null for any other. */
+    val askedTime: Long?
+        get() = timestamp.takeIf { it > 0 && kind == KIND_WAITING }
+
+    /**
+     * Whether nothing in this push's chat waits for the user any more: a
+     * Hermes session's reply finished or failed. An Open WebUI chat can have
+     * one answer done while another still waits.
+     */
+    val endsWaiting: Boolean
+        get() = source == SOURCE_HERMES && (kind == KIND_REPLY || kind == KIND_REPLY_FAILED)
+
     /** The app-wide dedup key: the subscription's scope, `|`, then `dk`. */
     fun appDedupKey(scope: String): String = "$scope|$dedupKey"
 
     companion object {
         const val VERSION = 1
+        const val SOURCE_HERMES = "hermes"
         const val KIND_REPLY = "reply"
         const val KIND_REPLY_FAILED = "reply_failed"
         const val KIND_CHANNEL = "channel"

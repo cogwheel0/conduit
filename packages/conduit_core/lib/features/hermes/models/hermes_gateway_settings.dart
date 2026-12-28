@@ -65,6 +65,11 @@ abstract final class HermesGatewaySettingKeys {
   static const personality = 'display.personality';
   static const timezone = 'timezone';
   static const showReasoning = 'display.show_reasoning';
+
+  /// What Hermes's own apps read before [showReasoning], and what
+  /// `/reasoning show` and `hide` write. The setting shows the one that
+  /// counts and changes both, as in Hermes Desktop.
+  static const showReasoningLocally = 'display.platforms.cli.show_reasoning';
   static const imageInputMode = 'agent.image_input_mode';
   static const approvalMode = 'approvals.mode';
   static const approvalTimeout = 'approvals.timeout';
@@ -329,7 +334,7 @@ List<HermesGatewaySetting> readHermesGatewaySettings(
         spec,
         hermesGatewaySettingsReadAsWritten.contains(spec.key)
             ? _asWritten(spec, asWritten)
-            : _at(config, spec.key),
+            : _inEffect(config, spec.key),
         timeZones,
         custom,
       ),
@@ -429,6 +434,12 @@ Object? _asWritten(
   };
 }
 
+Object? _inEffect(Map<String, Object?> config, String key) =>
+    (key == HermesGatewaySettingKeys.showReasoning
+        ? _at(config, HermesGatewaySettingKeys.showReasoningLocally)
+        : null) ??
+    _at(config, key);
+
 Object? _at(Map<String, Object?> config, String key) {
   Object? node = config;
   for (final part in key.split('.')) {
@@ -484,11 +495,22 @@ HermesGatewaySettingProblem? hermesGatewaySettingProblem(
   }
 }
 
-/// The body PUT `/api/config` merges for one setting: only its own key.
+/// The body PUT `/api/config` merges for one setting: only its own key, and
+/// for [HermesGatewaySettingKeys.showReasoning] the one read before it.
 Map<String, Object?> hermesGatewaySettingPatch(
   String key,
   HermesGatewaySettingValue value,
 ) {
+  if (key == HermesGatewaySettingKeys.showReasoning) {
+    return {
+      'display': {
+        'show_reasoning': value.raw,
+        'platforms': {
+          'cli': {'show_reasoning': value.raw},
+        },
+      },
+    };
+  }
   Object? node = value.raw;
   for (final part in key.split('.').reversed) {
     node = <String, Object?>{part: node};

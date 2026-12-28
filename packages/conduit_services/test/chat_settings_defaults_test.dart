@@ -95,6 +95,22 @@ void main() {
     check(reads).equals(1);
   });
 
+  test('Quick Actions list Image Generation only where it is switched on', () async {
+    for (final on in [true, false]) {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(null),
+          defaultModelProvider.overrideWith((ref) async => null),
+          openWebUiImageGenerationSwitchedOnProvider.overrideWithValue(on),
+        ],
+      );
+      addTearDown(container.dispose);
+      final options = await CoreSettingsService(container).quickPills();
+      check(options.options.map((o) => o.kind))
+          .deepEquals(['web', if (on) 'image']);
+    }
+  });
+
   test('an unavailable model record is distinct from a missing one', () async {
     final settings = CoreSettingsService(container);
     const model = ModelPromptRef(modelId: 'elm');

@@ -82,7 +82,9 @@ class _Notes extends ApiService {
   String text = 'High at six';
   int updatedAt = 1713786305000000000;
 
-  /// No recording is ever taken: it waits.
+  /// The names of the recordings sent. None is ever taken: it waits.
+  final sent = <String>{};
+
   @override
   Future<String> uploadFile(
     String filePath,
@@ -91,7 +93,10 @@ class _Notes extends ApiService {
     Map<String, dynamic>? metadata,
     CancelToken? cancelToken,
     ApiAuthSnapshot? authSnapshot,
-  }) async => throw DioException(requestOptions: RequestOptions(path: '/'));
+  }) async {
+    sent.add(fileName);
+    throw DioException(requestOptions: RequestOptions(path: '/'));
+  }
 
   /// The note's pages, where it has several.
   List<Map<String, dynamic>>? pages;
@@ -553,7 +558,9 @@ void main() {
       };
       expect(withShared(), {'main.m4a': true, 'p2.m4a': true});
       await tester.tap(find.byKey(own));
-      while (withShared()['main.m4a'] != false) {
+      // Sent on once it is moved. Its folder can't be read before: it goes from
+      // one note's to the other's in one step.
+      while (!api.sent.contains('main.m4a')) {
         // Each file access ends outside of the test's own time.
         await tester.runAsync(pumpEventQueue);
         await tester.pump();

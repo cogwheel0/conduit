@@ -47,6 +47,8 @@ fn the_models_that_search_or_draw_alone_are_named(cx: &mut TestAppContext) {
     });
     let offered = ComposerOptions {
         web_search: true,
+        compare_models: true,
+        compared_answer: true,
         image_generation: true,
         ..Default::default()
     };
@@ -115,6 +117,8 @@ fn a_saved_chats_line_follows_its_settings_and_its_models(cx: &mut TestAppContex
     let (view, cx, _) = composer_on(daemon.clone(), cx);
     let offered = ComposerOptions {
         web_search: true,
+        compare_models: true,
+        compared_answer: true,
         ..Default::default()
     };
     daemon.returns::<methods::ComposerOptions>(offered.clone());
@@ -207,6 +211,7 @@ fn compare_models_offers_what_the_core_does(cx: &mut TestAppContext) {
     let (view, cx, _) = composer_on(daemon.clone(), cx);
     daemon.returns::<methods::ComposerOptions>(ComposerOptions {
         compare_models: true,
+        compared_answer: true,
         ..Default::default()
     });
     let store = view.read_with(cx, |c, _| c.composer.clone());

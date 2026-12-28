@@ -6127,6 +6127,7 @@
   "appleIntelligenceUnsupported": "Dit apparaat ondersteunt Apple Intelligence niet.",
   "appleIntelligenceOff": "Zet Apple Intelligence aan om Apple On-Device te gebruiken.",
   "appleOnDeviceNotReady": "Het on-device-model van Apple wordt nog gedownload of is nog niet klaar.",
+  "serverTakesChangesHttpsOnly": "Deze server neemt wijzigingen alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "serverTakesFilesHttpsOnly": "Deze server neemt bestanden alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "shortcutFocusMessageBox": "Naar het berichtvak",
   "shortcutDictate": "Dicteren starten of stoppen"

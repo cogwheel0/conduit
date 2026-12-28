@@ -93,6 +93,12 @@ final userPermissionsRereadsProvider = Provider<UserPermissionsRereads>((ref) {
     if (phase == AppLifecyclePhase.resumed) unawaited(rereads.mayHaveChanged());
   });
   ref.onDispose(lifecycle.cancel);
+  // On the container, as nobody watches this provider. Weak: no check of the
+  // connection starts for it.
+  final online = ref.container.listen<bool>(isOnlineProvider, (was, online) {
+    if (was == false && online) unawaited(rereads.mayHaveChanged());
+  }, weak: true);
+  ref.onDispose(online.close);
   return rereads;
 });
 
@@ -541,16 +547,16 @@ bool webPagesAllowedFor(FeatureAvailabilityReader read, Model? model) =>
 /// Whether the Open WebUI account may ask several models at once
 /// (`chat.multiple_models`).
 final openWebUiComparisonSwitchedOnProvider = Provider<bool>(
-  (ref) => _accountMay(ref.watch, 'multiple_models'),
+  (ref) => openWebUiAccountMay(ref.watch, 'multiple_models'),
 );
 
 /// Whether the Open WebUI account may attach files, and web pages, whatever
 /// model is selected.
 final openWebUiAttachingSwitchedOnProvider = Provider<bool>(
-  (ref) => _accountMay(ref.watch, 'file_upload'),
+  (ref) => openWebUiAccountMay(ref.watch, 'file_upload'),
 );
 final openWebUiWebPagesSwitchedOnProvider = Provider<bool>(
-  (ref) => _accountMay(ref.watch, 'web_upload'),
+  (ref) => openWebUiAccountMay(ref.watch, 'web_upload'),
 );
 
 /// Whether the selected model may be called: an Open WebUI account may have
@@ -573,7 +579,7 @@ bool _openWebUiChatAllows(
   String permission,
 ) {
   if (model == null || !answeredByOpenWebUi(read, model)) return true;
-  return _accountMay(read, permission);
+  return openWebUiAccountMay(read, permission);
 }
 
 /// Whether [model]'s chats are the Open WebUI account's, and not Hermes's,
@@ -585,7 +591,9 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
         read(directModelRegistryProvider).resolve(model)?.source ==
             DirectModelSource.openWebUi);
 
-bool _accountMay(FeatureAvailabilityReader read, String permission) {
+/// Whether the Open WebUI account has `chat.<permission>`: an admin has all of
+/// them, and what the server doesn't say, or hasn't yet, is not off.
+bool openWebUiAccountMay(FeatureAvailabilityReader read, String permission) {
   if (read(currentUserProvider2)?.role == 'admin') return true;
   final chat = read(accountPermissionsProvider)?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
@@ -619,7 +627,7 @@ const OpenWebUiChatPermissions kEveryChatPermission = (
 final openWebUiChatPermissionsProvider = Provider<OpenWebUiChatPermissions>((
   ref,
 ) {
-  bool may(String permission) => _accountMay(ref.watch, permission);
+  bool may(String permission) => openWebUiAccountMay(ref.watch, permission);
   return (
     delete: may('delete'),
     deleteMessage: may('delete_message'),
@@ -636,12 +644,12 @@ final openWebUiChatPermissionsProvider = Provider<OpenWebUiChatPermissions>((
 /// Whether the Open WebUI account may have its server transcribe, whatever
 /// model is selected.
 final openWebUiDictationSwitchedOnProvider = Provider<bool>(
-  (ref) => _accountMay(ref.watch, 'stt'),
+  (ref) => openWebUiAccountMay(ref.watch, 'stt'),
 );
 
 /// Whether the Open WebUI account may make calls, whatever model is selected.
 final openWebUiCallsSwitchedOnProvider = Provider<bool>(
-  (ref) => _accountMay(ref.watch, 'call'),
+  (ref) => openWebUiAccountMay(ref.watch, 'call'),
 );
 
 /// How the selected Direct model would search the web, or `null` when the

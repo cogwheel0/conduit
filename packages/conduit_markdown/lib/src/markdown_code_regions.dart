@@ -214,21 +214,33 @@ final _mayHoldCode = RegExp(r'[`~]|^[ >*+\-\d.)]*(?:    |\t)', multiLine: true);
 /// no list item or quote.
 List<bool> fencedCodeLines(List<String> lines) {
   final fenced = List<bool>.filled(lines.length, false);
+  for (final block in fencedCodeBlocks(lines)) {
+    fenced.fillRange(block.first, block.last + 1, true);
+  }
+  return fenced;
+}
+
+/// The fenced blocks of [lines] that stand in no list item or quote: the lines
+/// of their fences. One that is not [closed] goes to the end.
+List<({int first, int last, bool closed})> fencedCodeBlocks(
+  List<String> lines,
+) {
+  final blocks = <({int first, int last, bool closed})>[];
   String? openFenceChar;
   var openFenceLength = 0;
+  var first = 0;
   for (var index = 0; index < lines.length; index++) {
     final rawLine = lines[index];
     final line = rawLine.endsWith('\r')
         ? rawLine.substring(0, rawLine.length - 1)
         : rawLine;
     if (openFenceChar != null) {
-      fenced[index] = true;
       final close = _closingFence.firstMatch(line);
       if (close != null) {
         final run = close.group(1)!;
         if (run[0] == openFenceChar && run.length >= openFenceLength) {
+          blocks.add((first: first, last: index, closed: true));
           openFenceChar = null;
-          openFenceLength = 0;
         }
       }
       continue;
@@ -240,10 +252,13 @@ List<bool> fencedCodeLines(List<String> lines) {
       final run = open.group(1)!;
       openFenceChar = run[0];
       openFenceLength = run.length;
-      fenced[index] = true;
+      first = index;
     }
   }
-  return fenced;
+  if (openFenceChar != null) {
+    blocks.add((first: first, last: lines.length - 1, closed: false));
+  }
+  return blocks;
 }
 
 void _addInline(String markdown, int start, int end, List<SourceRange> ranges) {

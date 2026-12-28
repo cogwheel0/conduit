@@ -19,8 +19,6 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider, openWebUiAuthSessionEpochProvider;
-import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
-    show HermesDesktopRpcException;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -747,11 +745,12 @@ void main() {
     await expectLater(
       turns.restoreHermesCheckpoint(ref(chatId: held.chat)),
       throwsA(
-        isA<HermesDesktopRpcException>().having(
-          (e) => e.deliveryAmbiguous,
-          'deliveryAmbiguous',
-          isFalse,
-        ),
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args, 'args', {
+              'name': 'Hermes',
+              'detail': 'Synthetic refusal',
+            }),
       ),
     );
 

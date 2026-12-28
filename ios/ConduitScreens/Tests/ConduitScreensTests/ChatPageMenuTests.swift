@@ -31,7 +31,8 @@ final class ChatPageMenuFixtureTests: XCTestCase {
         share: flag("share"), generateTitle: flag("generateTitle"), duplicate: flag("duplicate"),
         move: flag("move"), export: flag("export"),
         chatSettings: ChatSettingsEntry(rawValue: inputs["chatSettings"] as? String ?? "none"),
-        hermesContext: flag("hermesContext"), unread: inputs["unread"] as? Bool)
+        hermesContext: flag("hermesContext"), unread: inputs["unread"] as? Bool,
+        delete: inputs["delete"] as? Bool ?? true)
       XCTAssertEqual(
         items.map(\.rawValue), testCase["expected"] as? [String], testCase["name"] as? String ?? "?")
     }

@@ -83,7 +83,7 @@ public func chatPageMoreItems(
   pinned: Bool = false, archived: Bool = false, share: Bool = false,
   generateTitle: Bool = false, duplicate: Bool = false, move: Bool = false,
   export: Bool = false, chatSettings: ChatSettingsEntry = .none, hermesContext: Bool = false,
-  unread: Bool? = nil
+  unread: Bool? = nil, delete: Bool = true
 ) -> [ChatPageMoreItem] {
   // `readOnly` means something else for each: another user's Open WebUI chat
   // takes no changes, while a Hermes session another Hermes app owns keeps
@@ -107,7 +107,7 @@ public func chatPageMoreItems(
   }
   if hermesContext { items.append(.hermesContext) }
   if chat, export { items.append(.export) }
-  if own { items.append(.delete) }
+  if own, delete { items.append(.delete) }
   return items
 }
 

@@ -998,6 +998,10 @@ abstract class ChatSearchHit with _$ChatSearchHit {
     /// or found only by the server), which a window can open but has no
     /// menu rules for.
     ChatSummary? summary,
+
+    /// Whether the account may delete it (`ChatMenuAbilities.delete`), also
+    /// without a [summary].
+    @Default(false) bool deletable,
   }) = _ChatSearchHit;
 
   factory ChatSearchHit.fromJson(Map<String, dynamic> json) =>

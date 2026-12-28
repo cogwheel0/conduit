@@ -1041,6 +1041,7 @@ fn a_refused_message_leaves_the_drafts_models_alone(cx: &mut TestAppContext) {
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({
             "compareModels": true,
+            "comparedAnswer": true,
             "context": true,
             "attachmentRoute": {"destination": "openWebUi"},
         }))

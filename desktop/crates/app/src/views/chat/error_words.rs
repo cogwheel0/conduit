@@ -1,12 +1,12 @@
 //! What an answer's error says: the app's words for why it failed, else the
-//! server's own. Plain text everywhere it goes: a server's words are never
+//! server's own; and what any other refusal says. Plain text everywhere it goes: a server's words are never
 //! markdown or a link.
 
-use conduit_protocol::MessageBlockDto;
+use conduit_protocol::{MessageBlockDto, RpcError};
 
 use crate::l10n::L10n;
 use crate::views::chat_pane::send_refusal::block_file_refusal_text;
-use crate::views::words::{apple_error_text, refused_block};
+use crate::views::words::{apple_error_text, refused_block, tailscale_always_refusal};
 
 /// What an error block says: the app's sentence for its type, with what the
 /// server said on a second line, else the stored words, or a plain sentence.
@@ -60,8 +60,14 @@ pub fn failure_lines(
     words: Option<&str>,
     l10n: &L10n,
 ) -> Option<Vec<String>> {
-    let name = &name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
-    let sentence = match code {
+    let named = &name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
+    let sentence = failure_sentence(code, named, l10n)?;
+    Some(lines_with_server_words(sentence, name, words, l10n))
+}
+
+/// The sentence for `code` about the server called `name`.
+fn failure_sentence(code: &str, name: &str, l10n: &L10n) -> Option<String> {
+    Some(match code {
         "unreachable" => l10n.answer_error_unreachable(name),
         "timedOut" => l10n.answer_error_timed_out(name),
         "cutOff" => l10n.answer_error_cut_off(),
@@ -92,16 +98,47 @@ pub fn failure_lines(
         "toolsUnsupported" => l10n.direct_model_tools_unsupported(),
         "tooManyImages" => l10n.direct_model_too_many_images(),
         _ => return None,
-    };
-    let said = words
-        .filter(|words| !words.trim().is_empty())
-        .map(|words| l10n.answer_error_server_says(name, words));
-    Some(
-        std::iter::once(sentence)
-            .chain(said)
-            .map(|line| capitalized(&line))
-            .collect(),
-    )
+    })
+}
+
+/// `sentence`, what did not work in the app's words, and what the server
+/// called `name` said, a line each.
+fn lines_with_server_words(
+    sentence: String,
+    name: Option<&str>,
+    words: Option<&str>,
+    l10n: &L10n,
+) -> Vec<String> {
+    let said = words.filter(|words| !words.trim().is_empty()).map(|words| {
+        let name = name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
+        l10n.answer_error_server_says(&name, words)
+    });
+    std::iter::once(sentence)
+        .chain(said)
+        .map(|line| capitalized(&line))
+        .collect()
+}
+
+/// [`lines_with_server_words`] as one text.
+pub fn with_server_words(
+    sentence: String,
+    name: Option<&str>,
+    words: Option<&str>,
+    l10n: &L10n,
+) -> String {
+    lines_with_server_words(sentence, name, words, l10n).join("\n")
+}
+
+/// [`with_server_words`] for a call the server refused. Where the refusal says
+/// why (`failure`, about `name`), that sentence takes the place of `sentence`.
+pub fn refusal_text(sentence: String, error: &RpcError, l10n: &L10n) -> String {
+    let arg = |key: &str| error.args.get(key).map(String::as_str);
+    let why = tailscale_always_refusal(error, l10n).or_else(|| match arg("failure")? {
+        // The other sentence is about messages.
+        "httpsOnly" => Some(l10n.server_takes_changes_https_only()),
+        code => failure_sentence(code, arg("name")?, l10n),
+    });
+    with_server_words(why.unwrap_or(sentence), arg("name"), arg("detail"), l10n)
 }
 
 /// `line` starting with a capital, as the core's English does: it may start
@@ -111,4 +148,54 @@ fn capitalized(line: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use conduit_protocol::ErrorCode;
+
+    /// Why LibreChat refused, in the app's words where the daemon names it.
+    #[test]
+    fn a_refusal_that_says_why_takes_the_general_sentences_place() {
+        let l10n = L10n::new("en");
+        let said = |code: ErrorCode, args: &[(&str, &str)]| {
+            let args = args.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+            let error = RpcError {
+                code,
+                args: args.collect(),
+                debug_message: None,
+                retryable: false,
+            };
+            refusal_text("Not saved.".into(), &error, &l10n)
+        };
+        let failed = ErrorCode::ServerError;
+        for (code, sentence) in [
+            ("signedOut", l10n.answer_error_signed_out("LibreChat")),
+            (
+                "accountBlocked",
+                l10n.answer_error_account_blocked("LibreChat"),
+            ),
+            ("unreachable", l10n.answer_error_unreachable("LibreChat")),
+            ("httpsOnly", l10n.server_takes_changes_https_only()),
+            ("ofANewerDaemon", "Not saved.".into()),
+        ] {
+            let args = [("failure", code), ("name", "LibreChat")];
+            assert_eq!(said(failed.clone(), &args), sentence, "{code}");
+        }
+        assert_eq!(
+            said(
+                ErrorCode::TailscaleNotConnected,
+                &[("reason", "notConnected"), ("routing", "always")]
+            ),
+            l10n.tailscale_always_not_connected()
+        );
+        assert_eq!(
+            said(failed, &[("name", "LibreChat"), ("detail", "Too many.")]),
+            format!(
+                "Not saved.\n{}",
+                l10n.answer_error_server_says("LibreChat", "Too many.")
+            )
+        );
+    }
 }

@@ -602,11 +602,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
               (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
             ),
           )
-        : ref
-                  .watch(chat.openWebUiChatActionAllowedProvider('share'))
-                  .asData
-                  ?.value ??
-              false;
+        : ref.watch(chat.openWebUiChatActionOfferedProvider('share'));
     final rows = chatShareSheetRows(
       unavailable:
           isLibreChatConversation(widget.conversation) &&
