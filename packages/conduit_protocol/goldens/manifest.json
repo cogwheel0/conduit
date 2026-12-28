@@ -655,6 +655,8 @@
   "interfaceSettingsDto": "InterfaceSettingsDto",
   "interfaceSettingsPatch": "InterfaceSettingsPatch",
   "keptDraftFile": "KeptDraftFile",
+  "keptOnlyHere": "KeptOnlyHereDto",
+  "keptOnlyHereQuery": "KeptOnlyHereQuery",
   "knowledgeList": "KnowledgeList",
   "knowledgeQuery": "KnowledgeQuery",
   "knowledgeSummary": "KnowledgeSummary",

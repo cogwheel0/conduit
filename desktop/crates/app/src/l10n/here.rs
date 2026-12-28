@@ -111,6 +111,27 @@ impl L10n {
         )
     }
 
+    pub fn sign_out_deletes_chats_from_here(&self) -> String {
+        mac_or_pc(
+            self.desktop_sign_out_deletes_chats_here(),
+            self.desktop_sign_out_deletes_chats_here_pc(),
+        )
+    }
+
+    pub fn sign_out_deletes_chats_and_notes_from_here(&self) -> String {
+        mac_or_pc(
+            self.desktop_sign_out_deletes_chats_and_notes_here(),
+            self.desktop_sign_out_deletes_chats_and_notes_here_pc(),
+        )
+    }
+
+    pub fn sign_out_deletes_notes_from_here(&self) -> String {
+        mac_or_pc(
+            self.desktop_sign_out_deletes_notes_here(),
+            self.desktop_sign_out_deletes_notes_here_pc(),
+        )
+    }
+
     pub fn accounts_sign_out_confirm_message_here(&self) -> String {
         mac_or_pc(
             self.desktop_accounts_sign_out_confirm_message(),

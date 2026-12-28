@@ -4,14 +4,17 @@
 //! again when a reply is still being written (`blockedByActiveReply`).
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, ClickHandler, grouped, setting_row};
 use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
+use conduit_protocol::methods::AccountsKeptOnlyHere;
 use conduit_protocol::{
-    AccountChangeOutcome, AccountSummary, LibreChatAccountSummary, LibreChatUnreadAccountSummary,
+    AccountChangeOutcome, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
+    LibreChatAccountSummary, LibreChatUnreadAccountSummary,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, px};
@@ -20,6 +23,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::accounts::{AccountChange, display_name, libre_chat_display_name};
+use crate::stores::rpc::Rpc;
 use crate::views::privacy;
 
 /// The sheet that asks before stopping a reply for `change`.
@@ -92,66 +96,83 @@ pub fn confirm_change(
     .detach();
 }
 
+/// Asks whether signing out of `account_id`, or of every account, deletes
+/// chats and notes that no server has. No answer within three seconds is taken
+/// as if there were some: the user can still look.
+pub fn kept_only_here(
+    rpc: &Rpc,
+    account_id: Option<String>,
+) -> impl Future<Output = KeptOnlyHereDto> + 'static + use<> {
+    let answer = rpc.call_with_timeout::<AccountsKeptOnlyHere>(
+        &KeptOnlyHereQuery { account_id },
+        Duration::from_secs(3),
+    );
+    async move {
+        answer.await.unwrap_or(KeptOnlyHereDto {
+            chats: true,
+            notes: true,
+        })
+    }
+}
+
+/// `message`, after what the sign-out deletes for good.
+pub fn sign_out_message(found: &KeptOnlyHereDto, message: String, l10n: &L10n) -> String {
+    let deletes = match (found.chats, found.notes) {
+        (true, true) => l10n.sign_out_deletes_chats_and_notes_from_here(),
+        (true, false) => l10n.sign_out_deletes_chats_from_here(),
+        (false, true) => l10n.sign_out_deletes_notes_from_here(),
+        (false, false) => return message,
+    };
+    format!("{deletes}\n\n{message}")
+}
+
+/// Sign out of `account_id` and remove it with its local data, asking first.
+/// The question names that account, whoever has the chats by then.
+pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx: &mut App) {
+    let Some(leave) = stores.accounts.update(cx, |a, _| a.ask_once()) else {
+        return;
+    };
+    let rpc = stores.connection.read(cx).rpc();
+    let account_id = account_id.to_string();
+    let found = kept_only_here(&rpc, Some(account_id.clone()));
+    let handle = window.window_handle();
+    let stores = stores.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let found = found.await;
+        let ask = handle.update(cx, |_, window, cx| {
+            let (name, _) = stores.accounts.read(cx).named(&account_id)?;
+            let spec = sign_out_sheet(&privacy::name(&name, cx), &found, cx.l10n());
+            Some(present_sheet(window, spec, cx))
+        });
+        let Ok(Some(ask)) = ask else { return };
+        let yes = ask.await;
+        drop(leave);
+        if yes {
+            let change = AccountChange::Remove { account_id };
+            let _ = handle.update(cx, |_, window, cx| {
+                change_account(&stores, change, window, cx)
+            });
+        }
+    })
+    .detach();
+}
+
 /// The sheet for signing out of (and removing) `name`.
-pub fn sign_out_sheet(name: &str, l10n: &L10n) -> SheetSpec {
+fn sign_out_sheet(name: &str, found: &KeptOnlyHereDto, l10n: &L10n) -> SheetSpec {
     SheetSpec::new(
         l10n.accounts_sign_out_confirm_title(name),
-        l10n.accounts_sign_out_confirm_message_here(),
+        sign_out_message(found, l10n.accounts_sign_out_confirm_message_here(), l10n),
         l10n.desktop_sign_out(),
         l10n.cancel(),
     )
     .destructive()
 }
 
-/// Sign out of the active account; the next one takes over.
+/// Sign out of the account in charge; the next one takes over.
 pub fn sign_out_active(stores: &Stores, window: &mut Window, cx: &mut App) {
-    let name = {
-        let store = stores.accounts.read(cx);
-        if store.libre_chat_in_charge() {
-            store.libre_chat_active().map(libre_chat_display_name)
-        } else {
-            store.active().map(display_name)
-        }
-    };
-    let Some(name) = name else {
-        return;
-    };
-    let name = privacy::name(&name, cx);
-    let spec = sign_out_sheet(&name, cx.l10n());
-    confirm_change(stores, spec, AccountChange::SignOut, window, cx);
-}
-
-/// Sign out of `account_id` and remove it with its local data.
-pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx: &mut App) {
-    let name = {
-        let store = stores.accounts.read(cx);
-        store
-            .accounts()
-            .iter()
-            .find(|a| a.id == account_id)
-            .map(display_name)
-            .or_else(|| {
-                store
-                    .libre_chat_accounts()
-                    .iter()
-                    .find(|a| a.id == account_id)
-                    .map(libre_chat_display_name)
-            })
-    };
-    let Some(name) = name else {
-        return;
-    };
-    let name = privacy::name(&name, cx);
-    let spec = sign_out_sheet(&name, cx.l10n());
-    confirm_change(
-        stores,
-        spec,
-        AccountChange::Remove {
-            account_id: account_id.to_string(),
-        },
-        window,
-        cx,
-    );
+    if let Some(id) = stores.accounts.read(cx).in_charge_id() {
+        remove_account(stores, &id, window, cx);
+    }
 }
 
 /// Forget the saved LibreChat account `entry` that can't be read, asking first.
@@ -434,6 +455,99 @@ mod signing_in_tests {
         assert!(
             !signing_in("a", true, true, None, true),
             "already signed in"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_daemon::RpcError;
+    use conduit_protocol::{AccountChangeResult, ErrorCode, methods};
+    use futures::executor::block_on;
+    use gpui_kit::{TestAppContext, VisualTestContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::shell::sheet::HeldAnswers;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::sheet::bench::{bench, switch_account};
+
+    #[test]
+    fn a_sign_out_says_first_what_no_server_has() {
+        let l10n = L10n::new("en");
+        let daemon = FakeDaemon::new();
+        daemon.on::<AccountsKeptOnlyHere>(|asked| {
+            let id = asked["accountId"].as_str();
+            if id == Some("unknown") {
+                return Err(RpcError::new(ErrorCode::ServerError));
+            }
+            Ok(json!({
+                "chats": matches!(id, None | Some("ada")),
+                "notes": matches!(id, None | Some("bo")),
+            }))
+        });
+        let says = |id: Option<&str>| {
+            let found = block_on(kept_only_here(&daemon.rpc(), id.map(Into::into)));
+            sign_out_message(&found, "The rest.".into(), &l10n)
+        };
+        let chats = format!("{}\n\nThe rest.", l10n.sign_out_deletes_chats_from_here());
+        let both = format!(
+            "{}\n\nThe rest.",
+            l10n.sign_out_deletes_chats_and_notes_from_here()
+        );
+        assert_eq!(says(Some("nothing")), "The rest.");
+        assert_eq!(says(Some("ada")), chats);
+        let notes = format!("{}\n\nThe rest.", l10n.sign_out_deletes_notes_from_here());
+        assert_eq!(says(Some("bo")), notes);
+        assert_eq!(says(None), both);
+        assert_eq!(says(Some("unknown")), both, "not known is said, too");
+    }
+
+    /// Pressed again before the answer is here, it asks once; and the question
+    /// is about the account it was pressed for, whoever has the chats by then.
+    #[gpui_kit::test]
+    fn a_sign_out_asks_once_and_means_the_account_it_names(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<AccountsKeptOnlyHere>(|_| Ok(json!({"chats": false, "notes": false})));
+        daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
+            outcome: AccountChangeOutcome::Done,
+            accounts: list(vec![account("b", "Blake", true, true)]),
+        });
+        vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+        let press = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| sign_out_active(&stores, window, cx));
+            vcx.run_until_parked();
+        };
+        let take = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0))
+        };
+
+        let answer = daemon.hold::<AccountsKeptOnlyHere>();
+        press(vcx);
+        press(vcx);
+        assert_eq!(take(vcx).len(), 0, "asked before the answer");
+        answer.release();
+        vcx.run_until_parked();
+        press(vcx);
+        let mut asked = take(vcx);
+        assert_eq!(asked.len(), 1);
+        let _ = asked.remove(0).send(false);
+        vcx.run_until_parked();
+        assert_eq!(take(vcx).len(), 0, "asked again after Cancel");
+
+        let answer = daemon.hold::<AccountsKeptOnlyHere>();
+        press(vcx);
+        switch_account(&stores, vcx);
+        answer.release();
+        vcx.run_until_parked();
+        let mut asked = take(vcx);
+        assert_eq!(asked.len(), 1);
+        let _ = asked.remove(0).send(true);
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::AccountsRemove>(),
+            [json!({"accountId": "a", "force": false})]
         );
     }
 }

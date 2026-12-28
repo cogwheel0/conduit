@@ -328,6 +328,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     askedOver: '3e9d2c1b-0a8f-4e7d-9c6b-5a4f3e2d1c0b',
   ),
   'accountSignOut': const AccountSignOut(force: true),
+  'keptOnlyHereQuery': const KeptOnlyHereQuery(
+    accountId: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
+  ),
+  'keptOnlyHere': const KeptOnlyHereDto(chats: true, notes: false),
   'accountChangeResult': const AccountChangeResult(
     outcome: AccountChangeOutcome.blockedByActiveReply,
     accounts: AccountList(),

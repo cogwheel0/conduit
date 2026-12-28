@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "La déconnexion efface de cet appareil les préférences de l’application, les comptes ainsi que les connexions Direct et Hermes. Les conversations et les données de vos serveurs ne sont pas affectées.",
   "signOutDeletesChatsHere": "Les conversations enregistrées uniquement sur cet appareil seront supprimées. Elles ne pourront pas être récupérées.",
   "signOutDeletesChatsAndNotesHere": "Les conversations et les notes enregistrées uniquement sur cet appareil seront supprimées. Elles ne pourront pas être récupérées.",
+  "signOutDeletesNotesHere": "Les notes enregistrées uniquement sur cet appareil seront supprimées. Elles ne pourront pas être récupérées.",
   "keepServerDetails": "Conserver les détails du serveur",
   "keepServerDetailsDescription": "Adresse du serveur et paramètres de connexion non sensibles ; les jetons et en-têtes Cookie sont supprimés",
   "defaultModel": "Modèle par défaut",

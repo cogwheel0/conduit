@@ -88,6 +88,9 @@ abstract final class ConduitMethods {
   /// next account, as on mobile. Other accounts and their data stay.
   static const String accountsSignOut = 'accounts.signOut';
 
+  /// What signing out deletes that no server has ([KeptOnlyHereDto]).
+  static const String accountsKeptOnlyHere = 'accounts.keptOnlyHere';
+
   /// Edits the server an account is on: name, address, TLS and headers.
   /// Secret fields left null keep their value. Every account on that server
   /// keeps its session. The id may also be a saved server's (its

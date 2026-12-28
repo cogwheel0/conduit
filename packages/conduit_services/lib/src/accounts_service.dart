@@ -8,6 +8,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
+import 'package:conduit_core/providers/kept_only_here.dart'
+    show keptOnlyHereProvider;
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -873,6 +875,17 @@ final class AccountsService {
         .read(primaryAccountSwitcherProvider)
         .signOutOfOpenWebUi(request.accountId, force: request.force);
     return _result(await _settled(_outcome(outcome)), announce: true);
+  }
+
+  /// What signing out deletes that no server has. LibreChat's servers have all
+  /// of their accounts' chats.
+  Future<KeptOnlyHereDto> keptOnlyHere(KeptOnlyHereQuery query) async {
+    final reader = _container.read(keptOnlyHereProvider.notifier);
+    final accountId = query.accountId;
+    final found = accountId == null
+        ? await reader.ofAccounts()
+        : await reader.ofAccount(accountId);
+    return KeptOnlyHereDto(chats: found.chats, notes: found.notes);
   }
 
   /// Signs out of the active account, as mobile's Sign out does: the next

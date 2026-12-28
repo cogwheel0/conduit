@@ -99,7 +99,7 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
-use crate::views::accounts::{accounts_sections, remove_account};
+use crate::views::accounts::{accounts_sections, kept_only_here, remove_account, sign_out_message};
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
 use crate::views::forms;
@@ -2428,7 +2428,7 @@ impl SettingsView {
         let l10n = cx.l10n().clone();
         let accounts = self.stores.accounts.read(cx);
         let active = accounts.active()?.clone();
-        let several = accounts.accounts().len() > 1;
+        let several = accounts.count() > 1;
         let name = privacy::name(&crate::stores::accounts::display_name(&active), cx);
         use conduit_components::views::primitives::{CardRow, group_card};
         // Red rows at the end of their card, each asking with its native
@@ -2493,20 +2493,29 @@ impl SettingsView {
     /// Sign Out of All Accounts…: asks, then signs out of each (asking
     /// again when an answer is still being written).
     pub fn sign_out_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let l10n = cx.l10n().clone();
-        let spec = SheetSpec::new(
-            l10n.desktop_sign_out_all_title(),
-            sign_out_all_message(&l10n),
-            l10n.accounts_sign_out_all(),
-            l10n.cancel(),
-        )
-        .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let Some(leave) = self.stores.accounts.update(cx, |a, _| a.ask_once()) else {
+            return;
+        };
         let rpc = self.connection.read(cx).rpc();
+        let found = kept_only_here(&rpc, None);
         let accounts = self.stores.accounts.clone();
         cx.spawn_in(
             window,
             async move |_, cx: &mut gpui_kit::AsyncWindowContext| {
+                let _leave = leave;
+                let found = found.await;
+                let ask = cx.update(|window, cx| {
+                    let l10n = cx.l10n().clone();
+                    let spec = SheetSpec::new(
+                        l10n.desktop_sign_out_all_title(),
+                        sign_out_message(&found, sign_out_all_message(&l10n), &l10n),
+                        l10n.accounts_sign_out_all(),
+                        l10n.cancel(),
+                    )
+                    .destructive();
+                    present_sheet(window, spec, cx)
+                });
+                let Ok(ask) = ask else { return };
                 if !ask.await {
                     return;
                 }

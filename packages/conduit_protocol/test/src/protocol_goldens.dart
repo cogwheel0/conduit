@@ -905,6 +905,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "force": true
 }''',
 
+  'keptOnlyHereQuery': r'''
+{
+  "accountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
+}''',
+
+  'keptOnlyHere': r'''
+{
+  "chats": true,
+  "notes": false
+}''',
+
   'accountChangeResult': r'''
 {
   "outcome": "blockedByActiveReply",

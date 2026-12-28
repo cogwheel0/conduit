@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "La disconnessione cancella da questo dispositivo le preferenze dell’app, gli account e le connessioni Direct e Hermes. Le chat e i dati sui tuoi server non vengono modificati.",
   "signOutDeletesChatsHere": "Le chat salvate solo su questo dispositivo verranno eliminate. Non potranno essere recuperate.",
   "signOutDeletesChatsAndNotesHere": "Le chat e le note salvate solo su questo dispositivo verranno eliminate. Non potranno essere recuperate.",
+  "signOutDeletesNotesHere": "Le note salvate solo su questo dispositivo verranno eliminate. Non potranno essere recuperate.",
   "keepServerDetails": "Conserva i dettagli del server",
   "keepServerDetailsDescription": "Indirizzo del server e impostazioni di connessione non sensibili; token e intestazioni Cookie vengono eliminati",
   "defaultModel": "Modello predefinito",

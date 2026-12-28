@@ -94,6 +94,11 @@
       "result": "AccountChangeResult"
     },
     {
+      "name": "accounts.keptOnlyHere",
+      "params": "KeptOnlyHereQuery",
+      "result": "KeptOnlyHereDto"
+    },
+    {
       "name": "servers.update",
       "params": "ServerDraft",
       "result": "ServerSummary"

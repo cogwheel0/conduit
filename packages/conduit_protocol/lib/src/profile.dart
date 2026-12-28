@@ -121,10 +121,11 @@ abstract class PasswordChangeResult with _$PasswordChangeResult {
       _$PasswordChangeResultFromJson(json);
 }
 
-/// Params for `profile.signOutAll`: signs out of every saved Open WebUI
-/// account (the phone's "Sign Out of All Accounts"), each as Sign Out signs
-/// out of one: its chats on this computer go with it. Direct and Hermes
-/// connections stay; Settings › Data › Clear Local Data removes those too.
+/// Params for `profile.signOutAll`: signs out of every saved Open WebUI and
+/// LibreChat account, each as Sign Out signs out of one: its chats on this
+/// computer go with it. Chats kept on this computer alone, and Direct and
+/// Hermes connections, stay; Settings › Data › Clear Local Data removes those
+/// too.
 @freezed
 abstract class SignOutAll with _$SignOutAll {
   const factory SignOutAll({

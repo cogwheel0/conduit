@@ -416,6 +416,24 @@ pub struct AccountRef {
     pub asked_over: Option<String>,
 }
 
+/// Params for `accounts.keptOnlyHere`: the account `accountId`, or every one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptOnlyHereQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// Whether there are `chats` and `notes` that no server has and that a sign-out
+/// deletes for good. A recording that waits for its note counts as a note.
+/// Where it can't be told, both are true.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptOnlyHereDto {
+    pub chats: bool,
+    pub notes: bool,
+}
+
 /// Params for `accounts.signOut`: signs out of the active account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -15998,10 +16016,11 @@ pub struct PasswordChangeResult {
     pub failure: Option<String>,
 }
 
-/// Params for `profile.signOutAll`: signs out of every saved Open WebUI
-/// account (the phone's "Sign Out of All Accounts"), each as Sign Out signs
-/// out of one: its chats on this computer go with it. Direct and Hermes
-/// connections stay; Settings › Data › Clear Local Data removes those too.
+/// Params for `profile.signOutAll`: signs out of every saved Open WebUI and
+/// LibreChat account, each as Sign Out signs out of one: its chats on this
+/// computer go with it. Chats kept on this computer alone, and Direct and
+/// Hermes connections, stay; Settings › Data › Clear Local Data removes those
+/// too.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SignOutAll {
@@ -22493,6 +22512,18 @@ pub mod methods {
         const NAME: &'static str = "accounts.signOut";
         type Params = super::AccountSignOut;
         type Result = super::AccountChangeResult;
+    }
+
+    /// What signing out deletes that no server has (`KeptOnlyHereDto`).
+    ///
+    /// `accounts.keptOnlyHere`: KeptOnlyHereQuery -> KeptOnlyHereDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct AccountsKeptOnlyHere;
+
+    impl RpcMethod for AccountsKeptOnlyHere {
+        const NAME: &'static str = "accounts.keptOnlyHere";
+        type Params = super::KeptOnlyHereQuery;
+        type Result = super::KeptOnlyHereDto;
     }
 
     /// Edits the server an account is on: name, address, TLS and headers.
@@ -29110,6 +29141,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("AccountChangeResult"),
     },
     MethodSpec {
+        name: "accounts.keptOnlyHere",
+        params: Some("KeptOnlyHereQuery"),
+        result: Some("KeptOnlyHereDto"),
+    },
+    MethodSpec {
         name: "servers.update",
         params: Some("ServerDraft"),
         result: Some("ServerSummary"),
@@ -33302,6 +33338,8 @@ pub mod conformance {
         "InterfaceSettingsDto",
         "InterfaceSettingsPatch",
         "KeptDraftFile",
+        "KeptOnlyHereDto",
+        "KeptOnlyHereQuery",
         "KnowledgeList",
         "KnowledgeQuery",
         "KnowledgeSummary",
@@ -34211,6 +34249,8 @@ pub mod conformance {
             "InterfaceSettingsDto" => roundtrip::<super::InterfaceSettingsDto>(json),
             "InterfaceSettingsPatch" => roundtrip::<super::InterfaceSettingsPatch>(json),
             "KeptDraftFile" => roundtrip::<super::KeptDraftFile>(json),
+            "KeptOnlyHereDto" => roundtrip::<super::KeptOnlyHereDto>(json),
+            "KeptOnlyHereQuery" => roundtrip::<super::KeptOnlyHereQuery>(json),
             "KnowledgeList" => roundtrip::<super::KnowledgeList>(json),
             "KnowledgeQuery" => roundtrip::<super::KnowledgeQuery>(json),
             "KnowledgeSummary" => roundtrip::<super::KnowledgeSummary>(json),
@@ -35121,6 +35161,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61ad289f6474, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
     0x13f9518a7a4b, // dto KeptDraftFile
+    0x1816ef598233, // dto KeptOnlyHereDto
+    0xedf5c4f94a29, // dto KeptOnlyHereQuery
     0x6464f5a92cc9, // dto KnowledgeList
     0xd04cdfd85c65, // dto KnowledgeQuery
     0xe9fd47c7e746, // dto KnowledgeSummary
@@ -35717,6 +35759,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x382d7a73958d, // method access.set
     0xd6a04fe10cca, // method accounts.add
     0x12cae14e1677, // method accounts.cancelAdd
+    0x8ae75c677fbc, // method accounts.keptOnlyHere
     0x62e4f7778fb2, // method accounts.list
     0xdf4a911535b6, // method accounts.remove
     0x90cf39e2c962, // method accounts.signOut
@@ -36371,6 +36414,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x69bbe6ce4b50, // name ConduitMethods.accessSet
     0xda46adcb10aa, // name ConduitMethods.accountsAdd
     0x98e6387113f3, // name ConduitMethods.accountsCancelAdd
+    0x9828e476f001, // name ConduitMethods.accountsKeptOnlyHere
     0xa10f9982e8a7, // name ConduitMethods.accountsList
     0x95ce9abff397, // name ConduitMethods.accountsPrefix
     0x1d780699416a, // name ConduitMethods.accountsRemove

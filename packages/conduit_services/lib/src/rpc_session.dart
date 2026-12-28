@@ -432,6 +432,10 @@ class RpcSession {
       ConduitMethodSpecs.accountsSignOut,
       (r) => _requireAccounts().signOut(r),
     );
+    _on(
+      ConduitMethodSpecs.accountsKeptOnlyHere,
+      (r) => _requireAccounts().keptOnlyHere(r),
+    );
   }
 
   void _registerServers() {

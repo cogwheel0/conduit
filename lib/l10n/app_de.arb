@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "Beim Abmelden werden App-Einstellungen, Konten sowie Direct- und Hermes-Verbindungen von diesem Gerät gelöscht. Chats und Daten auf deinen Servern bleiben erhalten.",
   "signOutDeletesChatsHere": "Chats, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
   "signOutDeletesChatsAndNotesHere": "Chats und Notizen, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
+  "signOutDeletesNotesHere": "Notizen, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
   "keepServerDetails": "Serverdetails behalten",
   "keepServerDetailsDescription": "Serveradresse und nicht vertrauliche Verbindungseinstellungen; Tokens und Cookie-Header werden gelöscht",
   "defaultModel": "Standardmodell",
