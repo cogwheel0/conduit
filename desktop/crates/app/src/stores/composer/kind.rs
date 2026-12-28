@@ -86,8 +86,9 @@ impl ComposerStore {
     }
 
     /// `chat` was not saved. It is temporary still: nothing of it is stored.
-    pub(crate) fn not_saved(&mut self, chat: &str) {
+    pub(crate) fn not_saved(&mut self, chat: &str, cx: &mut Context<Self>) {
         self.owed.saving.take_if(|(saving, _)| saving == chat);
+        self.drop_unsent_of_unsaved(chat, cx);
     }
 
     /// The chat shown is left with `words` in its box.
@@ -136,6 +137,7 @@ impl ComposerStore {
         if reading {
             self.read_draft(key(to), cx);
         }
+        self.put_unsent_back(cx);
     }
 
     /// [`Self::saved_as`] for a chat that is not shown any more.
