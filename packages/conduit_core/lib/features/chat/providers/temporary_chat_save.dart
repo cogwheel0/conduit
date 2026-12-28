@@ -6,9 +6,9 @@ import 'dart:async';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show
+        ChatDraftQueue,
         ChatDraftQueueController,
         ChatsAwaitingCopy,
-        activeChatDraftQueueProvider,
         chatDraftQueueProvider,
         chatsAwaitingCopyProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
@@ -273,7 +273,10 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     );
     if (!isOpen()) {
       // What was written in a deleted chat went with it.
-      if (!deleted()) temporaryChatSavedAside(ref, from: source, to: created);
+      if (!deleted()) {
+        temporaryChatSavedAside(ref, from: source, to: created);
+        _waitForFirstCopy(ref, account.database, created.id);
+      }
       _list(ref, created);
       onSavedAside?.call(created);
       return TemporaryChatSaveOutcome.savedAside;
@@ -344,7 +347,8 @@ void temporaryChatSavedAside(
 /// Where a message waits in the chat just saved as [chatId], it waits until the
 /// server's copy is stored here ([chatsAwaitingCopyProvider]).
 void _waitForFirstCopy(dynamic ref, AppDatabase? database, String chatId) {
-  if (ref.read(activeChatDraftQueueProvider) == null) return;
+  final List<ChatDraftQueue> queues = ref.read(chatDraftQueueProvider);
+  if (!queues.any((queue) => queue.chatId == chatId)) return;
   final ChatsAwaitingCopy awaiting = ref.read(
     chatsAwaitingCopyProvider.notifier,
   );
@@ -381,43 +385,48 @@ Future<void> _firstCopy(
     }
   }
 
-  try {
-    final copy = await container
-        .read(syncEngineProvider.notifier)
-        .pullChatNow(chatId);
-    if (copy == null) await askWhetherGone();
-  } catch (error) {
-    DebugLogger.warning(
-      'saved-chat-first-copy-failed',
-      scope: 'chat/save',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-    await askWhetherGone();
-  }
-  // Without one nothing is stored here that could take the transcript's place.
-  if (database == null || over.isCompleted) return;
-  // A sync that did not bring it may know why.
+  // A sync that did not bring it may know why. Listened to from the start: the
+  // chat's scope can close during any wait.
   final synced = container.listen(syncEngineProvider, (before, now) {
     if (before?.phase == SyncPhase.running && now.phase == SyncPhase.idle) {
       unawaited(askWhetherGone());
     }
   });
-  final row = database.select(database.chats)
-    ..where((chat) => chat.id.equals(chatId));
-  final stored = row.watchSingleOrNull().listen(
-    (chat) {
-      final settled = chat == null
-          ? chats!.deletedAfterRead(chatId, since)
-          : chat.bodySynced || chat.deleted;
-      if (settled) end();
-    },
-    // Closed, with its account.
-    onError: (_) => end(),
-    onDone: end,
-  );
-  await over.future;
-  synced.close();
-  await stored.cancel();
+  try {
+    try {
+      final copy = await container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      if (copy == null) await askWhetherGone();
+    } catch (error) {
+      DebugLogger.warning(
+        'saved-chat-first-copy-failed',
+        scope: 'chat/save',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      await askWhetherGone();
+    }
+    // Without one nothing is stored here that could take the transcript's
+    // place.
+    if (database == null || over.isCompleted) return;
+    final row = database.select(database.chats)
+      ..where((chat) => chat.id.equals(chatId));
+    final stored = row.watchSingleOrNull().listen(
+      (chat) {
+        final settled = chat == null
+            ? chats!.deletedAfterRead(chatId, since)
+            : chat.bodySynced || chat.deleted;
+        if (settled) end();
+      },
+      // Closed, with its account.
+      onError: (_) => end(),
+      onDone: end,
+    );
+    await over.future;
+    await stored.cancel();
+  } finally {
+    synced.close();
+  }
 }
 
 /// The messages of the chat being saved, as they are while it is open and as

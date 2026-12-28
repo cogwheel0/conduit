@@ -52,17 +52,18 @@ String coverDraft(String shown, CoveredDraft? covered) {
   );
 }
 
+/// [stored] once [draft] is out of it: what that covered, or what covers it.
+/// Null when it is neither shown nor covered there.
+String? takeDraftOut(String stored, String draft) {
+  final (:shown, :covered) = uncoverDraft(stored);
+  if (shown == draft) return covered?.draft ?? '';
+  return covered?.draft == draft ? shown : null;
+}
+
 /// One draft of both, [below] on a new line under [above]; one that can't be
 /// read is left out.
 String? joinDrafts(String? above, String? below) {
-  Map<String, dynamic>? read(String? stored) =>
-      switch (_draftMap(stored ?? '')) {
-        {'v': 1, 'text': final String text} && final draft
-            when text.isNotEmpty =>
-          draft,
-        _ => null,
-      };
-  final (first, second) = (read(above), read(below));
+  final (first, second) = (_written(above), _written(below));
   if (first == null) return second == null ? null : below;
   if (second == null) return above;
   final shift = '${first['text']}'.length + 1;
@@ -77,6 +78,24 @@ String? joinDrafts(String? above, String? below) {
     ],
   });
 }
+
+/// Whether [draft] says what [words] does, or ends with it as [joinDrafts]
+/// joins them. A mention's text does not tell whom it names.
+bool draftHolds(String? draft, String words) {
+  if (draft == words) return true;
+  final (all, end) = (_written(draft), _written(words));
+  return all != null &&
+      end != null &&
+      (end['mentions'] as List? ?? const []).isEmpty &&
+      '\n${all['text']}'.endsWith('\n${end['text']}');
+}
+
+Map<String, dynamic>? _written(String? stored) =>
+    switch (_draftMap(stored ?? '')) {
+      {'v': 1, 'text': final String text} && final draft when text.isNotEmpty =>
+        draft,
+      _ => null,
+    };
 
 Map<String, dynamic>? _draftMap(String stored) {
   try {
@@ -199,7 +218,8 @@ class ComposerDraftStore {
 
   /// A send may finish after its editor is unmounted or a new editor opens.
   /// Only retire the exact snapshot that the committed turn admitted; the
-  /// draft it covered is the draft again, unless its chat was deleted.
+  /// draft it covered is the draft again, unless its chat was deleted. Another
+  /// box may have put words over it since: those stay.
   Future<void> clearIfUnchanged(String scope, String chatId, String content) =>
       _queue(
         () => _database.transaction(() async {
@@ -208,8 +228,8 @@ class ComposerDraftStore {
             chatId,
           );
           if (row == null) return;
-          final (:shown, :covered) = uncoverDraft(row.content);
-          if (shown != content) return;
+          final rest = takeDraftOut(row.content, content);
+          if (rest == null) return;
           Future<void> leave(String left) =>
               _database.composerDraftsDao.saveDraft(
                 scope: scope,
@@ -218,7 +238,7 @@ class ComposerDraftStore {
                 updatedAt: row.updatedAt,
               );
           try {
-            await leave(covered?.draft ?? '');
+            await leave(rest);
           } on StateError {
             await leave('');
           }
