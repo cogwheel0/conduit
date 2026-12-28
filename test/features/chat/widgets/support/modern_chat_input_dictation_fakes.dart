@@ -5,6 +5,19 @@ final _draftOwner = NotifierProvider<_DraftOwner, ComposerDraftContext>(
   () => throw UnimplementedError(),
 );
 
+ComposerDraftContext _newChatOf(ComposerDraftStore store) => (
+  owner: (
+    backend: 'example',
+    account: 'paper',
+    principal: 'reader',
+    session: null,
+  ),
+  scope: 'new:',
+  chatId: '',
+  store: store,
+  temporary: false,
+);
+
 class _DraftOwner extends Notifier<ComposerDraftContext> {
   _DraftOwner(this._first);
 

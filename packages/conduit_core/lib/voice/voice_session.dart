@@ -178,6 +178,7 @@ class ChatVoiceModeSnapshot {
     this.isCollapsed = false,
     this.isMuted = false,
     this.holdToTalk = false,
+    this.isHeld = false,
     this.isSpeaking = false,
     this.isSpeakerphoneEnabled = false,
     this.notice,
@@ -244,6 +245,9 @@ class ChatVoiceModeSnapshot {
   /// Whether the call listens while its microphone button is held, and rests
   /// muted.
   final bool holdToTalk;
+
+  /// Whether it is being held, so that letting go still decides something.
+  final bool isHeld;
   final bool isSpeaking;
   final bool isSpeakerphoneEnabled;
 
@@ -324,6 +328,7 @@ class ChatVoiceModeSnapshot {
     bool? isCollapsed,
     bool? isMuted,
     bool? holdToTalk,
+    bool? isHeld,
     bool? isSpeaking,
     bool? isSpeakerphoneEnabled,
     ChatVoiceModeNotice? notice,
@@ -365,6 +370,7 @@ class ChatVoiceModeSnapshot {
       isCollapsed: isCollapsed ?? this.isCollapsed,
       isMuted: isMuted ?? this.isMuted,
       holdToTalk: holdToTalk ?? this.holdToTalk,
+      isHeld: isHeld ?? this.isHeld,
       isSpeaking: isSpeaking ?? this.isSpeaking,
       isSpeakerphoneEnabled:
           isSpeakerphoneEnabled ?? this.isSpeakerphoneEnabled,

@@ -475,23 +475,81 @@ void main() {
   }
 
   testWidgets('a held dictation at its time limit is thrown away by sliding '
-      'off, also when another could not begin meanwhile', (tester) async {
-    await pump(tester, holds: true);
+      'off, its recording too, also when another could not begin meanwhile', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    Future<void> saved(bool Function(int bytes) until) => pumpDatabaseOperation(
+      tester,
+      () => store.recordings
+          .watch('new:', '')
+          .firstWhere(
+            (rows) => until(rows.fold(0, (sum, row) => sum + row.byteCount)),
+          ),
+    );
+    try {
+      await pump(
+        tester,
+        holds: true,
+        draftOwner: _newChatOf(store),
+      );
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic)),
+      );
+      await pumpDatabaseOperation(tester, () => voice.recordingReady.future);
+      await tester.pumpAndSettle();
+      voice.recording!.add(Uint8List.fromList([1, 2]));
+      await voice.recording!.close();
+      await saved((bytes) => bytes > 0);
+      voice.onHeldAtLimit!();
+      await tester.pumpAndSettle();
+      voice.busy = true;
+      container.read(composerKeysProvider).shown!.dictate();
+      await tester.pumpAndSettle();
+
+      await finger.moveBy(const Offset(0, -200));
+      await finger.up(timeStamp: _held);
+      await tester.pumpAndSettle();
+      expect(voice.cancelCalls, 1);
+      await saved((bytes) => bytes == 0);
+      await tester.pump(const Duration(seconds: 6));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await pumpDatabaseOperation(tester, db.close);
+    }
+  });
+
+  testWidgets('a held dictation at its time limit ends with Cancel, the finger '
+      'still down', (tester) async {
+    final page = _CoveringPage();
+    await pump(tester, autoSend: true, holds: true, nativePage: page);
     final finger = await tester.startGesture(
       tester.getCenter(find.byIcon(Icons.mic)),
     );
     await tester.pumpAndSettle();
     voice.onHeldAtLimit!();
     await tester.pumpAndSettle();
-    voice.busy = true;
-    container.read(composerKeysProvider).shown!.dictate();
-    await tester.pumpAndSettle();
-
-    await finger.moveBy(const Offset(0, -200));
-    await finger.up(timeStamp: _held);
+    unawaited(page.composer!.cancelDictation());
     await tester.pumpAndSettle();
     expect(voice.cancelCalls, 1);
-    await tester.pump(const Duration(seconds: 6));
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+    expect(page.sent, isEmpty);
+  });
+
+  testWidgets('a dictation begun by a tap keeps what its time limit cut off in '
+      'the box, with Hold to Talk and Auto-Send', (tester) async {
+    await pump(tester, autoSend: true, holds: true);
+    await startDictation(tester);
+    voice
+      ..say('Add a blue pot.')
+      ..end(complete: false, atLimit: true);
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+    expect(composerText(tester), 'Add a blue pot.');
   });
 
   testWidgets('a held dictation broken off by an error is not sent as the '
@@ -916,10 +974,7 @@ void main() {
   testWidgets('unmounting waits for the final audio before closing its writer', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
-    final ComposerDraftContext owner = (
-      owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
-      scope: 'new:', chatId: '', store: store, temporary: false,
-    );
+    final owner = _newChatOf(store);
     try {
       await pump(tester, draftOwner: owner);
       await tester.tap(find.byIcon(Icons.mic));
@@ -945,10 +1000,7 @@ void main() {
       'at the next dictation, which waits for it', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
-    final ComposerDraftContext owner = (
-      owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
-      scope: 'new:', chatId: '', store: store, temporary: false,
-    );
+    final owner = _newChatOf(store);
     try {
       await pump(tester, draftOwner: owner);
       await tester.tap(find.byIcon(Icons.mic));
@@ -986,10 +1038,7 @@ void main() {
       'Retry at the next dictation', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
-    final ComposerDraftContext owner = (
-      owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
-      scope: 'new:', chatId: '', store: store, temporary: false,
-    );
+    final owner = _newChatOf(store);
     try {
       await pump(tester, draftOwner: owner);
       await tester.tap(find.byIcon(Icons.mic));

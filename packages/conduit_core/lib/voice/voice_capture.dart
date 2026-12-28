@@ -161,7 +161,10 @@ abstract class VoiceCapture implements VoiceModeInput {
   @override
   set listensThroughPauses(bool value) {
     _listensThroughPauses = value;
-    if (value) return;
+    if (!value) _decide();
+  }
+
+  void _decide() {
     _decided?.complete();
     _decided = null;
   }
@@ -901,6 +904,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// whoever listens for them.
   Future<void> cancelListening() async {
     _discardOnStop = true;
+    _decide();
     await stopListening();
   }
 
@@ -1009,6 +1013,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       final samples = _vadPendingSamples;
       _vadPendingSamples = null;
       if (_cutOff &&
+          !_discardOnStop &&
           _listensThroughPauses &&
           _ownership.use != RecorderUse.call) {
         onHeldAtLimit?.call();

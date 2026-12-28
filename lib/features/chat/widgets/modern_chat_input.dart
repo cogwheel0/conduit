@@ -6183,9 +6183,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// it was (only while it is still what dictation last wrote) and the
   /// recording is discarded.
   Future<void> _cancelVoice() async {
-    if (!_isRecording && !_startingVoice) return;
+    final waits = _hold.waits;
+    if (!_isRecording && !_startingVoice && !waits) return;
+    _hold.waits = false;
     ++_voiceStartGeneration;
-    final run = _dictation;
+    final run = waits ? _hold.pressed : _dictation;
     final text = _textSub;
     final level = _levelSub;
     _textSub = null;
@@ -6255,8 +6257,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
   }
 
-  void _showNotRecording() {
-    if (mounted) setState(() => _isRecording = false);
+  /// The held dictation is at its time limit: the microphone is closed.
+  void _waitForFinger() {
+    if (!mounted) return;
+    _hold.waits = true;
+    setState(() => _isRecording = false);
   }
 
   Future<void> _stopVoice() async {

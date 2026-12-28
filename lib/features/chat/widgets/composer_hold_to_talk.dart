@@ -25,7 +25,12 @@ final class _DictationHold {
   /// in the box.
   ComposerDictation? takenAway;
 
-  /// The one let go of on the button: also what its time limit cut off goes.
+  /// Whether [pressed] is at its time limit: its recording waits to be sent to
+  /// be transcribed, or thrown away.
+  bool waits = false;
+
+  /// The one held until it was let go of on the button: also what its time
+  /// limit cut off goes. Never one that a tap began.
   ComposerDictation? letGo;
 
   /// The button is no longer held.
@@ -155,7 +160,7 @@ extension _HoldToDictate on _ModernChatInputState {
     _hold.down = true;
     _voiceInputService
       ..listensThroughPauses = true
-      ..onHeldAtLimit = _showNotRecording;
+      ..onHeldAtLimit = _waitForFinger;
     // The keyboard would move the button from under the finger.
     unawaited(_startVoice(focus: false));
     _hold
@@ -174,7 +179,9 @@ extension _HoldToDictate on _ModernChatInputState {
     if (!began) return;
     // Only now: a recording at its time limit waits for what becomes of it.
     _DictationHold.lift(_voiceInputService);
-    _hold.hideHint();
+    _hold
+      ..waits = false
+      ..hideHint();
   }
 
   void _endPress(
@@ -184,13 +191,11 @@ extension _HoldToDictate on _ModernChatInputState {
     required bool takenAway,
   }) {
     // Another took its place, as by the keyboard: that one is not the press's.
-    // Its own may still wait at its time limit, to be sent to be transcribed.
+    // Its own may still wait, though.
     if (run == null || !identical(run, _dictation)) {
       if (end case HoldToTalkEnd.discard || HoldToTalkEnd.undo
-          when began && !takenAway) {
-        if (run?.recording case final own?) {
-          unawaited(_voiceInputService.endComposer(own.sink, cancel: true));
-        }
+          when _hold.waits && !takenAway) {
+        unawaited(run?.cancel(_voiceInputService));
       }
       return;
     }
@@ -205,7 +210,7 @@ extension _HoldToDictate on _ModernChatInputState {
     // The listen may have ended by itself under the finger, at its time limit:
     // only now is it known what becomes of its words.
     final over = !_isRecording && !_startingVoice;
-    if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send) _hold.letGo = run;
+    if (end == HoldToTalkEnd.send) _hold.letGo = run;
     switch (end) {
       case HoldToTalkEnd.discard || HoldToTalkEnd.undo when takenAway:
         _hold.takenAway = run;

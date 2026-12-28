@@ -254,6 +254,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   final _unsent = <_Unsent>[];
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;
+  void _showHeld(bool held) => state = state.copyWith(isHeld: held);
   void _forgetWords() {
     _currentTranscript = '';
     state = state.copyWith(transcript: '');

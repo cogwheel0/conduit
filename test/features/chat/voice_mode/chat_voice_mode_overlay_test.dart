@@ -91,12 +91,17 @@ void main() {
     expect(find.text(l10n.voiceHoldToTalk), findsOneWidget);
     final button = tester.getCenter(find.byIcon(Icons.mic_off_rounded));
 
-    Future<void> hold({Offset? slide, bool cancel = false}) async {
+    Future<void> hold({
+      Offset? slide,
+      bool cancel = false,
+      bool tooLong = false,
+    }) async {
       final finger = await tester.startGesture(button);
       controller.update(
         const ChatVoiceModeSnapshot(
           phase: ChatVoiceModePhase.listening,
           holdToTalk: true,
+          isHeld: true,
         ),
       );
       await tester.pump();
@@ -105,6 +110,13 @@ void main() {
         await finger.moveBy(slide);
         await tester.pump();
         expect(find.text(l10n.voiceHoldBeside), findsOneWidget);
+      }
+      if (tooLong) {
+        // What was said has gone: letting go throws nothing away any more.
+        controller.update(muted);
+        await tester.pump();
+        expect(find.text(l10n.voiceHoldBeside), findsNothing);
+        expect(find.text(l10n.voiceHoldToTalk), findsOneWidget);
       }
       const after = Duration(seconds: 1);
       await (cancel
@@ -118,8 +130,10 @@ void main() {
     await hold();
     await hold(slide: const Offset(0, -200));
     await hold(cancel: true);
+    await hold(slide: const Offset(0, -200), tooLong: true);
     expect(controller.asked, [
       ...['talk', 'send'],
+      ...['talk', 'discard'],
       ...['talk', 'discard'],
       ...['talk', 'discard'],
     ]);

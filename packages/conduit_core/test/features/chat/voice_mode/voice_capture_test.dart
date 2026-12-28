@@ -292,6 +292,12 @@ Future<void> _cancel(
   capture.listensThroughPauses = false;
 }
 
+/// Cancel, the finger still on the button.
+Future<void> _cancelHeld(
+  _Capture capture,
+  StreamSubscription<Object?> words,
+) => capture.cancelListening();
+
 Future<void> _leave(_Capture capture, StreamSubscription<Object?> words) async {
   await words.cancel();
   capture.listensThroughPauses = false;
@@ -876,6 +882,7 @@ void main() {
     ('held, then let go of', true, false, _let, 0, 1),
     ('held, then slid off', true, false, _cancel, 0, 0),
     ('held, then left', true, false, _leave, 0, 0),
+    ('held, then cancelled', true, false, _cancelHeld, 0, 0),
     ('not held', false, false, _let, 1, 1),
     ('held in a call', true, true, _let, 1, 1),
   ]) {
@@ -925,8 +932,12 @@ void main() {
         expect(server.heard, hasLength(before));
         expect(told, held && !inCall ? 1 : 0);
 
-        time.run((_) => unawaited(end(capture, words)));
+        var ended = false;
+        time.run(
+          (_) => unawaited(end(capture, words).then((_) => ended = true)),
+        );
         await go();
+        expect(ended, isTrue);
         expect(server.heard, hasLength(after));
         for (final request in server.heard) {
           request.complete('two herons');

@@ -1320,7 +1320,9 @@ String _phaseLabel(
   ChatVoiceModeSnapshot snapshot,
   HoldToTalkTouch touch,
 ) {
-  if (touch == HoldToTalkTouch.beside) return l10n.voiceHoldBeside;
+  if (touch == HoldToTalkTouch.beside && snapshot.isHeld) {
+    return l10n.voiceHoldBeside;
+  }
   if (snapshot.isMuted) {
     return snapshot.holdToTalk
         ? l10n.voiceHoldToTalk

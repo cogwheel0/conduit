@@ -258,6 +258,28 @@ void _holdToTalkTests() {
   );
 
   test(
+    'words a hold has heard go though a phone call comes before its last ones '
+    'are recognized',
+    () => onFakeTime(() async {
+      final call = await _startHeldCall();
+      await call.controller.beginTalking();
+      await call.input.completeCurrent('Is the pier open', close: false);
+      final recognized = Completer<String>();
+      call.input.lastWords = recognized.future;
+      await call.controller.endTalking(HoldToTalkEnd.send);
+      call.audio.interruptionEvents.add(true);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      recognized.complete('on Sunday');
+      await _settled();
+      check(call.sent).deepEquals(['Is the pier open']);
+      call.audio.interruptionEvents.add(false);
+      await _settled();
+      check(call.sent).length.equals(1);
+      await _stopsAtOnce(call.controller);
+    }),
+  );
+
+  test(
     'a hold in which no words were heard says so',
     () => onFakeTime(() async {
       final call = await _startHeldCall();
@@ -277,8 +299,10 @@ void _holdToTalkTests() {
       final call = await _startHeldCall();
       await call.controller.beginTalking();
       await call.input.completeCurrent('A long story', close: false);
+      check(call.state.isHeld).isTrue();
       await Future<void>.delayed(longestHoldToTalk);
       await _settled();
+      check(call.state.isHeld).isFalse();
       check(call.sent).deepEquals(['A long story']);
       check(call.state.isMuted).isTrue();
       check(call.state.notice).equals(ChatVoiceModeNotice.holdTooLong);

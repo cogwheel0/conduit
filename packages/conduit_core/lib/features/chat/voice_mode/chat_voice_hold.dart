@@ -21,6 +21,7 @@ extension _HoldToTalk on ChatVoiceModeController {
   Future<void> _beginTalking() => _enqueueThenMicrophone(() async {
     if (!_callState.isActive || _realtime != null || _talk != null) return;
     final talk = _talk = _Talk()..wasOpen = !_muted && !_paused;
+    _showHeld(true);
     if (_replying) {
       talk.timer = Timer(
         holdToTalkTap,
@@ -96,6 +97,7 @@ extension _HoldToTalk on ChatVoiceModeController {
     _talk = null;
     talk?.timer?.cancel();
     _voiceInput?.listensThroughPauses = false;
+    if (talk != null && !_disposed) _showHeld(false);
     return talk;
   }
 
@@ -122,8 +124,11 @@ extension _HoldToTalk on ChatVoiceModeController {
   }
 
   /// A pause is about to begin. What holds let go of before have said goes
-  /// first, and its reply waits; what is still being recognized does not.
+  /// first, and its reply waits; only what is still being recognized does not.
   void _sendBeforePause() {
+    for (final it in _unsent) {
+      it.words ??= it.held?.words;
+    }
     _unsent.removeWhere((it) => it.words == null);
     _sendWords(_takeUnsent(), beforeMute: true);
   }
