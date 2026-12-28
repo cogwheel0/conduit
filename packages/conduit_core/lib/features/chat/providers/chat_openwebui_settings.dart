@@ -285,13 +285,14 @@ final class OpenWebUiUserSettingsCache {
   /// Whether the copy is new enough for a stored message to go by it unasked.
   bool isFresh(Object? ownerKey) => _copyFor(ownerKey, _fresh) != null;
 
-  _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
-    final copy?
-        when copy.owner == ownerKey &&
-            _clock.now().difference(copy.at).abs() <= age =>
-      copy,
-    _ => null,
-  };
+  _SettingsCopy? _copyFor(Object? ownerKey, Duration age, [DateTime? at]) =>
+      switch (_copy) {
+        final copy?
+            when copy.owner == ownerKey &&
+                (at ?? _clock.now()).difference(copy.at).abs() <= age =>
+          copy,
+        _ => null,
+      };
 
   OpenWebUiGlobalSettings? recall(Object ownerKey) =>
       switch (copyFor(ownerKey)) {
@@ -377,9 +378,11 @@ final class OpenWebUiUserSettingsCache {
     Stopwatch? since,
   }) async {
     final asked = since ?? (steadyStopwatch(_clock)..start());
-    // One that counted as the turn asked still does when its wait is over.
+    // One that counted as the turn asked still does when its wait is over, also
+    // where the clock was set meanwhile.
+    final askedAt = _clock.now().subtract(asked.elapsed);
     _SettingsCopy? copy() =>
-        needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
+        needed ? null : _copyFor(ownerKey, _lasts, askedAt);
     OpenWebUiTurnSettingsRead? kept() => switch (copy()) {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
