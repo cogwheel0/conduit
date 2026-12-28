@@ -37,12 +37,16 @@ final class TerminalContextController with TerminalChangeNotifier {
   bool _mayJoinShell = false;
   bool _disposed = false;
   String? _syncKey;
+
+  /// Whether the last sync ended before the terminal said what it can do.
+  bool _syncFailed = false;
   int _syncGeneration = 0;
 
   bool get terminalSupported => _terminalSupported;
 
   Future<void> reloadBrowser() async {
     if (_disposed || !_gateway.isActive) return;
+    if (_syncFailed) return sync(force: true);
     await _browserController.reload();
   }
 
@@ -87,6 +91,7 @@ final class TerminalContextController with TerminalChangeNotifier {
     if (!force && _syncKey == nextSyncKey) return;
     _syncKey = nextSyncKey;
     _mayJoinShell = false;
+    _syncFailed = false;
     final syncGeneration = ++_syncGeneration;
 
     _browserController.stopLiveUpdates();
@@ -94,6 +99,7 @@ final class TerminalContextController with TerminalChangeNotifier {
     if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
       return;
     }
+    _browserController.startReading();
     _sessionController.clear();
     _gateway.setConnectionState(const TerminalConnectionState.disconnected());
 
@@ -139,6 +145,8 @@ final class TerminalContextController with TerminalChangeNotifier {
       }
     } catch (_) {
       if (_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
+        _syncFailed = true;
+        _browserController.readingFailed(selectedServer, sessionScopeId);
         _onFailure(TerminalContextFailure.load);
       }
     }
@@ -154,6 +162,8 @@ final class TerminalContextController with TerminalChangeNotifier {
     final service = _gateway.service;
     final server = _gateway.selectedServer;
     if (service == null || server == null) return false;
+    // A sync from here on would take this shell away.
+    _syncFailed = false;
     return _connect(
       service,
       server,

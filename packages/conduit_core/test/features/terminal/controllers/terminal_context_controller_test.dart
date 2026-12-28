@@ -86,6 +86,63 @@ void main() {
     },
   );
 
+  test('a list says whether it was read, and Retry reads it', () async {
+    final service = _MockTerminalService();
+    final gateway = _FakeTerminalGateway(service: service)
+      ..selectedTerminalId = server.selectionId
+      ..selectedServer = server;
+    final harness = _TerminalControllerHarness(gateway);
+    addTearDown(harness.dispose);
+    var features = Completer<TerminalServerFeatures>();
+    when(() => service.getFeatures(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) => features.future);
+    when(() => service.getCwd(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => '/work');
+    Object? refused;
+    var files = const <TerminalFileEntry>[];
+    when(
+      () => service.listFiles(server, any(), sessionScopeId: 'scope'),
+    ).thenAnswer((_) async => refused == null ? files : throw refused);
+    when(() => service.getListeningPorts(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => refused == null ? const [] : throw refused);
+    void both(TerminalListState state) => check((
+      harness.browser.filesState,
+      harness.browser.portsState,
+    )).equals((state, state));
+
+    both(TerminalListState.unread);
+    final syncing = harness.context.sync(force: true);
+    await pumpEventQueue();
+    both(TerminalListState.loading);
+    features.completeError(StateError('unreachable'));
+    await syncing;
+    both(TerminalListState.failed);
+
+    // Nothing was known of the terminal, so all of it is asked for again.
+    features = Completer()..complete(const TerminalServerFeatures());
+    await harness.context.reloadBrowser();
+    both(TerminalListState.read);
+    check(gateway.currentPath).equals('/work/');
+
+    // An empty list may be out of date; one with files stays.
+    refused = StateError('unreachable');
+    await harness.context.reloadBrowser();
+    both(TerminalListState.failed);
+    refused = null;
+    files = const [
+      TerminalFileEntry(name: 'a', path: '/work/a', isDirectory: false),
+    ];
+    await harness.context.reloadBrowser();
+    refused = StateError('unreachable');
+    await harness.context.reloadBrowser();
+    check(harness.browser.filesState).equals(TerminalListState.read);
+
+    // The folder that did not open is not the one shown.
+    await harness.browser.navigateTo('/other');
+    check(harness.browser.filesState).equals(TerminalListState.read);
+    check(gateway.currentPath).equals('/work/');
+  });
+
   test('rename rejects a file captured from a replaced context', () async {
     final service = _MockTerminalService();
     final gateway = _FakeTerminalGateway(service: service)

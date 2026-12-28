@@ -186,6 +186,8 @@ final class TerminalCoordinator<S extends TerminalScreen>
 
   bool get loadingFiles => _browserController.loadingFiles;
   bool get loadingPorts => _browserController.loadingPorts;
+  TerminalListState get filesState => _browserController.filesState;
+  TerminalListState get portsState => _browserController.portsState;
   bool get terminalSupported => _contextController.terminalSupported;
 
   /// Whether the selected terminal's ports open in the app: its preview or

@@ -213,9 +213,13 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
   }
 
   void _handleBrowserFailure(TerminalBrowserFailure failure) {
-    if (!mounted) {
+    if (!mounted ||
+        // The list of ports says it, once it is opened.
+        failure == TerminalBrowserFailure.loadPorts &&
+            _coordinator.portsState == TerminalListState.failed) {
       return;
     }
+    if (failure == TerminalBrowserFailure.loadFiles) return _tellFilesFailed();
     final l10n = AppLocalizations.of(context)!;
     final message = switch (failure) {
       TerminalBrowserFailure.loadFiles => l10n.terminalFailedToLoadFiles,
@@ -231,17 +235,38 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     _showSnackBar(message);
   }
 
+  /// Leaves it to the list of files where that is on the screen without a list
+  /// to show. After the frame: a lone server's files may be about to open.
+  void _tellFilesFailed() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted ||
+            _coordinator.filesState != TerminalListState.read &&
+                ref.read(terminalSidebarPanelProvider) ==
+                    TerminalSidebarPanel.files) {
+          return;
+        }
+        _showSnackBar(AppLocalizations.of(context)!.terminalFailedToLoadFiles);
+      })
+      ..scheduleFrame();
+  }
+
   void _handleContextFailure(TerminalContextFailure failure) {
     if (!mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(switch (failure) {
-      TerminalContextFailure.load => l10n.terminalFailedToLoadFiles,
-      TerminalContextFailure.connect => l10n.terminalFailedToConnect,
-    });
+    switch (failure) {
+      case TerminalContextFailure.load:
+        _tellFilesFailed();
+      case TerminalContextFailure.connect:
+        _showSnackBar(AppLocalizations.of(context)!.terminalFailedToConnect);
+    }
   }
 
   void _showSnackBar(String message) {
-    AdaptiveSnackBar.show(context, message: sanitizeUtf16(message));
+    AdaptiveSnackBar.show(
+      context,
+      message: sanitizeUtf16(message),
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   TerminalFileRequest? _displayingRequest;
@@ -348,7 +373,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   connectionState: connectionState,
                   ports: ports,
                   noServersConfigured: noServersConfigured,
-                  loadingPorts: _coordinator.loadingPorts,
+                  portsState: _coordinator.portsState,
+                  onRetryPorts: () => unawaited(_coordinator.reloadBrowser()),
                   terminalSupported: _coordinator.terminalSupported,
                   fullscreen: _fullscreen,
                   onConnect: selectedServer == null
@@ -373,7 +399,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   currentPath: currentPath,
                   entries: filteredEntries,
                   noServersConfigured: noServersConfigured,
-                  loading: _coordinator.loadingFiles,
+                  state: _coordinator.filesState,
+                  searching: filteredEntries.length != entries.length,
                 ),
         );
       },
