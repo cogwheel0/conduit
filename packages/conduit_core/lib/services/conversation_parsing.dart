@@ -16,6 +16,8 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
     show ChatMessageError, kTetherRelayErrorKey;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/shared_chat.dart'
+    show chatWriteAccessMetadata;
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -240,6 +242,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       })
         kSavedOnDirectConnectionMetadataKey: saved,
       ..._unlistedChatMetadata(chatData),
+      ...chatWriteAccessMetadata(chatData),
     },
     'pinned': pinned,
     'archived': archived,

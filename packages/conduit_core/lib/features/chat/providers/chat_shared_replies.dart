@@ -1,0 +1,216 @@
+part of 'chat_providers.dart';
+
+/// Whether [conversation] is another person's and takes messages of account
+/// [currentUserId]. It stays theirs: it isn't stored here, and what only an
+/// owner may do ([isReadOnlySharedConversation]) isn't offered.
+bool takesRepliesOf(Conversation? conversation, String? currentUserId) =>
+    conversation != null &&
+    currentUserId != null &&
+    conversation.metadata[kChatWriteAccessMetadataKey] == true &&
+    !isUnlistedChat(conversation) &&
+    !isSharedLinkChatId(conversation.id) &&
+    isReadOnlySharedOwner(conversation.userId, currentUserId);
+
+/// Whether a message in [chat] would go into another person's. Unlike what is
+/// offered ([isReadOnlySharedConversation]), not while the app doesn't know yet
+/// who is signed in: a stored chat is this account's, and its message waits.
+bool _isAnotherPersonsChat(dynamic ref, Conversation? chat) {
+  final userId = (ref.read(currentUserProvider2) as User?)?.id;
+  return isUnlistedChat(chat) ||
+      isSharedLinkChatId(chat?.id) ||
+      userId != null && isReadOnlySharedOwner(chat?.userId, userId);
+}
+
+/// [takesRepliesOf] for the open chat: its message box is there, though the
+/// chat is [activeConversationReadOnlyProvider].
+final activeConversationTakesRepliesProvider = Provider<bool>(
+  (ref) => takesRepliesOf(
+    ref.watch(activeConversationProvider),
+    ref.watch(currentUserProvider2.select((user) => user?.id)),
+  ),
+);
+
+/// Why a reply in another person's chat did not go into it.
+enum SharedReplyRefusal {
+  /// The owner took the right back, or the chat is gone.
+  notAllowed,
+
+  /// The server wasn't reached. Nothing waits here for such a chat.
+  unreachable,
+
+  /// The server turned the message down.
+  refused,
+}
+
+/// A reply that is not in the chat for certain, and was taken off the page: its
+/// words are the message box's again. [cause] is what the server answered.
+final class SharedReplyNotSent extends ChatSendNotSent {
+  SharedReplyNotSent(this.refusal, [this.cause])
+    : super('Not sent: ${refusal.name}.');
+
+  final SharedReplyRefusal refusal;
+  final Object? cause;
+}
+
+/// A [model] such a chat can be answered by: one of the account's server, which
+/// writes the answer into the chat itself.
+bool _answersOnAccountServer(dynamic ref, Model? model) =>
+    model != null &&
+    !isHermesModel(model) &&
+    !isLibreChatModel(model) &&
+    !hasReservedDirectIdentity(model) &&
+    ref.read(directModelRegistryProvider).resolve(model) == null;
+
+/// Sends a message in [chat], another person's. It goes to the server at once,
+/// which writes the question and its answer into the chat; nothing of it is
+/// stored or queued here.
+///
+/// The chat is read first, for the right to write and the newest message, which
+/// the question follows. [send] shows the turn and asks, giving [shown] its
+/// handle. A failure before the server took it is looked up in the chat, as a
+/// lost answer doesn't say that the question was lost, too.
+Future<void> _replyInSharedChat(
+  dynamic ref, {
+  required Conversation chat,
+  required ChatMutationOwnerToken owner,
+  required Model? model,
+  required Future<void> Function(
+    void Function(ChatSendPlaceholderHandle handle) shown,
+  )
+  send,
+  required void Function() onTaken,
+}) async {
+  final userId = (ref.read(currentUserProvider2) as User?)?.id;
+  if (!takesRepliesOf(chat, userId)) {
+    throw SharedReplyNotSent(SharedReplyRefusal.notAllowed);
+  }
+  if (!_answersOnAccountServer(ref, model)) {
+    throw const ChatBackendNotReadyException(
+      ChatBackendNotReady.modelCannotAnswer,
+    );
+  }
+  final Conversation? now;
+  try {
+    now = await _readSharedChat(owner, chat.id);
+  } catch (error) {
+    throw SharedReplyNotSent(SharedReplyRefusal.unreachable, error);
+  }
+  _requireChatStillOpen(ref, owner);
+  _showSharedChat(ref, now);
+  if (now == null || !takesRepliesOf(now, userId)) {
+    throw SharedReplyNotSent(SharedReplyRefusal.notAllowed);
+  }
+
+  ChatSendPlaceholderHandle? handle;
+  await send((shown) {
+    handle = shown;
+    unawaited(shown.whenTaken.then((_) => onTaken()));
+  });
+  final sent = handle;
+  if (sent == null || sent.accepted || sent.failure == null) return;
+  await _settleSharedReply(ref, owner: owner, chatId: chat.id, handle: sent);
+}
+
+/// Finds out what became of a reply whose send failed before the server said
+/// that it has it.
+Future<void> _settleSharedReply(
+  dynamic ref, {
+  required ChatMutationOwnerToken owner,
+  required String chatId,
+  required ChatSendPlaceholderHandle handle,
+}) async {
+  final cause = handle.failure!;
+  Never notSent(SharedReplyRefusal refusal) {
+    discardUncommittedChatSend(ref, handle);
+    throw SharedReplyNotSent(refusal, cause);
+  }
+
+  if (!handle._storing) notSent(_refusalOf(cause));
+  final Conversation? now;
+  try {
+    now = await _readSharedChat(owner, chatId);
+  } catch (_) {
+    if (_neverLeft(cause)) notSent(SharedReplyRefusal.unreachable);
+    // The message stays on the page, where it can be read and copied.
+    if (handle.ownsActiveChat(ref)) {
+      (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+          .updateMessageById(
+            handle.assistantMessageId,
+            (answer) => answer.copyWith(
+              isStreaming: false,
+              error: answerErrorFor(
+                AnswerErrorCode.maybeSent,
+                _openWebUiSource(ref),
+              ),
+            ),
+          );
+    }
+    handle.accepted = true;
+    return;
+  }
+  final question = handle.userMessageId;
+  if (now != null && now.messages.any((message) => message.id == question)) {
+    handle.accepted = true;
+    if (!handle.ownsActiveChat(ref)) return;
+    _showSharedChat(ref, now, follow: true);
+    return;
+  }
+  discardUncommittedChatSend(ref, handle);
+  if (chatMutationTokenStillActive(ref, owner)) _showSharedChat(ref, now);
+  final userId = (ref.read(currentUserProvider2) as User?)?.id;
+  throw SharedReplyNotSent(
+    takesRepliesOf(now, userId)
+        ? _refusalOf(cause)
+        : SharedReplyRefusal.notAllowed,
+    cause,
+  );
+}
+
+SharedReplyRefusal _refusalOf(Object cause) =>
+    cause is DioException && unansweredRequestOf(cause) != null
+    ? SharedReplyRefusal.unreachable
+    : SharedReplyRefusal.refused;
+
+bool _neverLeft(Object cause) =>
+    cause is DioException &&
+    unansweredRequestOf(cause) == UnansweredRequest.neverSent;
+
+/// The server's copy of chat [chatId], read as [owner]; null when it gives this
+/// account none. Throws when the server didn't say.
+Future<Conversation?> _readSharedChat(
+  ChatMutationOwnerToken owner,
+  String chatId,
+) async {
+  final api = owner.openWebUiApi;
+  if (api is! ApiService) throw StateError('No server to read the chat from.');
+  try {
+    final raw = await api.getChatRaw(
+      chatId,
+      authSnapshot: owner.openWebUiAuthSnapshot,
+    );
+    return raw == null ? null : parseFullConversationModel(raw);
+  } on DioException catch (error) {
+    if (saysChatIsGone(error.response)) return null;
+    rethrow;
+  }
+}
+
+/// Shows the open chat as [copy] has it, with its right to write; without one,
+/// only that the right is gone. With [follow] an answer that runs in it is
+/// followed to its end.
+void _showSharedChat(dynamic ref, Conversation? copy, {bool follow = false}) {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (active == null) return;
+  final messages =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  if (copy != null) {
+    messages._adoptServerMessages(copy.messages, source: 'shared chat');
+  }
+  final mayWrite = copy?.metadata[kChatWriteAccessMetadataKey] == true;
+  final shown = withChatWriteAccess(active, mayWrite).copyWith(
+    title: copy?.title ?? active.title,
+    messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+  );
+  ref.read(activeConversationProvider.notifier).set(shown);
+  if (follow) unawaited(messages._detectActiveOnOpen(shown));
+}

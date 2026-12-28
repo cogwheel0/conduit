@@ -5943,6 +5943,7 @@
   "answerErrorAccountBlocked": "{name} 暫時封鎖了您的帳號。請洽詢伺服器的管理者。",
   "answerErrorHermesReadOnly": "此聊天屬於另一個 Hermes 應用程式，因此在這裡只能閱讀。若要繼續，請選擇「在副本中繼續」。",
   "answerErrorHermesChatGone": "Hermes 中已沒有此聊天。若要繼續，請開始新聊天。",
+  "answerErrorMaybeSent": "{name} 可能已經收到這則訊息。再次傳送前，請重新開啟聊天查看。",
   "answerErrorHermesUnsure": "Hermes 可能仍然完成了此操作。再次傳送前，請先查看聊天。",
   "answerErrorHermesTooOld": "此 Hermes 版本過舊，不支援此操作。請更新 Hermes，然後再試一次。",
   "answerErrorHermesSavedMessage": "Hermes 已儲存您的訊息，恢復後會執行。請勿再次傳送。",

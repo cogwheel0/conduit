@@ -5942,6 +5942,7 @@
   "answerErrorAccountBlocked": "{name} heeft je account voorlopig geblokkeerd. Vraag het aan degene die de server beheert.",
   "answerErrorHermesReadOnly": "Deze chat hoort bij een andere Hermes-app, dus je kunt hem hier alleen lezen. Kies Doorgaan in een kopie om verder te gaan.",
   "answerErrorHermesChatGone": "Hermes heeft deze chat niet meer. Begin een nieuwe chat om verder te gaan.",
+  "answerErrorMaybeSent": "{name} heeft dit bericht misschien al. Open de chat opnieuw om te kijken voordat je het nog eens verstuurt.",
   "answerErrorHermesUnsure": "Misschien heeft Hermes dit toch afgemaakt. Kijk in de chat voordat je het opnieuw verstuurt.",
   "answerErrorHermesTooOld": "Deze Hermes is hier te oud voor. Werk Hermes bij en probeer het opnieuw.",
   "answerErrorHermesSavedMessage": "Hermes heeft je bericht bewaard en voert het uit zodra het terug is. Verstuur het niet opnieuw.",

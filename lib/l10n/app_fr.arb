@@ -5943,6 +5943,7 @@
   "answerErrorAccountBlocked": "{name} a bloqué votre compte pour l'instant. Adressez-vous à la personne qui gère le serveur.",
   "answerErrorHermesReadOnly": "Cette discussion appartient à une autre app Hermes : ici, vous pouvez seulement la lire. Choisissez Continuer dans une copie pour poursuivre.",
   "answerErrorHermesChatGone": "Hermes n'a plus cette discussion. Commencez une nouvelle discussion pour poursuivre.",
+  "answerErrorMaybeSent": "{name} a peut-être déjà ce message. Rouvrez la discussion pour vérifier avant de le renvoyer.",
   "answerErrorHermesUnsure": "Hermes a peut-être tout de même terminé. Vérifiez la discussion avant de renvoyer votre message.",
   "answerErrorHermesTooOld": "Cette version de Hermes est trop ancienne pour cela. Mettez Hermes à jour, puis réessayez.",
   "answerErrorHermesSavedMessage": "Hermes a enregistré votre message et le traitera à son retour. Ne le renvoyez pas.",

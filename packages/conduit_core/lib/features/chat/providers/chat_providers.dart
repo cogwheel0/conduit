@@ -26,6 +26,11 @@ import 'package:dio/dio.dart'
     show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
+import 'package:conduit_core/models/shared_chat.dart';
+import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
+import 'package:conduit_core/network/unanswered.dart'
+    show UnansweredRequest, unansweredRequestOf;
+import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
@@ -428,8 +433,10 @@ part 'chat_send_handle.dart';
 part 'chat_send_kept.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
+part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
 part 'chat_shared_links.dart';
+part 'chat_shared_replies.dart';
 part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';

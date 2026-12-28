@@ -1024,7 +1024,9 @@ class PullSync {
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
       if (resp == null) return null;
-      if ((storeIf != null && !storeIf(resp)) || isUnlistedChatResponse(resp)) {
+      if ((storeIf != null && !storeIf(resp)) ||
+          isUnlistedChatResponse(resp) ||
+          await _isAnotherPersons(resp)) {
         final fetchedGeneration = _generationsAtFetch[resp];
         bool outdated() =>
             fetchedGeneration != null && fetchedGeneration != _locks.generation;
@@ -1075,6 +1077,16 @@ class PullSync {
       }
       if (!pulled.readAgain) return pulled.conversation;
     }
+  }
+
+  /// Whether [resp] is another person's chat: never stored, whoever asks, as
+  /// its rows would be pushed as this account's. One stored here already is not.
+  Future<bool> _isAnotherPersons(Map<String, dynamic> resp) async {
+    final (reader, owner) = (_readerAccountId?.call(), resp['user_id']);
+    return reader != null &&
+        owner is String &&
+        owner != reader &&
+        await _db.chatsDao.getChat('${resp['id']}') == null;
   }
 
   /// [resp], a copy of chat [id], parsed without the messages whose delete

@@ -346,6 +346,7 @@ void main() {
         final binding = f['directBinding'] as String?;
         final ChatSendRouteFacts facts = (
           temporaryChat: f['temporaryChat'] as bool,
+          othersChat: f['othersChat'] as bool,
           temporaryChatEnabled: f['temporaryChatEnabled'] as bool,
           hasDatabase: f['hasDatabase'] as bool,
           reviewerMode: f['reviewerMode'] as bool,
