@@ -16,9 +16,10 @@ enum _ListRead {
   again,
 }
 
-/// For Sync Now's equals on the phones, pulling a list down: reads the models
-/// again too ([Models.readAgain]), where anything shows them.
-void readModelsAgain(ProviderContainer container) {
+/// For Sync Now, and pulling a list down on the phones: reads the account's
+/// rights and the models again too, where anything shows them.
+void readOffersAgain(ProviderContainer container) {
+  readRightsAgain(container, asked: true);
   if (!container.read(modelsProvider.exists)) return;
   unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
 }

@@ -625,6 +625,8 @@ final class ChatsService {
         return;
       }
     }
+    // A window came to the front, among others.
+    readRightsAgain(_container, asked: false);
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
@@ -715,8 +717,7 @@ final class ChatsService {
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
-    // The phone's pull to refresh reads the models too.
-    readModelsAgain(_container);
+    readOffersAgain(_container);
     final scope = captureAccount();
     // The list a window asks for next is this one: no pull of its own, from
     // now on, as what this one brings is announced before it is done.

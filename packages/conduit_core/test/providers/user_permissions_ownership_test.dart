@@ -162,6 +162,12 @@ class _Config extends BackendConfigNotifier {
 
   void answer() => _again!.complete();
 
+  /// How often the server was asked again.
+  int refreshes = 0;
+
+  @override
+  Future<void> refresh({bool firstWillDo = false}) async => refreshes++;
+
   @override
   Future<BackendConfig?> build() async {
     if (_again == null) {
@@ -610,6 +616,31 @@ void main() {
     );
 
     test(
+      'the server\'s settings are read with them, also where that fails',
+      () => onFakeTime(() async {
+        final c = await signedIn();
+        await c.read(backendConfigProvider.future);
+        await backAfter(1);
+        expect(config.refreshes, 0, reason: 'read a minute ago');
+        await backAfter(3);
+        expect(config.refreshes, 1);
+
+        c.listen(isOnlineProvider, (_, _) {});
+        c.read(_onlineProvider.notifier).set(online: false);
+        await Future<void>.delayed(const Duration(minutes: 3));
+        c.read(_onlineProvider.notifier).set(online: true);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect(config.refreshes, 2);
+
+        adapter.failing.add(a);
+        readOffersAgain(c);
+        await pumpEventQueue();
+        expect(config.refreshes, 3);
+        expect(adapter.calls, 4);
+      }),
+    );
+
+    test(
       'the server saying so is not held back, also while a read runs',
       () => onFakeTime(() async {
         final c = await signedIn();
@@ -618,9 +649,19 @@ void main() {
         final first = rereads.changed();
         await pumpEventQueue();
         expect(adapter.calls, 2);
-        unawaited(rereads.changed());
+        var told = false;
+        final second = rereads.changed().whenComplete(() => told = true);
         unawaited(rereads.mayHaveChanged());
+        final next = adapter.gates[a] = Completer<void>();
         gate.complete();
+        await pumpEventQueue();
+        expect(adapter.calls, 3);
+        expect(told, isFalse, reason: 'its own read is still out');
+
+        adapter.bodies[a] = _allGranted;
+        next.complete();
+        await second;
+        expect(c.read(accountPermissionsProvider), _allGranted);
         await first;
         expect(adapter.calls, 3);
       }),

@@ -748,6 +748,15 @@ class BackendConfigNotifier extends _$BackendConfigNotifier {
       );
       if (!current()) return owned();
       _shown = read;
+      // Nobody hears of an equal answer: these are read again now and then.
+      if (!state.isLoading &&
+          !state.hasError &&
+          const DeepCollectionEquality().equals(
+            state.value?.toJson(),
+            config.toJson(),
+          )) {
+        return true;
+      }
       state = AsyncData(config);
       return true;
     });
