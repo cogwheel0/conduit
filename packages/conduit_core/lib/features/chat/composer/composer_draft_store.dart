@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery;
 
 import '../../../database/app_database.dart';
 import 'composer_recording_store.dart';
@@ -143,6 +144,11 @@ class ComposerDraftStore {
 
   Future<void> saveItems(String scope, String chatId, List<String> items) =>
       _queue(() => _database.composerItemsDao.replace(scope, chatId, items));
+
+  /// Done once a chat of this account is stored, changed or deleted.
+  Future<void> get chatsChanged => _database
+      .tableUpdates(TableUpdateQuery.onTable(_database.chats))
+      .first;
 
   /// The stored uploads of this account.
   Future<List<AttachmentQueueData>> uploads() =>

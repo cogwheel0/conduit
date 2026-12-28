@@ -207,6 +207,78 @@ void main() {
     });
   }
 
+  /// Attached from outside the app's own storage, as a pasted file is.
+  Future<File> paste(String name) async {
+    final file = File('${storage.path}/$name')..writeAsStringSync(name);
+    box().addFiles([LocalAttachment(file: file, displayName: name)]);
+    await items().settled;
+    return file;
+  }
+
+  test('a file whose source is gone lives on in its copy, for every restart',
+      () async {
+    await start();
+    final source = await paste('pasted.txt');
+    await items().settled;
+    app.container.dispose();
+    source.deleteSync();
+    for (final _ in [1, 2, 3]) {
+      await start();
+      check(files().single.status).equals(FileUploadStatus.pending);
+      check(files().single.file.readAsStringSync()).equals('pasted.txt');
+      await items().sweep();
+      app.container.dispose();
+    }
+  });
+
+  test('an interrupted upload is known by its source, which is gone', () async {
+    await start();
+    final source = await paste('pasted.txt');
+    await row(source, QueuedAttachmentStatus.uploading.name);
+    app.container.dispose();
+    source.deleteSync();
+    await start();
+    check(uploadOutcomeUnknown(files().single.error)).isTrue();
+    check(resumed).isEmpty();
+    check(await db.attachmentQueueDao.getAll()).isEmpty();
+  });
+
+  test('that an upload was interrupted is known until its draft says so',
+      () async {
+    await start();
+    await row(
+      await attach('tides.txt'),
+      QueuedAttachmentStatus.uploading.name,
+    );
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON composer_items '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await restart();
+    check(files().single.status).equals(FileUploadStatus.failed);
+    await db.customStatement('DROP TRIGGER full');
+    app.container.dispose();
+    await start();
+    check(files().single.status).equals(FileUploadStatus.failed);
+    check(resumed).isEmpty();
+    check(await db.attachmentQueueDao.getAll()).isEmpty();
+  });
+
+  test('what a chat holds that is only just being stored is stored with it',
+      () async {
+    await start();
+    await open('saved');
+    await attach('tides.txt');
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+    await stored('saved');
+    await pumpEventQueue();
+    check(await db.composerItemsDao.everyPayload()).length.equals(1);
+    app.container.dispose();
+    await start();
+    await open('saved');
+    check(shown()).deepEquals(['tides.txt']);
+  });
+
   test('a picture is there again after its upload, and a refused file says why',
       () async {
     await start();

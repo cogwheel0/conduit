@@ -75,19 +75,11 @@ void main() {
 
     await db.chatsDao.hardDelete('server');
     check(await held('server')).isEmpty();
-  });
-
-  test('a chat that is gone takes none any more', () async {
-    await chat('local:pier');
-    await db.composerItemsDao.replace('chat', 'local:pier', ['"tides"']);
-    await db.chatsDao.hardDelete('local:pier');
+    // Nor does it take any more.
+    final late = db.composerItemsDao.replace('chat', 'server', ['"late"']);
+    await check(late).throws<StateError>();
     check(await db.composerItemsDao.everyPayload()).isEmpty();
-
-    await check(
-      db.composerItemsDao.replace('chat', 'local:pier', ['"tides"']),
-    ).throws<StateError>();
-    check(await db.composerItemsDao.everyPayload()).isEmpty();
-    await db.composerItemsDao.replace('chat', 'local:pier', const []);
+    await db.composerItemsDao.replace('chat', 'server', const []);
   });
 
   test('those of new chats move with their drafts', () async {

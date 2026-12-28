@@ -30,12 +30,12 @@ class PhoneShareStaging implements ShareStagingPort {
 
   @override
   Future<Directory?> keptRoot() async {
+    Directory? root;
     try {
-      return await (_kept ??= _keptRoot());
-    } catch (_) {
-      // Asked again for the next file.
-      _kept = null;
-      rethrow;
+      return root = await (_kept ??= _keptRoot());
+    } finally {
+      // It failed: asked again for the next file.
+      if (root == null) _kept = null;
     }
   }
 

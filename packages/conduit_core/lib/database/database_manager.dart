@@ -679,6 +679,8 @@ class DatabaseManager {
     for (final file in files) {
       if (await file.exists()) await file.delete();
     }
+    // Those that were open told of it as they went, the others still there.
+    if (files.isNotEmpty) _deletions.add(null);
     DebugLogger.log(
       'deleted-all',
       scope: 'db/manager',
