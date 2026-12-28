@@ -6,26 +6,27 @@ import android.os.Build
 import android.os.Parcelable
 import android.util.Log
 
-/** The one file a share brings, if any: the key alone can be there for nothing. */
+/**
+ * The one file a share brings, if any: the key alone can be there for nothing,
+ * or with something else under it, as another app likes.
+ */
 @Suppress("DEPRECATION")
 internal fun streamUriFromIntent(intent: Intent): Uri? {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
     } else {
-        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM) as? Uri
     }
 }
 
 @Suppress("DEPRECATION")
 internal fun streamUrisFromIntent(intent: Intent): List<Uri> {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            ?: emptyList()
+    val files = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Parcelable::class.java)
     } else {
         intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
-            ?.filterIsInstance<Uri>()
-            ?: emptyList()
     }
+    return files?.filterIsInstance<Uri>().orEmpty()
 }
 
 /** As many as files of one share. */

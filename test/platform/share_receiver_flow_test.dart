@@ -169,11 +169,16 @@ void main() {
     // As soon as the app listens, whatever it still looks for: Android keeps
     // what is shared until then.
     check(asked).contains('takeSharedTexts');
+    // One that comes while it still starts goes behind them.
+    await share(tester, 'Third, the net list.');
     staging.complete();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     check(container.read(activeConversationProvider)).isNull();
-    check(box.last).equals('First, the tide list.\n\nSecond, the lamp list.');
+    check(box.last).equals(
+      'First, the tide list.\n\nSecond, the lamp list.\n\n'
+      'Third, the net list.',
+    );
   });
 
   testWidgets('a share that has to be tried again keeps its place meanwhile', (

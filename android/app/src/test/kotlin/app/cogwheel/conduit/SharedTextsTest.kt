@@ -2,6 +2,7 @@ package app.cogwheel.conduit
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -62,6 +63,16 @@ class SharedTextsTest {
         val empty = share("Lamp list").setAction(Intent.ACTION_SEND_MULTIPLE)
             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList<Uri>())
         for (intent in listOf(none, empty)) texts.keep(intent)
+        assertEquals(listOf("Tide list", "Lamp list"), texts.startListening())
+    }
+
+    @Test
+    @Config(sdk = [30, 34])
+    fun aShareWithSomethingElseWhereItsFilesGoIsAText() {
+        val one = share("Tide list").putExtra(Intent.EXTRA_STREAM, Bundle())
+        val several = share("Lamp list").setAction(Intent.ACTION_SEND_MULTIPLE)
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(Bundle()))
+        for (intent in listOf(one, several)) texts.keep(intent)
         assertEquals(listOf("Tide list", "Lamp list"), texts.startListening())
     }
 

@@ -875,7 +875,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
     late final Future<List<String>> before;
     // Handle initial share when app is cold-started via Share
-    Future.microtask(() async {
+    final started = Future.microtask(() async {
       try {
         await maybeStartNativeShareImportPolling();
         if (_onAndroid) {
@@ -903,6 +903,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
         ? ReceiveSharingIntent.instance.getMediaStream().listen((media) {
             unawaited(
               (() async {
+                // What was shared before it goes first.
+                await started;
                 try {
                   await maybeStartNativeShareImportPolling();
                   await setPendingFromSharedMedia(media);
