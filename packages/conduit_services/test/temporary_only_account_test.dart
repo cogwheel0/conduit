@@ -286,6 +286,7 @@ void main() {
         if (options.context) 'context',
         if (options.compareModels) 'compareModels',
         if (options.dictation) 'dictation',
+        if (options.voiceCallAllowed) 'call',
       ];
     }
 
@@ -297,6 +298,7 @@ void main() {
       'context',
       'compareModels',
       'dictation',
+      'call',
     ]);
     expect(await offered(), [
       'files',
@@ -307,6 +309,7 @@ void main() {
       'context',
       'compareModels',
       'dictation',
+      'call',
     ]);
 
     Future<void> allow(Map<String, bool> chat) async {
@@ -325,7 +328,13 @@ void main() {
     // Without files, a web page may still be added, and it goes with its
     // message. So does the note the message had already.
     await allow({'file_upload': false});
-    final left = ['webPage', 'context', 'compareModels', 'dictation'];
+    final left = [
+      'webPage',
+      'context',
+      'compareModels',
+      'dictation',
+      'call',
+    ];
     expect(await offered(), left);
     expect(await offered(window: noModel), left);
     final chatId = await say(
@@ -354,6 +363,7 @@ void main() {
       'web_upload': false,
       'multiple_models': false,
       'stt': false,
+      'call': false,
     });
     expect(await offered(), ['context']);
     expect(await offered(window: noModel), ['context']);

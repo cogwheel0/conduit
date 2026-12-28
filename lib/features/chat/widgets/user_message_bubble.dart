@@ -1,3 +1,4 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -7,8 +8,6 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -52,6 +51,7 @@ import 'context_compaction_line.dart';
 import 'enhanced_attachment.dart';
 import 'enhanced_image_attachment.dart';
 import 'image_gallery_scope.dart';
+import 'not_sent_notice.dart';
 
 // Pre-compiled regex for extracting file IDs from URLs (performance optimization)
 // Handles both /api/v1/files/{id} and /api/v1/files/{id}/content formats
@@ -224,13 +224,29 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         AdaptiveSnackBar.show(
           context,
           message: l10n.chatDataControlsResponseRunning,
+          whileMeant: whileChatShown(context),
         );
       case FileRefusalException(refusal: final file):
         showSendFileRefused(context, file);
       case LibreChatApiException():
-        AdaptiveSnackBar.show(context, message: libreChatRefusalText(refusal));
+        AdaptiveSnackBar.show(
+          context,
+          message: libreChatRefusalSentence(
+            l10n,
+            l10n.errorMessage,
+            refusal,
+            aMessage: true,
+          ),
+          maxLines: AdaptiveSnackBar.foreignWordLines,
+          ownFirst: true,
+          whileMeant: whileChatShown(context),
+        );
       default:
-        AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.errorMessage,
+          whileMeant: whileChatShown(context),
+        );
     }
   }
 

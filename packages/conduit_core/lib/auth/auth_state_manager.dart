@@ -49,6 +49,7 @@ import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
@@ -213,13 +214,14 @@ SavedCredentialAuthApiFactory savedCredentialAuthApiFactory(Ref ref) =>
       // but it is still created from the configured server headers. Keep the
       // incomplete-logout Cookie fence on that client too: otherwise silent
       // login can reattach a surviving reverse-proxy session while logout
-      // cleanup is pending. Fail closed if provider teardown races creation.
+      // cleanup is pending. Asked for the client's own account, which need not
+      // be the one in use. Fail closed if provider teardown races creation.
       bool shouldSuppressCookieHeader() {
         try {
-          return ref.read(incompleteLogoutFenceProvider) ||
-              ref
-                  .read(incompleteLogoutFenceProvider.notifier)
-                  .desiredSuppressed;
+          return ref
+              .read(incompleteLogoutFenceProvider.notifier)
+              .left
+              .hold(serverConfig.id);
         } catch (_) {
           return true;
         }
@@ -386,9 +388,25 @@ class AuthStateManager extends _$AuthStateManager {
   /// browser sign-in, so a burst of refused requests renews once.
   String? _renewingRejectedToken;
 
-  /// The token of a session that is over and ends once the messages on their
-  /// way are sent: refused meanwhile, it is not asked about again.
-  String? _endOwedFor;
+  /// How many sign-ins storage has taken for good: one rolled back after it
+  /// was shown is none. A token alone doesn't tell them apart: older servers
+  /// can give each the same one.
+  int _signInsCommitted = 0;
+
+  /// How many sign-ins are being stored, silent ones among them: shown by the
+  /// end of it, and not counted in [_signInsCommitted] yet.
+  int _signInsBeingStored = 0;
+
+  /// Whether a sign-in is under way that the end of the session in use waits
+  /// for.
+  bool get _signInComesFirst =>
+      _browserSignInsUnderWay > 0 ||
+      _replacingAttempt == _authAttemptRevision ||
+      _signInsBeingStored > 0;
+
+  /// The session that is over and ends once the messages on their way are
+  /// sent: refused meanwhile, it is not asked about again.
+  _OwedEnd? _endOwed;
 
   /// Set when the server refuses the token an early renewal is renewing:
   /// should that renewal not replace it, the refusal is answered after.
@@ -397,6 +415,13 @@ class AuthStateManager extends _$AuthStateManager {
   /// Completes once the renewal of [_renewingRejectedToken] has ended, and
   /// the renewal it hands a refusal meanwhile on to with it.
   Completer<void>? _renewingDone;
+
+  /// Whether the session in use is over and only waits for its end.
+  bool get _endIsOwed => switch (_endOwed) {
+    null => false,
+    final owed =>
+      owed.token == _current.token && owed.signIn == _signInsCommitted,
+  };
   int _authAttemptRevision = 0;
   int _authAttemptSafetyEpoch = 0;
   int _sessionSafetyEpoch = 0;
@@ -701,6 +726,7 @@ class AuthStateManager extends _$AuthStateManager {
         : _current;
     final publicationSafetyEpoch = _sessionSafetyEpoch;
     var publicationAttempted = false;
+    _signInsBeingStored++;
     try {
       final committed = await storage.commitExistingServerSession(
         ownership: ownership,
@@ -724,7 +750,7 @@ class AuthStateManager extends _$AuthStateManager {
             stillWanted: () => _canCommitAuth(canCommit),
             publish: () {
               final account = ownership.serverConfig.id;
-              _setIncompleteLogoutFenceInMemory(false);
+              _tellSignOutHold();
               if (sessionHeaders != null) {
                 _showSavedHeaders(ownership.serverConfig, sessionHeaders);
               }
@@ -753,7 +779,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         },
       );
-      if (committed) _releaseFailedResetHold(attemptRevision);
+      if (committed) _sessionKept(attemptRevision);
       // Rolled back after it was shown: what was shown before comes back.
       if (!committed && publicationAttempted) {
         _restoreRolledBackAuthPublication(
@@ -777,12 +803,16 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
   /// A session is kept, not only shown: what a failed reset left shows
   /// again, unless a newer attempt (another reset, say) is under way.
-  void _releaseFailedResetHold(int attemptRevision) {
+  void _sessionKept(int attemptRevision) {
+    _signInsCommitted++;
     if (_authAttemptSuperseded(attemptRevision)) return;
     ref.read(failedResetHoldProvider.notifier).set(false);
   }
@@ -1047,36 +1077,30 @@ class AuthStateManager extends _$AuthStateManager {
       // surviving bearer or saved credential. Retry the token/config scrub and
       // remain explicitly signed out if secure storage is still unavailable.
       final logoutFence = ref.read(incompleteLogoutFenceProvider.notifier);
-      if (logoutFence.desiredSuppressed ||
-          ref.read(incompleteLogoutFenceProvider) ||
-          PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ==
-              true) {
+      if (logoutFence.left case final left when left.any && !left.all) {
+        clearInheritedTransactionalOwnership();
+        final goesOn = await _finishNamedSignOuts(attemptRevision);
+        if (goesOn == null) return;
+        if (!goesOn) {
+          _set(_signOutNotFinished);
+          return;
+        }
+      } else if (logoutFence.left.all) {
         clearInheritedTransactionalOwnership();
         _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
+        _tellSignOutHold();
         final bool clearedAfterCrash;
         try {
           // Read again under the lock a sign-out holds while the marker is
           // set: one that cleared it meanwhile finished, and this refresh
           // restores as usual instead of clearing every saved sign-in.
           clearedAfterCrash = await storage.clearAuthDataIf(
-            canClear: () =>
-                logoutFence.desiredSuppressed ||
-                PreferencesStore.getBool(
-                      PreferenceKeys.incompleteLogoutFence,
-                    ) ==
-                    true,
+            canClear: () => logoutFence.left.all,
           );
         } catch (error) {
           if (_authAttemptSuperseded(attemptRevision)) return;
           _logAuthenticationFailure('incomplete-logout-recovery-failed', error);
-          _set(
-            const AuthState(
-              status: AuthStatus.unauthenticated,
-              isLoading: false,
-              error: 'Sign out did not finish. Please try again.',
-            ),
-          );
+          _set(_signOutNotFinished);
           return;
         }
         if (_authAttemptSuperseded(attemptRevision)) return;
@@ -1086,13 +1110,7 @@ class AuthStateManager extends _$AuthStateManager {
               .completePendingClear();
           if (_authAttemptSuperseded(attemptRevision)) return;
           if (!webViewDataCleared) {
-            _set(
-              const AuthState(
-                status: AuthStatus.unauthenticated,
-                isLoading: false,
-                error: 'Sign out did not finish. Please try again.',
-              ),
-            );
+            _set(_signOutNotFinished);
             return;
           }
 
@@ -1111,7 +1129,7 @@ class AuthStateManager extends _$AuthStateManager {
         }
         // A sign-out of this process cleared the marker while this waited:
         // restore as usual.
-        _setIncompleteLogoutFenceInMemory(false);
+        _tellSignOutHold();
       }
 
       // A confirmed missing token is the normal signed-out state and should
@@ -1562,6 +1580,7 @@ class AuthStateManager extends _$AuthStateManager {
       return await signIn();
     } finally {
       _browserSignInsUnderWay--;
+      _signalAuthChange();
       _revokeAbandonedBrowserGrants();
     }
   }
@@ -2721,7 +2740,7 @@ class AuthStateManager extends _$AuthStateManager {
         // Asked under storage's lock, where no sign-out is part way.
         canCommit: () =>
             !superseded() &&
-            !(refused = needsCookie && signOutUnfinished),
+            !(refused = needsCookie && signOutUnfinishedFor(config.id)),
         joins: joins,
         onWriting: claim,
         onRollbackUncertain: () {
@@ -2831,10 +2850,7 @@ class AuthStateManager extends _$AuthStateManager {
       ref.invalidate(serverConfigsProvider);
       ref.invalidate(activeServerProvider);
       ref.invalidate(apiServiceProvider);
-      final fence = ref.read(incompleteLogoutFenceProvider.notifier);
-      if (fence.desiredSuppressed || ref.read(incompleteLogoutFenceProvider)) {
-        _setIncompleteLogoutFenceInMemory(true);
-      }
+      _tellSignOutHold();
       return true;
     } catch (error, stackTrace) {
       _logAuthenticationFailure(
@@ -3645,6 +3661,7 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Perform silent auto-login with saved credentials
   Future<bool> silentLogin() async {
+    if (_endIsOwed) return false;
     // Coalesce concurrent calls (e.g., UI + interceptor retry)
     if (_silentLoginFuture != null) {
       return await _silentLoginFuture!;
@@ -3844,6 +3861,9 @@ class AuthStateManager extends _$AuthStateManager {
     bool renewBrowserSignIn = false,
     _AttemptThroughProxy? attempt,
   }) async {
+    // Every way to sign in again with what is saved comes through here: the
+    // server has refused that already.
+    if (_endIsOwed) return false;
     final storage = ref.read(optimizedStorageServiceProvider);
 
     if (savedCredentials == null) {
@@ -4314,7 +4334,7 @@ class AuthStateManager extends _$AuthStateManager {
               openWebUiSessionKey(token) != token &&
               sameOpenWebUiSession(_current.token, token);
           final account = (ownership?.serverConfig ?? publishedFor)?.id;
-          _setIncompleteLogoutFenceInMemory(false);
+          _tellSignOutHold();
           if (sessionHeaders != null && ownership != null) {
             _showSavedHeaders(ownership.serverConfig, sessionHeaders);
           }
@@ -4344,6 +4364,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
     }
 
+    _signInsBeingStored++;
     try {
       if (commitPersistenceAndPublish != null) {
         final committed = await commitPersistenceAndPublish(
@@ -4351,7 +4372,7 @@ class AuthStateManager extends _$AuthStateManager {
           publish: publishSession,
         );
         if (committed) {
-          _releaseFailedResetHold(commitRevision);
+          _sessionKept(commitRevision);
           DebugLogger.auth('Silent login successful');
         }
         return committed;
@@ -4376,7 +4397,7 @@ class AuthStateManager extends _$AuthStateManager {
         },
       );
       if (committed) {
-        _releaseFailedResetHold(commitRevision);
+        _sessionKept(commitRevision);
         DebugLogger.auth('Silent login successful');
       } else if (publicationAttempted) {
         // Rolled back after it was shown: what was shown before comes back.
@@ -4401,6 +4422,9 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
@@ -4491,7 +4515,7 @@ class AuthStateManager extends _$AuthStateManager {
         return false;
       }
       final storage = ref.read(optimizedStorageServiceProvider);
-      Future<void> end() => _endRefusedSignIn(
+      Future<void> end(bool Function()? canCommit) => _endRefusedSignIn(
         storage,
         errorMessage: errorMessage,
         attemptedCredentials: attemptedCredentials,
@@ -4504,23 +4528,12 @@ class AuthStateManager extends _$AuthStateManager {
           : ref.read(messagesOnTheirWayProvider).sent;
       if (token != null && sent != null) {
         DebugLogger.auth('Session end waits for messages on their way');
-        _endOwedFor = token;
+        final owed = _endOwed = _OwedEnd(token, _signInsCommitted);
         // Not awaited: a message's own request can be waiting for this answer.
-        unawaited(
-          sent.then((_) async {
-            if (_endOwedFor == token) _endOwedFor = null;
-            if (!ref.mounted ||
-                _current.token != token ||
-                !_canCommitAuth(canCommit)) {
-              return;
-            }
-            await end();
-            await _dropRefusedToken(storage, token);
-          }),
-        );
+        unawaited(sent.then((_) => _endOwedSession(storage, owed, end)));
         return false;
       }
-      await end();
+      await end(canCommit);
       return false;
     } else if (isNetworkError) {
       DebugLogger.auth(
@@ -4785,6 +4798,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// Handle token invalidation (called by API service for explicit token expiry)
   /// This is only used when we need to clear the token for re-login attempts
   Future<void> onTokenInvalidated() async {
+    // Known, and answered once the messages on their way are sent.
+    if (_endIsOwed) return;
     // Capture the token being rejected up-front — synchronously, before any
     // await or revision bump — so every cleanup path below deletes only THIS
     // token and never a fresh one that a concurrent foreground login may have
@@ -4962,15 +4977,10 @@ class AuthStateManager extends _$AuthStateManager {
     _cacheManager.clearAuthCache();
     _set(safeState);
     _updateApiServiceToken(null);
-    if (markerRetired) {
-      final fence = ref.read(incompleteLogoutFenceProvider.notifier);
-      if (!fence.desiredSuppressed && !_incompleteSignOutMarkerStored()) {
-        _setIncompleteLogoutFenceInMemory(false);
-      }
-    } else if (durableAuthDataCleared) {
+    if (durableAuthDataCleared && !markerRetired) {
       _clearIncompleteLogoutFenceAfterTokenlessCleanup();
     } else {
-      _setIncompleteLogoutFenceInMemory(true);
+      _tellSignOutHold();
     }
     ref.invalidate(serverConfigsProvider);
     ref.invalidate(activeServerProvider);
@@ -4996,9 +5006,11 @@ class AuthStateManager extends _$AuthStateManager {
     if (accountId != null && signedOut) notifyHostSignedOut(ref, accountId);
   }
 
-  /// The marker of a sign-out that could not finish, as stored.
-  static bool _incompleteSignOutMarkerStored() =>
-      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+  static const _signOutNotFinished = AuthState(
+    status: AuthStatus.unauthenticated,
+    isLoading: false,
+    error: 'Sign out did not finish. Please try again.',
+  );
 
   /// The account a plain logout leaves: the one in use, else the one stored
   /// as active while that is still loading. A refresh keeps the account it
@@ -5016,19 +5028,26 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Signs out and wipes all local app data. When [keepServerDetails] is true,
   /// sanitized Open WebUI connection settings are restored after the wipe.
+  ///
+  /// [afterClear] follows the wipe at once, before any sign-in can be
+  /// committed: one that comes meanwhile finds nothing of the last accounts. It
+  /// is told whether the whole of it went, or something could not be deleted.
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) {
     return _runLogout(
       keepServerDetails: keepServerDetails,
       beforeFullAppDataClear: beforeClear,
+      afterFullAppDataClear: afterClear,
     );
   }
 
   Future<FullAppDataClearOutcome> _runLogout({
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
+    Future<void> Function({required bool whole})? afterFullAppDataClear,
   }) async {
     // While this counter is non-zero, `_acceptFreshlyIssuedServerToken` must
     // not drop revocation markers: the remote sign-out may still revoke the
@@ -5040,6 +5059,7 @@ class AuthStateManager extends _$AuthStateManager {
         _logoutInternal(
           keepServerDetails: keepServerDetails,
           beforeFullAppDataClear: beforeFullAppDataClear,
+          afterFullAppDataClear: afterFullAppDataClear,
         ),
       );
     } finally {
@@ -5050,6 +5070,7 @@ class AuthStateManager extends _$AuthStateManager {
   Future<FullAppDataClearOutcome> _logoutInternal({
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
+    Future<void> Function({required bool whole})? afterFullAppDataClear,
   }) async {
     // Capture the exact client/session synchronously. Persisting the restart
     // fence can yield long enough for another login to rotate the shared API
@@ -5135,7 +5156,7 @@ class AuthStateManager extends _$AuthStateManager {
         try {
           suppressionMarkerPersisted = await ref
               .read(incompleteLogoutFenceProvider.notifier)
-              .persist(true);
+              .mark();
         } catch (error) {
           suppressionMarkerPersisted = false;
           _logAuthenticationFailure('logout-fence-rearm-failed', error);
@@ -5150,7 +5171,7 @@ class AuthStateManager extends _$AuthStateManager {
           return false;
         }
         _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
+        _tellSignOutHold();
 
         if (!fullAppDataClearPrepared) {
           // Set first: a stop that fails still holds starts until resumed.
@@ -5186,6 +5207,8 @@ class AuthStateManager extends _$AuthStateManager {
               remotelyRevokedToken: revokedToken,
             ),
             preserveServerDetails: keepServerDetails,
+            onClear: ref.read(beginDeviceWipeProvider),
+            onCleared: afterFullAppDataClear,
           );
         } finally {
           // A wipe that failed partway may have removed the node's keys:
@@ -5243,7 +5266,7 @@ class AuthStateManager extends _$AuthStateManager {
       try {
         suppressionMarkerPersisted = await ref
             .read(incompleteLogoutFenceProvider.notifier)
-            .persist(true, publishState: false);
+            .mark(publishState: false);
         if (!suppressionMarkerPersisted) {
           throw StateError('Incomplete logout fence could not be persisted.');
         }
@@ -5398,7 +5421,7 @@ class AuthStateManager extends _$AuthStateManager {
           );
         });
         _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
+        _tellSignOutHold();
         ref.invalidate(serverConfigsProvider);
         ref.invalidate(activeServerProvider);
         ref.invalidate(apiServiceProvider);
@@ -5524,10 +5547,14 @@ class AuthStateManager extends _$AuthStateManager {
   void _showSavedHeaders(ServerConfig server, Map<String, String> headers) =>
       ref.read(savedSessionHeadersProvider).saved(server, headers);
 
-  void _setIncompleteLogoutFenceInMemory(bool suppressed) {
-    final api = ref.read(apiServiceProvider);
-    api?.setCookieCustomHeaderSuppressed(suppressed);
-    ref.read(incompleteLogoutFenceProvider.notifier).setSuppressed(suppressed);
+  /// Has the client in use, and whoever watches, follow whether an unfinished
+  /// sign-out holds its account.
+  void _tellSignOutHold() {
+    final fence = ref.read(incompleteLogoutFenceProvider.notifier);
+    if (ref.read(apiServiceProvider) case final api?) {
+      api.setCookieCustomHeaderSuppressed(fence.left.hold(api.serverConfig.id));
+    }
+    fence.publish();
   }
 
   void _clearIncompleteLogoutFenceAfterTokenlessCleanup() {
@@ -5543,14 +5570,9 @@ class AuthStateManager extends _$AuthStateManager {
         error,
         stackTrace: stack,
       );
-      if (!ref.mounted ||
-          !fence.desiredSuppressed ||
-          !fence.ownsRequest(failedGeneration)) {
-        return;
-      }
-      fence.setSuppressed(true);
+      if (!ref.mounted || !fence.ownsRequest(failedGeneration)) return;
       try {
-        await fence.persist(true);
+        await fence.restore(fence.left);
       } catch (restoreError, restoreStack) {
         _logAuthenticationFailure(
           'logout-fence-clear-restore-failed',
@@ -5560,15 +5582,12 @@ class AuthStateManager extends _$AuthStateManager {
       }
     }
 
-    final clearOperation = fence.persist(false, publishState: false);
+    final clearOperation = fence.retire(publishState: false);
     final clearGeneration = fence.requestGeneration;
     unawaited(
       clearOperation.then<void>(
         (cleared) async {
-          if (cleared && ref.mounted && !fence.desiredSuppressed) {
-            _setIncompleteLogoutFenceInMemory(false);
-            return;
-          }
+          if (cleared && ref.mounted) return _tellSignOutHold();
           if (!cleared && fence.ownsRequest(clearGeneration)) {
             await restoreFailedClear(
               StateError('Incomplete logout fence could not be cleared.'),
@@ -5605,10 +5624,11 @@ class AuthStateManager extends _$AuthStateManager {
       throw StateError('Authentication attempt was superseded before publish.');
     }
     final fence = ref.read(incompleteLogoutFenceProvider.notifier);
-    final fenceWasSet =
-        fence.desiredSuppressed ||
-        ref.read(incompleteLogoutFenceProvider) ||
-        PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+    // Another account's unfinished sign-out stays marked.
+    final account =
+        server?.id ?? PreferencesStore.getString(PreferenceKeys.activeServerId);
+    final before = fence.left;
+    final fenceWasSet = before.hold(account);
     int? fenceClearGeneration;
     if (fenceWasSet) {
       try {
@@ -5617,10 +5637,16 @@ class AuthStateManager extends _$AuthStateManager {
             'Authentication attempt was superseded before fence clear.',
           );
         }
-        final clearOperation = fence.persist(false, publishState: false);
+        final clearOperation = fence.retire(
+          publishState: false,
+          cleared: account == null
+              ? UnfinishedSignOuts.everybody
+              : UnfinishedSignOuts(accounts: {account}),
+          bySignIn: true,
+        );
         fenceClearGeneration = fence.requestGeneration;
         final cleared = await clearOperation;
-        if (!cleared || fence.desiredSuppressed) {
+        if (!cleared || fence.left.hold(account)) {
           throw StateError('Incomplete logout fence could not be cleared.');
         }
         if (overtaken()) {
@@ -5636,7 +5662,7 @@ class AuthStateManager extends _$AuthStateManager {
             ref.mounted && _authAttemptRevision != attemptRevision;
         if (!newerFenceRequest && !newerAuthAttempt) {
           try {
-            final restored = await fence.persist(true);
+            final restored = await fence.restore(before);
             if (!restored) {
               throw StateError(
                 'Incomplete logout fence could not be restored.',
@@ -5711,12 +5737,12 @@ class AuthStateManager extends _$AuthStateManager {
       if (fenceWasSet &&
           (!ref.mounted || _authAttemptRevision == attemptRevision)) {
         try {
-          final restored = await fence.persist(true);
+          final restored = await fence.restore(before);
           if (!restored) {
             throw StateError('Incomplete logout fence could not be restored.');
           }
           if (ref.mounted && _authAttemptRevision == attemptRevision) {
-            _setIncompleteLogoutFenceInMemory(true);
+            _tellSignOutHold();
           }
         } catch (rollbackError, rollbackStackTrace) {
           Error.throwWithStackTrace(

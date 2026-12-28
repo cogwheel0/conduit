@@ -49,7 +49,16 @@ final class ChatSendPlaceholderHandle {
   bool _accepted = false;
   set accepted(bool value) {
     _accepted = value;
-    if (value) _take();
+    if (!value) return;
+    _take();
+    _sent?.safe();
+  }
+
+  /// Its words as they are kept until it is safe.
+  SentMessage? _sent;
+
+  void _keptAs(SentMessage? sent) {
+    _sent = sent?..known(messageId: userMessageId);
   }
 
   /// Completes once the message will not be lost: [accepted], or handed to a
@@ -67,6 +76,7 @@ final class ChatSendPlaceholderHandle {
   /// Takes the message back, for a host that tells it as not sent: it is not
   /// stored or handed to a run after this. False once either has begun.
   bool withdraw() => !taken && !_storing && (_withdrawn = true);
+  bool get withdrawn => _withdrawn;
 
   void _refuseIfWithdrawn() {
     if (_withdrawn) throw ChatSendNotSent('Not sent: it was taken back.');

@@ -35,6 +35,7 @@ import '../../features/navigation/widgets/sidebar_tab_registry.dart';
 import '../../shared/widgets/adaptive_route_shell.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../features/channels/views/channel_page.dart';
+import '../../features/notes/utils/note_editor_address.dart';
 import '../../features/notes/utils/note_from_chat.dart';
 import '../../features/notes/views/note_editor_page.dart';
 import '../../features/settings/pages/server_address_settings_pages.dart'
@@ -175,6 +176,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       branches: [
         StatefulShellBranch(
+          navigatorKey: NavigationService.chatNavigatorKey,
           observers: [
             if (kNativeScreensBuilt)
               NativeChatPage.instance.watchNavigator('chat-branch'),
@@ -219,7 +221,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 }
                 return _buildNoTransitionPage(
                   state: state,
-                  child: NoteEditorPage(key: ValueKey(noteId), noteId: noteId),
+                  child: NoteEditorPage(
+                    key: noteEditorKey(noteId, fromChat: false),
+                    noteId: noteId,
+                  ),
                 );
               },
             ),

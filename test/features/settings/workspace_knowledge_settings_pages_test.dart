@@ -1035,10 +1035,16 @@ void main() {
         ['one.txt', 'two.txt'],
       ]);
 
-      browser.failure = const KnowledgeUploadRefused('Too many files.');
+      browser.failure = const KnowledgeUploadRefused(
+        'Too many files.',
+        said: (name: 'Harbour', words: 'Too many files.'),
+      );
       await rig.change(_row('upload', _key, ''));
       final notice = rig.row(_root, '$_root-notice')!;
-      check(notice.title).equals('Too many files.');
+      check(notice.title).equals(
+        '${_l10n.workspaceKnowledgeUploadFailed}\n'
+        'Harbour says: "Too many files."',
+      );
       check(notice.sfSymbol).equals('exclamationmark.triangle');
 
       browser.failure = _sentOnToHttps();

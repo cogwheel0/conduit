@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Before Android 8, which has no adaptive icons. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size
+                android:width="48dp"
+                android:height="48dp" />
+            <solid android:color="@color/shortcut_background" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_shortcut_new_chat_foreground" />
+</layer-list>

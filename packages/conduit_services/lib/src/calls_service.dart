@@ -157,7 +157,7 @@ final class CallsService {
       // Its scope can stay a while, for an answer to stop: the call itself is
       // over at once. Its microphone closes before the call lets go of it, or
       // nothing tells the window to.
-      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(controller.chatCloses().catchError((Object _) {}));
       unawaited(_ports.input.stopListening());
       _ended(call);
     };
@@ -391,16 +391,21 @@ final class CallsService {
         errorKind: _errorKindOf(snapshot.errorKind),
         error: switch (snapshot.refusal) {
           null => snapshot.errorMessage,
-          // It has no [CallRefusal], so its words are sent, in the app's
+          // These have no [CallRefusal], so their words are sent, in the app's
           // language.
           VoiceCallRefusal.notAllowed =>
             _container.read(coreStringsProvider).voiceCallNotAllowed,
+          VoiceCallRefusal.modelsUnread =>
+            _container.read(coreStringsProvider).voiceCallModelsUnread,
           _ => null,
         },
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
-          null || VoiceCallRefusal.notAllowed => null,
+          null ||
+          VoiceCallRefusal.notAllowed ||
+          VoiceCallRefusal.chatCovered ||
+          VoiceCallRefusal.modelsUnread => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,
           VoiceCallRefusal.hermesUnavailable => CallRefusal.hermesUnavailable,
@@ -523,7 +528,9 @@ final class CallsService {
       switch (kind) {
         null => null,
         ChatVoiceModeError.microphoneDenied => CallErrorKind.microphoneDenied,
-        ChatVoiceModeError.inputUnavailable => CallErrorKind.inputUnavailable,
+        ChatVoiceModeError.inputUnavailable ||
+        ChatVoiceModeError.voiceProviderNotSetUp =>
+          CallErrorKind.inputUnavailable,
         ChatVoiceModeError.timeout => CallErrorKind.timeout,
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||
@@ -543,6 +550,8 @@ final class CallsService {
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
+    // Only a phone's call is held to talk.
+    ChatVoiceModeNotice.nothingHeard || ChatVoiceModeNotice.holdTooLong => null,
   };
 
   static CallStandardReason? _reasonOf(
@@ -699,6 +708,10 @@ final class CallInputBridge implements VoiceModeInput {
     );
     return words.stream;
   }
+
+  /// The Mac has no Hold to Talk.
+  @override
+  set listensThroughPauses(bool value) {}
 
   @override
   Future<bool> prepareResponseWaitHandoff() async {

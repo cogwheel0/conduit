@@ -53,7 +53,10 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
+mod dock;
+mod login_item;
 mod on_screen;
+pub use login_item::{open_login_items_settings, set_launch_at_login};
 #[cfg(test)]
 pub(crate) use on_screen::Front;
 pub use on_screen::on_screen;
@@ -66,13 +69,14 @@ use crate::shell::open_files;
 use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
+use crate::stores::chat::ChatStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsEvent;
 use crate::stores::shell::ShellStore;
 #[cfg(target_os = "macos")]
-use crate::stores::shell::{HotkeyState, LoginState, NotificationAccess};
+use crate::stores::shell::{HotkeyState, NotificationAccess};
 use crate::views::chat_pane::NewChatContent;
 use crate::views::quick_ask::{QuickAskEvent, QuickAskView};
 use crate::views::settings::Tab;
@@ -119,6 +123,8 @@ struct Platform {
     tray: Option<crate::shell::tray::MenuBarItem>,
     /// The Services menu's provider (set while the app launched).
     services: Option<objc2::rc::Retained<services::Provider>>,
+    /// The question about the login item that is still out.
+    login_check: Option<gpui_kit::Task<()>>,
 }
 
 impl Global for Desktop {}
@@ -167,7 +173,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
     #[cfg(target_os = "macos")]
     install_platform(cx);
     apply_settings(cx);
-    install_dock_menu(cx);
+    dock::install(cx);
 
     let Some(state) = cx.try_global::<AppState>() else {
         return;
@@ -187,7 +193,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
         // New words, or new chords beside New Chat.
         SettingsEvent::LocaleChanged | SettingsEvent::KeymapChanged => {
             relabel_tray(cx);
-            set_dock_menu(cx);
+            dock::set_menu(cx);
             // The widget speaks the app's language.
             schedule_widget(cx);
         }
@@ -497,9 +503,10 @@ fn start_voice_call(cx: &mut App) {
 /// A new chat in the main window with the text in the composer and the
 /// files, pictures and page text attached, with `carried` attachments
 /// already uploaded (Quick Ask's Open in Conduit), never sent; toasts for
-/// files left out. `fresh`: the new chat starts empty, as the phone's Send
-/// to Conduit, Send Link, Send Image and widget Clipboard reset it (a new
-/// chat keeps an unsent draft otherwise, as New Chat does).
+/// files left out. `fresh`: what comes from outside, as the phone's Send to
+/// Conduit, Send Link, Send Image and widget Clipboard: it goes over an unsent
+/// draft, below what came before it and is not sent yet (a new chat shows the
+/// draft otherwise, as New Chat does).
 fn open_new_chat(
     compose: Compose,
     carried: Vec<crate::stores::composer::Attachment>,
@@ -522,7 +529,16 @@ fn open_new_chat(
                 view.stores.accounts.read(cx).scope_key(),
             ))
         });
-        view.new_chat(false, window, cx);
+        let brings = text.is_some()
+            || !files.is_empty()
+            || !images.is_empty()
+            || !context.is_empty()
+            || !carried.is_empty();
+        if brings {
+            view.new_chat_from_outside(window, cx);
+        } else {
+            view.new_chat(false, window, cx);
+        }
         let pane = view.chat_pane.clone();
         // Before the next request in the batch: one that moves on (a chat
         // link) leaves this one's content nowhere, and one that starts over
@@ -1058,22 +1074,30 @@ fn main_chat_pane(cx: &App) -> Option<Entity<crate::views::chat_pane::ChatPane>>
     Some(view.read(cx).chat_pane.clone())
 }
 
-/// How long a quit waits for the daemon to store the reads below.
-const QUIT_READ_LIMIT: Duration = Duration::from_secs(2);
+/// How long a quit waits for the daemon to store what follows.
+const QUIT_LIMIT: Duration = Duration::from_secs(2);
 
-/// As the app quits, the chats on screen (the main window's, Quick Ask's)
-/// are left, and read up to now. The daemon stops right after, so the
-/// reads are waited for, and one that failed or was not answered in time
-/// is logged by its chat's id.
-pub fn read_shown_chats_on_quit(cx: &mut App) {
+/// As the app quits, however it is asked to (the menu, a log-out, the Mac
+/// shutting down), the words in the message box are saved, and the chats on
+/// screen (the main window's, Quick Ask's) are left, and read up to now. The
+/// daemon stops right after, so all of it is waited for, and a read that
+/// failed or was not answered in time is logged by its chat's id. Quick Ask
+/// keeps no draft.
+pub fn store_on_quit(cx: &mut App) {
     let mut reads = Vec::new();
+    let mut drafts = Vec::new();
     if let Some(pane) = main_chat_pane(cx) {
         reads.extend(pane.update(cx, |p, cx| p.leave_on_quit(cx)));
+        let (typed, composer) = {
+            let pane = pane.read(cx);
+            (pane.composer.read(cx).text(cx), pane.composer_store.clone())
+        };
+        drafts = composer.update(cx, |c, cx| c.save_on_quit(&typed, cx));
     }
     if let Some((_, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) {
         reads.extend(view.update(cx, |v, cx| v.leave_on_quit(cx)));
     }
-    if reads.is_empty() {
+    if reads.is_empty() && drafts.is_empty() {
         return;
     }
     let waiting = std::rc::Rc::new(std::cell::RefCell::new(
@@ -1089,13 +1113,18 @@ pub fn read_shown_chats_on_quit(cx: &mut App) {
             }
         }
     }));
+    let drafts = futures::future::join_all(drafts.into_iter().map(|save| async move {
+        if let Err(error) = save.await {
+            log::warn!("quit: a draft was not saved ({:?})", error.code);
+        }
+    }));
     if cx
         .foreground_executor()
-        .block_with_timeout(QUIT_READ_LIMIT, reads)
+        .block_with_timeout(QUIT_LIMIT, futures::future::join(drafts, reads))
         .is_err()
     {
         log::warn!(
-            "quit: chats {:?} were not read within {QUIT_READ_LIMIT:?}",
+            "quit: the draft or the reads of {:?} took longer than {QUIT_LIMIT:?}",
             waiting.borrow()
         );
     }
@@ -1170,71 +1199,11 @@ pub fn apply_settings(cx: &mut App) {
 pub fn refresh_statuses(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        let login = match login_item::status() {
-            L::Enabled => LoginState::On,
-            L::RequiresApproval => LoginState::NeedsApproval,
-            L::NotFound => LoginState::NotFound,
-            L::NotRegistered => LoginState::Off,
-        };
-        if let Some(shell) = shell(cx) {
-            let error = shell.read(cx).login_error.clone();
-            shell.update(cx, |s, cx| s.set_login(login, error, cx));
-        }
+        login_item::check_login_item(crate::shell::login_item::status, cx);
         refresh_notification_access(cx);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = cx;
-}
-
-/// Open at login on or off: `SMAppService.mainApp`, then what the system
-/// says. The choice is kept in the prefs too.
-pub fn set_launch_at_login(enabled: bool, cx: &mut App) {
-    if let Some(state) = cx.try_global::<AppState>() {
-        let settings = state.settings.clone();
-        settings.update(cx, |s, cx| {
-            s.set_desktop(|d| d.launch_at_login = enabled, cx)
-        });
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        log::info!(
-            "login item: {} ({})",
-            if enabled { "register" } else { "unregister" },
-            login_item::describe()
-        );
-        let (state, error) = match login_item::set(enabled) {
-            Ok(status) => (
-                match status {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                },
-                None,
-            ),
-            Err(e) => {
-                log::warn!("login item: {e}");
-                let now = match login_item::status() {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                };
-                (now, Some(e))
-            }
-        };
-        if let Some(shell) = shell(cx) {
-            shell.update(cx, |s, cx| s.set_login(state, error, cx));
-        }
-    }
-}
-
-/// System Settings › General › Login Items.
-pub fn open_login_items_settings() {
-    #[cfg(target_os = "macos")]
-    crate::shell::login_item::open_settings();
 }
 
 /// System Settings › Notifications.
@@ -1428,7 +1397,7 @@ fn still_in_charge(
     asked: &Option<String>,
     cx: &App,
 ) -> bool {
-    let same = accounts.read(cx).scope_key() == *asked;
+    let same = !accounts.read(cx).is_another(asked);
     if !same {
         log::info!("notification: dropped, another account is in charge now");
     }
@@ -1887,6 +1856,13 @@ pub fn is_quick_ask_window(handle: AnyWindowHandle, cx: &App) -> bool {
         .is_some_and(|(h, _)| *h == handle)
 }
 
+/// The chat in `handle`'s window, when that is the Quick Ask panel.
+pub fn quick_ask_chat(handle: AnyWindowHandle, cx: &App) -> Option<Entity<ChatStore>> {
+    let (window, view) = cx.try_global::<Desktop>()?.quick_ask.as_ref()?;
+    let chat = view.read(cx).chat.as_ref()?;
+    (*window == handle).then(|| chat.store.clone())
+}
+
 /// Whether the Quick Ask panel is on screen and has focus.
 pub fn quick_ask_key(cx: &mut App) -> bool {
     #[cfg(target_os = "macos")]
@@ -2332,64 +2308,6 @@ fn attach_staged_import(staged: StagedImport, cx: &mut App) {
             p.attach_import(&staged.target, &staged.path, &staged.name, window, cx);
         })
     });
-}
-
-// ── The Dock icon's menu ───────────────────────────────────────────────────
-
-/// The Dock icon's menu and what its items do: the phone's home-screen
-/// quick actions (New Chat, Voice Call) and Quick Ask, each the way the
-/// app's own link of that kind goes ([`open_request`]): a new chat in the
-/// main window; a voice call in a new chat ([`start_voice_call`], never the
-/// toggling Voice Call action); the Quick Ask panel.
-fn install_dock_menu(cx: &mut App) {
-    use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-    cx.on_action(|_: &DockNewChat, cx| {
-        log::info!("dock menu: new chat");
-        cx.defer(|cx| {
-            open_request(
-                OpenRequest::NewChat {
-                    text: None,
-                    files: vec![],
-                },
-                cx,
-            )
-        });
-    });
-    cx.on_action(|_: &DockVoiceCall, cx| {
-        log::info!("dock menu: voice call");
-        cx.defer(|cx| open_request(OpenRequest::VoiceCall, cx));
-    });
-    cx.on_action(|_: &DockQuickAsk, cx| {
-        log::info!("dock menu: quick ask");
-        cx.defer(|cx| open_request(OpenRequest::QuickAsk { text: None }, cx));
-    });
-    set_dock_menu(cx);
-}
-
-/// The Dock menu's items, in the app's language (again when it changes).
-pub fn set_dock_menu(cx: &mut App) {
-    use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-    let l10n = cx.l10n().clone();
-    cx.set_dock_menu(dock_menu_items(
-        &l10n,
-        DockNewChat,
-        DockVoiceCall,
-        DockQuickAsk,
-    ));
-}
-
-/// The Dock menu's titles and actions, in order.
-pub fn dock_menu_items(
-    l10n: &crate::l10n::L10n,
-    new_chat: impl gpui_kit::Action,
-    voice_call: impl gpui_kit::Action,
-    quick_ask: impl gpui_kit::Action,
-) -> Vec<gpui_kit::MenuItem> {
-    vec![
-        gpui_kit::MenuItem::action(l10n.new_chat(), new_chat),
-        gpui_kit::MenuItem::action(l10n.voice_call_title(), voice_call),
-        gpui_kit::MenuItem::action(l10n.desktop_tray_quick_ask(), quick_ask),
-    ]
 }
 
 // ── The menu-bar item, the hotkey and notification clicks ──────────────────
@@ -3125,7 +3043,6 @@ mod tests {
         use crate::shell::continuity_camera::{ImportTarget, Imported};
         let target = ImportTarget {
             scope: Some("a".into()),
-            draft: None,
             round: 3,
         };
         let staged = stage_import(Imported {
@@ -3140,27 +3057,5 @@ mod tests {
             std::fs::read(&staged.path).unwrap(),
             vec![0x89, b'P', b'N', b'G']
         );
-    }
-
-    #[test]
-    fn the_dock_menu_has_the_phones_quick_actions_and_quick_ask_in_every_language() {
-        use crate::actions::{DockNewChat, DockQuickAsk, DockVoiceCall};
-        let titles = |locale: &str| -> Vec<String> {
-            let l = crate::l10n::L10n::new(locale);
-            dock_menu_items(&l, DockNewChat, DockVoiceCall, DockQuickAsk)
-                .into_iter()
-                .map(|item| match item {
-                    gpui_kit::MenuItem::Action { name, .. } => name.to_string(),
-                    _ => String::new(),
-                })
-                .collect()
-        };
-        assert_eq!(titles("en"), vec!["New Chat", "Voice Call", "Quick Ask"]);
-        for locale in crate::l10n::LOCALES {
-            let words = titles(locale);
-            assert_eq!(words.len(), 3, "{locale}");
-            assert!(words.iter().all(|w| !w.is_empty()), "{locale}: {words:?}");
-        }
-        assert_ne!(titles("de"), titles("en"));
     }
 }

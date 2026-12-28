@@ -38,90 +38,82 @@ final class HermesDeltaSegments {
   }
 }
 
-/// Why a finished tool failed, or null when it succeeded.
-///
-/// `tool.complete` has no `error` field: a failure sits in its `result` (a
-/// decoded object, or text). This follows the checks Hermes itself uses to
-/// mark a failed call: a refusal's `user_summary`, a terminal's non-zero
-/// `exit_code`, an `error` key or `success: false`, a failed `status`, or a
-/// batch whose every item failed.
-String? _desktopToolFailure(String toolName, Object? result) {
-  String text(Object? value) => value?.toString().trim() ?? '';
-  var data = result;
-  if (result is String) {
-    try {
-      data = jsonDecode(result.trim());
-    } on FormatException {
-      data = null;
+/// A turn's answer as its events write it.
+final class _HermesTurnAnswer {
+  final _deltas = HermesDeltaSegments();
+  final _segments = HermesAnswerSegments();
+  Object? _segment;
+  var _thought = false;
+  var _completed = false;
+
+  /// Takes [event], a reply's text or a tool that ends the text before it.
+  /// Returns whether it was text; [add] gets what of it is new.
+  bool take(
+    HermesDesktopEvent event, {
+    required String Function(String key) value,
+    required void Function(HermesRunEvent) add,
+  }) {
+    final payload = event.payload;
+    switch (event.type) {
+      case 'message.delta':
+        final text = value('delta').isNotEmpty ? value('delta') : value('text');
+        // A session authority closes a segment with a delta without text.
+        if (text.isEmpty) _segments.seal();
+        final segment = payload['segment'];
+        final fresh = _deltas.unseen(
+          turnId: payload['turn_id'],
+          segment: segment,
+          offset: payload['offset'],
+          text: text,
+        );
+        if (fresh == null || fresh.isEmpty) return true;
+        if (segment != _segment) _segments.seal();
+        _segment = segment;
+        _segments.add(fresh);
+        add(HermesTokenDelta(fresh));
+      case 'message.interim':
+        if (payload['already_streamed'] == true) {
+          _segments.seal();
+        } else {
+          final fresh = _segments.interim(value('text'));
+          if (fresh.isNotEmpty) add(HermesTokenDelta(fresh));
+        }
+      case 'reasoning.delta':
+        _thought = true;
+        return false;
+      case 'tool.start' || 'tool.generating':
+        _segments.seal();
+        return false;
+      default:
+        return false;
     }
+    return true;
   }
-  if (data is! Map) {
-    if (result is! String) return null;
-    // Last resort for plain text, as Hermes does: a non-empty "error" or
-    // "failed" near the start, or a body that starts with "Error".
-    final head = result.length > 600 ? result.substring(0, 600) : result;
-    final marker = _desktopFailureMarker.firstMatch(head);
-    if ((marker != null && marker.start < 500) || result.startsWith('Error')) {
-      final line = result.trim().split('\n').first;
-      return line.length > 200 ? '${line.substring(0, 200)}…' : line;
-    }
-    return null;
-  }
-  // The harness refused a repeated call: nothing failed.
-  if (data['guardrail_refusal'] == true) return null;
-  if (_desktopFileWriteLanded(toolName, data)) return null;
-  final summary = text(data['user_summary']);
-  if (summary.isNotEmpty) return summary;
-  if (toolName == 'terminal') {
-    final exitCode = data['exit_code'];
-    if (exitCode == null || exitCode == 0) return null;
-    final error = text(data['error']);
-    return error.isNotEmpty ? error : 'exit $exitCode';
-  }
-  // Hermes reads `error or message` with Python truthiness, so a `false` or
-  // `0` error falls through to the message instead of naming a failure.
-  final reason = _truthy(data['error']) ? data['error'] : data['message'];
-  final error = _truthy(reason) ? text(reason) : '';
-  if (error.isNotEmpty &&
-      (data['success'] == false || data.containsKey('error'))) {
-    return error;
-  }
-  final status = text(data['status']).toLowerCase();
-  if (status == 'failed' || status == 'error') return status;
-  final items = data['results'];
-  if (items is List &&
-      items.isNotEmpty &&
-      items.every((item) => item is Map && _truthy(item['error']))) {
-    final first = (items.first as Map)['error'];
-    return first is Map ? text(first['message'] ?? first) : text(first);
-  }
-  return null;
-}
 
-/// A quoted "error" or "failed" key whose value is not empty.
-final RegExp _desktopFailureMarker = RegExp(
-  r'"(?:error|failed)"'
-  r'(?!\s*:\s*(?:null|false|0|""|\[\]|\{\})\s*(?:[,}\]]|$))',
-  caseSensitive: false,
-);
+  /// The last thought, which Hermes gives again at the end ([reasoning]), when
+  /// it streamed none.
+  HermesReasoningDelta? unheardThought(Object? reasoning) =>
+      _thought || reasoning is! String || reasoning.trim().isEmpty
+      ? null
+      : HermesReasoningDelta(
+          reasoning,
+          terminal: true,
+          at: _segments.sealed.length,
+        );
 
-bool _truthy(Object? value) =>
-    value != null &&
-    value != false &&
-    value != 0 &&
-    !(value is String && value.isEmpty) &&
-    !(value is Iterable && value.isEmpty) &&
-    !(value is Map && value.isEmpty);
+  /// What stays of it when it ends with the copy of an error.
+  String get beforeError => _segments.sealed.trimRight();
 
-/// Whether a file write's result proves it landed, so text it reports is
-/// not a failure.
-bool _desktopFileWriteLanded(String toolName, Map data) {
-  if (_truthy(data['error'])) return false;
-  return switch (toolName) {
-    'write_file' => data.containsKey('bytes_written'),
-    'patch' => data['success'] == true,
-    _ => false,
-  };
+  /// The whole answer once Hermes ends it with [output]; null when there is
+  /// nothing to settle. Hermes can go on writing in the same turn, so an end
+  /// without text still settles what came after an earlier one.
+  String? complete(String output) {
+    if (output.isEmpty && !_completed) return null;
+    _completed = true;
+    final whole = _segments.complete(output);
+    _segments.seal();
+    return whole;
+  }
 }
 
 /// Subagent states Hermes reports for a child that did not finish its task.
@@ -140,14 +132,6 @@ bool _projectHermesTurnEvent(
   required String Function(Iterable<String> keys) firstValue,
 }) {
   switch (event.type) {
-    case 'message.delta':
-      final delta = value('delta').isNotEmpty ? value('delta') : value('text');
-      if (delta.isNotEmpty) add(HermesTokenDelta(delta));
-    case 'message.interim':
-      if (event.payload['already_streamed'] != true) {
-        final text = value('text');
-        if (text.isNotEmpty) add(HermesTokenDelta(text));
-      }
     case 'thinking.delta':
       break;
     case 'reasoning.delta':
@@ -176,7 +160,7 @@ bool _projectHermesTurnEvent(
       // Older gateways may still name the failure in `error`.
       final failure = value('error').isNotEmpty
           ? value('error')
-          : _desktopToolFailure(toolName, event.payload['result']);
+          : hermesToolFailure(toolName, event.payload['result']);
       add(
         HermesToolProgress(
           toolName: toolName,

@@ -36,7 +36,7 @@ final class DictationService {
   final ProviderContainer _container;
   final VoiceService _voice;
 
-  /// Which engine dictation uses now (Settings › Audio), and what each can
+  /// Which engine dictation uses now (Settings › Voice), and what each can
   /// do for [target].
   Future<DictationStatus> status(DictationTarget target) async {
     final stored = _container.read(appSettingsProvider);
@@ -164,7 +164,10 @@ final class DictationService {
       throw _accountChanged;
     } on DioException catch (error) {
       if (!_stillSession(began, speech.source)) throw _accountChanged;
-      throw VoiceService.rpcErrorFromDio(error);
+      throw VoiceService.rpcErrorFromDio(
+        error,
+        openWebUi: speech.source == ServerSpeechSource.openWebUi,
+      );
     } on RpcError {
       rethrow;
     } on Object catch (error) {

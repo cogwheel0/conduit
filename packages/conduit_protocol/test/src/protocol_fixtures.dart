@@ -101,6 +101,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     codeExecution: true,
     bulkSelection: true,
     adminPanel: true,
+    embedRule: "default-src 'none'; img-src data:",
   ),
   'capabilitiesHermesOnly': const Capabilities(hermes: true, hermesOnly: true),
   'capabilitiesSharedContainer': const Capabilities(
@@ -920,6 +921,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ops: <Map<String, dynamic>>[
       <String, dynamic>{'insert': 'Hello'},
     ],
+    draftOf: 'n1',
   ),
   'noteSavePage': const NoteSave(
     id: 'n1',
@@ -951,6 +953,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     conflictCopyId: 'n3',
     conflictCopyFill: 4,
     conflictFills: 5,
+    unsentDraft: true,
   ),
   'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2'),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),
@@ -961,6 +964,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     size: 64044,
     createdAtMs: 1790000000000,
     pageId: 'p2',
+    needsHttps: true,
   ),
   'noteRecordings': const NoteRecordings(
     noteId: 'n2',
@@ -2433,6 +2437,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     createdAt: 1767225600000,
     byteCount: 96000,
     durationMs: 3000,
+    failure: RecordingFailure.transcription,
+    failureNoted: 1,
+    failureNeedsHttps: true,
   ),
   'recordingList': const RecordingList(
     recordings: <RecordingDto>[RecordingDto(id: 'rec-1', byteCount: 32000)],
@@ -2662,7 +2669,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     inputs: <PromptInput>[PromptInput(name: 'team', label: 'Team')],
   ),
   'composerOptions': const ComposerOptions(
+    accountAutoSend: true,
     placeholderName: 'Tide',
+    chatInFolder: true,
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],
@@ -2767,7 +2776,47 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'draftRef': const DraftRef(folderId: 'folder-1'),
   'draftSave': const DraftSave(chatId: 'chat-7c1f0b2a', text: 'Half a thought'),
+  'draftSaveItems': const DraftSave(
+    folderId: 'folder-1',
+    items: <DraftItemDto>[
+      DraftItemDto(
+        file: DraftFileDto(
+          name: 'tides.csv',
+          size: 2048,
+          kept: '5b1c-tides.csv',
+          destination: 'openWebUi',
+          account: 'srv-1',
+          failed: true,
+          error: 'No answer',
+        ),
+      ),
+    ],
+    account: 'srv-1',
+  ),
   'draft': const Draft(text: 'Half a thought'),
+  'draftItems': const Draft(
+    text: 'Half a thought',
+    items: <DraftItemDto>[
+      DraftItemDto(file: DraftFileDto(name: 'tides.csv', fileId: 'file-2')),
+      DraftItemDto(
+        context: ContextAttachmentDto(
+          id: 'note-1',
+          kind: ContextAttachmentKind.note,
+          name: 'Harbour',
+        ),
+      ),
+    ],
+  ),
+  'draftItemDto': const DraftItemDto(
+    file: DraftFileDto(name: 'tides.csv', kept: '5b1c-tides.csv'),
+  ),
+  'draftFileDto': const DraftFileDto(
+    name: 'tides.csv',
+    size: 2048,
+    fileId: 'file-2',
+    destination: 'openWebUi',
+  ),
+  'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',
@@ -2958,6 +3007,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     done: true,
     phrase: StatusPhrase.sourcesRetrieved,
     count: 3,
+  ),
+  'messageStatusToolFailed': const MessageStatusDto(
+    description: 'Failed write_file: No room',
+    action: 'hermes_tool_write_file',
+    done: true,
+    phrase: StatusPhrase.hermesToolFailed,
+    tool: 'write_file',
   ),
   'folderSummary': const FolderSummary(
     id: 'folder-1d7c',
@@ -3377,6 +3433,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     citationBackground: false,
     advancedFeaturesEnabled: true,
     defaultModel: 'fake-model',
+    newChatFolder: 'folder-1',
     openRouterImageGenerationModel: 'openai/gpt-5.4-image-2',
     socketTransportMode: 'polling',
     voiceCallMode: 'standard',
@@ -3385,6 +3442,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sttLanguageCode: 'de',
     voiceSilenceDuration: 1500,
     voiceBargeInEnabled: true,
+    voiceAutoSendFinal: true,
     ttsEngine: 'server',
     ttsVoice: 'com.apple.voice.compact.en-US.Samantha',
     ttsVoiceName: 'Samantha',
@@ -3699,6 +3757,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     stored: 2,
     messages: 12,
     index: 1,
+    deletedIds: ['chat-1', 'chat-2'],
   ),
   'messageBlockAlert': const MessageBlockDto(
     kind: MessageBlockKind.alert,
@@ -4572,6 +4631,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-9a2e4d1b',
     messageIds: <String>['msg-a1'],
     version: 0,
+    withThinking: true,
   ),
   'messageCopyText': const MessageCopyText(
     text: 'Measure the pond first, then buy a 3 m liner.',
@@ -4654,6 +4714,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-harbour',
   ),
   'speechProgress': const SpeechProgress(
+    sampleVoice: 'heron',
     status: SpeechStatus.speaking,
     reading: 3,
     chatId: 'chat-harbour',
@@ -4688,7 +4749,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'speechSeek': const SpeechSeek(by: -1),
   'speechSeekSentence': const SpeechSeek(sentence: 2),
-  'speechPreview': const SpeechPreview(text: 'This is how I sound.'),
+  'speechPreview': const SpeechPreview(
+    text: 'This is how I sound.',
+    voice: 'heron',
+  ),
   'speechCommandSpeak': const SpeechCommand(
     id: 7,
     kind: SpeechCommandKind.deviceSpeak,
@@ -5868,6 +5932,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     hasMore: true,
   ),
   'automationToggle': const AutomationToggle(id: 'task-digest', active: false),
+  'serverSaidDto': const ServerSaidDto(
+    name: 'Garden Server',
+    words: 'Schedule too frequent.',
+  ),
+  'automationRunRefused': const AutomationRunProgress(
+    id: 'task-digest',
+    failure: 'failed',
+    said: ServerSaidDto(name: 'Garden Server', words: 'Try again tomorrow.'),
+  ),
   'automationRunProgress': const AutomationRunProgress(
     id: 'task-digest',
     phase: 'finished',

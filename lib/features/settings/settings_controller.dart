@@ -7,7 +7,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
 import 'package:conduit_core/features/push/models/push_status.dart'
     show PushAndroidTransport;
@@ -28,6 +28,7 @@ import '../../core/services/native_sheet_bridge.dart';
 import '../../core/services/native_sheet_hydration_service.dart';
 import '../../core/utils/current_localizations.dart';
 import '../../core/utils/native_sheet_utils.dart';
+import '../../core/utils/native_unread_account_section.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/theme/theme_providers.dart';
@@ -301,11 +302,12 @@ class SettingsController {
         return true;
       case nativeLibreChatSignOutActionId:
         if (context == null || value is! String) return true;
-        final registry = await ref.read(libreChatRegistryProvider.future);
-        final account = registry.byId(value);
-        if (account == null || !context.mounted) return true;
-        await signOutOfLibreChatAccount(context, account);
+        await signOutOfLibreChatAccountOf(context, value);
         await _refreshSignOutPage();
+        return true;
+      case nativeLibreChatRemoveUnreadActionId:
+        if (context == null || value is! String) return true;
+        await removeUnreadLibreChatAccount(context, value);
         return true;
       case nativeAccountSignOutOfActionId:
         if (context == null || value is! String) return true;
@@ -361,30 +363,15 @@ class SettingsController {
   Future<void> _handleNativeEditProfileCommitted(
     NativeEditProfileCommitted event,
   ) async {
-    try {
-      final account =
-          ref.read(accountProfileProvider).asData?.value ??
-          await ref.read(accountProfileProvider.future);
-      if (account == null) return;
-
-      await ref
-          .read(accountProfileProvider.notifier)
-          .save(
-            name: event.name.trim(),
-            profileImageUrl: event.profileImageUrl.trim(),
-            bio: event.bio,
-            gender: _normalizeOptionalNativeText(event.gender),
-            dateOfBirth: _normalizeOptionalNativeText(event.dateOfBirth),
-            timezone: account.timezone,
-          );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-edit-profile-commit-failed',
-        scope: 'native/sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
+    final done = await ref
+        .read(nativeSheetHydrationServiceProvider)
+        .saveProfileEdit(event.change);
+    if (done || !_attached) return;
+    final l10n = currentAppLocalizations();
+    await _surface.ask(
+      title: l10n.artifactSaveFailed,
+      actions: [NativeSheetAlertAction('ok', l10n.ok)],
+    );
   }
 
   /// Mirrors the three Open WebUI-aligned notification prefs to the server when
@@ -519,12 +506,11 @@ class SettingsController {
       }
 
       switch (event.id) {
-        case 'voice-barge-in':
-          if (value is bool) {
-            await ref
-                .read(appSettingsProvider.notifier)
-                .setVoiceBargeInEnabled(value);
-          }
+        case 'voice-barge-in' || 'voice-hold-to-talk' when value is bool:
+          final settings = ref.read(appSettingsProvider.notifier);
+          await (event.id == 'voice-barge-in'
+              ? settings.setVoiceBargeInEnabled(value)
+              : settings.setVoiceHoldToTalk(value));
         case 'stt-silence-duration':
           final ms = switch (value) {
             final int i => i,
@@ -539,8 +525,11 @@ class SettingsController {
         case nativeAccountAutoSendId || nativeDeviceAutoSendId:
         case nativeAccountReadFinishedId || nativeDeviceReadFinishedId:
           if (value is! bool) return;
-          await setNativeVoiceSwitch(ref.read, event.id, value)
-              .onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          await setNativeVoiceSwitch(
+            ref.read,
+            event.id,
+            value,
+          ).onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -720,10 +709,10 @@ class SettingsController {
             );
             if (value) {
               // Best-effort OS permission on opt-in; OS governs delivery.
-              final granted = await ref
-                  .read(localNotificationServiceProvider)
-                  .requestPermissions();
-              if (!granted) {
+              final answer = await ref
+                  .read(notificationPermissionProvider.notifier)
+                  .request();
+              if (answer != NotificationPermission.allowed) {
                 _showMessage((l10n) => l10n.notificationsPermissionDenied);
               }
             }
@@ -736,7 +725,9 @@ class SettingsController {
             _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
         case nativeNotificationCalendarExactId:
-          await ref.read(localNotificationServiceProvider).requestExactReminders();
+          await ref
+              .read(localNotificationServiceProvider)
+              .requestExactReminders();
           // Moves the scheduled reminders onto exact alarms if it was allowed,
           // then drops the row.
           await ref.read(calendarReminderSchedulerProvider).sync();
@@ -863,11 +854,6 @@ class SettingsController {
         stackTrace: stackTrace,
       );
     }
-  }
-
-  String? _normalizeOptionalNativeText(String? value) {
-    final trimmed = value?.trim();
-    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   /// Makes the connection with [profileId] the Voice provider, or clears it.

@@ -167,10 +167,12 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Wylogowanie czyści preferencje aplikacji oraz połączenia Direct i Hermes z tego urządzenia. Zapisane rozmowy i dane na serwerze pozostają nietknięte.",
+  "signOutOptionsDescription": "Wylogowanie usuwa z tego urządzenia preferencje aplikacji, konta oraz połączenia Direct i Hermes. Czaty i dane na Twoich serwerach pozostają nietknięte.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
   },
+  "signOutDeletesChatsHere": "Czaty zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
+  "signOutDeletesChatsAndNotesHere": "Czaty i notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "keepServerDetails": "Zachowaj dane serwera",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."
@@ -215,6 +217,10 @@
   "noResults": "Brak wyników",
   "@noResults": {
     "description": "Shown when a search returns no matches."
+  },
+  "closeWhatIsOpenFirst": "Coś jest jeszcze otwarte. Najpierw to zamknij.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
   },
   "searchModels": "Szukaj modeli…",
   "@searchModels": {
@@ -1116,6 +1122,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Folder nowych czatów",
+  "newChatFolderDescription": "Nowe czaty zaczynają się w tym folderze, z jego domyślnym modelem. Czat tymczasowy trafia tam po zapisaniu. Czaty przechowywane na tym urządzeniu, czaty Hermes i czaty konta LibreChat nie mają folderu.",
+  "newChatFolderUse": "Użyj dla nowych czatów",
+  "newChatFolderOfChat": "Folder tego czatu",
   "more": "Więcej",
   "done": "Gotowe",
   "@more": {
@@ -1417,6 +1427,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopiuj z myśleniem",
   "ttsSkipBackward": "Cofnij o 15 sekund",
   "ttsSkipForward": "Przewiń do przodu o 15 sekund",
   "ttsListen": "Odsłuchaj",
@@ -2481,6 +2492,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "Mogła zostać usunięta na innym urządzeniu.",
   "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
@@ -4054,11 +4066,11 @@
   },
   "audioSettingsTitle": "Audio",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Zamiana mowy na tekst i tekstu na mowę",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Konto",
   "@accountSettingsTitle": {
@@ -7642,6 +7654,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
+  "voiceCallHoldRelease": "Puść, aby wysłać",
+  "voiceHoldRelease": "Puść, aby zakończyć",
+  "voiceHoldBeside": "Puść, aby odrzucić",
+  "voiceCallNoticeNothingHeard": "Nie usłyszano żadnych słów, więc nic nie wysłano.",
+  "voiceCallNoticeHoldTooLong": "Dłużej nie można przytrzymać.",
   "voiceBargeIn": "Przerywanie",
   "@voiceBargeIn": {
     "description": "Setting that allows speech to interrupt a voice response."
@@ -7839,6 +7857,7 @@
   "resourceSharingLoadFailed": "Nie udało się wczytać listy osób z dostępem.",
   "resourceSharingSaveFailed": "Nie udało się zapisać dostępu. Spróbuj ponownie.",
   "resourceSharingNotConfirmed": "Serwer nie potwierdził zmiany, więc nie wiadomo, czy została zapisana. Zanim spróbujesz ponownie, sprawdź, kto ma dostęp.",
+  "resourceSharingSessionChangedUnconfirmed": "Zalogowane konto zostało zmienione i nie wiadomo, czy Twoja zmiana została zapisana. Zamknij to okno i otwórz je ponownie.",
   "resourceAudiencePrivateHint": "Otworzyć mogą to tylko osoby i grupy wymienione poniżej.",
   "resourceAudienceOpenHint": "Każdy, kto ma link, może to wyświetlić.",
   "channelMembersSearchHint": "Szukaj członków",
@@ -8773,6 +8792,10 @@
   "accountsReplyInProgressTitle": "Odpowiedź jest nadal generowana",
   "accountsSwitchStopsReply": "Przełączenie konta ją zatrzyma.",
   "accountsSignOutStopsReply": "Wylogowanie ją zatrzyma.",
+  "accountsSwitchKeepsQueued": "Po powrocie wiadomości z kolejki będą w polach wiadomości swoich czatów.",
+  "accountsSwitchLosesQueued": "Wiadomości w kolejce w czacie tymczasowym zostaną utracone.",
+  "accountsQueuedLostTitle": "Wiadomości w kolejce zostaną utracone",
+  "accountsSignOutLosesQueued": "Wiadomości w kolejce zostaną utracone.",
   "accountsSwitchAnyway": "Przełącz mimo to",
   "accountsAddressChangeStopsReply": "Zmiana używanego adresu ją zatrzyma.",
   "libreChatConnectionChangeStopsReply": "Zmiana sposobu, w jaki Conduit łączy się z tym serwerem, ją zatrzyma.",
@@ -8840,6 +8863,7 @@
   "voiceProviderTranscriptionModel": "Model transkrypcji",
   "voiceProviderSpeechModel": "Model mowy",
   "voiceProviderModelsHint": "Użyj nazw modeli podanych przez dostawcę. Kierunek pozostawiony pusty korzysta z tego urządzenia.",
+  "voiceProviderNotSetUp": "Do transkrypcji na serwerze czaty Direct i Apple potrzebują dostawcy głosu z modelem transkrypcji. Skonfiguruj go w Ustawienia › Głos.",
   "voiceProviderRealtimeModel": "Model na żywo",
   "voiceProviderRealtimeInstructions": "Instrukcje",
   "voiceProviderRealtimeInstructionsHint": "Pozostaw puste, aby użyć instrukcji Conduit.",
@@ -8852,6 +8876,10 @@
   "voiceCallNoticeTranscriptionFailed": "Nie udało się tego zrozumieć. Powtórz, proszę.",
   "voiceCallNoticeReplyIncomplete": "Odpowiedź głosu została przerwana.",
   "voiceCallNoticeTranscriptNotSaved": "Części rozmowy nie udało się zapisać w czacie.",
+  "voiceCallNoticeWordsWait": "Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
+  },
   "voiceCallAnsweredByVoice": "Odpowiedź głosu. Pytanie nie trafiło do {model}.",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
@@ -9103,6 +9131,8 @@
       }
     }
   },
+  "chatStatusArguments": "Argumenty",
+  "chatStatusResult": "Wynik",
   "chatStatusProcessing": "Przetwarzanie",
   "accountsSavedServers": "Zapisane serwery",
   "computerEnabledDescription": "Obserwuj i kontroluj sesje pulpitu i przeglądarki w czatach.",
@@ -9156,6 +9186,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Zaloguj się na swój serwer LibreChat, aby synchronizować czaty, agentów i nie tylko.",
+  "libreChatAccountUnread": "Nie można odczytać tego konta",
   "libreChatAddAccount": "Dodaj konto LibreChat",
   "libreChatFileSearch": "Wyszukiwanie w plikach",
   "libreChatFileSearchDescription": "Szuka odpowiedzi w przesłanych plikach.",
@@ -10520,6 +10551,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "Wybrane połączenie bezpośrednie jest niedostępne.",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "Nie udało się wczytać listy modeli. Spróbuj ponownie.",
   "voiceCallNotAllowed": "Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.",
   "voiceCallSignInRequired": "Zaloguj się, aby rozpocząć połączenie głosowe.",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -11220,6 +11252,7 @@
   "tailscaleSignInUrlCopied": "Skopiowano link logowania",
   "tailscaleSignOutButton": "Wyloguj i zresetuj węzeł",
   "tailscaleSignOutConfirmMessage": "Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.",
+  "tailscaleSignOutUnfinished": "Wylogowywanie nie zostało ukończone: to urządzenie może nadal figurować w Twoim tailnecie.",
   "tailscaleRoutingDescription": "Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.",
   "tailscaleAuthSectionTitle": "Węzeł i uwierzytelnianie",
   "tailscaleAuthKeyLabel": "Klucz uwierzytelniania (opcjonalny)",
@@ -11420,6 +11453,7 @@
   "appleIntelligenceUnsupported": "To urządzenie nie obsługuje Apple Intelligence.",
   "appleIntelligenceOff": "Włącz Apple Intelligence, aby używać Apple On-Device.",
   "appleOnDeviceNotReady": "Model Apple na urządzeniu wciąż się pobiera lub nie jest jeszcze gotowy.",
+  "answerErrorLibreChatHttpsOnly": "Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.",
   "serverTakesFilesHttpsOnly": "Ten serwer przyjmuje pliki tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "@serverTakesFilesHttpsOnly": {
     "description": "Why a file was not sent: the Open WebUI server is saved with an http address and takes files only at its https one. In the message box, a channel, a note, Knowledge, a terminal or for a dictated recording. Name the pages as they are called in Settings."

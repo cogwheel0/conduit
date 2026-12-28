@@ -335,12 +335,37 @@ impl SpeechStore {
         self.adopt(call, cx);
     }
 
-    /// Settings › Audio's Preview, or stops it.
+    /// Settings › Voice's Preview, or stops it.
     pub fn preview(&mut self, text: String, cx: &mut Context<Self>) {
         let call = self
             .rpc
-            .call::<methods::SpeechPreview>(&SpeechPreview { text });
+            .call::<methods::SpeechPreview>(&SpeechPreview { text, voice: None });
         self.adopt(call, cx);
+    }
+
+    /// Says `text` in `voice` (empty: the engine's default) without choosing
+    /// it, or stops it.
+    pub fn sample(&mut self, voice: String, text: String, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::SpeechPreview>(&SpeechPreview {
+            text,
+            voice: Some(voice),
+        });
+        self.adopt(call, cx);
+    }
+
+    /// The voice of the sample asked for last, while it plays or has failed.
+    pub fn sampled(&self) -> Option<&str> {
+        self.progress.sample_voice.as_deref()
+    }
+
+    /// The voice a sample plays in now.
+    pub fn sampling(&self) -> Option<&str> {
+        self.sampled().filter(|_| !self.sample_failed())
+    }
+
+    /// Whether the sample asked for last could not be played.
+    pub fn sample_failed(&self) -> bool {
+        self.sampled().is_some() && self.progress.status == SpeechStatus::Error
     }
 
     /// The media keys and Control Center.

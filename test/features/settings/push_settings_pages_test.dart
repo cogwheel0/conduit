@@ -916,6 +916,22 @@ void main() {
     check(privacy.actionId).isNull();
   });
 
+  test('blocked notifications are said once: not beside push where the page '
+      'says so under its switch', () {
+    for (final said in [false, true]) {
+      final rows = [
+        for (final section in buildNativePushSections(
+          _l10n,
+          pushStateWith([_owui(PushStatus.on)])
+              .copyWith(permissionDenied: true),
+          blockedSaid: said,
+        ))
+          ...section.items,
+      ];
+      check(rows.any((row) => row.id == nativePushPermissionId)).equals(!said);
+    }
+  });
+
   test('the automatic update switch shows before push is on, so it can be '
       'turned off first', () {
     for (final push in [

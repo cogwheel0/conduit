@@ -924,6 +924,8 @@ void main() {
       'updated_at': at,
     };
     await db.into(db.notes).insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    // The held notes are read as the service begins; what is held is the save.
+    await container.read(heldNotesProvider.future);
     final held = gate.hold(of: 'outbox_ops');
     final saving = notes.save(
       const NoteSave(
@@ -1210,9 +1212,28 @@ void main() {
       expect(await stored(), hasLength(before));
     }
     expect(saved.markdown, '${table}Sown');
-    // And in a note of its own: Save as My Own Note names no other, and one
-    // deleted meanwhile has nowhere else to go.
+    // And in a note of its own: Save as My Own Note names the one it was, and
+    // one deleted meanwhile has nowhere else to go. A new title alone brings
+    // that one not back.
     await notes.delete(saved.summary.id);
+    final count = (await stored()).length;
+    await expectLater(
+      notes.save(
+        NoteSave(
+          id: saved.summary.id,
+          title: 'Garden, late',
+          ops: ops,
+          baseOps: ops,
+          baseTitle: 'Garden',
+        ),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.notFound)
+            .having((e) => e.args['reason'], 'reason', 'note'),
+      ),
+    );
+    expect(await stored(), hasLength(count));
     for (final id in [null, saved.summary.id]) {
       final own = await notes.save(
         NoteSave(
@@ -1223,10 +1244,21 @@ void main() {
             {'insert': 'Sown at last\n'},
           ],
           baseOps: ops,
+          draftOf: id == null ? saved.summary.id : null,
         ),
       );
       expect(own.markdown.trim(), '${table}Sown at last');
     }
+    // Another note that reads the same lends its form to none.
+    final other = await notes.save(
+      NoteSave(
+        title: 'Garden',
+        ops: ops,
+        baseOps: ops,
+        draftOf: 'another-note',
+      ),
+    );
+    expect(other.markdown, isNot(contains(table)));
   });
 
   test('a recording kept while another account took charge is not this '

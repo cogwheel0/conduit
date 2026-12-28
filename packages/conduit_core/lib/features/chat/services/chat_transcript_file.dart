@@ -1,5 +1,11 @@
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show AnswerPart, AnswerPartKind, answerParts, picturesByName;
+    show
+        AnswerPart,
+        AnswerPartKind,
+        answerParts,
+        picturesByName,
+        readableThinking,
+        semanticDetailsAt;
 import 'package:html_unescape/html_unescape.dart';
 
 import '../../../models/chat_comparison.dart';
@@ -66,8 +72,7 @@ String writeChatTranscript({
             answer.error,
             libreChat: libreChat,
           ))
-            for (final part in answerParts(answer.content))
-              _answerPart(part, thinking: thinking),
+            ..._answer(answer.content, thinking: thinking),
           _fileNames(files, answer: true),
           if (answer.error != null) '*This answer failed.*',
         ]);
@@ -75,10 +80,7 @@ String writeChatTranscript({
       final merged = [for (final slot in group.slots) ?slot.current.merged]
           .firstOrNull;
       if (merged != null) {
-        add('Assistant (merged)', [
-          for (final part in answerParts(merged.content))
-            _answerPart(part, thinking: thinking),
-        ]);
+        add('Assistant (merged)', _answer(merged.content, thinking: thinking));
       }
     }
   }
@@ -109,26 +111,68 @@ bool _isWhyItFailed(
           libreChat && isLibreChatReplyError(text, error));
 }
 
-/// An answer's own words, as the chat shows them: characters stored for the
-/// page are themselves again. The blank lines are the answer's.
-String _words(String stored) =>
-    picturesByName(_unescape.convert(picturesByName(stored, hidesUnused: true)))
-        .replaceFirst(_blankLinesFirst, '')
-        .trimRight();
+/// The answer [content] in blocks. Its own words are as the chat shows them:
+/// characters stored for the page are themselves again. The blank lines are the
+/// answer's.
+List<String> _answer(String content, {required bool thinking}) => [
+  for (final block in answerBlocks(
+    content,
+    words: (text, place) => picturesByName(
+      _unescape.convert(
+        picturesByName(text, hidesUnused: true, section: place),
+      ),
+      section: place,
+    ),
+    section: (part) => _section(part, thinking: thinking),
+  ))
+    block.replaceFirst(_blankLinesFirst, '').trimRight(),
+];
 
-String _answerPart(
+/// An answer as stored, [content], in blocks: its own words and its sections in
+/// turn. [words] cleans the words as one text, since a link may have its
+/// address behind a section; `place` stands in it for each. [section] writes a
+/// section; null leaves it out.
+List<String> answerBlocks(
+  String content, {
+  required String Function(String text, String place) words,
+  required String? Function(AnswerPart part) section,
+}) {
+  var place = '\u0000section\u0000';
+  while (content.contains(place)) {
+    place = '\u0000$place';
+  }
+  final text = StringBuffer();
+  final sections = <String>[];
+  for (final part in answerParts(content)) {
+    if (part.kind == AnswerPartKind.text) {
+      text.write(part.source);
+    } else if (section(part) case final written?) {
+      text.write('\n\n$place\n\n');
+      sections.add(written);
+    }
+  }
+  var stretches = words('$text', place).split(place);
+  if (stretches.length <= sections.length) {
+    // A link that was never finished ran across a section, and its place went
+    // with it: each stretch is cleaned alone.
+    stretches = [
+      for (final stretch in '$text'.split(place)) words(stretch, place),
+    ];
+  }
+  return [
+    for (final (index, stretch) in stretches.indexed) ...[
+      stretch,
+      if (index < sections.length) sections[index],
+    ],
+  ];
+}
+
+String _section(
   AnswerPart part, {
   required bool thinking,
 }) => switch (part.kind) {
-  AnswerPartKind.text => _words(part.source),
-  AnswerPartKind.thinking =>
-    thinking && part.body.isNotEmpty
-        ? _quote(
-            part.title.isEmpty ? 'Thinking' : part.title,
-            part.body,
-            hidesUnused: true,
-          )
-        : '',
+  AnswerPartKind.text => part.source,
+  AnswerPartKind.thinking => thinking ? quotedThinking(part) : '',
   AnswerPartKind.tool =>
     part.title.trim().isEmpty
         ? '*Used a tool*'
@@ -136,15 +180,35 @@ String _answerPart(
   AnswerPartKind.code =>
     part.body.isEmpty
         ? ''
-        : _quote(part.title.isEmpty ? 'Code' : part.title, part.body),
+        : _quote(
+            part.title.isEmpty ? 'Code' : part.title,
+            picturesByName(part.body).trim(),
+          ),
 };
 
-/// [body], as a quote under its [title]. [hidesUnused] is for what the chat
-/// draws as Markdown, not for what a program printed.
-String _quote(String title, String body, {bool hidesUnused = false}) => [
+/// A [part] of an answer that is thinking, as a quote under its label; empty
+/// when there is nothing to read in it.
+String quotedThinking(AnswerPart part) {
+  final body = readableThinking(part);
+  return body.isEmpty ? '' : _quote(_thinkingLabel(part), body);
+}
+
+/// The label a server gave [part], unless it gave none, or left the one of
+/// thinking that goes on where it is over.
+String _thinkingLabel(AnswerPart part) {
+  final title = part.title;
+  if (title.isEmpty) return 'Thinking';
+  if (title != 'Thinking…' && title != 'Thinking...') return title;
+  final goesOn =
+      semanticDetailsAt(part.source, 0)?.attributes['done'] == 'false';
+  return goesOn ? title : 'Thinking';
+}
+
+/// [body], as a quote under its [title].
+String _quote(String title, String body) => [
   '**$title**',
   '',
-  ...picturesByName(body, hidesUnused: hidesUnused).trim().split('\n'),
+  ...body.split('\n'),
 ].map((line) => line.trimRight().isEmpty ? '>' : '> $line').join('\n');
 
 /// The names of [files], never their addresses.

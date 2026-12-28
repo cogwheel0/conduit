@@ -6,7 +6,13 @@ import 'package:flutter/services.dart';
 
 import '../../platform/conduit_platform_apis.g.dart';
 
+import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+
+import 'native_sheet_alert.dart';
+import 'native_sheet_cover.dart';
+
+export 'native_sheet_alert.dart';
 
 void _logNativeSheetBridgeError(
   String method,
@@ -121,14 +127,17 @@ class NativeSheetRoutes {
   static const aiMemory = 'ai-memory';
   static const dataConnection = 'data-connection';
   static const hermes = 'hermes';
+
   /// The Direct Connections page, Settings's own.
   static const directConnections = 'direct-connections';
   static const personalConnections = 'open-personal-connections';
   static const scheduledTasks = 'open-scheduled-tasks';
   static const calendar = 'open-calendar';
+
   /// The Chat Data Controls page, Settings's own.
   static const chatDataControls = 'chat-data-controls';
   static const helpAbout = 'help-about';
+
   /// The Labs page, Settings's own; only where native screens are offered.
   static const labs = 'labs';
   static const about = 'about';
@@ -196,12 +205,19 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   bool get settingsSheetOpen => _settings != null;
   Object? _settings;
 
+  /// Whether a native sheet lies over the app's window ([NativeSheetCover]).
+  ValueListenable<bool> get covering => _cover;
+  final _cover = NativeSheetCover.instance;
+
   Future<bool> presentProfileMenu(NativeProfileSheetConfig config) async {
     if (!_isIOS) return false;
     try {
-      final presented = await _api.presentProfileMenu(config.toPlatform());
-      if (presented) _settings = Object();
-      return presented;
+      return await _cover.over(() async {
+        final presented = await _api.presentProfileMenu(config.toPlatform());
+        if (presented) _settings = Object();
+        _cover.settings = settingsSheetOpen;
+        return presented;
+      });
     } on PlatformException catch (error, stackTrace) {
       _logNativeSheetBridgeError('presentProfileMenu', error, stackTrace);
       return false;
@@ -220,6 +236,20 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       return false;
     } catch (error, stackTrace) {
       _logNativeSheetBridgeError('dismiss', error, stackTrace);
+      return false;
+    }
+  }
+
+  /// Closes what iOS shows over the app and holds nothing unsaved; [tell] shows
+  /// over what stays. Whether nothing does: false too without a timely answer.
+  Future<bool> uncover({String? tell}) async {
+    if (!_isIOS) return true;
+    try {
+      return await _api
+          .uncover(tell)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+    } catch (error, stackTrace) {
+      _logNativeSheetBridgeError('uncover', error, stackTrace);
       return false;
     }
   }
@@ -263,7 +293,10 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       : Future<void>.value();
 
   @visibleForTesting
-  set debugSettingsSheetOpen(bool open) => _settings = open ? Object() : null;
+  set debugSettingsSheetOpen(bool open) {
+    _settings = open ? Object() : null;
+    _cover.settings = settingsSheetOpen;
+  }
 
   Future<bool> requestAppStoreReview() async {
     if (!_isIOS) return false;
@@ -335,28 +368,30 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
     var closed = false;
     try {
-      final result = await _api.presentModelSelector(
-        PlatformNativeSheetModelSelectorRequest(
-          presentationId: normalizedPresentationId,
-          title: title,
-          selectedModelId: selectedModelId,
-          models: models.map((model) => model.toPlatform()).toList(),
-          pinnedModelIds: pinnedModelIds,
-          featuredModelIds: featuredModelIds,
-          allowsPinning: onTogglePinned != null,
-          pinTitle: pinTitle,
-          unpinTitle: unpinTitle,
-          moreModelsTitle: moreModelsTitle,
-          searchModelsTitle: searchModelsTitle,
-          reasoningEffortTitle: reasoningEffortTitle,
-          reasoningEffortValue: reasoningEffortValue,
-          reasoningEffortOptions: reasoningEffortOptions,
-          reasoningEffortLabels: reasoningEffortLabels,
-          allowsCustomReasoningEffort: allowsCustomReasoningEffort,
-          customReasoningEffortTitle: customReasoningEffortTitle,
-          customReasoningEffortHint: customReasoningEffortHint,
-          modelControls: modelControls,
-          modelControlDefaultTitle: modelControlDefaultTitle,
+      final result = await _cover.over(
+        () => _api.presentModelSelector(
+          PlatformNativeSheetModelSelectorRequest(
+            presentationId: normalizedPresentationId,
+            title: title,
+            selectedModelId: selectedModelId,
+            models: models.map((model) => model.toPlatform()).toList(),
+            pinnedModelIds: pinnedModelIds,
+            featuredModelIds: featuredModelIds,
+            allowsPinning: onTogglePinned != null,
+            pinTitle: pinTitle,
+            unpinTitle: unpinTitle,
+            moreModelsTitle: moreModelsTitle,
+            searchModelsTitle: searchModelsTitle,
+            reasoningEffortTitle: reasoningEffortTitle,
+            reasoningEffortValue: reasoningEffortValue,
+            reasoningEffortOptions: reasoningEffortOptions,
+            reasoningEffortLabels: reasoningEffortLabels,
+            allowsCustomReasoningEffort: allowsCustomReasoningEffort,
+            customReasoningEffortTitle: customReasoningEffortTitle,
+            customReasoningEffortHint: customReasoningEffortHint,
+            modelControls: modelControls,
+            modelControlDefaultTitle: modelControlDefaultTitle,
+          ),
         ),
       );
       closed = true;
@@ -500,14 +535,16 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }) async {
     if (!_isIOS || options.isEmpty) return null;
     try {
-      return await _api.presentOptionsSelector(
-        PlatformNativeSheetOptionsSelectorRequest(
-          title: title,
-          subtitle: subtitle,
-          selectedOptionId: selectedOptionId,
-          searchable: searchable,
-          filterAllLabel: filterAllLabel,
-          options: options.map((option) => option.toPlatform()).toList(),
+      return await _cover.over(
+        () => _api.presentOptionsSelector(
+          PlatformNativeSheetOptionsSelectorRequest(
+            title: title,
+            subtitle: subtitle,
+            selectedOptionId: selectedOptionId,
+            searchable: searchable,
+            filterAllLabel: filterAllLabel,
+            options: options.map((option) => option.toPlatform()).toList(),
+          ),
         ),
       );
     } on PlatformException catch (error, stackTrace) {
@@ -542,14 +579,16 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }) async {
     if (!_isIOS) return null;
     try {
-      final raw = await _api.presentDatePicker(
-        PlatformNativeSheetDatePickerRequest(
-          title: title,
-          initialDateIso8601: initialDate.toIso8601String(),
-          firstDateIso8601: firstDate.toIso8601String(),
-          lastDateIso8601: lastDate.toIso8601String(),
-          doneLabel: doneLabel,
-          cancelLabel: cancelLabel,
+      final raw = await _cover.over(
+        () => _api.presentDatePicker(
+          PlatformNativeSheetDatePickerRequest(
+            title: title,
+            initialDateIso8601: initialDate.toIso8601String(),
+            firstDateIso8601: firstDate.toIso8601String(),
+            lastDateIso8601: lastDate.toIso8601String(),
+            doneLabel: doneLabel,
+            cancelLabel: cancelLabel,
+          ),
         ),
       );
       if (raw == null || raw.isEmpty) return null;
@@ -578,16 +617,18 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }) async {
     if (!_isIOS) return null;
     try {
-      final raw = await _api.presentTextEditor(
-        PlatformNativeSheetTextEditorRequest(
-          title: title,
-          value: value,
-          placeholder: placeholder,
-          sendLabel: sendLabel,
-          valueId: valueId,
-          sendActionId: sendActionId,
-          closeActionId: closeActionId,
-          emitChanges: emitChanges,
+      final raw = await _cover.over(
+        () => _api.presentTextEditor(
+          PlatformNativeSheetTextEditorRequest(
+            title: title,
+            value: value,
+            placeholder: placeholder,
+            sendLabel: sendLabel,
+            valueId: valueId,
+            sendActionId: sendActionId,
+            closeActionId: closeActionId,
+            emitChanges: emitChanges,
+          ),
         ),
       );
       return raw == null ? null : NativeSheetActionResult.fromPlatform(raw);
@@ -609,12 +650,14 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }) async {
     if (!_isIOS) return null;
     try {
-      final raw = await _api.presentResultSheet(
-        PlatformNativeSheetResultRequest(
-          root: root.toPlatform(),
-          detailSheets: detailSheets
-              .map((detail) => detail.toPlatform())
-              .toList(),
+      final raw = await _cover.over(
+        () => _api.presentResultSheet(
+          PlatformNativeSheetResultRequest(
+            root: root.toPlatform(),
+            detailSheets: detailSheets
+                .map((detail) => detail.toPlatform())
+                .toList(),
+          ),
         ),
       );
       return raw == null ? null : NativeSheetActionResult.fromPlatform(raw);
@@ -883,6 +926,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   void onDismissed() {
     _settings = null;
     _settingsLeaving = false;
+    _cover.settings = settingsSheetOpen;
     _events.add(const NativeSheetDismissed());
   }
 
@@ -974,11 +1018,13 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   void commitEditProfile(PlatformNativeEditProfileCommittedEvent event) {
     _events.add(
       NativeEditProfileCommitted(
-        name: event.name,
-        profileImageUrl: event.profileImageUrl,
-        bio: event.bio,
-        gender: event.gender,
-        dateOfBirth: event.dateOfBirth,
+        AccountProfileChange(
+          name: event.name,
+          profileImageUrl: event.profileImageUrl,
+          bio: event.bio,
+          gender: event.gender,
+          dateOfBirth: event.dateOfBirth,
+        ),
       ),
     );
   }
@@ -1400,39 +1446,6 @@ class NativeSheetDetailConfig {
       if (calendar case final calendar?) 'calendar': calendar.toMap(),
     };
   }
-}
-
-/// How an answer to a question over Settings is drawn.
-enum NativeSheetAlertStyle {
-  /// An ordinary answer.
-  normal,
-
-  /// The answer that leaves things as they are.
-  cancel,
-
-  /// An answer that loses something.
-  destructive;
-
-  /// The name the native side reads.
-  String get platformName => switch (this) {
-    normal => 'default',
-    cancel => 'cancel',
-    destructive => 'destructive',
-  };
-}
-
-/// One answer to a question asked over Settings.
-@immutable
-class NativeSheetAlertAction {
-  const NativeSheetAlertAction(
-    this.id,
-    this.label, {
-    this.style = NativeSheetAlertStyle.normal,
-  });
-
-  final String id;
-  final String label;
-  final NativeSheetAlertStyle style;
 }
 
 /// The question a page asks before its unsaved changes are dropped.
@@ -1885,35 +1898,9 @@ final class NativeSheetDetailLeft extends NativeSheetEvent {
 
 /// Single atomic save from the native edit-profile overlay.
 final class NativeEditProfileCommitted extends NativeSheetEvent {
-  const NativeEditProfileCommitted({
-    required this.name,
-    required this.profileImageUrl,
-    required this.bio,
-    this.gender,
-    this.dateOfBirth,
-  });
+  const NativeEditProfileCommitted(this.change);
 
-  final String name;
-  final String profileImageUrl;
-  final String bio;
-  final String? gender;
-  final String? dateOfBirth;
-
-  static NativeEditProfileCommitted? tryParse(Object? raw) {
-    if (raw is! Map) return null;
-    final name = raw['name'] as String?;
-    final profileImageUrl = raw['profileImageUrl'] as String?;
-    if (name == null || profileImageUrl == null) return null;
-    final genderRaw = raw['gender'];
-    final dobRaw = raw['dateOfBirth'];
-    return NativeEditProfileCommitted(
-      name: name,
-      profileImageUrl: profileImageUrl,
-      bio: raw['bio'] as String? ?? '',
-      gender: genderRaw is String ? genderRaw : null,
-      dateOfBirth: dobRaw is String ? dobRaw : null,
-    );
-  }
+  final AccountProfileChange change;
 }
 
 final class NativeSheetActionResult {

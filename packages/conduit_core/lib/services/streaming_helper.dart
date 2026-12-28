@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
@@ -52,6 +51,7 @@ import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 part 'streaming_helper_reasoning.dart';
 part 'streaming_helper_recovery.dart';
@@ -4037,7 +4037,11 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         if (map != null) {
           final notifType = map['type']?.toString() ?? 'info';
           final content = map['content']?.toString() ?? '';
-          uiRequests.notify(_noticeLevel(notifType), content);
+          uiRequests.notify(
+            _noticeLevel(notifType),
+            content,
+            foreignWords: true,
+          );
         }
       } else if (type == 'request:user_input' && payload != null) {
         if (!matchesCurrentStreamSession(incomingSessionId)) {

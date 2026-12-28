@@ -78,6 +78,7 @@ fn last_answer(cx: &mut App) -> Option<(String, RowContext)> {
         RowContext {
             store: store.downgrade(),
             pane: Some(pane.downgrade()),
+            quick_ask: None,
             key: item.key.clone(),
             target,
             parts: vec![],
@@ -432,7 +433,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     {
         let controls = ax(handle, "read-aloud-preview", dir, cx).await;
         pass &= ok(
-            "Settings › Audio's Preview says Stop Speaking while it reads",
+            "Settings › Voice's Preview says Stop Speaking while it reads",
             has(&controls, "Button", "Stop Speaking"),
         );
         cx.update(|cx| {

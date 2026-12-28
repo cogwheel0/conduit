@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
@@ -15,6 +16,12 @@ import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart'
+    show
+        channelRefused,
+        channelRefusedProvider,
+        refusedChannelsProvider,
+        refusesChannel;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
@@ -33,13 +40,15 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 
+part 'channels_reads.dart';
 part 'channels_thread_roots.dart';
 
 /// Implements `channels.*` over the core's channel providers.
@@ -76,6 +85,7 @@ final class ChannelsService {
       // Another account's messages, under what can be the same ids.
       _container.listen<Object>(openWebUiAuthSessionEpochProvider, (_, _) {
         _snapshots.clear();
+        _pages.clear();
         _roots.clear();
       }),
     );
@@ -136,6 +146,10 @@ final class ChannelsService {
       watch.close();
     }
     _watched.clear();
+    for (final watch in _refusals.values) {
+      watch.close();
+    }
+    _refusals.clear();
     _membersWatch?.close();
     _membersWatch = null;
     _managementWatch?.close();
@@ -182,9 +196,16 @@ final class ChannelsService {
   final Map<String, ProviderSubscription<Object?>> _watched =
       <String, ProviderSubscription<Object?>>{};
 
+  /// Whether the server refuses each channel that was opened ([_watchRefusal]).
+  final Map<String, ProviderSubscription<_Refusal>> _refusals =
+      <String, ProviderSubscription<_Refusal>>{};
+
   /// What each watched list held when last announced.
   final Map<String, List<ChannelMessage>> _snapshots =
       <String, List<ChannelMessage>>{};
+
+  /// How often each list had started over by then ([LiveMessages.pagesRead]).
+  final Map<String, int> _pages = <String, int>{};
 
   /// The message each thread read hangs off, by `channelId/parentId`: in no
   /// list when it is older than the channel's page. [_changeRoot] is the one
@@ -344,8 +365,8 @@ final class ChannelsService {
   Future<ChannelDetails> open(String id) async {
     final api = _api();
     final session = _session();
-    final channel = Channel.fromJson(await api.getChannel(id));
-    _sameAccount(session);
+    _watchRefusal(id);
+    final channel = await _ownDetails(session, api, id);
     _container.read(activeChannelProvider.notifier).set(channel);
     _subscribe(id);
     _read(id);
@@ -428,35 +449,24 @@ final class ChannelsService {
     final session = _session();
     final channelId = query.channelId;
     final parentId = query.parentId;
-    if (parentId == null) {
-      _subscribe(channelId);
-      final provider = channelMessagesProvider(channelId);
-      _watch(channelId, null, provider, () {
-        return _container.read(provider.notifier).hasMore();
-      });
-      if (query.older) {
-        await _container.read(provider.notifier).loadMore();
-      }
-      final messages = await readSettled(_container, provider.future);
-      _sameAccount(session);
-      _snapshots[channelId] = messages;
-      return ChannelMessages(
-        channelId: channelId,
-        messages: messages.map(_message).toList(growable: false),
-        hasOlder: _container.read(provider.notifier).hasMore(),
-      );
-    }
+    if (parentId == null) return _ownMessages(session, query);
     final provider = threadMessagesProvider(channelId, parentId);
     final key = '$channelId/$parentId';
     _watch(channelId, parentId, provider, () {
-      return _container.read(provider.notifier).hasMore();
+      return _container.read(provider.notifier);
     });
-    if (query.older) {
-      await _container.read(provider.notifier).loadMore();
-    }
-    final messages = await readSettled(_container, provider.future);
-    _sameAccount(session);
-    _snapshots[key] = messages;
+    ChannelMessageDto? parent;
+    final (messages, hasOlder) = await _readList(
+      session,
+      key,
+      _container.read(provider.notifier),
+      provider,
+      provider.future,
+      older: query.older,
+      beside: query.older
+          ? null
+          : () async => parent = await _threadRoot(channelId, parentId),
+    );
     return ChannelMessages(
       channelId: channelId,
       parentId: parentId,
@@ -466,8 +476,8 @@ final class ChannelsService {
         for (final message in messages)
           if (message.id != parentId) _message(message),
       ],
-      hasOlder: _container.read(provider.notifier).hasMore(),
-      parent: query.older ? null : await _threadRoot(channelId, parentId),
+      hasOlder: hasOlder,
+      parent: parent,
     );
   }
 
@@ -879,14 +889,9 @@ final class ChannelsService {
         actionId: action.actionId,
       );
     } on DioException catch (error) {
-      final data = error.response?.data;
-      final detail = data is Map ? data['detail'] : null;
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{
-          if (detail is String && detail.trim().isNotEmpty)
-            'detail': detail.trim(),
-        },
+        args: saidArgs(serverSaid(error)),
         debugMessage: 'app interaction failed: ${error.response?.statusCode}',
       );
     }
@@ -1142,7 +1147,7 @@ final class ChannelsService {
     String channelId,
     String? parentId,
     ProviderListenable<AsyncValue<List<ChannelMessage>>> provider,
-    bool Function() hasOlder,
+    LiveMessages Function() list,
   ) {
     if (_disposed) return;
     final key = parentId == null ? channelId : '$channelId/$parentId';
@@ -1153,7 +1158,7 @@ final class ChannelsService {
         next,
       ) {
         if (next.isLoading || !next.hasValue) return;
-        _announce(key, channelId, parentId, next.requireValue, hasOlder);
+        _announce(key, channelId, parentId, next.requireValue, list);
       }),
     );
   }
@@ -1164,19 +1169,30 @@ final class ChannelsService {
     String channelId,
     String? parentId,
     List<ChannelMessage> next,
-    bool Function() hasOlder,
+    LiveMessages Function() list,
   ) {
     final events = _events;
     final before = _snapshots[key];
     _snapshots[key] = next;
     if (events == null) return;
     bool? older;
+    // Read anew, the list ends before the older ones it had loaded: those are
+    // not gone.
+    var startsOver = false;
     try {
-      older = hasOlder();
+      final messages = list();
+      older = messages.hasMore();
+      startsOver =
+          messages.pagesRead != _pages[key] &&
+          older &&
+          before != null &&
+          before.isNotEmpty &&
+          next.every((message) => message.id != before.last.id);
+      _pages[key] = messages.pagesRead;
     } on Object {
       older = null;
     }
-    if (before == null || _reloaded.remove(key)) {
+    if (before == null || _reloaded.remove(key) || startsOver) {
       events.emit(
         ConduitEventSpecs.channelsMessage,
         ChannelMessagesChanged(

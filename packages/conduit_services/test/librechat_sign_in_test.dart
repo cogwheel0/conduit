@@ -9,8 +9,10 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show libreChatRepliesRunProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart'
-    show LibreChatAccount, LibreChatRegistry;
+    show LibreChatAccount, LibreChatRegistry, LibreChatUnreadAccount;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart'
+    show LibreChatUser;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
@@ -39,6 +41,8 @@ import 'package:dio/dio.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+part 'librechat_sign_in_https_cases.dart';
 
 /// A LibreChat sign-in step puts its account in charge only while it is the
 /// sign-in under way, under the account in charge when it began: through
@@ -109,6 +113,30 @@ void main() {
     },
   );
 
+  test('an account that cannot be read is listed by its host, and removed by '
+      'its id', () async {
+    final avery = await bench.saveLibreChatAccount();
+    await bench.container.read(libreChatRegistryStoreProvider).update(
+      (current) => LibreChatRegistry(
+        accounts: current.accounts,
+        unread: [
+          LibreChatUnreadAccount(const {
+            'server': {'baseUrl': 'https://tide.example.com'},
+          }),
+        ],
+      ),
+    );
+    bench.container.invalidate(libreChatRegistryProvider);
+    final unread = (await bench.accounts.list()).unreadLibreChatAccounts.single;
+    expect(unread.host, 'tide.example.com');
+
+    final done = await bench.accounts.remove(AccountRef(accountId: unread.id));
+
+    expect(done.outcome, AccountChangeOutcome.done);
+    expect(done.accounts.unreadLibreChatAccounts, isEmpty);
+    expect(done.accounts.libreChatAccounts.single.id, avery);
+  });
+
   test('a password held back from an http address says where it can be used, '
       'in the language of the app', () async {
     bench.fake.on(
@@ -129,7 +157,8 @@ void main() {
         password: 'pw-avery',
       ),
     );
-    expect(refused.outcome, LibreChatSignInOutcome.rejected);
+    expect(refused.outcome, LibreChatSignInOutcome.needsHttps);
+    expect(refused.httpsAddress, 'https://chat.example.com:3443');
     expect(
       refused.serverMessage,
       bench.container
@@ -140,6 +169,8 @@ void main() {
       'GET',
     });
   });
+
+  _httpsAddressTests(() => bench);
 
   test('signing in again keeps how the saved server is reached', () async {
     final avery = await bench.saveLibreChatAccount(

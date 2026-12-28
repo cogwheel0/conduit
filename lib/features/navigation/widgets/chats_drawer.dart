@@ -44,11 +44,14 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
 
 import 'folder_icon.dart';
 import '../providers/conversation_selection_provider.dart';
+import '../utils/new_chat_folder_actions.dart';
 import '../providers/sidebar_search_providers.dart';
 import '../providers/sidebar_tab_scroll_registry.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
+import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show archivedChatsScreen, nativeScreenChosenProvider;
 
@@ -129,7 +132,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   Future<void> _refreshChats() async {
-    readModelsAgain(ProviderScope.containerOf(context, listen: false));
+    readOffersAgain(ProviderScope.containerOf(context, listen: false));
     try {
       if (_query.trim().isEmpty) {
         // Refresh main conversations list. The database stream delivers rows.
@@ -797,11 +800,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           if (list.isEmpty &&
               !hasVisibleFolders &&
               providerArchivedCount == 0) {
+            final l10n = AppLocalizations.of(context)!;
+            final failed = ref.watch(chatListFailedProvider);
             return sidebarHistoryStateBelowHeader(
               context,
-              _buildEmptyState(
-                AppLocalizations.of(context)!.noConversationsYet,
-              ),
+              ref.watch(emptyChatListIsKnownProvider)
+                  ? _buildEmptyState(l10n.noConversationsYet)
+                  : failed
+                  ? _buildEmptyState(l10n.failedToLoadChats)
+                  : const SizedBox.shrink(),
             );
           }
 
@@ -1328,13 +1335,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         );
       },
     );
-    if (folder.shared) return [newFolderAction];
+    final newChats = newChatFolderContextAction(ref, folder, l10n);
+    if (folder.shared) return [newFolderAction, newChats];
     final moveTargets = _folderMoveTargetEntries(folder, folders);
     final canMove =
         _normalizeParentId(folder.parentId) != null || moveTargets.isNotEmpty;
 
     return [
       newFolderAction,
+      newChats,
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.pencil,
         sfSymbol: 'pencil',
@@ -1499,6 +1508,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     return ThemedSheets.showSurface<_FolderMoveTarget>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (sheetContext) {
         final theme = sheetContext.conduitTheme;

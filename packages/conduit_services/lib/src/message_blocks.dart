@@ -342,8 +342,11 @@ final class MessageBlocks {
                 StatusPhrase.sourcesRetrieved,
               ChatStatusPhrase.hermesSavedMessage =>
                 StatusPhrase.hermesSavedMessage,
+              ChatStatusPhrase.hermesToolFailed =>
+                StatusPhrase.hermesToolFailed,
               ChatStatusPhrase.processing => StatusPhrase.processing,
             },
+            tool: line.tool,
             count: line.count,
             query: line.query,
             action: line.action,
@@ -921,6 +924,15 @@ String? tailscaleAlwaysErrorType(String? text) {
   return null;
 }
 
+/// What a UI calls the connection [failure] is about; null where it has a word
+/// of its own for it.
+String? shownFailureName(core.AnswerFailure failure) =>
+    // None when read from a server's copy, its account not at hand.
+    switch (failure.name ?? 'Open WebUI') {
+      AnswerSource.genericKind => null,
+      final name => name,
+    };
+
 /// An answer's error, with what the app says for it.
 MessageBlockDto _errorDto(AssistantErrorBlock block) {
   final refusal = block.failure == null
@@ -931,12 +943,7 @@ MessageBlockDto _errorDto(AssistantErrorBlock block) {
     error: block.text,
     errorName: switch (block.failure) {
       null => refusal?.name,
-      // Read from a server's copy, its account not at hand.
-      final failure => switch (failure.name ?? 'Open WebUI') {
-        // English: a UI has its own word for it.
-        AnswerSource.genericKind => null,
-        final name => name,
-      },
+      final failure => shownFailureName(failure),
     },
     errorLimit: refusal?.limit,
     serverWords: block.failure?.words,

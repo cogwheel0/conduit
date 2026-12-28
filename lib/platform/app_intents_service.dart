@@ -8,8 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
-import 'uncover_app.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show composerAttachmentKinds;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -24,6 +24,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import '../core/utils/current_localizations.dart';
 import '../shared/services/navigation_service.dart';
 
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
@@ -38,6 +39,8 @@ import '../core/services/media_upload_controller.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/voice/voice_session.dart'
     show ChatVoiceModeError;
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 
 part 'app_intents_service.g.dart';
 
@@ -765,6 +768,14 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ownedFilePathOnSuccess: ownedFilePathOnSuccess,
         execute: () async {
           try {
+            // Told now, not made to wait: iOS gives up on an answer after a
+            // few seconds and says it failed, and it would come up later.
+            if (!await clearWayToChat()) {
+              return PlatformAppIntentResponse(
+                success: false,
+                error: phoneLocalizations().closeWhatIsOpenFirst,
+              );
+            }
             return _responseFromMap(await handler());
           } catch (error, stackTrace) {
             DebugLogger.error(
@@ -936,8 +947,8 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
           ? words.appIntentLinkPromptVideo
           : words.appIntentLinkPromptPage;
 
-      // Reset chat first, then add attachments (startNewChat clears attachments)
-      await _prepareChatWithOptions(resetChat: true);
+      // Before the page is added, which goes with the chat it is added in.
+      await _prepareChatWithOptions(resetChat: true, brings: true);
 
       // Add attachments after reset so they aren't cleared. A page the new
       // chat's model doesn't take would only keep the message from being sent:
@@ -1002,7 +1013,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         throw StateError('App not ready');
       }
       final file = await _validatedNativeStagingFile(payload.filePath);
-      await _prepareChatWithOptions(focusComposer: true, resetChat: true);
+      await _prepareChatWithOptions(
+        focusComposer: true,
+        resetChat: true,
+        brings: true,
+      );
       if (!ref.mounted) {
         throw StateError('App not ready');
       }
@@ -1047,32 +1062,59 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     );
   }
 
-  Future<void> openChatFromExternal({
+  /// Returns what came up, to ask again before doing more in its chat. Null
+  /// when something asked for later, or chosen by the user, takes its place.
+  ///
+  /// [asked] is the request it comes with, when that was made before: as a link
+  /// or a quick action came, and not once it could open.
+  ///
+  /// [resetChat] asks for a new chat. With a [prompt], or when it [brings]
+  /// files, that is the one what comes from outside goes into
+  /// ([FromOutside.openNewChat]).
+  Future<FrontRequest?> openChatFromExternal({
+    FrontRequest? asked,
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
-  }) {
-    return _prepareChatWithOptions(
-      prompt: prompt,
-      focusComposer: focusComposer,
-      resetChat: resetChat,
-    );
+    bool brings = false,
+  }) async {
+    final request = asked ?? askForFront(ref.read);
+    if (!await comesUp(ref.read, request)) return null;
+    try {
+      await _prepareChatWithOptions(
+        prompt: prompt,
+        focusComposer: focusComposer,
+        resetChat: resetChat,
+        brings: brings,
+        request: request,
+      );
+    } on _GaveWay {
+      return null;
+    }
+    return request;
   }
 
-  Future<void> startVoiceCallFromExternal() => _startVoiceCall();
+  /// [asked] as in [openChatFromExternal].
+  Future<void> startVoiceCallFromExternal({FrontRequest? asked}) =>
+      _startVoiceCall(asked: asked);
 
   Future<void> _prepareChatWithOptions({
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
+    bool brings = false,
+    FrontRequest? request,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
-    await uncoverApp();
+    final mine = request ?? askForFront(ref.read);
+    if (!await clearWayToChat()) throw StateError('Something is open');
     if (!ref.mounted) throw StateError('App not ready');
+    if (!mine.isNewest) throw const _GaveWay();
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
+    mine.choiceCountsFromHere();
     // A cold launch can arrive before Direct profiles or auth finish loading;
     // resetting only once chat is reachable keeps the prompt out of the
     // previous conversation.
@@ -1080,16 +1122,26 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
+    if (gaveWay(ref.read, mine)) throw const _GaveWay();
     if (chatReady && resetChat) {
-      startNewChat(ref);
+      final moved = ref.read(frontRequestsProvider).moving();
+      // One still loading would open over it.
+      ref.read(conversationSelectionProvider.notifier).cancel();
+      if (brings || (prompt?.isNotEmpty ?? false)) {
+        ref.read(fromOutsideProvider).openNewChat();
+      } else {
+        startNewChat(ref);
+      }
+      moved();
     }
+    mine.choiceCountsFromHere();
 
     _fillComposer(prompt, focus: focusComposer);
   }
 
   void _fillComposer(String? prompt, {bool focus = true}) {
     if (prompt != null && prompt.isNotEmpty) {
-      ref.read(prefilledInputTextProvider.notifier).set(prompt);
+      ref.read(fromOutsideProvider).write(prompt);
     }
 
     if (focus) {
@@ -1109,13 +1161,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     ).web;
   }
 
-  Future<void> _startVoiceCall() async {
-    if (!ref.mounted) throw StateError('App not ready');
-    await uncoverApp();
+  Future<void> _startVoiceCall({FrontRequest? asked}) async {
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
-        .launch(startNewConversation: true);
+        .launch(startNewConversation: true, asked: asked);
   }
 
   Future<File> _validatedNativeStagingFile(String rawPath) async {
@@ -1162,4 +1212,9 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     // return immediately while network upload continues asynchronously.
     onOwnershipTransferred?.call();
   }
+}
+
+/// Something asked for later, or a chat the user opened, is there instead.
+final class _GaveWay implements Exception {
+  const _GaveWay();
 }

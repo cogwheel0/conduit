@@ -18,7 +18,10 @@ ChatMessageError chatMessageErrorFor(
   if (e is ChatCompletionHttpException) {
     if (e.relay case final relay?) {
       return ChatMessageError(
-        content: e.words ?? answerServerWords(e.detail) ?? '',
+        content:
+            e.words ??
+            answerServerWords(e.detail, sensitiveValues: source.secrets) ??
+            '',
         relay: relay,
       );
     }
@@ -30,6 +33,7 @@ ChatMessageError chatMessageErrorFor(
           status: e.statusCode,
           viaTether: false,
           serverName: source.name,
+          sensitiveValues: source.secrets,
         ).failure!;
     return ChatMessageError(
       content: answerErrorEnglish(
@@ -158,27 +162,92 @@ ChatMessageError _directAnswerErrorOf(
   );
 }
 
-/// Who [answer] was asked of, whichever server is in use. A Direct run names
-/// its connection itself.
+/// Who [answer] was asked of, whichever server is in use.
 AnswerSource _sourceOf(dynamic ref, ChatMessage answer) =>
     switch (answer.metadata?['transport']) {
-      kDirectTransport => const AnswerSource(AnswerSource.genericKind),
+      kDirectTransport => _directSource(
+        ref,
+        DirectModelId.decode(answer.model ?? '')?.profileId,
+      ),
       kHermesTransport => _hermesSource(ref),
       kLibreChatTransport => _libreChatSource(ref),
       _ => _openWebUiSource(ref),
     };
 
+/// Who a turn of model [modelId] in [chat] (null: a new one) is asked of, as
+/// the error of its answer names them: for whoever tells of a failure that no
+/// answer may hold. Taken as the turn starts; what the app sends them meanwhile
+/// is among its secrets.
+AnswerSource answerSourceOfTurn(
+  dynamic ref, {
+  required Conversation? chat,
+  required String modelId,
+}) {
+  if (isNativeHermesConversation(chat)) return _hermesSource(ref);
+  if (isLibreChatConversation(chat)) return _libreChatSource(ref);
+  final selected = ref.read(selectedModelProvider) as Model?;
+  final model = selected?.id == modelId
+      ? selected
+      : ((ref.read(modelsProvider) as AsyncValue<List<Model>>).value ??
+                const <Model>[])
+            .where((model) => model.id == modelId)
+            .firstOrNull;
+  // One the account's server passes on is that server's to answer.
+  if (directBindingOf(model)?.source == DirectModelSource.openWebUi) {
+    return _openWebUiSource(ref);
+  }
+  final service = model == null
+      ? ModelService.saved(modelId, chat)
+      : ModelService.of(model);
+  return service.isDirect
+      ? _directSource(
+          ref,
+          directBindingOf(model)?.profileId ??
+              DirectModelId.decode(modelId)?.profileId,
+        )
+      : service.isHermes
+      ? _hermesSource(ref)
+      : service.isLibreChat
+      ? _libreChatSource(ref)
+      : _openWebUiSource(ref);
+}
+
+/// The Direct connection [profileId], as its answers' errors name it.
+AnswerSource _directSource(dynamic ref, String? profileId) {
+  final profiles =
+      (ref.read(effectiveDirectConnectionProfilesProvider)
+              as AsyncValue<List<DirectConnectionProfile>>)
+          .value;
+  final profile = profiles
+      ?.where((profile) => profile.id == profileId)
+      .firstOrNull;
+  if (profile == null) return const AnswerSource(AnswerSource.genericKind);
+  final source = AnswerSource.direct(profile);
+  return AnswerSource(
+    source.kind,
+    name: source.name,
+    secrets: directProfileSensitiveValues(profile),
+  );
+}
+
 /// The Open WebUI server in use, as an answer's error names it.
 AnswerSource _openWebUiSource(dynamic ref) {
   String? name;
+  ApiService? api;
   try {
     name = (ref.read(activeServerProvider) as AsyncValue<ServerConfig?>)
         .value
         ?.name;
+    api = ref.read(apiServiceProvider) as ApiService?;
   } catch (_) {
     // No server to name: its kind does.
   }
-  return AnswerSource('Open WebUI', name: name);
+  return AnswerSource('Open WebUI', name: name, secrets: _sentTo(api));
+}
+
+/// Read anew each time: a session can renew while a turn runs.
+Iterable<String> _sentTo(ApiService? api) sync* {
+  yield* api?.sentSecrets ?? const [];
 }
 
 /// The Hermes connection in use, as an answer's error names it.

@@ -135,6 +135,21 @@ void main() {
     });
   }
 
+  test('an answer that is the same is told to nobody', () async {
+    await firstAnswered();
+    var told = 0;
+    container.listen(backendConfigProvider, (_, _) => told++);
+    for (final version in ['first', 'second']) {
+      final asked = container.read(backendConfigProvider.notifier).refresh();
+      await settle();
+      api.reads.last.complete(BackendConfig(version: version));
+      await asked;
+      await settle();
+      check(shown()).equals(version);
+      check(told).equals(version == 'first' ? 0 : 1);
+    }
+  });
+
   test('closed while it is built again, it raises nothing', () async {
     final escaped = <Object>[];
     await runZonedGuarded(() async {

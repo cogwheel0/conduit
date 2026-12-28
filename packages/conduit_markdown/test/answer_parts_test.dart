@@ -137,6 +137,20 @@ void main() {
     }
   });
 
+  test('thinking is what can be read of it', () {
+    for (final (stored, holds) in [
+      ('$reasoning\nOne.', true),
+      ('One.\n<think>Hm.', true),
+      ('One.', false),
+      ('<think> </think>One.', false),
+      ('<details type="reasoning">\n<summary>Hm</summary>\n</details>', false),
+      ('Write `<think>` and `</think>`.', false),
+      ('<details type="tool_calls" name="clock">\n</details>\nOne.', false),
+    ]) {
+      expect(hasThinking(stored), holds, reason: stored);
+    }
+  });
+
   test('each section says what it is and holds', () {
     final parts = answerParts(
       '$reasoning\nOne.\n'
@@ -229,6 +243,15 @@ void main() {
       }
     },
   );
+
+  test('a footnote of one word stays, an address nothing uses goes', () {
+    const written =
+        'Open.[^1]\n\n[^1]: Mostly\n\n[t]: https://a.example/t\n\nBye.';
+    const left = 'Open.[^1]\n\n[^1]: Mostly\n\nBye.';
+    expect(picturesByName(written, hidesUnused: true), left);
+    final thinking = answerParts('<think>$written</think>Noon.').first;
+    expect(readableThinking(thinking), left);
+  });
 
   test('line ends of Windows change nothing', () {
     for (final text in [

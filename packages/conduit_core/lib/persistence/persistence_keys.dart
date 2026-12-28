@@ -62,7 +62,14 @@ final class PreferenceKeys {
   /// Fail-closed marker set before logout touches any remote or local state.
   /// It prevents bearer/credential restoration and proxy-cookie attachment
   /// after a process death or incomplete secure-storage cleanup.
+  ///
+  /// It is a full sign-out's, and one that names nobody: every saved sign-in
+  /// goes. An account's own sign-out has [incompleteLogoutAccounts].
   static const String incompleteLogoutFence = 'incomplete_logout_fence_v1';
+
+  /// The accounts whose own sign-out has not finished: what is left of their
+  /// sign-ins goes, and no other account's.
+  static const String incompleteLogoutAccounts = 'incomplete_logout_accounts_v1';
 
   /// Set by earlier builds when a sign-in window's web view store could not
   /// be wiped. Now only read: the phone keeps that debt in a file it syncs
@@ -75,10 +82,26 @@ final class PreferenceKeys {
   /// logout fence is cleared.
   static const String incompleteAppDataClear = 'incomplete_app_data_clear_v1';
 
-  /// Set when a full sign-out could not delete every Open WebUI account
-  /// database. The next start deletes them before any can open.
+  /// Set from the moment a full sign-out clears the device until every Open
+  /// WebUI account database is deleted. The next start deletes what is left
+  /// before any can open.
   static const String pendingAccountDatabaseWipe =
       'pending_account_database_wipe_v1';
+
+  /// [pendingAccountDatabaseWipe] for the LibreChat accounts' databases.
+  static const String libreChatPendingDatabaseWipe =
+      'librechat_pending_database_wipe_v1';
+
+  /// [pendingAccountDatabaseWipe] for the chats kept on this device alone.
+  static const String pendingDeviceDatabaseWipe =
+      'pending_device_database_wipe_v1';
+
+  /// Kept by the clear they stand for.
+  static const Set<String> pendingDatabaseWipes = {
+    pendingAccountDatabaseWipe,
+    libreChatPendingDatabaseWipe,
+    pendingDeviceDatabaseWipe,
+  };
 
   /// Accounts signed out of whose data could not all be removed. The next
   /// start finishes removing what each left.
@@ -117,6 +140,7 @@ final class PreferenceKeys {
   static const String voiceSilenceDuration = 'voice_silence_duration';
   static const String androidAssistantTrigger = 'android_assistant_trigger';
   static const String temporaryChatByDefault = 'temporary_chat_by_default';
+  static const String newChatFolder = 'new_chat_folder';
 
   /// Device-local disclosure switch for additional chat tools and settings.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';
@@ -131,6 +155,10 @@ final class PreferenceKeys {
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';
+
+  /// Android only: this device was asked whether the app may notify.
+  static const String notificationPermissionAsked =
+      'notification_permission_asked';
   static const String notificationSound = 'notification_sound';
   static const String notificationSoundAlways = 'notification_sound_always';
   static const String notificationInAppBanner = 'notification_in_app_banner';
@@ -298,6 +326,10 @@ final class PreferenceKeys {
 
   /// Rooms section visibility in the sidebar Hermes tab.
   static const String hermesShowRooms = 'hermes_show_rooms';
+
+  /// Named for the desktop, where it began: kept, so nobody's rooms read as
+  /// new.
+  static const String hermesRoomSeen = 'desktop_hermes_room_seen_v1';
 
   static const String sidebarActiveTab = 'sidebar_active_tab';
   static const String sidebarTabletWidth = 'sidebar_tablet_width_v1';

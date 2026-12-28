@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -110,8 +111,14 @@ void main() {
   test('one deadline bounds the complete public redirect chain', () async {
     final stalledLookupStarted = Completer<void>();
     final stalledLookup = Completer<List<InternetAddress>>();
+    const budget = Duration(seconds: 8);
+    const left = Duration(milliseconds: 100);
+    var now = DateTime(2026);
     final target = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     target.listen((request) async {
+      // Most of the deadline goes by before this hop answers. The next one's
+      // lookup gets what is left, not a deadline of its own.
+      now = now.add(budget - left);
       request.response
         ..statusCode = HttpStatus.found
         ..headers.set(
@@ -122,10 +129,6 @@ void main() {
     });
     final source = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     source.listen((request) async {
-      // Spend a meaningful share of the deadline on the initial request. The
-      // redirect DNS lookup must receive only the remaining budget instead of
-      // starting a fresh timeout for the second hop.
-      await Future<void>.delayed(const Duration(milliseconds: 750));
       request.response
         ..statusCode = HttpStatus.found
         ..headers.set(
@@ -144,7 +147,7 @@ void main() {
         url: 'http://${source.address.address}:${source.port}',
       ),
       workerManager: workerManager,
-      publicHealthRequestTimeout: const Duration(seconds: 1),
+      publicHealthRequestTimeout: budget,
       publicHealthAddressResolver: (host) {
         resolverCalls++;
         if (host == 'first-health.invalid') {
@@ -160,20 +163,25 @@ void main() {
       },
     );
 
-    final elapsed = Stopwatch()..start();
+    // How long each wait after the start of the second lookup may last.
+    final waits = <Duration>[];
     try {
-      final result = await api.checkHealth().timeout(
-        const Duration(seconds: 3),
+      final health = runZoned(
+        () => withClock(Clock(() => now), api.checkHealth),
+        zoneSpecification: ZoneSpecification(
+          createTimer: (_, parent, zone, duration, ends) {
+            if (!stalledLookupStarted.isCompleted) {
+              return parent.createTimer(zone, duration, ends);
+            }
+            // Noted, and over at once.
+            waits.add(duration);
+            return parent.createTimer(zone, Duration.zero, ends);
+          },
+        ),
       );
-      elapsed.stop();
-      check(result).isFalse();
-      await stalledLookupStarted.future.timeout(const Duration(seconds: 1));
+      check(await health).isFalse();
       check(resolverCalls).equals(2);
-      // A fresh 1 s budget for the stalled second-hop lookup would take at
-      // least ~1.75 s after the deliberate 750 ms first hop. Keep enough host
-      // scheduling slack for the correct single-deadline path (~1 s) while
-      // still distinguishing a per-hop timeout reset.
-      check(elapsed.elapsed).isLessThan(const Duration(milliseconds: 1400));
+      check(waits.first).equals(left);
     } finally {
       api.dispose();
       workerManager.dispose();

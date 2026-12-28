@@ -1,9 +1,8 @@
 {
-  "about": "Menu lists are sets of enabled flags. Unless overridden, a durable own chat has an API, network, import, export, folders and markUnread support, no link or link capability. Null permission means loading. off: what the Open WebUI account may not do. Flags are the true ChatSummary booleans before any window selection. Times are offsets from updatedAt in seconds. The drawer also gates Mark as Unread on chat menu support.",
+  "about": "Menu lists are sets of enabled flags. Unless overridden, a durable own chat has an API, network, import, export, folders and markUnread support, no link or link capability. off: what the Open WebUI account may not do. Flags are the true ChatSummary booleans before any window selection. Times are offsets from updatedAt in seconds. The drawer also gates Mark as Unread on chat menu support.",
   "menus": [
     {"case":"Open WebUI owner","storage":"openWebUi","enabled":["share","duplicate","move","markUnread","generateTitle","export","tags","delete"]},
     {"case":"offline owner","storage":"openWebUi","online":false,"enabled":["share","move","markUnread","generateTitle","export","tags","delete"]},
-    {"case":"permissions pending","storage":"openWebUi","import":null,"export":null,"enabled":["share","move","markUnread","generateTitle","tags","delete"]},
     {"case":"restricted server","storage":"openWebUi","import":false,"export":false,"folders":false,"markUnread":false,"enabled":["share","generateTitle","tags","delete"]},
     {"case":"another user's folder chat","storage":"openWebUi","otherOwner":true,"enabled":["export"]},
     {"case":"temporary chat","storage":null,"id":"local:draft","enabled":["delete"]},

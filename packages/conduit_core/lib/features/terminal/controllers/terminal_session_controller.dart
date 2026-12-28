@@ -56,6 +56,9 @@ class TerminalSessionController {
   /// The shell on the screen, on its server; null when none is.
   String? get shellId => _shell?.session.sessionId;
 
+  /// Whether a shell is on the screen, or on its way there.
+  bool get hasShell => _shell != null || _gateway.connectionState.isConnecting;
+
   /// The shell on the screen, where the server keeps it when it is left.
   String? get keptShellId => (_shell?.goesOn ?? false) ? shellId : null;
 

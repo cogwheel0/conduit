@@ -556,6 +556,48 @@ void main() {
       }
     });
 
+    test('of Show Reasoning reaches what Hermes reads first', () async {
+      Map<String, Object?> display(Map<String, Object?> local) => {
+        ..._config(),
+        'display': {
+          'personality': 'helpful',
+          'show_reasoning': true,
+          'platforms': {
+            'cli': local,
+            'telegram': {'show_reasoning': false},
+          },
+        },
+      };
+      // Set with `/reasoning hide` in the terminal, and never set there.
+      for (final (local, shown) in [
+        ({'show_reasoning': false, 'streaming': true}, false),
+        ({'streaming': true}, true),
+      ]) {
+        final (service, gateway) = _service(display(local));
+        final seen = HermesGatewaySettingValue.flag(shown);
+        final asked = HermesGatewaySettingValue.flag(!shown);
+        check(_of(await service.gatewaySettings(), 'display.show_reasoning'))
+            .equals(seen);
+
+        final change = await service.changeGatewaySetting(
+          'display.show_reasoning',
+          asked,
+          seen: seen,
+        );
+
+        check(change.outcome).equals(HermesGatewaySettingOutcome.made);
+        check(change.setting?.value).equals(asked);
+        check(gateway.config['display'] as Map).deepEquals({
+          'personality': 'helpful',
+          'show_reasoning': !shown,
+          'platforms': {
+            'cli': {'streaming': true, 'show_reasoning': !shown},
+            'telegram': {'show_reasoning': false},
+          },
+        });
+      }
+    });
+
     test('whose read after fails is not known and unverified, even after '
         'an ok', () async {
       final (service, gateway) = _service();

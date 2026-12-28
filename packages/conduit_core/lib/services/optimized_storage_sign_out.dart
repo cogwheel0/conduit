@@ -12,6 +12,14 @@ typedef SignOutSessionResult = ({
   List<({ServerConfig config, String token})> othersWiped,
 });
 
+/// The marker of sign-outs that say whose they are: what it says, more accounts
+/// for the one under way, and taking off those that were cleared.
+typedef NamedSignOut = ({
+  UnfinishedSignOuts Function() left,
+  Future<bool> Function(Set<String> accounts) add,
+  Future<bool> Function(Set<String> cleared) retire,
+});
+
 /// Storage's side of signing out of one Open WebUI session
 /// ([OptimizedStorageService.signOutSession]), kept apart from the rest of
 /// the service.
@@ -85,6 +93,7 @@ extension _SignOutSession on OptimizedStorageService {
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
+    NamedSignOut? named,
   }) async {
     final dropped = <StoredBrowserSignInSession>[];
     var othersWiped = const <({ServerConfig config, String token})>[];
@@ -167,23 +176,44 @@ extension _SignOutSession on OptimizedStorageService {
       await handOn([kept]);
     }
 
-    // Every saved sign-in cleared, the sessions it deletes read first: the
-    // device keeps no way to end them after this. All but [ending], which
-    // this sign-out ends itself. Its account is the one in use when none is
-    // named.
+    // The accounts this may clear, or null for every one.
+    Set<String>? clears() {
+      final left = named?.left();
+      return left == null || left.all || accountId == null
+          ? null
+          : {...left.accounts, accountId};
+    }
+
+    // The sessions of [accounts], or of every one, handed on before a clear
+    // deletes them: the device keeps no way to end them after it. All but
+    // [ending], which this sign-out ends itself. Its account is the one in use
+    // when none is named.
+    Future<void> handOnBesides(String? ending, Set<String>? accounts) async {
+      final more = await _appSessionsBesidesUnlocked(
+        ending: ending,
+        endingServer: serverId,
+        signedOut: accountId,
+        alsoHeld: inUseVaulted,
+      );
+      await handOn(
+        more.where((it) => accounts?.contains(it.config.id) ?? true),
+      );
+    }
+
+    // Every saved sign-in it may clear cleared, the sessions it deletes handed
+    // on first.
     var collected = false;
+    var everybodyCleared = false;
     Future<void> wipe({required String? ending}) async {
+      final accounts = clears();
       if (!collected) {
         collected = true;
-        final more = await _appSessionsBesidesUnlocked(
-          ending: ending,
-          endingServer: serverId,
-          signedOut: accountId,
-          alsoHeld: inUseVaulted,
-        );
-        await handOn(more);
+        await handOnBesides(ending, accounts);
       }
-      await _clearAuthDataUnlocked(dropped);
+      await (accounts == null
+          ? _clearAuthDataUnlocked(dropped)
+          : _clearSignedOutAccountsUnlocked(accounts, dropped));
+      everybodyCleared |= accounts == null;
     }
 
     final SignOutSessionResult result;
@@ -199,29 +229,44 @@ extension _SignOutSession on OptimizedStorageService {
         }
 
         // A sign-out that cannot finish ends as one always has: every saved
-        // sign-in cleared, the marker kept.
+        // sign-in it may clear cleared, the marker kept.
         Future<SignOutSessionResult> failSafe(
           Object error, {
           String? ended,
         }) async {
           final bearer = ended ?? token;
+          final inUse = _rawStoredActiveServerId(bypassReadSuppression: true);
           try {
             await wipe(ending: bearer);
           } catch (_) {
             // The marker leaves it to the crash recovery.
           }
           return (
-            inUse: true,
+            inUse: inUse == null || (clears()?.contains(inUse) ?? true),
             token: bearer == null || bearer.isEmpty ? null : bearer,
             error: error,
             othersWiped: othersWiped,
           );
         }
 
+        // Where else the session was found: a merge hands it on.
+        final alsoHeld = <String>{};
         Future<SignOutSessionResult> finish({
           required bool inUse,
           required String? ended,
         }) async {
+          final earlier = {...?clears()}..remove(accountId);
+          // Not those it was found at: they are cleared, and one may keep a
+          // sign-in newer than the copy it held.
+          final others = earlier.difference(alsoHeld);
+          if (others.isNotEmpty) {
+            try {
+              await handOnBesides(ended ?? token, others);
+              await _clearSignedOutAccountsUnlocked(others, dropped);
+            } catch (error) {
+              return failSafe(error, ended: ended);
+            }
+          }
           var purged = true;
           if (webViewPurge != null) {
             try {
@@ -239,7 +284,11 @@ extension _SignOutSession on OptimizedStorageService {
               ended: ended,
             );
           }
-          if (!await twice(retireMarker)) {
+          if (!await twice(
+            named == null || everybodyCleared
+                ? retireMarker
+                : () => named.retire({...earlier, ...alsoHeld, ?accountId}),
+          )) {
             // A failed clear may already have dropped the marker from the
             // preferences held in memory: set it again before the wipe, so
             // what the wipe cannot delete is still recovered at the next
@@ -306,7 +355,7 @@ extension _SignOutSession on OptimizedStorageService {
           );
         }
 
-        if (unfinishedBefore) {
+        if (unfinishedBefore && clears() == null) {
           final ended = await newestHeld();
           try {
             await wipe(ending: ended);
@@ -469,6 +518,13 @@ extension _SignOutSession on OptimizedStorageService {
             }
           }
 
+          alsoHeld.addAll([if (live) ?activeId, ...vaulted]);
+          if (named != null &&
+              alsoHeld.any((id) => id != accountId) &&
+              !await twice(() => named.add(alsoHeld))) {
+            throw StateError('The incomplete sign-out marker was not written.');
+          }
+
           if (live) {
             // The live session is the active account's, wherever it began: a
             // merge hands it on with the saved sign-in it came with.
@@ -520,6 +576,41 @@ extension _SignOutSession on OptimizedStorageService {
       scope: 'storage/optimized',
     );
     return result;
+  }
+
+  /// Clears what is left of [accounts]' saved sign-ins, and no other's. The live
+  /// slots are the account in use's: moving to another one empties them first.
+  Future<void> _clearSignedOutAccountsUnlocked(
+    Set<String> accounts,
+    List<StoredBrowserSignInSession> dropped,
+  ) async {
+    final configs = await _serverConfigsLock.synchronized(
+      _getServerConfigsStrictUnlockedBypassingSuppression,
+    );
+    final inUse = _effectiveActiveServerId(
+      configs: configs,
+      rawActiveServerId: _rawStoredActiveServerId(bypassReadSuppression: true),
+    );
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    for (final clear in [
+      if (inUse == null || accounts.contains(inUse))
+        () => _clearActiveAccountAuthDataUnlocked(
+          onBrowserSessionDropped: dropped.add,
+        ),
+      for (final id in accounts) () => _clearVaultedAccountUnlocked(id, dropped),
+    ]) {
+      try {
+        await clear();
+      } catch (error, stackTrace) {
+        firstError ??= error;
+        firstStackTrace ??= stackTrace;
+      }
+    }
+    _sessionRevocationRevision++;
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStackTrace!);
+    }
   }
 
   /// Records [sessions] as being ended, each with its saved server: its
@@ -777,4 +868,29 @@ extension OpenWebUiSessionRequestSweep on OptimizedStorageService {
   ) => _authStateLock.synchronized(
     () => _secureCredentialStorage.sweepOpenWebUiSessionRequests(requestKeyOf),
   );
+}
+
+extension on OptimizedStorageService {
+  /// A full sign-out's clear. [onClear] is its first act, once nothing can give
+  /// it up any more, and [onCleared] its last, told whether all of it went: both
+  /// before any sign-in can be committed, as the caller holds the locks. Neither
+  /// may ask this storage for anything.
+  Future<void> _clearAllFramed(
+    bool preserveServerDetails,
+    Future<void> Function()? onClear,
+    Future<void> Function({required bool whole})? onCleared,
+  ) async {
+    await onClear?.call();
+    var whole = false;
+    try {
+      await _clearAllUnlocked(
+        preserveServerDetails: preserveServerDetails,
+        preserveLogoutFence: true,
+        databaseGoes: onClear != null,
+      );
+      whole = true;
+    } finally {
+      await onCleared?.call(whole: whole);
+    }
+  }
 }

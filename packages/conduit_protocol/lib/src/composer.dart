@@ -188,9 +188,14 @@ abstract class ComposerOptions with _$ComposerOptions {
 
     /// "Compare Models" may send one message to two models: an Open WebUI
     /// account that may, and its model, a stored chat, and the Advanced setting
-    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
-    /// models chosen before: the first one answers, and the composer says so.
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. It says
+    /// whether the command shows; what was chosen goes by [comparedAnswer].
     @Default(false) bool compareModels,
+
+    /// Models chosen to answer beside this one may do so (the core's
+    /// `comparisonAnswersFor`), also with Advanced off, which only hides the
+    /// command. If not, the first one answers, and the composer says so.
+    @Default(false) bool comparedAnswer,
 
     /// The quick pills Settings › Chats chose that this model can turn on,
     /// in their order (the core's `composerQuickPills`, as mobile's composer
@@ -205,9 +210,21 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     @Default(false) bool voiceCall,
 
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason ([voiceCall]) leaves this true:
+    /// a composer that says why keeps its button.
+    @Default(true) bool voiceCallAllowed,
+
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     @Default(true) bool dictation,
+
+    /// Whose Auto-Send sends a finished dictation here (the core's
+    /// `accountAutoSendCounts`): the Open WebUI account's
+    /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+    /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+    /// sent then.
+    bool? accountAutoSend,
 
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
@@ -220,6 +237,11 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// coding agent's, or a `model_controls` entry: `models.controls`), which
     /// takes the place of the app's Reasoning Effort.
     @Default(false) bool ownEffortControl,
+
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    @Default(false) bool chatInFolder,
 
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the

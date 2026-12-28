@@ -400,7 +400,11 @@ impl PromptEditor {
                         }
                         Err(e) => {
                             log::warn!("workspace.save prompt: {e}");
-                            s.failure = Some(editor::failure_text(&e, &l));
+                            s.failure = Some(editor::refused_text(
+                                &e,
+                                l.workspace_prompt_save_failed(),
+                                &l,
+                            ));
                         }
                     }
                     cx.notify();

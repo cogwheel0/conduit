@@ -23,6 +23,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::chat::{ChatAction, ChatStore};
 use crate::views::chat_pane::ChatPane;
+use crate::views::quick_ask::QuickAskView;
 
 /// One message action, by its stable id (core's `messageActionIds`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,6 +148,8 @@ pub fn layout(
 /// What a message action does, with what it needs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowCommand {
+    /// Copies the answer as the core gives it, or this, what is drawn, where
+    /// it can't say.
     Copy(String),
     /// Runs the answer again, with this model (Regenerate With) or the
     /// one it was written with.
@@ -182,6 +185,8 @@ pub struct RowContext {
     pub store: WeakEntity<ChatStore>,
     /// The chat pane, for what opens a chat or a sheet (none in Quick Ask).
     pub pane: Option<WeakEntity<ChatPane>>,
+    /// Quick Ask, where the message is in its panel.
+    pub quick_ask: Option<WeakEntity<QuickAskView>>,
     /// The message (its row's message id).
     pub key: String,
     /// The answer shown in it (a version's id while another is shown).
@@ -235,16 +240,38 @@ pub fn register(cx: &mut App) {
     });
 }
 
+/// Whether the account may still do `command`, which a menu offered as it was
+/// opened; `reading`: the answer is being read aloud, which can be stopped.
+pub(super) fn allowed(
+    abilities: &conduit_protocol::ChatAbilities,
+    command: &RowCommand,
+    reading: bool,
+) -> bool {
+    match command {
+        RowCommand::Regenerate(_) | RowCommand::RetryWithoutEffort => abilities.regenerate,
+        RowCommand::EditAnswer => abilities.edit_messages,
+        RowCommand::Delete => abilities.delete_messages,
+        RowCommand::ReadAloud => abilities.read_aloud || reading,
+        _ => true,
+    }
+}
+
 /// Carries out `command` on `ctx`'s message.
 pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut App) {
     let store = ctx.store.clone();
+    if let Some(store) = store.upgrade() {
+        let reading = cx.try_global::<crate::AppState>().is_some_and(|s| {
+            let speech = s.stores.speech.read(cx);
+            speech.is_active() && speech.progress().message_id.as_ref() == Some(&ctx.target)
+        });
+        if !allowed(&store.read(cx).abilities(), &command, reading) {
+            return;
+        }
+    }
     match command {
-        RowCommand::Copy(text) => {
-            super::rows::take_copy_turn(cx);
-            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-            if let Some(p) = &ctx.pane {
-                let _ = p.update(cx, |p, cx| p.notify_copied(cx));
-            }
+        RowCommand::Copy(shown) => {
+            let sink = super::rows::RowSink::of(&ctx.pane, &ctx.quick_ask);
+            super::rows::copy_answer(&store, &ctx.key, &ctx.parts, shown, sink, cx);
         }
         RowCommand::Regenerate(model) => {
             let _ = store.update(cx, |s, cx| s.regenerate_whole(&ctx.key, model, cx));
@@ -461,6 +488,8 @@ pub fn runs_again(flags: &super::rows::RowFlags, item: &crate::stores::chat::Row
 }
 
 #[cfg(test)]
+mod copy_tests;
+#[cfg(test)]
 mod tests {
     use super::MessageAction::*;
     use super::*;
@@ -475,6 +504,7 @@ mod tests {
         let ctx = RowContext {
             store: WeakEntity::new_invalid(),
             pane: None,
+            quick_ask: None,
             key: "a1".into(),
             target: "a1".into(),
             parts: Vec::new(),
@@ -628,6 +658,7 @@ mod tests {
         let ctx = |parts: Vec<String>| RowContext {
             store: WeakEntity::new_invalid(),
             pane: None,
+            quick_ask: None,
             key: "a2".into(),
             target: "a2".into(),
             parts,
@@ -644,14 +675,13 @@ mod tests {
             text: "Low water at six.".into(),
             group: AnswerGroup::Owner {
                 ids: parts,
-                text: "High water.\n\nLow water at six.".into(),
                 markdown: "**High** water.\n\nLow water at six.".into(),
             },
             ..Default::default()
         };
         assert_eq!(
             action_command(Copy, &item),
-            RowCommand::Copy("High water.\n\nLow water at six.".into())
+            RowCommand::Copy("**High** water.\n\nLow water at six.".into())
         );
         assert_eq!(
             action_command(Share, &item),
@@ -677,7 +707,6 @@ mod tests {
             stored: true,
             group: AnswerGroup::Owner {
                 ids: ["a1", "a2"].map(String::from).to_vec(),
-                text: "High water at noon.".into(),
                 markdown: "High water at noon.".into(),
             },
             ..Default::default()

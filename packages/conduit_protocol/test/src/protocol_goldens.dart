@@ -224,7 +224,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageRating": false,
   "tags": false,
   "bulkSelection": true,
-  "notOffered": []
+  "notOffered": [],
+  "embedRule": "default-src 'none'; img-src data:"
 }''',
 
   'capabilitiesHermesOnly': r'''
@@ -856,6 +857,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
   "addingAccount": true,
   "libreChatAccounts": [],
+  "unreadLibreChatAccounts": [],
   "primary": "openWebUi",
   "libreChatSession": "none",
   "inCharge": ""
@@ -911,6 +913,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "accounts": [],
     "addingAccount": false,
     "libreChatAccounts": [],
+    "unreadLibreChatAccounts": [],
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
@@ -1216,7 +1219,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnCompare': r'''
@@ -1237,7 +1241,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnAgreed': r'''
@@ -1257,6 +1262,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false,
   "openChat": false,
   "followUp": false,
+  "fromDraft": false,
   "earlierMessages": "account local:harbour msg-1"
 }''',
 
@@ -1275,7 +1281,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnFollowUp': r'''
@@ -1294,7 +1301,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": true
+  "followUp": true,
+  "fromDraft": false
 }''',
 
   'sendTurnShownTray': r'''
@@ -1317,7 +1325,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "file:/staging/7f3a/harbor.png",
     "context:5b1e0c2a"
   ],
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'steerTurn': r'''
@@ -2155,7 +2164,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "127.0.0.1",
     "::1"
   ],
-  "pageScript": ""
+  "pageScript": "",
+  "serversUnread": false
 }''',
 
   'settingsValueFlag': r'''
@@ -2579,7 +2589,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "pages": [],
   "pageId": "main",
-  "markdown": ""
+  "markdown": "",
+  "unsentDraft": false
 }''',
 
   'noteSave': r'''
@@ -2589,7 +2600,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "insert": "Hello"
     }
-  ]
+  ],
+  "draftOf": "n1"
 }''',
 
   'noteSavePage': r'''
@@ -2646,7 +2658,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "recoveredFrom": "n0",
   "conflictCopyId": "n3",
   "conflictCopyFill": 4,
-  "conflictFills": 5
+  "conflictFills": 5,
+  "unsentDraft": true
 }''',
 
   'noteOpen': r'''
@@ -2670,7 +2683,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "state": "failed",
   "size": 64044,
   "createdAtMs": 1790000000000,
-  "pageId": "p2"
+  "pageId": "p2",
+  "needsHttps": true
 }''',
 
   'noteRecordings': r'''
@@ -2682,7 +2696,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "recording_2.wav",
       "state": "waiting",
       "size": 0,
-      "createdAtMs": 0
+      "createdAtMs": 0,
+      "needsHttps": false
     }
   ]
 }''',
@@ -5906,7 +5921,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "runsOnHost": false,
       "hostSetup": false
     }
-  ]
+  ],
+  "removed": false
 }''',
 
   'hermesMcpAdd': r'''
@@ -6085,7 +6101,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "rec-1",
   "createdAt": 1767225600000,
   "byteCount": 96000,
-  "durationMs": 3000
+  "durationMs": 3000,
+  "failure": "transcription",
+  "failureNoted": 1,
+  "failureNeedsHttps": true
 }''',
 
   'recordingList': r'''
@@ -6096,7 +6115,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "rec-1",
       "createdAt": 0,
       "byteCount": 32000,
-      "durationMs": 0
+      "durationMs": 0,
+      "failureNeedsHttps": false
     }
   ]
 }''',
@@ -6163,6 +6183,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "tailscaleRouting": "auto"
     }
   ],
+  "unreadLibreChatAccounts": [],
   "primary": "libreChat",
   "activeLibreChatAccountId": "librechat:0f9d1c2e4b6a4d8f9a1b2c3d4e5f6071",
   "libreChatSession": "signedIn",
@@ -6177,6 +6198,27 @@ const Map<String, String> protocolGoldens = <String, String>{
   "isActive": false,
   "hasSession": false,
   "tailscaleRouting": "auto"
+}''',
+
+  'libreChatUnreadAccountSummary': r'''
+{
+  "id": "librechat-unread:5b0f3a7c91de2468",
+  "host": "tide.example.org"
+}''',
+
+  'unreadLibreChatAccountList': r'''
+{
+  "accounts": [],
+  "addingAccount": false,
+  "libreChatAccounts": [],
+  "unreadLibreChatAccounts": [
+    {
+      "id": "librechat-unread:5b0f3a7c91de2468"
+    }
+  ],
+  "primary": "openWebUi",
+  "libreChatSession": "none",
+  "inCharge": ""
 }''',
 
   'libreChatFeatures': r'''
@@ -6234,7 +6276,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "ldap": true,
     "ldapUsesUsername": true,
     "ssoProviders": []
-  }
+  },
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatSignIn': r'''
@@ -6297,6 +6340,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "accounts": [],
     "addingAccount": false,
     "libreChatAccounts": [],
+    "unreadLibreChatAccounts": [],
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
@@ -6306,7 +6350,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSignInResult': r'''
 {
   "outcome": "twoFactorRequired",
-  "flowId": "flow-1"
+  "flowId": "flow-1",
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatComposerTarget': r'''
@@ -6929,6 +6974,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ".bmp"
   ],
   "compareModels": true,
+  "comparedAnswer": false,
   "quickPills": [
     {
       "id": "web",
@@ -6944,9 +6990,12 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "voiceCall": true,
+  "voiceCallAllowed": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
-  "ownEffortControl": false
+  "ownEffortControl": false,
+  "chatInFolder": true
 }''',
 
   'attachmentAvailability': r'''
@@ -7095,10 +7144,76 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": "Half a thought"
 }''',
 
+  'draftSaveItems': r'''
+{
+  "folderId": "folder-1",
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 2048,
+        "kept": "5b1c-tides.csv",
+        "destination": "openWebUi",
+        "account": "srv-1",
+        "failed": true,
+        "error": "No answer"
+      }
+    }
+  ],
+  "account": "srv-1"
+}''',
+
   'draft': r'''
 {
   "text": "Half a thought",
   "stored": true
+}''',
+
+  'draftItems': r'''
+{
+  "text": "Half a thought",
+  "stored": true,
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 0,
+        "fileId": "file-2",
+        "failed": false
+      }
+    },
+    {
+      "context": {
+        "id": "note-1",
+        "kind": "note",
+        "name": "Harbour"
+      }
+    }
+  ]
+}''',
+
+  'draftItemDto': r'''
+{
+  "file": {
+    "name": "tides.csv",
+    "size": 0,
+    "kept": "5b1c-tides.csv",
+    "failed": false
+  }
+}''',
+
+  'draftFileDto': r'''
+{
+  "name": "tides.csv",
+  "size": 2048,
+  "fileId": "file-2",
+  "destination": "openWebUi",
+  "failed": false
+}''',
+
+  'keptDraftFile': r'''
+{
+  "name": "5b1c-tides.csv"
 }''',
 
   'draftUnstored': r'''
@@ -7669,6 +7784,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "details": []
 }''',
 
+  'messageStatusToolFailed': r'''
+{
+  "description": "Failed write_file: No room",
+  "phrase": "hermesToolFailed",
+  "tool": "write_file",
+  "action": "hermes_tool_write_file",
+  "done": true,
+  "queries": [],
+  "links": [],
+  "details": []
+}''',
+
   'folderSummary': r'''
 {
   "id": "folder-1d7c",
@@ -7741,11 +7868,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
-  "ownEffortControl": false
+  "ownEffortControl": false,
+  "chatInFolder": false
 }''',
 
   'composerOptionsRefusedFiles': r'''
@@ -7778,11 +7908,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
-  "ownEffortControl": false
+  "ownEffortControl": false,
+  "chatInFolder": false
 }''',
 
   'attachmentRouteDto': r'''
@@ -8587,7 +8720,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "tags": true,
       "delete": false
     }
-  }
+  },
+  "deletable": false
 }''',
 
   'chatSearchResults': r'''
@@ -8596,7 +8730,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "chatId": "chat-7c1f0b2a",
       "title": "Rewriting the sync engine",
-      "updatedAtMs": 1758412800000
+      "updatedAtMs": 1758412800000,
+      "deletable": false
     }
   ],
   "complete": false
@@ -9031,7 +9166,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "files": [],
     "pages": [],
     "pageId": "main",
-    "markdown": ""
+    "markdown": "",
+    "unsentDraft": false
   }
 }''',
 
@@ -9080,6 +9216,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "citationBackground": false,
   "advancedFeaturesEnabled": true,
   "defaultModel": "fake-model",
+  "newChatFolder": "folder-1",
   "openRouterImageGenerationModel": "openai/gpt-5.4-image-2",
   "socketTransportMode": "polling",
   "voiceCallMode": "standard",
@@ -9088,6 +9225,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "sttLanguageCode": "de",
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
+  "voiceAutoSendFinal": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",
@@ -9759,7 +9897,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "count": 3,
   "stored": 2,
   "messages": 12,
-  "index": 1
+  "index": 1,
+  "deletedIds": [
+    "chat-1",
+    "chat-2"
+  ]
 }''',
 
   'messageBlockAlert': r'''
@@ -11001,7 +11143,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "seed": 42
   },
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'folderSummaryIcon': r'''
@@ -11683,7 +11826,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1",
     "msg-a2"
-  ]
+  ],
+  "withThinking": false
 }''',
 
   'messageCopyRefVersion': r'''
@@ -11692,7 +11836,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1"
   ],
-  "version": 0
+  "version": 0,
+  "withThinking": true
 }''',
 
   'messageCopyText': r'''
@@ -11884,6 +12029,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reading": 3,
   "chatId": "chat-harbour",
   "messageId": "answer-harbour",
+  "sampleVoice": "heron",
   "engine": "device",
   "sentence": 1,
   "wordStart": 4,
@@ -11949,7 +12095,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'speechPreview': r'''
 {
-  "text": "This is how I sound."
+  "text": "This is how I sound.",
+  "voice": "heron"
 }''',
 
   'speechCommandSpeak': r'''
@@ -14168,6 +14315,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "active": false
 }''',
 
+  'serverSaidDto': r'''
+{
+  "name": "Garden Server",
+  "words": "Schedule too frequent."
+}''',
+
+  'automationRunRefused': r'''
+{
+  "id": "task-digest",
+  "phase": "idle",
+  "failure": "failed",
+  "said": {
+    "name": "Garden Server",
+    "words": "Try again tomorrow."
+  }
+}''',
+
   'automationRunProgress': r'''
 {
   "id": "task-digest",
@@ -14455,11 +14619,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": true,
-  "ownEffortControl": true
+  "ownEffortControl": true,
+  "chatInFolder": false
 }''',
 
   'composerOptionsHermes': r'''
@@ -14489,11 +14656,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesFiles": true,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
-  "ownEffortControl": false
+  "ownEffortControl": false,
+  "chatInFolder": false
 }''',
 
   'composerOptionsFolderQuery': r'''
@@ -14527,11 +14697,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
+  "chatInFolder": false,
   "folderTerminal": {
     "id": "buildbox",
     "name": "Build box"
@@ -14564,11 +14737,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
+  "chatInFolder": false,
   "folderTerminal": {
     "name": "Kiln box"
   }

@@ -420,30 +420,33 @@ final attachmentUploadQueueProvider = Provider<AttachmentUploadQueue?>((ref) {
 // Auth providers
 // Auth token integration with API service - using unified auth system
 final apiTokenUpdaterProvider = Provider<void>((ref) {
-  void syncToken(ApiService? api, String? token) {
+  // A client is made, with its token, before the sign-in that brings it is
+  // announced ([authTokenProvider3]): only one that ended takes it away.
+  void syncToken(ApiService? api, {bool ended = false}) {
     if (api == null) return;
-    api.updateAuthToken(
-      token != null && token.isNotEmpty
-          ? ref
-                .read(apiAuthTokenMirrorProvider.notifier)
-                .tokenFor(api.serverConfig.id)
-          : null,
-    );
-    final length = token?.length ?? 0;
+    final token = ended
+        ? null
+        : ref
+              .read(apiAuthTokenMirrorProvider.notifier)
+              .tokenFor(api.serverConfig.id);
+    api.updateAuthToken(token);
     DebugLogger.auth(
       'token-updated',
       scope: 'auth/api',
-      data: {'length': length},
+      data: {'length': token?.length ?? 0},
     );
   }
 
-  syncToken(ref.read(apiServiceProvider), ref.read(authTokenProvider3));
+  syncToken(ref.read(apiServiceProvider));
 
   ref.listen<ApiService?>(apiServiceProvider, (previous, next) {
-    syncToken(next, ref.read(authTokenProvider3));
+    syncToken(next);
   });
 
   ref.listen<String?>(authTokenProvider3, (previous, next) {
-    syncToken(ref.read(apiServiceProvider), next);
+    syncToken(
+      ref.read(apiServiceProvider),
+      ended: next == null || next.isEmpty,
+    );
   });
 });

@@ -1764,6 +1764,11 @@
       "result": "DeletedResult"
     },
     {
+      "name": "notes.discardDraft",
+      "params": "NoteOpen",
+      "result": "NoteResult"
+    },
+    {
       "name": "notes.setPinned",
       "params": "NotePin",
       "result": "NoteSummary"

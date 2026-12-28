@@ -22,6 +22,7 @@ import 'package:conduit_core/features/calendar/providers/calendar_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show pushPlatformPortProvider;
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -288,6 +289,9 @@ String? _accountIdOf(String scope) =>
 @Riverpod(keepAlive: true)
 CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   late final CalendarSignInFollowUp signInFollowUp;
+  // Set while a sync runs for the calendar on screen: only its reminders
+  // explain a question about notifications.
+  var calendarSeen = false;
   final scheduler = CalendarReminderScheduler(
     notifications: ref.read(localNotificationServiceProvider),
     enabled: () => _remindersEnabled(ref.read(appSettingsProvider)),
@@ -331,6 +335,10 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
       } catch (_) {
         // Without the ledger there is no claim to give back.
       }
+    },
+    onPlanned: () {
+      if (!calendarSeen) return;
+      ref.read(notificationPermissionProvider.notifier).reminderPlanned();
     },
   );
   ref.onDispose(scheduler.dispose);
@@ -377,7 +385,13 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   // An event created, edited or deleted in the calendar. Weak, so the agenda
   // is not loaded just for this when the calendar was never opened.
   ref.listen(calendarAgendaProvider, (previous, next) {
-    if (next.hasValue && !identical(previous?.value, next.value)) resync();
+    if (!next.hasValue || identical(previous?.value, next.value)) return;
+    calendarSeen = true;
+    unawaited(scheduler.sync().whenComplete(() => calendarSeen = false));
+  }, weak: true);
+  // What the phone refused meanwhile is handed over again.
+  ref.listen(notificationPermissionProvider, (previous, next) {
+    if (previous != null && next == NotificationPermission.allowed) resync();
   }, weak: true);
 
   return scheduler;

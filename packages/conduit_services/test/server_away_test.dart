@@ -14,12 +14,14 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
-/// What a window is told of a chat while its Open WebUI server is away.
+/// What a window is told of a chat while its Open WebUI server is away, or
+/// doesn't take what it is sent.
 void main() {
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late TurnsService turns;
   late ChatsService chats;
+  late EventBus events;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('server-away');
@@ -33,7 +35,7 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['kiln-model'];
-    final events = EventBus();
+    events = EventBus();
     turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     final accounts = AccountsService(
@@ -69,6 +71,22 @@ void main() {
     watch.close();
   });
 
+  /// Asks for an answer, and returns once its turn has ended.
+  Future<SendTurnAccepted> answered() async {
+    final ended = Completer<void>();
+    final untap = events.tap((event, _, _) {
+      if (event == ConduitEvents.turnFinished && !ended.isCompleted) {
+        ended.complete();
+      }
+    });
+    final sent = await turns.send(
+      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
+    );
+    await ended.future;
+    untap();
+    return sent;
+  }
+
   test('a chat not kept here says that the server was not reached', () async {
     await owui.close();
     await check(chats.get('made-elsewhere')).throws<RpcError>(
@@ -80,12 +98,7 @@ void main() {
 
   test('a regeneration that did not reach the server says so in the answer, '
       'and that it does', () async {
-    final sent = await turns.send(
-      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
-    );
-    while ((await chats.get(sent.chatId))!.messages.last.content.isEmpty) {
-      await pumpEventQueue();
-    }
+    final sent = await answered();
     await owui.close();
     await check(
       turns.regenerate(
@@ -94,7 +107,29 @@ void main() {
     ).throws<RpcError>(
       (e) => e
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.connectionFailed)
+        ..has((e) => e.args['name'], 'name').equals('Studio')
         ..has((e) => e.args['inAnswer'], 'inAnswer').equals('true'),
     );
+  });
+
+  test('a regeneration the server refused is not said to stand in the answer, '
+      'which its stored copy does not keep', () async {
+    final sent = await answered();
+    await turns.settled(sent.chatId);
+    owui.httpsOnly = true;
+    await check(
+      turns.regenerate(
+        RegenerateTurn(chatId: sent.chatId, messageId: sent.assistantMessageId),
+      ),
+    ).throws<RpcError>(
+      (e) => e
+        ..has((e) => e.args['failure'], 'failure').equals('httpsOnly')
+        ..has((e) => e.args['inAnswer'], 'inAnswer').isNull(),
+    );
+    await turns.settled(sent.chatId);
+    final answer = (await chats.get(sent.chatId))!.messages.singleWhere(
+      (m) => m.id == sent.assistantMessageId,
+    );
+    check(answer.content).equals('The kettle is on.');
   });
 }

@@ -18,6 +18,7 @@ import '../../../shared/widgets/native_chrome_visibility.dart';
 import '../services/voice_input_service.dart';
 import '../widgets/voice_input_refusal_notice.dart';
 import 'chat_voice_mode_controller.dart';
+import 'hold_to_talk_area.dart';
 import 'voice_call_refused_notice.dart';
 import 'voice_mode_error_text.dart';
 
@@ -160,7 +161,11 @@ class _VoiceIsland extends StatelessWidget {
             collapsedSize: collapsedSize,
             expandedSize: expandedSize,
             collapsed: _CollapsedVoicePill(snapshot: snapshot, onGlass: true),
-            expanded: _ExpandedVoicePanel(snapshot: snapshot, onGlass: true),
+            expanded: _ExpandedVoicePanel(
+              snapshot: snapshot,
+              onGlass: true,
+              messageLines: metrics.messageLines,
+            ),
           ),
         );
       },
@@ -175,6 +180,7 @@ class _VoiceIslandMetrics {
     required this.pillWidth,
     required this.pillHeight,
     required this.panelHeight,
+    required this.messageLines,
   });
 
   /// The pill's width, glass included: room for the longest status label.
@@ -184,8 +190,13 @@ class _VoiceIslandMetrics {
   final double pillHeight;
 
   /// The panel's height inside its glass: room for the header, a two-line
-  /// error, one with its button or the voice's caption, and the controls.
+  /// error, the whole of the one about the Voice Provider, one with a server's
+  /// words, one with its button or the voice's caption, and the controls.
   final double panelHeight;
+
+  /// The lines that fit there of an error with a server's words, which can be
+  /// longer than the room kept for them.
+  final int messageLines;
 
   /// The metrics last measured, with what they were measured for. The
   /// overlay rebuilds with every change of the call, such as the voice's
@@ -225,6 +236,23 @@ class _VoiceIslandMetrics {
     // Lines with an ascender, an accent and a descender.
     double linesHeight(TextStyle style, int lines) {
       final painter = layOut(style, List.filled(lines, 'Åg').join('\n'), lines);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    double wholeHeight(TextStyle style, String text) {
+      final painter = TextPainter(
+        // As `Text` draws it under Bold Text.
+        text: TextSpan(
+          text: text,
+          style: MediaQuery.boldTextOf(context)
+              ? style.copyWith(fontWeight: FontWeight.bold)
+              : style,
+        ),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout(maxWidth: panelWidth);
       final height = painter.height;
       painter.dispose();
       return height;
@@ -271,6 +299,15 @@ class _VoiceIslandMetrics {
     ].reduce(math.max);
     final error = [
       linesHeight(smallStyle, _errorMaxLines),
+      wholeHeight(smallStyle, l10n.voiceProviderNotSetUp),
+      math.min(
+        wholeHeight(
+          smallStyle,
+          '${l10n.voiceCallFailed}\n'
+          '${l10n.answerErrorServerSays('Open WebUI', _longServerWords)}',
+        ),
+        linesHeight(smallStyle, _messageMaxLines),
+      ),
       linesHeight(smallStyle, _captionMaxLines) +
           Spacing.xxs +
           linesHeight(smallStyle, _modelLineMaxLines),
@@ -292,6 +329,7 @@ class _VoiceIslandMetrics {
       pillWidth: pillWidth,
       pillHeight: pillHeight,
       panelHeight: panelHeight.ceilToDouble(),
+      messageLines: math.max(_errorMaxLines, error ~/ smallLine),
     );
     _last = (key, metrics);
     return metrics;
@@ -307,8 +345,17 @@ const double _pillMinHeight = 52;
 /// The pill's room above and below its row.
 const double _pillVerticalPadding = 10;
 
+/// As long as the longest sentence Open WebUI refuses a call with.
+const String _longServerWords =
+    'Provider rejected voice configuration. Check model, voice, and '
+    'transcription model.';
+
 /// The lines an error may take in the panel.
 const int _errorMaxLines = 2;
+
+/// The lines the island keeps at most for an error with a server's words: large
+/// text would make it taller than the screen.
+const int _messageMaxLines = 6;
 
 /// The lines the voice's words, and the line about the model, may take.
 const int _captionMaxLines = 2;
@@ -319,9 +366,13 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     super.key,
     required this.snapshot,
     this.onGlass = false,
+    this.messageLines,
   });
 
   final ChatVoiceModeSnapshot snapshot;
+
+  /// The lines a [ChatVoiceModeError.message] may take; null for all it has.
+  final int? messageLines;
 
   /// Whether the panel is the island's content, which keeps one height: room
   /// for an error or the voice's caption sits under the header.
@@ -348,7 +399,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _phaseLabel(l10n, snapshot),
+                  _phaseLabel(l10n, snapshot, ref.watch(callHoldTouchProvider)),
                   style: AppTypography.labelStyle.copyWith(
                     color: theme.textPrimary,
                     fontWeight: FontWeight.w700,
@@ -379,16 +430,18 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
-    final expandError =
-        !onGlass &&
-        switch (snapshot.errorKind) {
-          ChatVoiceModeError.onDeviceSttPowerSave ||
-          ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
-          ChatVoiceModeError.onDeviceSttFailed ||
-          ChatVoiceModeError.onDeviceSttFailedUseServer ||
-          ChatVoiceModeError.onDeviceSttLanguageMissing => true,
-          _ => false,
-        };
+    final errorLines = switch (snapshot.errorKind) {
+      ChatVoiceModeError.onDeviceSttPowerSave ||
+      ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+      ChatVoiceModeError.onDeviceSttFailed ||
+      ChatVoiceModeError.onDeviceSttFailedUseServer ||
+      ChatVoiceModeError.onDeviceSttLanguageMissing =>
+        onGlass ? _errorMaxLines : null,
+      // The island keeps room for it ([_VoiceIslandMetrics]).
+      ChatVoiceModeError.voiceProviderNotSetUp => null,
+      ChatVoiceModeError.message => messageLines,
+      _ => _errorMaxLines,
+    };
     final message =
         voiceModeErrorText(
           l10n,
@@ -424,8 +477,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: expandError ? null : _errorMaxLines,
-            overflow: expandError ? null : TextOverflow.ellipsis,
+            maxLines: errorLines,
+            overflow: errorLines == null ? null : TextOverflow.ellipsis,
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {
@@ -451,7 +504,9 @@ class _ExpandedVoicePanel extends ConsumerWidget {
           children: [
             // The three toggles draw native SF Symbols on iOS 26, which
             // animate each change of state.
-            _CircleAction(
+            _MuteAction(
+              snapshot: snapshot,
+              controller: controller,
               tooltip: snapshot.isMuted ? l10n.unmute : l10n.mute,
               icon: snapshot.isMuted
                   ? (Platform.isIOS
@@ -463,7 +518,6 @@ class _ExpandedVoicePanel extends ConsumerWidget {
               symbol: snapshot.isMuted ? 'mic.slash.fill' : 'mic.fill',
               symbolTransition: AdaptiveSymbolTransition.magic,
               targetSize: buttonSize,
-              onPressed: controller.toggleMute,
             ),
             SizedBox(width: gap),
             _CircleAction(
@@ -615,7 +669,7 @@ class _CollapsedVoicePill extends ConsumerWidget {
     final controller = ref.read(chatVoiceModeControllerProvider.notifier);
 
     final label = Text(
-      _phaseLabel(l10n, snapshot),
+      _phaseLabel(l10n, snapshot, ref.watch(callHoldTouchProvider)),
       style: AppTypography.labelStyle.copyWith(
         color: theme.textPrimary,
         fontWeight: FontWeight.w700,
@@ -1180,6 +1234,52 @@ class _CircleAction extends StatelessWidget {
   }
 }
 
+/// Mutes and unmutes, and in a call that has it, listens while it is held.
+class _MuteAction extends ConsumerWidget {
+  const _MuteAction({
+    required this.snapshot,
+    required this.controller,
+    required this.tooltip,
+    required this.icon,
+    required this.symbol,
+    required this.symbolTransition,
+    required this.targetSize,
+  });
+
+  final ChatVoiceModeSnapshot snapshot;
+  final ChatVoiceModeController controller;
+  final String tooltip;
+  final IconData icon;
+  final String symbol;
+  final AdaptiveSymbolTransition symbolTransition;
+  final double targetSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final button = _CircleAction(
+      tooltip: tooltip,
+      icon: icon,
+      symbol: symbol,
+      symbolTransition: symbolTransition,
+      targetSize: targetSize,
+      onPressed: controller.toggleMute,
+    );
+    if (!snapshot.holdToTalk) return button;
+    final touch = ref.read(callHoldTouchProvider.notifier);
+    return Semantics(
+      button: true,
+      label: tooltip,
+      onTap: controller.toggleMute,
+      child: HoldToTalkArea(
+        onBegin: controller.beginTalking,
+        onEnd: (end, {required takenAway}) => controller.endTalking(end),
+        onTouch: touch.set,
+        child: button,
+      ),
+    );
+  }
+}
+
 class _AdaptiveVoiceAction extends StatelessWidget {
   const _AdaptiveVoiceAction({
     required this.tooltip,
@@ -1267,9 +1367,22 @@ class _AdaptiveVoiceAction extends StatelessWidget {
   }
 }
 
-String _phaseLabel(AppLocalizations l10n, ChatVoiceModeSnapshot snapshot) {
+String _phaseLabel(
+  AppLocalizations l10n,
+  ChatVoiceModeSnapshot snapshot,
+  HoldToTalkTouch touch,
+) {
+  if (touch == HoldToTalkTouch.beside && snapshot.isHeld) {
+    return l10n.voiceHoldBeside;
+  }
   if (snapshot.isMuted) {
-    return l10n.voiceCallMuted;
+    return snapshot.holdToTalk
+        ? l10n.voiceHoldToTalk
+        : l10n.voiceCallMuted;
+  }
+  if (touch == HoldToTalkTouch.onButton &&
+      snapshot.phase == ChatVoiceModePhase.listening) {
+    return l10n.voiceCallHoldRelease;
   }
   return switch (snapshot.phase) {
     ChatVoiceModePhase.idle => l10n.voiceCallReady,

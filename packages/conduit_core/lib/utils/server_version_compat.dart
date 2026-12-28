@@ -51,6 +51,10 @@ class ServerVersionCompat {
   /// pages. An older one may page differently.
   static const String chatListReadVersion = '0.14.3';
 
+  /// The first Open WebUI release with the admin's rule for embedded pages
+  /// (`ui.iframe_csp`).
+  static const String embedRuleVersion = '0.9.5';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 
@@ -139,6 +143,10 @@ class ServerVersionCompat {
   /// request asks with `queue`, and that first moves it to the newest message
   /// below its parent.
   static const String queuedMessagesVersion = '0.13.5';
+
+  /// The first Open WebUI release that lists its terminals, at
+  /// `/api/v1/terminals`.
+  static const String terminalsVersion = '0.8.6';
 
   /// The first Open WebUI release that serves its terminals as machines, at
   /// `/api/v1/machines` instead of `/api/v1/terminals`.

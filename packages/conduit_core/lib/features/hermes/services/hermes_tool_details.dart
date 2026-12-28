@@ -8,7 +8,21 @@ import 'dart:convert';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
-const String kHermesToolArgumentsTitle = 'Arguments';
+/// What a detail of a tool is. An answer is stored with [title], and each app
+/// says it in its own language ([of]).
+enum HermesToolDetail {
+  arguments('Arguments'),
+  result('Result'),
+  error('Error');
+
+  const HermesToolDetail(this.title);
+
+  final String title;
+
+  /// Which of these [item] is, or null for another, to be shown as it came.
+  static HermesToolDetail? of(ChatStatusItem item) =>
+      values.where((detail) => detail.title == item.title).firstOrNull;
+}
 
 const int _maxCharacters = 2048;
 
@@ -28,7 +42,7 @@ ChatStatusItem? hermesToolArgumentsItem(
     }
   }
   return hermesToolResultItem(
-    kHermesToolArgumentsTitle,
+    HermesToolDetail.arguments,
     arguments,
     sensitiveValues: sensitiveValues,
   );
@@ -36,11 +50,11 @@ ChatStatusItem? hermesToolArgumentsItem(
 
 /// A result or an error as the stream tells it, on one line.
 ChatStatusItem? hermesToolResultItem(
-  String title,
+  HermesToolDetail detail,
   Object? value, {
   required Iterable<String> sensitiveValues,
 }) => _item(
-  title,
+  detail,
   value,
   sensitiveValues,
   (raw, secrets) => sanitizeProviderErrorMessage(
@@ -53,10 +67,10 @@ ChatStatusItem? hermesToolResultItem(
 
 /// A stored result or error, with its lines.
 ChatStatusItem? hermesStoredToolResultItem(
-  String title,
+  HermesToolDetail detail,
   Object? value, {
   required Iterable<String> sensitiveValues,
-}) => _item(title, value, sensitiveValues, (raw, secrets) {
+}) => _item(detail, value, sensitiveValues, (raw, secrets) {
   final redacted = redactSecretsAndCredentialLabels(
     raw,
     sensitiveValues: secrets,
@@ -68,7 +82,7 @@ ChatStatusItem? hermesStoredToolResultItem(
 final RegExp _control = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]');
 
 ChatStatusItem? _item(
-  String title,
+  HermesToolDetail detail,
   Object? value,
   Iterable<String> sensitiveValues,
   String? Function(String raw, Iterable<String> secrets) redact,
@@ -80,7 +94,7 @@ ChatStatusItem? _item(
   );
   if (safe == null || safe.trim().isEmpty) return null;
   return ChatStatusItem(
-    title: title,
+    title: detail.title,
     snippet: safe,
     presentation: ChatStatusItemPresentation.detail,
   );

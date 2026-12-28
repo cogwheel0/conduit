@@ -12,6 +12,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// One figure of a response's usage: what it is, its value, for a rate the
 /// count it was measured on, and the SF Symbol the popover draws before it.
@@ -105,6 +106,7 @@ class UsageStatsModal {
 
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       showHandle: false,
       padding: const EdgeInsets.all(Spacing.lg),
       builder: (ctx) {

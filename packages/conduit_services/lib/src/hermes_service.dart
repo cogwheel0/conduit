@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_contract.d
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
-    show hermesReadMarksProvider;
+    show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -34,7 +34,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider, shownTemporaryChatsProvider;
+    show activeServerProvider, isTemporaryChat;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -45,6 +45,7 @@ import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'hermes_transcripts.dart';
+import 'hermes_checkpoint_restore.dart';
 import 'settled.dart';
 
 part 'hermes_service_read_state.dart';
@@ -141,12 +142,12 @@ final class HermesService {
     _serverGeneration++;
     _transcripts.connectionChanged();
     _known.clear();
-    _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
     _shownAgain.clear();
     _lastShown.clear();
     _deleted.clear();
+    _lastDeleted.clear();
     _archivedFailed = null;
   }
 
@@ -617,54 +618,19 @@ final class HermesService {
   // Read state
   // ---------------------------------------------------------------------------
 
-  /// The session each window's view shows on screen, by `<window>/<view>`.
+  /// The session each window's view shows on screen, by `<window>/<view>`, or
+  /// the temporary chat, whose session is looked up on the connection in use
+  /// each time ([sessionAskedIn]).
   final Map<String, String> _shown = <String, String>{};
 
   /// The session a window's temporary chat asks Hermes in.
   String? Function(String chatId)? sessionAskedIn;
 
-  /// Sessions marked unread while on screen: they keep their dot until
-  /// shown again.
-  final Set<String> _unreadHere = <String>{};
+  /// The sessions whose automatic read is on its way to the gateway.
+  final Set<String> _reading = <String>{};
 
-  /// Each session's automatic read on its way to the gateway: a mark made
-  /// meanwhile waits for it, so the mark is the last write.
-  final Map<String, Future<void>> _reading = <String, Future<void>>{};
-
-  /// [chatId] is what view [view] shows now (null: no chat, or not a
-  /// Hermes one). A session coming on screen is read, as Hermes Desktop
-  /// reads a session it opens, and while on screen it stays read: a turn
-  /// that lands in it is read too.
-  void setShown(String view, String? chatId) {
-    final sessionId = _sessionReadIn(chatId);
-    final before = _shown[view];
-    if (sessionId == null) {
-      _shown.remove(view);
-      return;
-    }
-    if (before == sessionId) return;
-    _shown[view] = sessionId;
-    // Shown again: a mark of unread made while it was on screen is spent.
-    _unreadHere.remove(sessionId);
-    _container.read(hermesReadMarksProvider).shownAgain([sessionId]);
-    final known = _known[sessionId];
-    if (known != null && _onPage.containsKey(sessionId)) {
-      _readOnScreen(known);
-    } else if (!connection.isElsewhere(sessionId)) {
-      // Not on the gateway's page (never listed, kept past it, or pushed
-      // off it since), where no list read refreshes it: its row is read
-      // from the gateway now, and it is listed from then on.
-      final reading = _adoptOpened(sessionId);
-      _adopting[sessionId] = reading;
-      unawaited(
-        reading.whenComplete(() {
-          if (identical(_adopting[sessionId], reading)) {
-            _adopting.remove(sessionId);
-          }
-        }),
-      );
-    }
-  }
+  /// The order of the marks, and those of unread that hold: the core's.
+  HermesReadMarks get _marks => _container.read(hermesReadMarksProvider);
 
   /// Sessions opened that the list's page does not hold (a search hit past
   /// the most recent), by id: listed from then on with their row in
@@ -698,8 +664,26 @@ final class HermesService {
 
   /// Sessions deleted here, on the connection in use: a change that
   /// answers after the delete, or a list read begun before it, never lists
-  /// one again. A session merely not cached is not one.
+  /// one again. A session merely not cached is not one. What the server is
+  /// asked after the delete has it again when something else wrote to it
+  /// ([_isBack]).
   final Set<String> _deleted = <String>{};
+
+  /// The count of deletes as each session was last deleted, kept also once it
+  /// is back: for what was asked before.
+  final Map<String, int> _lastDeleted = <String, int>{};
+  var _deletes = 0;
+
+  bool _deletedSince(String id, int deletes) =>
+      (_lastDeleted[id] ?? 0) > deletes;
+
+  /// Whether an answer asked for at [deletes], which has session [id], says
+  /// that it is there now, also if it was deleted before.
+  bool _isBack(String id, int deletes) {
+    if (_deletedSince(id, deletes)) return false;
+    _deleted.remove(id);
+    return true;
+  }
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -765,14 +749,14 @@ final class HermesService {
     // said of a session.
     if (!identical(_known[session.id], session) ||
         session.unread != true ||
-        _unreadHere.contains(session.id) ||
+        _marks.holdsUnread(session.id) ||
         !_isOnScreen(session.id)) {
       return false;
     }
-    if (!_reading.containsKey(session.id)) {
+    if (_reading.add(session.id)) {
       final generation = _serverGeneration;
       final id = session.id;
-      final read = () async {
+      unawaited(() async {
         try {
           final read = await _sessions().setUnread(
             session,
@@ -790,9 +774,7 @@ final class HermesService {
         } finally {
           _reading.remove(id);
         }
-      }();
-      _reading[id] = read;
-      unawaited(read);
+      }());
     }
     return true;
   }
@@ -858,6 +840,7 @@ final class HermesService {
     Future<List<DeliveredNotification>>? shown,
   ) async {
     final generation = _serverGeneration;
+    final deletes = _deletes;
     var session = await _summary(request.id);
     _stillServer(generation);
     final controller = _sessions();
@@ -886,7 +869,7 @@ final class HermesService {
       session = await _setUnread(session, unread, shown: shown);
     }
     _stillServer(generation);
-    if (!_deleted.contains(session.id)) {
+    if (!_deleted.contains(session.id) && !_deletedSince(session.id, deletes)) {
       _known[session.id] = _keptChange(request, session);
       // Landed: a list read begun before now is older than this row.
       _rowChanged(session.id);
@@ -946,10 +929,12 @@ final class HermesService {
         debugMessage: 'a session needs a title',
       );
     }
+    final deletes = _deletes;
     await _sessions().rename(request.id, title);
     _stillServer(generation);
     // A session opened past the list keeps its row here.
-    if (_known[request.id] case final known?) {
+    if (_known[request.id] case final known?
+        when !_deletedSince(request.id, deletes)) {
       _known[request.id] = known.copyWith(title: title);
       _rowChanged(request.id);
     }
@@ -981,6 +966,7 @@ final class HermesService {
     _shownAgain.remove(id);
     _lastShown.remove(id);
     _deleted.add(id);
+    _lastDeleted[id] = ++_deletes;
     _running.remove(id);
     _announce();
     return _sessionsAfterChange(generation);
@@ -1252,14 +1238,7 @@ final class HermesService {
       case null:
         break;
     }
-    final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
-    return HermesCheckpointRestored(
-      success: result.success,
-      error: result.success ? null : result.error,
-      restoredFiles: result.restoredFiles,
-      skippedUserEdits: result.skippedUserEdits,
-      historyRemoved: result.historyRemoved,
-    );
+    return restoreHermesFiles(_gateway(), sessionId, request.hash);
   });
 
   /// The session of [chatId], refused when it is another connection's.
@@ -1376,12 +1355,14 @@ final class HermesService {
     if (cached != null && !reload) return List<ChatMessage>.of(cached);
     final generation = _serverGeneration;
     final forgotten = _forgets[sessionId] ?? 0;
+    final deletes = _deletes;
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const <ChatMessage>[];
     final identity = hermesSessionConnectionIdentity(
       service,
       _config.documentTrustPrincipalId(),
     ).connectionIdentity;
+    final deletedBefore = hermesSessionDeletes(_container, identity, sessionId);
     final List<Map<String, dynamic>> raw;
     HermesTranscriptPagingState? nextPaging;
     if (service is HermesDesktopApiService) {
@@ -1471,7 +1452,14 @@ final class HermesService {
     }
     // A read that a forget overtook (a restore took turns off meanwhile)
     // holds what is gone: returned to its caller, never kept for the next.
-    if ((_forgets[sessionId] ?? 0) == forgotten) {
+    if ((_forgets[sessionId] ?? 0) == forgotten &&
+        _isBack(sessionId, deletes) &&
+        hermesSessionOpened(
+          _container,
+          identity,
+          sessionId,
+          deletes: deletedBefore,
+        )) {
       _transcripts.keep(sessionId)
         ..messages = messages
         ..previous = null

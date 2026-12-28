@@ -107,7 +107,7 @@ pub struct ShareSheet {
     pub share: Option<ChatShare>,
     /// A call is on its way.
     pub busy: bool,
-    /// The link was just copied.
+    /// The last press of Copy Link has written the link.
     pub copied: bool,
     /// Why the last call failed, as a sentence.
     pub failure: Option<String>,
@@ -196,13 +196,16 @@ impl ShareSheet {
         self.busy = true;
         self.failure = None;
         cx.notify();
+        let turn = copy.then(|| crate::copy_turn::CopyTurn::begin(cx));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
                 s.busy = false;
                 match result {
                     Ok(share) => {
-                        if copy && let Some(url) = &share.url {
+                        if turn.is_some_and(|t| t.may_write(cx))
+                            && let Some(url) = &share.url
+                        {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
                             s.copied = true;
                         }
@@ -226,6 +229,7 @@ impl ShareSheet {
         if self.busy {
             return;
         }
+        self.copied = false;
         if self.can_publish() {
             return self.call(true, None, true, cx);
         }
@@ -797,6 +801,29 @@ mod tests {
         assert_eq!(
             vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
             Some(URL)
+        );
+    }
+
+    /// Copied once, the sheet says so of that press alone: pressed again, with
+    /// something else copied before the link came, it doesn't say it again.
+    #[gpui_kit::test]
+    fn copied_is_said_of_the_last_press_alone(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, sheet, vcx) = opened(cx, Ok(read(true, true, true, true)));
+        daemon.returns::<methods::ChatsShare>(read(true, true, true, true));
+        sheet.update(vcx, |s, cx| s.copy_link(cx));
+        vcx.run_until_parked();
+        assert!(sheet.read_with(vcx, |s, _| s.copied));
+        let held = daemon.hold_one::<methods::ChatsShare>(0);
+        sheet.update(vcx, |s, cx| s.copy_link(cx));
+        vcx.update(|_, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Low water.".into()))
+        });
+        drop(held);
+        vcx.run_until_parked();
+        assert!(!sheet.read_with(vcx, |s, _| s.busy || s.copied));
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some("Low water.")
         );
     }
 

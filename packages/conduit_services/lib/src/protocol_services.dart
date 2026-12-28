@@ -32,6 +32,7 @@ import 'data_service.dart';
 import 'chat_speech.dart' show speechOfStoredChat;
 import 'dictation_service.dart';
 import 'direct_service.dart';
+import 'draft_items_service.dart';
 import 'drafts_service.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
@@ -279,7 +280,9 @@ final class ProtocolServices {
       container,
       temporary: temporary,
       windowsPickModels: !shared,
+      items: _draftItems = shared ? null : DraftItemsService(container),
     );
+    turns.keepsSent = drafts.keepSent;
     _mcpApps = McpAppsService(
       container,
       events,
@@ -482,6 +485,10 @@ final class ProtocolServices {
   HermesCardsService get hermesCards => _hermesCards!;
   HandoffService? _handoff;
   HandoffService get handoff => _handoff!;
+  DraftItemsService? _draftItems;
+
+  /// What unsent messages hold; none where the app's own composer stores it.
+  DraftItemsService? get draftItems => _draftItems;
   DraftsService? _drafts;
   DraftsService get drafts => _drafts!;
   McpAppsService? _mcpApps;
@@ -617,6 +624,7 @@ final class ProtocolServices {
     releaseNotes: _releaseNotes,
     data: transports ? _data : null,
     drafts: _drafts,
+    draftItems: _draftItems,
     chatSettings: _chatSettings,
     valves: _valves,
     access: _access,
@@ -698,6 +706,7 @@ final class ProtocolServices {
     await _turns?.dispose();
     await _hermesFiles?.dispose();
     await _directFiles?.dispose();
+    _draftItems?.dispose();
     _queuedCompletions?.dispose();
     _mcpApps?.dispose();
     _hermesCards?.dispose();

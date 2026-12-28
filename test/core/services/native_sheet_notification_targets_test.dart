@@ -9,6 +9,10 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/testing.dart' show FakeAppLifecycle;
+import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/notifications/models/notification_target.dart';
@@ -29,6 +33,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConnectionsProvider;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,6 +137,23 @@ final class _SyncLearnsAfterFirstPage extends _NoExactAlarms {
   }
 }
 
+final class _Phone implements NotificationPermissionPort {
+  NotificationPermission answer = NotificationPermission.notAsked;
+  var asked = 0;
+
+  @override
+  Future<NotificationPermission?> current() async => answer;
+
+  @override
+  Future<void> request() async {
+    asked++;
+    answer = NotificationPermission.refused;
+  }
+
+  @override
+  Future<bool> calm({required bool keyboardDown}) async => true;
+}
+
 final _applyDetailPatchChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.conduit.NativeSheetHostApi.applyDetailPatch',
   NativeSheetHostApi.pigeonChannelCodec,
@@ -186,6 +208,8 @@ Future<_NativeSettings> _pumpApp(
   bool calendar = false,
   bool hermes = false,
   LocalNotificationService? notifications,
+  NotificationPermissionPort permission = const NullNotificationPermissionPort(),
+  AppLifecyclePort lifecycle = const StaticAppLifecycle(),
 }) async {
   if (advanced) {
     await PreferencesStore.put(PreferenceKeys.advancedFeaturesEnabled, true);
@@ -260,6 +284,8 @@ Future<_NativeSettings> _pumpApp(
             baseUrl: 'http://10.0.0.5:8642',
           ),
       ]),
+      notificationPermissionPortProvider.overrideWithValue(permission),
+      appLifecycleProvider.overrideWithValue(lifecycle),
       if (notifications != null)
         localNotificationServiceProvider.overrideWithValue(notifications),
       notificationTargetsProvider.overrideWith(() => _Targets(targetCount)),
@@ -405,6 +431,56 @@ void main() {
       'notification-system-settings',
     ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  // The account can have them on before anybody was asked on this phone.
+  testWidgets('the page asks the phone, and says under the switch while it '
+      'refuses, with the way to its settings', (tester) async {
+    final phone = _Phone();
+    final lifecycle = FakeAppLifecycle();
+    addTearDown(lifecycle.dispose);
+    final native = await _pumpApp(
+      tester,
+      permission: phone,
+      lifecycle: lifecycle,
+    );
+    List<(String, Object?)> master() => [
+      for (final item
+          in native.patches
+              .lastWhere((p) => p.detailId == _detail)
+              .sections
+              .first
+              .items)
+        (item.id, item.value ?? item.subtitle),
+    ];
+    final said = lookupAppLocalizations(const Locale('en'));
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    expect(phone.asked, 0);
+
+    await native.detailAppeared(_detail);
+    expect(phone.asked, 1);
+    expect(master(), [
+      ('notifications-enabled', true),
+      ('notification-system-settings', said.notificationsPermissionDenied),
+    ]);
+
+    phone.answer = NotificationPermission.allowed;
+    lifecycle
+      ..emit(AppLifecyclePhase.paused)
+      ..emit(AppLifecyclePhase.resumed);
+    await tester.pumpAndSettle();
+    expect(master(), [
+      ('notifications-enabled', true),
+      if (android)
+        (
+          'notification-system-settings',
+          said.notificationSystemSettingsDescription,
+        ),
+    ]);
+    expect(phone.asked, 1);
+  }, variant: const TargetPlatformVariant({
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+  }));
 
   // With notifications off the options under the switch could not do
   // anything, so only the switch shows, as in Settings, and push, which is

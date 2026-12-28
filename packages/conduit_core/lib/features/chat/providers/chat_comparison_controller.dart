@@ -129,9 +129,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     comparison: true,
   );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
-  final draftFolderId = activeAtSendStart == null
-      ? ref.read(pendingFolderIdProvider) as String?
-      : null;
+  final (:chatFolderId, :draftFolderId) = activeAtSendStart == null
+      ? (
+          chatFolderId: ref.read(pendingFolderIdProvider) as String?,
+          draftFolderId: ref.read(newChatDraftFolderProvider) as String?,
+        )
+      : (chatFolderId: null, draftFolderId: null);
   final settingsOwnerKey = openWebUiSettingsOwnerKey(
     ref,
     sendMutationOwner.openWebUiApi,
@@ -434,7 +437,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         null,
         session: sendMutationOwner.openWebUiAuthSessionEpoch,
       );
-      final pendingFolderId = draftFolderId;
+      final pendingFolderId = chatFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
       final blob = _buildDurableComparisonChatBlob(
@@ -568,10 +571,17 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     handles.first.accepted = true;
     noteAnswerer(activeConversation, db);
     final presentingTurn = handles.first.ownsActiveChat(ref);
-    ref
-        .read(contextAttachmentsProvider.notifier)
-        .removeTaken(contextAttachments);
-    if (presentingTurn) onCommitted?.call();
+    try {
+      ref
+          .read(contextAttachmentsProvider.notifier)
+          .removeTaken(contextAttachments);
+    } on StateError {
+      // Its scope closed as the turn was stored, and the box with it.
+    }
+    if (presentingTurn) {
+      onCommitted?.call();
+      if (!isVoiceMode) noteMessageSent(ref);
+    }
     if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
       try {
         await capturedSyncEngine.drainNowForDatabase(db);

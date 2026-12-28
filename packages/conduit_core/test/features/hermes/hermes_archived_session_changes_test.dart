@@ -3,6 +3,13 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
+import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -185,6 +192,111 @@ void main() {
       check(kept(archived: true)).deepEquals(archived);
     });
   }
+
+  test('a deleted chat takes along the words left in its message box, and no '
+      "other chat's", () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final server = _Server({
+      for (final id in ['open', 'other', 'third'])
+        id: {'id': id, 'title': id},
+    });
+    late final String principal;
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(server),
+        directLocalDatabaseProvider.overrideWithValue(database),
+        appDatabaseProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(null),
+        deliveredNotificationsPortProvider.overrideWithValue(_Delivered()),
+        hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
+        hermesConnectionsProvider.overrideWith(
+          (_) => [
+            HermesConnectionProfile(
+              id: 'conn-1',
+              name: 'Shed',
+              documentTrustPrincipalId: principal,
+              baseUrl: server.config.baseUrl,
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    principal = container
+        .read(hermesConfigProvider.notifier)
+        .documentTrustPrincipalId();
+    container.listen(hermesSessionsProvider, (_, _) {});
+    await container.read(hermesSessionsProvider.future);
+    Future<String?> words(String id, [String? save]) async {
+      final draft = resolveComposerDraftContext(
+        container.read,
+        active: markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_$id',
+            title: id,
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ),
+        selected: null,
+        pendingFolderId: null,
+        temporaryEnabled: false,
+      );
+      if (save != null) await draft.store!.save(draft.scope, draft.chatId, save);
+      return draft.store!.read(draft.scope, draft.chatId);
+    }
+
+    final identity = hermesSessionConnectionIdentity(
+      server,
+      principal,
+    ).connectionIdentity;
+    await words('open', 'Half a thought');
+    await words('other', 'Another one');
+    // Something else writes to it at once, and it is opened again while the rest
+    // of the delete still runs.
+    await words('third', 'A third');
+    await HermesSetAsideSessionStore.remember(
+      HermesSetAsideSession(
+        scope: hermesSetAsideScope(server.config),
+        sessionId: 'third',
+        title: 'Third',
+        kind: HermesSetAsideKind.values.first,
+      ),
+    );
+    PreferencesStore.debugOverride(
+      PreferencesStore.instance,
+      writeInterceptor: (_, _, _) async {
+        final deletes = hermesSessionDeletes(container, identity, 'third');
+        if (deletes > 0) {
+          hermesSessionOpened(container, identity, 'third', deletes: deletes);
+        }
+        return null;
+      },
+    );
+    await container.read(hermesSessionsProvider.notifier).delete('third');
+    check(await words('third', 'Written anew')).equals('Written anew');
+
+    check(await container.read(hermesSessionsProvider.notifier).delete('open'))
+        .isTrue();
+    check(await words('open')).isNull();
+    check(await words('other')).equals('Another one');
+
+    // A save that was still on its way, or an edit since, leaves nothing.
+    await check(words('open', 'Written late')).throws<StateError>();
+    check(await words('open')).isNull();
+    check(await words('other', 'Goes on')).equals('Goes on');
+
+    // The server has a chat again that something else still wrote to: a read
+    // begun before the delete doesn't say so, one begun after does.
+    check(hermesSessionOpened(container, identity, 'open', deletes: 0))
+        .isFalse();
+    await check(words('open', 'Written late')).throws<StateError>();
+    final deletes = hermesSessionDeletes(container, identity, 'open');
+    check(hermesSessionOpened(container, identity, 'open', deletes: deletes))
+        .isTrue();
+    check(await words('open', 'Written anew')).equals('Written anew');
+  });
 
   ProviderContainer container(_Server server, {_Delivered? delivered}) {
     final container = ProviderContainer(

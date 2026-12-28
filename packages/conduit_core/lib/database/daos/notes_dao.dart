@@ -100,6 +100,25 @@ AND (
 
   // ---- list / read ----
 
+  /// Note [id] as it is stored, and each time a note changes; null for none.
+  /// Not a query's own `watch`: that leaves a timer behind when it is left,
+  /// which a widget test does not end with.
+  Stream<NoteRow?> watchNote(String id) => Stream.multi((out) {
+    Future<void> read() async {
+      try {
+        out.add(await getNote(id));
+      } catch (error, stackTrace) {
+        out.addError(error, stackTrace);
+      }
+    }
+
+    final changes = attachedDatabase
+        .tableUpdates(TableUpdateQuery.onTable(notes))
+        .listen((_) => unawaited(read()));
+    out.onCancel = changes.cancel;
+    unawaited(read());
+  });
+
   /// NARROW projection (REQ §10.2): returns only list fields plus a bounded
   /// markdown preview. WHERE deleted=false, ORDER BY updatedAt DESC, id ASC.
   Stream<List<NoteListEntry>> watchNotes({required String userId}) {
@@ -225,6 +244,47 @@ LIMIT 1
             : row.read(notes.serverUpdatedAt),
     };
   }
+
+  /// The notes [userId] may see with words written here that the server
+  /// refused, unless it is known to let them be edited: then it refused them
+  /// for another reason.
+  Selectable<String> heldNotes(String userId) => customSelect(
+    '''
+SELECT id FROM notes
+WHERE deleted = 0
+  AND (dirty_title OR dirty_data)
+  AND $_ownerPredicate
+  AND json_extract(raw_extra, '\$.write_access') IS NOT 1
+  AND id IN (
+    SELECT chat_id FROM outbox_ops
+    WHERE kind = '${OutboxKind.noteUpdate.name}'
+      AND status = '${OutboxStatus.failed}'
+  )
+''',
+    variables: _ownerVariables(userId),
+    readsFrom: {notes, attachedDatabase.outboxOps},
+  ).map((row) => row.read<String>('id'));
+
+  /// The server refused an edit of note [id]: whether it may be edited is not
+  /// known until the next answer that says so.
+  Future<void> forgetWriteAccess(String id) => transaction(() async {
+    final row = await getNote(id);
+    if (row == null) return;
+    final extra = decodeJsonMap(row.rawExtra)..remove('write_access');
+    await (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(rawExtra: Value(jsonEncode(extra))),
+    );
+  });
+
+  /// Forgets the refused edits of note [id]: the next one sends their words.
+  Future<void> forgetRefusedUpdates(String id) =>
+      (attachedDatabase.delete(attachedDatabase.outboxOps)..where(
+            (t) =>
+                t.chatId.equals(id) &
+                t.kind.equals(OutboxKind.noteUpdate.name) &
+                t.status.equals(OutboxStatus.failed),
+          ))
+          .go();
 
   /// The notes held here that [watchNotes] keeps from [userId].
   Future<Set<String>> noteIdsHiddenFrom(String userId) async {
@@ -360,7 +420,11 @@ WHERE deleted = 0
       // is not queued again: replay would be refused. Pulling a restored grant
       // re-asserts it.
       if (decision.mustPush && serverRaw['write_access'] != false) {
-        await _enqueueUpdateIfMissing(serverId);
+        final restored =
+            serverRaw['write_access'] == true &&
+            existing != null &&
+            decodeJsonMap(existing.rawExtra)['write_access'] != true;
+        await _enqueueUpdateIfMissing(serverId, restored: restored);
       }
       return NoteMergeWriteResult(
         kind: decision.kind,
@@ -371,21 +435,30 @@ WHERE deleted = 0
 
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
   /// noteUpdate atomically with dirty-flag writes when title/data still owe a
-  /// push, unless a noteUpdate/noteCreate already covers this note.
-  Future<void> _enqueueUpdateIfMissing(String noteId) async {
+  /// push, unless a noteUpdate/noteCreate already covers this note. A refused
+  /// noteUpdate does too, or each read would send it again; and so does one
+  /// under way. With the right to edit just [restored] neither does: that is
+  /// what the one was refused for, and the other may be yet.
+  Future<void> _enqueueUpdateIfMissing(
+    String noteId, {
+    bool restored = false,
+  }) async {
     final row = await getNote(noteId);
     if (row == null) return;
     if (!row.dirtyTitle && !row.dirtyData) return;
 
-    final active = await _outboxDao.activeForChat(
-      noteId,
-      domainKind: OutboxKind.noteUpdate,
-    );
-    final hasUpdateOrCreate = active.any((op) {
-      final kind = OutboxKind.fromName(op.kind);
-      return kind == OutboxKind.noteUpdate || kind == OutboxKind.noteCreate;
-    });
-    if (hasUpdateOrCreate) return;
+    final ops =
+        await (attachedDatabase.select(attachedDatabase.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(noteId) &
+                  (t.kind.equals(OutboxKind.noteCreate.name) &
+                          t.status.equals(OutboxStatus.failed).not() |
+                      t.kind.equals(OutboxKind.noteUpdate.name) &
+                          (t.status.equals(OutboxStatus.pending) |
+                              Constant(!restored))),
+            ))
+            .get();
+    if (ops.isNotEmpty) return;
 
     await _outboxDao.enqueue(
       kind: OutboxKind.noteUpdate,
@@ -1052,7 +1125,8 @@ WHERE deleted = 0
     return row == null || row.deleted ? null : row;
   });
 
-  /// The server refused to delete the note: what this device holds of it goes
+  /// The server refused to delete the note, or the user gave up words it never
+  /// got: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
   /// server has it, if the account may still read it. A conflict copy stays as
   /// it was till then: it is the account's own note, and that it is a copy, only
@@ -1087,6 +1161,35 @@ WHERE deleted = 0
       return row;
     });
   }
+
+  /// Of what [row] holds unsent, only its title, if [title], and its text, if
+  /// [text], as [data] has it, are still to be sent. The rest is the server's
+  /// again as the next pull brings it; the note stays till then, as it is here,
+  /// or titled [shownTitle]. Caller holds the note lock.
+  Future<void> keepUnsentOnly(
+    NoteRow row, {
+    required bool title,
+    required bool text,
+    required Map<String, dynamic> data,
+    String? shownTitle,
+  }) => transaction(() async {
+    final there = row.serverUpdatedAt;
+    if (!title && !text) {
+      await _outboxDao.purgeNoteUpdates(row.id);
+    }
+    await (update(notes)..where((t) => t.id.equals(row.id))).write(
+      NotesCompanion(
+        title: Value.absentIfNull(shownTitle),
+        dirtyTitle: Value(title),
+        dirtyData: Value(text),
+        data: Value(jsonEncode(data)),
+        serverUpdatedAt: Value(there == null ? null : there - 1),
+      ),
+    );
+    final meta = attachedDatabase.syncMetaDao;
+    final now = await meta.getNotesPullWatermark();
+    await meta.setNotesPullWatermark(min(there ?? 0, now) - 1);
+  });
 
   // ---- helpers ----
 

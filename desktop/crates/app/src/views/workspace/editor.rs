@@ -20,6 +20,7 @@ use gpui_kit::{
 use super::{ItemCommand, WorkspaceMenu, WorkspacePane, display_name};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::navigation::WorkspaceSection;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 
 /// What an editor tells the pane.
@@ -71,17 +72,23 @@ pub fn detail_id(detail: &WorkspaceDetail) -> Option<String> {
         .or_else(|| detail.skill.as_ref().map(|s| s.id.clone()))
 }
 
-/// What a failed workspace call says: the server's own reason when it gave
-/// one (a taken id, a limit), else a plain sentence.
+/// [`refused_text`] for a call with no sentence of its own.
 pub fn failure_text(e: &RpcError, l: &L10n) -> String {
-    if let Some(detail) = e.args.get("detail").filter(|d| !d.trim().is_empty()) {
-        return detail.clone();
+    refused_text(e, l.error_message(), l)
+}
+
+/// What a failed workspace call says: `what` did not work, with the server's
+/// own reason when it gave one (a taken id, a limit).
+pub fn refused_text(e: &RpcError, what: String, l: &L10n) -> String {
+    if crate::stores::rpc::file_needs_https(e) {
+        return l.server_takes_files_https_only();
     }
-    match e.code.as_str() {
+    let sentence = match e.code.as_str() {
         "rpc.unauthorized" | "auth.unauthorized" => l.desktop_workspace_denied(),
         "rpc.notFound" | "resource.notFound" => l.desktop_workspace_not_found(),
-        _ => l.error_message(),
-    }
+        _ => what,
+    };
+    refusal_text(sentence, e, l)
 }
 
 /// A form row with its label over a full-width control (a text area, the
@@ -528,5 +535,16 @@ mod tests {
     fn lists_split_on_commas_and_drop_blanks() {
         assert_eq!(split_list(" a, b ,,c "), ["a", "b", "c"]);
         assert!(split_list("  ").is_empty());
+    }
+    #[test]
+    fn a_file_refused_for_the_servers_address_says_so() {
+        let l = L10n::new("en");
+        let mut refused = conduit_daemon::protocol::error("rpc.serverError", "redirected");
+        assert_eq!(failure_text(&refused, &l), l.error_message());
+        refused.args.insert("httpsOnly".into(), "true".into());
+        assert_eq!(
+            failure_text(&refused, &l),
+            l.server_takes_files_https_only()
+        );
     }
 }

@@ -36,6 +36,7 @@ fn no_tailscale(daemon: &FakeDaemon) {
         match_domains: vec![],
         excluded_domains: vec![],
         page_script: String::new(),
+        servers_unread: false,
     });
 }
 

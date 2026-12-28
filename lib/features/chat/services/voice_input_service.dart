@@ -38,6 +38,7 @@ export 'package:conduit_core/voice/voice_events.dart'
         VoiceInputMicrophoneRefusedException,
         VoiceInputPowerSaveException,
         VoiceInputUnavailableException,
+        VoiceProviderNotSetUpException,
         VoiceTranscriptEvent;
 
 export 'voice_input_permissions.dart';
@@ -302,7 +303,7 @@ final localVoiceRecognitionAvailableProvider = FutureProvider<bool>((
   final service = ref.watch(voiceInputServiceProvider);
   // Keep this probe keyed to the selected recognition language. The service
   // itself is stable and mutates in place, so watching it alone would leave a
-  // cached result after the user changes locale in Audio Settings.
+  // cached result after the user changes locale in Voice settings.
   service.setLocale(localeId);
   final initialized = await service.initialize(forceLocalStt: true);
   if (!initialized) return false;

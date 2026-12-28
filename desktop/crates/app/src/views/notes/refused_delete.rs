@@ -44,30 +44,56 @@ impl Owner {
     }
 }
 
+/// Runs `clear` once what was said to the account in charge is no longer its
+/// to read: another one is in charge, or the data is reset.
+pub(crate) fn on_another_owner(stores: &Stores, clear: impl Fn(&mut App) + 'static, cx: &mut App) {
+    let owner = Rc::new(RefCell::new(Owner::default()));
+    let clear = Rc::new(clear);
+    let (gone, whose) = (clear.clone(), owner.clone());
+    cx.subscribe(&stores.connection, move |_, event, cx| {
+        let another = match event {
+            ConnectionEvent::LocalDataReset { .. } => true,
+            ConnectionEvent::Daemon(event) => match event.as_ref() {
+                Event::AccountsChanged(changed) => {
+                    whose.borrow_mut().told(changed.active_account_id.clone())
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if another {
+            gone(cx);
+        }
+    })
+    .detach();
+    cx.observe(&stores.accounts, move |accounts, cx| {
+        let another =
+            (accounts.read(cx).list.as_ref()).is_some_and(|list| owner.borrow_mut().read(list));
+        if another {
+            clear(cx);
+        }
+    })
+    .detach();
+}
+
 /// Says the phone's sentence, once for each refusal, in one notice that stays
 /// until it is dismissed, another account is in charge or the data is reset.
 pub fn install(stores: &Stores, cx: &mut App) {
-    let owner = Rc::new(RefCell::new(Owner::default()));
-    let (toasts, whose) = (stores.toasts.clone(), owner.clone());
+    let toasts = stores.toasts.clone();
+    on_another_owner(
+        stores,
+        move |cx| toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx)),
+        cx,
+    );
+    let toasts = stores.toasts.clone();
     cx.subscribe(&stores.connection, move |_, event, cx| {
-        let refused = match event {
-            ConnectionEvent::LocalDataReset { .. } => None,
-            ConnectionEvent::Daemon(event) => match event.as_ref() {
-                Event::AccountsChanged(changed) => {
-                    if !whose.borrow_mut().told(changed.active_account_id.clone()) {
-                        return;
-                    }
-                    None
-                }
-                Event::NotesChanged(changed) if changed.delete_refused.is_some() => {
-                    changed.delete_refused.as_deref()
-                }
-                _ => return,
-            },
-            _ => return,
+        let ConnectionEvent::Daemon(event) = event else {
+            return;
         };
-        let Some(title) = refused else {
-            toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx));
+        let Event::NotesChanged(changed) = event.as_ref() else {
+            return;
+        };
+        let Some(title) = changed.delete_refused.as_deref() else {
             return;
         };
         let l10n = cx.l10n();
@@ -79,15 +105,6 @@ pub fn install(stores: &Stores, cx: &mut App) {
         toasts.update(cx, |t, cx| {
             t.add_line(NoticeLevel::Warning, ABOUT, &said, cx)
         });
-    })
-    .detach();
-    let toasts = stores.toasts.clone();
-    cx.observe(&stores.accounts, move |accounts, cx| {
-        let another =
-            (accounts.read(cx).list.as_ref()).is_some_and(|list| owner.borrow_mut().read(list));
-        if another {
-            toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx));
-        }
     })
     .detach();
 }

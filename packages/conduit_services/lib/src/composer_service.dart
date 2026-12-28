@@ -8,6 +8,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart'
+    show accountAutoSendCounts;
 import 'package:conduit_core/utils/model_display_name.dart'
     show displayNameForModel;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
@@ -58,6 +60,8 @@ import 'package:conduit_core/features/tools/tool_sign_in.dart'
     show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -340,8 +344,16 @@ final class ComposerService {
       agentChat: agentChat,
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
+      chatInFolder:
+          chatId == null &&
+          newChatOwner(_container, answersFor, temporary: query.temporary) ==
+              ChatOwner.openWebUi,
       voiceCall: voiceCall,
+      voiceCallAllowed: voiceCallAllowedFor(read, answersFor),
       dictation: dictationAllowedFor(read, answersFor),
+      accountAutoSend: unknown
+          ? null
+          : accountAutoSendCounts(read, chat: conversation, model: model),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,
@@ -400,6 +412,12 @@ final class ComposerService {
             ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels: comparisonCommandAvailableFor(
+        read,
+        model: answersFor,
+        chat: conversation,
+        temporary: query.temporary,
+      ),
+      comparedAnswer: comparisonAnswersFor(
         read,
         model: answersFor,
         chat: conversation,

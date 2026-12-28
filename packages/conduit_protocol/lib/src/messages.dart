@@ -111,6 +111,10 @@ abstract class MessageCopyRef with _$MessageCopyRef {
     /// (a saved version may carry the answer's own id). Null for the answer
     /// itself.
     int? version,
+
+    /// An answer's thinking too, each stretch of it a quote where it stands
+    /// (Copy with Thinking).
+    @Default(false) bool withThinking,
   }) = _MessageCopyRef;
 
   factory MessageCopyRef.fromJson(Map<String, dynamic> json) =>
@@ -120,7 +124,8 @@ abstract class MessageCopyRef with _$MessageCopyRef {
 /// Reply to `messages.copyText`: the text Copy and Share give, read from the
 /// transcript `chats.get` answers with. A question's words as typed; an
 /// answer's, or a grouped response's joined, cleaned for the clipboard (no
-/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+/// tool calls, and no reasoning unless [MessageCopyRef.withThinking] asks for
+/// it; entities decoded). Empty when nothing is left.
 @freezed
 abstract class MessageCopyText with _$MessageCopyText {
   const factory MessageCopyText({required String text}) = _MessageCopyText;

@@ -70,7 +70,7 @@
 //!   note and channel links, the Go menu, lists on `*.changed`, and
 //!   Hermes's section coming and going ([`sections`]).
 //! * `settings`: Settings' phone pages (Profile, Personalization, Chat,
-//!   Connection, Audio, Data Controls behind Advanced, Accounts' Sign Out,
+//!   Connection, Voice, Data Controls behind Advanced, Accounts' Sign Out,
 //!   About) and the after-update release notes ([`settings`]).
 //! * `continue-shared`: Continue Response on an answer, and a shared chat's
 //!   link opened read-only and cloned ([`continue_shared`]).

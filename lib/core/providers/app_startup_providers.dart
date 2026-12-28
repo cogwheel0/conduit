@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/notes/services/left_note_recordings.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -17,6 +18,7 @@ export 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/local_conversation_loader.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -1218,7 +1220,9 @@ class AppStartupFlow extends _$AppStartupFlow {
     // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
-    _keepAlive(hermesShownSessionsReadProvider);
+    _keepAlive(hermesOnScreenReadProvider);
+    _keepAlive(hermesGoneDraftsProvider);
+    _keepAlive(leftNoteRecordingsCleanupProvider);
 
     // The LibreChat chats its server says are answering, which the Chats
     // list spins: replies from another device or from before a relaunch.

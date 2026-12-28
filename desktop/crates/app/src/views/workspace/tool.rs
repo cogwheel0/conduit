@@ -29,6 +29,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 
 /// A new tool's source: Open WebUI's own starting point.
@@ -353,11 +354,7 @@ impl ToolEditor {
                     let l = cx.l10n().clone();
                     match e.code.as_str() {
                         "rpc.invalidParams" => l.desktop_workspace_tool_import_url_host(),
-                        _ => e
-                            .args
-                            .get("detail")
-                            .cloned()
-                            .unwrap_or_else(|| l.desktop_workspace_tool_import_url_failed()),
+                        _ => refusal_text(l.desktop_workspace_tool_import_url_failed(), &e, &l),
                     }
                 })),
             })
@@ -543,7 +540,9 @@ impl ItemEditor for ToolEditor {
                             log::warn!("workspace.save tool: {e}");
                             s.failure = Some(match e.args.get("version") {
                                 Some(v) => l.desktop_workspace_tool_manifest_required_version(v),
-                                None => editor::failure_text(&e, &l),
+                                None => {
+                                    editor::refused_text(&e, l.workspace_tool_save_failed(), &l)
+                                }
                             });
                         }
                     }

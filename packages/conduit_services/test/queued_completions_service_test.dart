@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
@@ -71,8 +73,11 @@ void main() {
   late StreamController<EventEnvelope> arrived;
   late QueuedCompletionsService queued;
   late TailscaleRouter router;
+  // Signed out: no model holds a pick of its own.
+  ApiService? api;
 
   setUp(() {
+    api = null;
     // Settings read, inbuilt Tailscale off.
     router = TailscaleRouter()
       ..updateState(
@@ -88,8 +93,7 @@ void main() {
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         modelsProvider.overrideWith(_Listed.new),
         selectedModelProvider.overrideWith(_NoneSelected.new),
-        // Signed out: no model holds a pick of its own.
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWith((ref) => api),
         tailscaleRouterProvider.overrideWithValue(router),
         activeServerProvider.overrideWith(
           (ref) async => const ServerConfig(
@@ -292,6 +296,36 @@ void main() {
       ]),
     );
     await waits();
+  });
+
+  test('a refusal that repeats what the account sends is shown without it', () async {
+    api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Harbour',
+        url: 'https://ai.internal.lan',
+        customHeaders: {'X-Gate': 'tide-gate-4711'},
+      ),
+      workerManager: WorkerManager(),
+    );
+    final request = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await db.outboxDao.markParked(
+      request,
+      error:
+          'SyncTerminalException(400): Chat completion failed (400): '
+          'Unknown gate tide-gate-4711 for this model',
+    );
+    await settle();
+    final shown = (await queued.forChat('c1')).queued['a1']!.error;
+    expect(shown, startsWith('Unknown gate '));
+    expect(shown, isNot(contains('tide-gate-4711')));
+    expect(shown, endsWith(' for this model'));
   });
 
   test('an answer behind its chat\'s update shows queued once the update waits '

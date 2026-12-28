@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/daos/outbox_https_only.dart'
+    show kHttpsOnlyError;
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
@@ -12,6 +14,7 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
@@ -65,6 +68,7 @@ final class NotesService {
           ? null
           : NoteAudioUploadStore.withPaths(paths) {
     if (events != null) _announceChanges(events);
+    _held = _followHeldNotes();
   }
 
   final ProviderContainer _container;
@@ -88,6 +92,11 @@ final class NotesService {
   /// under: a draft is recovered only under that account, never into the
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
+
+  /// Asks for the held notes ([_followHeldNotes]), until this ends.
+  late final ProviderSubscription<AsyncValue<List<String>>> _held;
+  Timer? _heldAsked;
+  static const Duration _heldAskedEvery = Duration(minutes: 1);
 
   /// One recordings controller per note asked about.
   final Map<String, _NoteRecorder> _recorders = <String, _NoteRecorder>{};
@@ -194,13 +203,21 @@ final class NotesService {
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
-        return _naming(
-          copy,
-          _detail(
-            Note.fromJson(noteRowToServer(row)),
-            access,
-            pageId: pageId,
-            scope: scope,
+        if (noteRowWriteAccess(row, accountId: access.accountId) !=
+            NoteWriteAccess.allowed) {
+          _askForHeld();
+        }
+        final detail = _detail(
+          Note.fromJson(noteRowToServer(row)),
+          access,
+          pageId: pageId,
+          scope: scope,
+        );
+        return _naming(copy, detail).copyWith(
+          unsentDraft: noteRowHoldsUnsentDraft(
+            row,
+            accountId: access.accountId,
+            pageId: detail.pageId,
           ),
         );
       }
@@ -279,8 +296,13 @@ final class NotesService {
     String? pageId,
     String? scope,
   }) {
+    final under = scope ?? currentPreferenceAccountId();
+    // Another account's note of the same id: its texts are none of this one's.
+    if (_seen.containsKey(note.id) && _seenUnder[note.id] != under) {
+      _given.removeWhere((key, _) => key.$1 == note.id);
+    }
     _seen[note.id] = note;
-    _seenUnder[note.id] = scope ?? currentPreferenceAccountId();
+    _seenUnder[note.id] = under;
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
     final given = _given.putIfAbsent((note.id, page), () => [])
@@ -494,6 +516,35 @@ final class NotesService {
     _ => false,
   };
 
+  /// Gives up the words on page [pageId] of note [requested], the main one unless
+  /// named, that its server doesn't take, and answers with the page as the server
+  /// has it; null when it can't be read any more. They stay while the server
+  /// can't be asked, and those on other pages do in any case.
+  Future<NoteDetail?> discardDraft(String requested, {String? pageId}) async {
+    final account = AccountScope.capture(_container);
+    await _waitForStorage(account);
+    final db = _container.read(appDatabaseProvider);
+    final access = await _access();
+    account.require('the draft of note $requested went');
+    _requireOpenedHere(requested);
+    if (db == null ||
+        !await discardUnsentNoteDraft(
+          _container,
+          db,
+          id: await db.notesDao.resolveNoteRemapTarget(requested),
+          pageId: pageId ?? kNoteMainPageId,
+          accountId: access.accountId,
+        )) {
+      throw _notReached(requested);
+    }
+    try {
+      return await get(requested, pageId: pageId);
+    } on Object {
+      // The words are gone by now, whether or not the note can be read.
+      return null;
+    }
+  }
+
   Future<NoteDetail> save(NoteSave request) async {
     // The account the save was asked under, before any wait, whether or not
     // the editor names one: the note is written (or made) under it or not
@@ -516,6 +567,7 @@ final class NotesService {
       // Save as My Own Note, begun under another account than the one
       // active now: the draft is not made into this account's note.
       account.require('a new note was made');
+      if (request.draftOf case final from?) _requireOpenedHere(from);
     } else {
       // Begun under another account than the one active now (even when
       // that account has since read the same note): written by no path.
@@ -530,30 +582,53 @@ final class NotesService {
         : markdownFromQuillOps(request.baseOps!);
     // The text with what was not edited as it stands in the one of [sources]
     // that the editor was given.
+    String? sourceAmong(Iterable<String> sources) => base == null
+        ? null
+        : sources
+              .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+              .firstOrNull;
     String kept(String markdown, Iterable<String> sources) {
-      final source = base == null
-          ? null
-          : sources
-                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
-                .firstOrNull;
+      final source = sourceAmong(sources);
       return source == null
           ? markdown
           : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
     }
 
     if (id == null) {
-      // A draft kept as a note of its own does not say which note it was.
-      final given = [
-        for (final MapEntry(key: (note, _), value: texts) in _given.entries)
-          if (_seenUnder[note] == scope) ...texts,
-      ];
-      final created = await _container
-          .read(noteCreatorProvider.notifier)
-          .createNote(
-            title: title,
-            markdownContent: kept(markdown ?? '', given),
-          );
-      if (created == null) throw _saveFailed(creating: true);
+      // A draft kept as a note of its own: the note it was written in.
+      final given =
+          _given[(request.draftOf, request.pageId ?? kNoteMainPageId)]
+              ?.reversed ??
+          const <String>[];
+      final text = kept(markdown ?? '', given);
+      final shown = sourceAmong(given);
+      Future<Note> create() async =>
+          await _container
+              .read(noteCreatorProvider.notifier)
+              .createNote(title: title, markdownContent: text) ??
+          (throw _saveFailed(creating: true));
+      final from = request.draftOf;
+      final db = _container.read(appDatabaseProvider);
+      final created = from == null || db == null
+          ? await create()
+          : await takeNoteWordsOut(
+              _container,
+              db,
+              await db.notesDao.resolveNoteRemapTarget(from),
+              () async {
+                account.require('the draft of note $from was made a note');
+                final made = await create();
+                account.require('the draft of note $from went');
+                return (
+                  made,
+                  (
+                    pageId: request.pageId ?? kNoteMainPageId,
+                    texts: [text, ?shown],
+                    titles: [title, ?request.baseTitle],
+                  ),
+                );
+              },
+            );
       return _detail(created, access, scope: scope);
     }
     final db = _container.read(appDatabaseProvider);
@@ -594,7 +669,15 @@ final class NotesService {
         return saved.copyWith(recoveredFrom: id);
       }
     }
+    // A rename: the text as the editor was given it is no edit, however its
+    // Markdown is written.
+    final untouched =
+        base != null &&
+        request.markdown == null &&
+        (markdown == base || _rewritten(markdown) == _rewritten(base));
     if (existing == null || existing.deleted) {
+      // A new title alone does not bring a deleted note back.
+      if (untouched) throw _noteGone(id);
       return _recover(
         id,
         title: title,
@@ -605,12 +688,6 @@ final class NotesService {
             : Note.fromJson(noteRowToServer(existing)),
       );
     }
-    // A rename: the text as the editor was given it is no edit, however its
-    // Markdown is written.
-    final untouched =
-        base != null &&
-        request.markdown == null &&
-        (markdown == base || _rewritten(markdown) == _rewritten(base));
 
     final Note? saved;
     ({String? id, int? fill, int newest})? copy;
@@ -669,6 +746,7 @@ final class NotesService {
     // else is a failed save the editor retries.
     final row = await db.notesDao.getNote(resolved);
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
+    if (untouched) throw _noteGone(id);
     return _recover(
       id,
       title: title,
@@ -776,6 +854,12 @@ final class NotesService {
     debugMessage: creating
         ? 'the note could not be created'
         : 'the note could not be saved',
+  );
+
+  static RpcError _noteGone(String id) => RpcError(
+    code: ConduitErrorCodes.notFound,
+    args: const <String, String>{'reason': 'note'},
+    debugMessage: 'note $id was deleted, and its text not edited',
   );
 
   static RpcError _pageMissing(String id, String pageId) => RpcError(
@@ -1105,6 +1189,9 @@ final class NotesService {
                 : item.status == NoteAudioUploadStatus.failed
                 ? NoteRecordingState.failed
                 : NoteRecordingState.waiting,
+            needsHttps:
+                item.status == NoteAudioUploadStatus.failed &&
+                item.lastError == kHttpsOnlyError,
           ),
       ],
     );
@@ -1158,6 +1245,8 @@ final class NotesService {
 
   /// Stops every recordings controller (the daemon is stopping).
   void dispose() {
+    _held.close();
+    _heldAsked?.cancel();
     for (final recorder in _recorders.values) {
       recorder.controller.dispose();
     }
@@ -1188,6 +1277,8 @@ final class NotesService {
 
   Future<void> _drain() async {
     _closing = true;
+    _held.close();
+    _heldAsked?.cancel();
     final controllers = [
       for (final recorder in _recorders.values) recorder.controller,
     ];
@@ -1221,6 +1312,22 @@ final class NotesService {
       },
     );
   }
+
+  /// While notes hold words that the server refused, asks each [_heldAskedEvery]
+  /// whether the right to edit them is back: no event tells, and this host
+  /// pulls on no timer.
+  ProviderSubscription<AsyncValue<List<String>>> _followHeldNotes() =>
+      _container.listen(heldNotesProvider, fireImmediately: true, (_, next) {
+        if (next.value?.isNotEmpty ?? false) {
+          _heldAsked ??= Timer.periodic(_heldAskedEvery, (_) => _askForHeld());
+        } else {
+          _heldAsked?.cancel();
+          _heldAsked = null;
+        }
+      });
+
+  void _askForHeld() =>
+      _container.read(syncEngineProvider.notifier).askForHeldNotes().ignore();
 
   static NoteSummary _summarize(Note note, _Access access) {
     final writeAccess = noteWriteAccess(note, accountId: access.accountId);

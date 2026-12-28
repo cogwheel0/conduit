@@ -20,8 +20,7 @@ final class EmbedPolicyTests: XCTestCase {
       let decided: Bool
       switch testCase["rule"] as? String {
       case "userActivation":
-        decided = EmbedPolicy.hasUserActivation(
-          hasGesture: input["hasGesture"] as? Bool, linkActivated: input["linkActivated"] as! Bool)
+        decided = EmbedPolicy.hasUserActivation(hasGesture: input["hasGesture"] as? Bool)
       // This page has no embed with the network blocked yet: what it owes for
       // an HTML file is in `docs/parity/iphone.md`. These cases run once it has.
       case "automatic" where input["network"] as? String == "blocked":
@@ -52,18 +51,15 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(blocked, 8, "the cases left out")
   }
 
-  /// A tapped fragment of a web page stays in its frame: "the same page" is
-  /// the frame's document, not the core's page around it.
-  func testAFragmentOfTheFramesPageStays() {
-    let page = "https://tides.example/harbour"
-    XCTAssertEqual(
-      EmbedPolicy.navigation("\(page)#pier", frameUrl: page, linkActivated: true), .allow)
-    XCTAssertEqual(
-      EmbedPolicy.navigation("https://tides.example/quay", frameUrl: page, linkActivated: true), .openOutside)
-    XCTAssertEqual(EmbedPolicy.navigation("about:srcdoc#pier", frameUrl: "about:srcdoc", linkActivated: true), .allow)
-    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: nil, linkActivated: false), .allow)
-    XCTAssertEqual(EmbedPolicy.navigation("tidesapp://open", frameUrl: page, linkActivated: true), .cancel)
-    XCTAssertEqual(EmbedPolicy.navigation("", frameUrl: page, linkActivated: false), .cancel)
+  /// What loads stays in the frame, and nothing leaves the app by a navigation,
+  /// whatever WebKit says activated it.
+  func testANavigationStaysInThePage() {
+    for target in ["https://tides.example/quay", "https://tides.example/harbour#pier", "about:srcdoc#pier"] {
+      XCTAssertTrue(EmbedPolicy.loads(target), target)
+    }
+    for target in ["mailto:harbour@example.com", "tel:123", "tidesapp://open", ""] {
+      XCTAssertFalse(EmbedPolicy.loads(target), target)
+    }
   }
 
   // MARK: Loading
@@ -177,7 +173,7 @@ final class EmbedPolicyTests: XCTestCase {
   }
 
   /// The events the sheet's web view delegate hears, in order, through the
-  /// two decisions it makes of them (`EmbedPolicy.navigation` for each
+  /// two decisions it makes of them (`EmbedPolicy.loads` for each
   /// navigation, `EmbedLoad` for each frame's answer and the page around
   /// it finishing): a frame inside the web page, navigating on its own and
   /// failing, leaves the loaded page shown.
@@ -185,15 +181,14 @@ final class EmbedPolicyTests: XCTestCase {
     var load = started()
     let page = "https://tides.example/harbour"
     // The core's page loads, then its one frame, the web page.
-    XCTAssertEqual(EmbedPolicy.navigation("https://embed.conduit.local/", frameUrl: nil, linkActivated: false), .allow)
-    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: "about:blank", linkActivated: false), .allow)
+    XCTAssertTrue(EmbedPolicy.loads("https://embed.conduit.local/"))
+    XCTAssertTrue(EmbedPolicy.loads(page))
     load.frameAnswered(url: page, status: 200, canShow: true)
     // A frame the page holds navigates by itself, to the page's own
     // address even, and fails.
-    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: "about:blank", linkActivated: false), .allow)
+    XCTAssertTrue(EmbedPolicy.loads(page))
     load.frameAnswered(url: page, status: 404, canShow: true)
-    XCTAssertEqual(
-      EmbedPolicy.navigation("https://ads.example/slot", frameUrl: "about:blank", linkActivated: false), .allow)
+    XCTAssertTrue(EmbedPolicy.loads("https://ads.example/slot"))
     load.frameAnswered(url: "https://ads.example/slot", status: 500, canShow: true)
     load.wrapperFinished()
     XCTAssertEqual(load.shown, .page)

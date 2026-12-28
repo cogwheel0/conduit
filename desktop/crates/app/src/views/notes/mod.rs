@@ -155,11 +155,13 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
         page_id: None,
     });
     let toasts = stores.toasts.clone();
+    let turn = crate::copy_turn::CopyTurn::begin(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
             let l = cx.l10n().clone();
             match result {
+                Ok(_) if !turn.may_write(cx) => {}
                 Ok(found) => {
                     let markdown = found.note.map(|n| n.markdown).unwrap_or_default();
                     cx.write_to_clipboard(ClipboardItem::new_string(markdown));
@@ -286,6 +288,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         page_id: None,
         base_ops: None,
         base_title: None,
+        draft_of: None,
         // Made under the account shown, or refused (a switch in flight).
         account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
     });
@@ -295,7 +298,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         cx.update(|cx| match result {
             // Answered after another account took charge: the note made
             // under the last one opens in nobody's window.
-            Ok(_) if stores.accounts.read(cx).scope_key() != asked_under => {}
+            Ok(_) if stores.accounts.read(cx).is_another(&asked_under) => {}
             Ok(detail) => {
                 area::focus_body_next(cx);
                 stores.navigation.update(cx, |n, cx| {

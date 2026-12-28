@@ -273,6 +273,7 @@ class CalendarReminderScheduler {
     )?
     claimAlert,
     Future<void> Function(String alertKey, int notificationId)? releaseAlert,
+    void Function()? onPlanned,
   }) : _notifications = notifications,
        _enabled = enabled,
        _accounts = accounts,
@@ -280,7 +281,8 @@ class CalendarReminderScheduler {
        _fetchAgenda = fetchAgenda,
        _text = text,
        _claimAlert = claimAlert,
-       _releaseAlert = releaseAlert;
+       _releaseAlert = releaseAlert,
+       _onPlanned = onPlanned;
 
   /// Claims an occurrence's alert (`<scope>|<calendarAlertDedupKey>`) in the
   /// ledger a push checks, for the reminder under a notification id that
@@ -301,6 +303,9 @@ class CalendarReminderScheduler {
   /// handed over, or was taken back before it alerted.
   final Future<void> Function(String alertKey, int notificationId)?
   _releaseAlert;
+
+  /// Told by each sync that finds a reminder to come.
+  final void Function()? _onPlanned;
 
   final CalendarReminderPort _notifications;
 
@@ -456,6 +461,7 @@ class CalendarReminderScheduler {
       userId: account.userId,
       now: clock.now(),
     );
+    if (plan.isNotEmpty) _onPlanned?.call();
     // Checked on every sync, so reminders move onto exact alarms once the
     // user allows them (and Settings knows whether to offer it).
     final exact = await _notifications.canScheduleExactReminders();

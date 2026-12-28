@@ -23,6 +23,15 @@ final libreChatFixtures = <String, Object>{
     baseUrl: 'https://chat.example.org/chat',
     title: 'chat.example.org',
   ),
+  'libreChatUnreadAccountSummary': const LibreChatUnreadAccountSummary(
+    id: 'librechat-unread:5b0f3a7c91de2468',
+    host: 'tide.example.org',
+  ),
+  'unreadLibreChatAccountList': const AccountList(
+    unreadLibreChatAccounts: <LibreChatUnreadAccountSummary>[
+      LibreChatUnreadAccountSummary(id: 'librechat-unread:5b0f3a7c91de2468'),
+    ],
+  ),
   'libreChatFeatures': const LibreChatFeatures(
     prompts: true,
     memories: true,
@@ -51,6 +60,7 @@ final libreChatFixtures = <String, Object>{
       ldap: true,
       ldapUsesUsername: true,
     ),
+    httpsAddress: 'https://chat.example.org:3443',
   ),
   'libreChatSignIn': const LibreChatSignIn(
     url: 'https://chat.example.org',
@@ -90,6 +100,7 @@ final libreChatFixtures = <String, Object>{
   'libreChatSignInResult': const LibreChatSignInResult(
     outcome: LibreChatSignInOutcome.twoFactorRequired,
     flowId: 'flow-1',
+    httpsAddress: 'https://chat.example.org:3443',
   ),
   'libreChatComposerTarget': const LibreChatComposerTarget(
     modelId: 'librechat-model-1',

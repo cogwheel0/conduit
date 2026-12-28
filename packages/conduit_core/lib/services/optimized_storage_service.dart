@@ -24,6 +24,7 @@ import 'package:conduit_core/database/app_database.dart';
 import '../persistence/hive_boxes.dart';
 import '../persistence/persistence_keys.dart';
 import '../persistence/preferences_store.dart';
+import '../persistence/unfinished_sign_outs.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -5288,31 +5289,26 @@ class OptimizedStorageService {
   /// The browser sign-in sessions it deletes are told of on
   /// [droppedBrowserSessions], to be revoked: it finishes a sign-out that was
   /// cut short before it could revoke them.
-  Future<void> clearAuthData() async {
-    final dropped = <StoredBrowserSignInSession>[];
-    try {
-      await _authStateLock.synchronized(() => _clearAuthDataUnlocked(dropped));
-    } finally {
-      _notifyBrowserSessionsDropped(dropped);
-    }
-
-    DebugLogger.log(
-      'Auth data cleared (non-auth server settings preserved)',
-      scope: 'storage/optimized',
-    );
-  }
+  Future<void> clearAuthData() => clearAuthDataIf(canClear: () => true);
 
   /// Clears auth data only if [canClear] still owns the session after waiting
   /// for every earlier auth mutation. Checking under [_authStateLock] closes
   /// the race where a logout observes a loading login, then deletes the new
-  /// token immediately after that login commits.
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+  /// token immediately after that login commits. With [whose], asked there too,
+  /// only what those accounts have saved goes, unless it is null.
+  Future<bool> clearAuthDataIf({
+    required bool Function() canClear,
+    Set<String>? Function()? whose,
+  }) async {
     final dropped = <StoredBrowserSignInSession>[];
     final bool cleared;
     try {
       cleared = await _authStateLock.synchronized(() async {
         if (!canClear()) return false;
-        await _clearAuthDataUnlocked(dropped);
+        final accounts = whose?.call();
+        await (accounts == null
+            ? _clearAuthDataUnlocked(dropped)
+            : _clearSignedOutAccountsUnlocked(accounts, dropped));
         return true;
       });
     } finally {
@@ -5423,7 +5419,10 @@ class OptimizedStorageService {
   ///   own vault, by its id; it stops there with the marker kept, for the
   ///   next refresh, start or sign-out to clear every saved sign-in.
   ///
-  /// Either way the result carries the error.
+  /// Either way the result carries the error. With [named], the marker says whose
+  /// sign-out it is: "every saved sign-in" is then only what is left of
+  /// [accountId]'s and of the accounts it names, unless one that names nobody
+  /// is set.
   Future<SignOutSessionResult> signOutSession({
     required String? accountId,
     required String? token,
@@ -5434,6 +5433,7 @@ class OptimizedStorageService {
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
+    NamedSignOut? named,
   }) => _signOutSessionLocked(
     accountId: accountId,
     token: token,
@@ -5444,6 +5444,7 @@ class OptimizedStorageService {
     serverId: serverId,
     webViewPurge: webViewPurge,
     byIdIfNotFound: byIdIfNotFound,
+    named: named,
   );
 
   /// Whether [held], in [id]'s slots, is the session a sign-out began with:
@@ -5764,19 +5765,18 @@ class OptimizedStorageService {
   /// When [preserveServerDetails] is true, only sanitized Open WebUI
   /// connection settings are restored after the broad wipe. Authentication
   /// artifacts, app preferences, Direct profiles, and Hermes credentials are
-  /// always removed.
+  /// always removed. For [onClear] and [onCleared] see [_clearAllFramed].
   Future<bool> clearAllIf({
     required bool Function() canClear,
     required bool preserveServerDetails,
+    Future<void> Function()? onClear,
+    Future<void> Function({required bool whole})? onCleared,
   }) async {
     try {
       final cleared = await _authStateLock.synchronized(
         () => _serverConfigsLock.synchronized(() async {
           if (!canClear()) return false;
-          await _clearAllUnlocked(
-            preserveServerDetails: preserveServerDetails,
-            preserveLogoutFence: true,
-          );
+          await _clearAllFramed(preserveServerDetails, onClear, onCleared);
           return true;
         }),
       );
@@ -5801,6 +5801,7 @@ class OptimizedStorageService {
   Future<void> _clearAllUnlocked({
     required bool preserveServerDetails,
     required bool preserveLogoutFence,
+    bool databaseGoes = false,
   }) async {
     Object? firstError;
     StackTrace? firstStackTrace;
@@ -5852,7 +5853,7 @@ class OptimizedStorageService {
 
     try {
       await attempt(
-        () => _withDatabase<void>(
+        () async => databaseGoes ? null : await _withDatabase<void>(
           (database) => Future.wait([
             database.appCacheDao.deleteKeys(_allCacheKeys),
             database.attachmentQueueDao.clearAll(),
@@ -5866,6 +5867,7 @@ class OptimizedStorageService {
             PreferenceKeys.hiveToPrefsMigrationV1,
             PreferenceKeys.persistenceMigrationV1,
             if (preserveLogoutFence) PreferenceKeys.incompleteLogoutFence,
+            ...PreferenceKeys.pendingDatabaseWipes,
           },
         ),
       );

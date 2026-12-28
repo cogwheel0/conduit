@@ -71,6 +71,56 @@ extension OpenChatPrompts on TurnsService {
     }
   }
 
+  /// Follows the forms of MCP servers that the root holds, in a host of
+  /// windows: one whose chat has no scope, as after a relaunch or once its
+  /// scope closed. Each is offered in its own chat, and comes to the front as a
+  /// window comes to show that chat.
+  List<ProviderSubscription<Object?>> _followKeptForms() {
+    void host(OpenWebUiLivePromptState? previous, OpenWebUiLivePromptState? next) {
+      final prompts = _chatPrompts;
+      if (prompts == null) return;
+      if (previous != null &&
+          (next == null || next.prompt.identity != previous.prompt.identity)) {
+        prompts.withdraw(previous.conversationId, previous.prompt.identity);
+      }
+      if (next == null ||
+          next.prompt.kind != OpenWebUiComposerPromptKind.elicitation) {
+        return;
+      }
+      final identity = next.prompt.identity;
+      prompts.offerLive(
+        next.conversationId,
+        next.prompt,
+        // A form takes neither.
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        // Answered only while the root holds this very one.
+        onElicit: (response) => _container
+            .read(openWebUiLivePromptProvider.notifier)
+            .respondElicitation(identity, response),
+        by: this,
+        expiresAt: next.expiresAt,
+        reconnecting: next.reconnecting,
+      );
+    }
+
+    host(null, _container.read(openWebUiLivePromptProvider));
+    return [
+      _container.listen<OpenWebUiLivePromptState?>(
+        openWebUiLivePromptProvider,
+        host,
+      ),
+      _container.listen<Map<String, String>>(shownChatsProvider, (was, now) {
+        for (final MapEntry(key: view, value: chatId) in now.entries) {
+          if (was?[view] == chatId) continue;
+          _container
+              .read(openWebUiLivePromptProvider.notifier)
+              .windowOpened(chatId);
+        }
+      }),
+    ];
+  }
+
   /// [session] has closed: what it offered is nobody's. The app's open chat,
   /// left, takes its prompts with it (they are not answered through it); a
   /// scope's saved prompt stays offered for whoever follows its chat next.

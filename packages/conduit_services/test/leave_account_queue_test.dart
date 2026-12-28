@@ -2,17 +2,36 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseOpenDeferred;
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show composerDraftContextProvider;
+import 'package:conduit_core/features/chat/composer/draft_items.dart'
+    show draftItemsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, durableSend, isChatStreamingProvider;
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
+import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -24,20 +43,83 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
 
+/// Says when all of it is to be deleted, as a sign-out of everything does. That
+/// sign-out then waits for the browser's cookies, which [holdsCookies] holds.
+final class _Secrets extends InMemorySecureKeyValueStore {
+  final deleted = Completer<void>();
+  Completer<void>? holdsCookies;
+  final cookiesAsked = Completer<void>();
+  bool fails = false;
+  var _cookiesRead = false;
+
+  /// Unread at first, the cookies are written anew as they are cleared.
+  @override
+  Future<String?> read({required String key}) async {
+    if (key == kHermesDashboardCookiesKey && !_cookiesRead) {
+      _cookiesRead = true;
+      throw StateError('not now');
+    }
+    return super.read(key: key);
+  }
+
+  @override
+  Future<void> deleteAll() async {
+    if (!deleted.isCompleted) deleted.complete();
+    if (fails) throw StateError('not deleted');
+    await super.deleteAll();
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (key == kHermesDashboardCookiesKey && holdsCookies != null) {
+      if (!cookiesAsked.isCompleted) cookiesAsked.complete();
+      await holdsCookies!.future;
+    }
+    return super.write(key: key, value: value);
+  }
+}
+
 /// A message that waits behind an answer, as that answer is stopped to leave
 /// the account. Leaving can take a while from there (another server is asked
 /// for a sign-in), with the account still in charge.
 void main() {
   const chatId = 'chat-kitchen';
   late CoreRuntime runtime;
+  late _Secrets secrets;
   late FakeOwuiAuthServer owui;
   late EventBus events;
   late TurnsService turns;
+  late AccountsService accounts;
+  late AuthService auth;
+  late String ada;
+
+  Future<void> inCharge(String account) => until(
+    runtime.container,
+    openWebUiCertifiedDatabaseServerProvider,
+    (server) => server == account,
+  );
+
+  /// Adds the account of [user], and answers with its id.
+  Future<String> signIn(String user) async {
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      PasswordLogin(username: '$user@example.com', password: 'pw-$user'),
+    );
+    final account = (await accounts.list()).activeAccountId!;
+    await inCharge(account);
+    return account;
+  }
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('leave-account');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    secrets = _Secrets();
+    runtime = await startTestCore(temporary, secureStore: secrets);
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -47,6 +129,7 @@ void main() {
                 name: 'Ada',
                 password: 'pw-ada',
               ),
+              'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw-bo'),
             },
           )
           ..models = const ['kettle-model'];
@@ -54,29 +137,11 @@ void main() {
     events = EventBus();
     turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
-    final accounts = AccountsService(
-      runtime.container,
-      events: events,
-      turns: turns,
-    );
+    accounts = AccountsService(runtime.container, events: events, turns: turns);
     addTearDown(accounts.dispose);
-    final auth = AuthService(runtime.container);
+    auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    await accounts.add(
-      AddAccount(
-        server: ServerDraft(name: 'Lab', url: owui.url),
-        force: true,
-      ),
-    );
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
-    final ada = (await accounts.list()).activeAccountId;
-    await until(
-      runtime.container,
-      openWebUiCertifiedDatabaseServerProvider,
-      (server) => server == ada,
-    );
+    ada = await signIn('ada');
     owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..holdStream = Completer<void>();
@@ -87,7 +152,17 @@ void main() {
       (request['user_message'] as Map?)?['content'],
   ];
 
-  test("in the app's own chat, it stays there until it is asked for", () async {
+  Future<void> openChat() async {
+    final app = runtime.container;
+    app
+        .read(activeConversationProvider.notifier)
+        .set(await readSettled(app, loadConversationProvider(chatId).future));
+  }
+
+  /// Opens the chat in the app's own page and asks there.
+  Future<({Future<void> answer})> ask([
+    String question = 'Is the kettle on?',
+  ]) async {
     final app = runtime.container;
     for (final kept in [
       app.listen(activeChatIdsProvider, (_, _) {}),
@@ -99,12 +174,41 @@ void main() {
     await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
     final models = await readSettled(app, modelsProvider.future);
     app.read(selectedModelProvider.notifier).set(models.single);
-    app
-        .read(activeConversationProvider.notifier)
-        .set(await readSettled(app, loadConversationProvider(chatId).future));
-    final first = durableSend(app, 'Is the kettle on?', null);
+    await openChat();
+    final first = durableSend(app, question, null);
     await owui.chats.taskStarted.future;
     await until(app, isChatStreamingProvider, (streaming) => streaming);
+    return (answer: first);
+  }
+
+  /// A realtime call in the chat on screen, that has heard [words].
+  ChatBridgeCallHost calling(List<String> words) {
+    ChatBridgeCallHost make(Ref ref) {
+      final account = VoiceCallAccount(
+        ref,
+        chat: ref.read(activeConversationProvider),
+        onGone: () {},
+      );
+      ref.onDispose(account.close);
+      return ChatBridgeCallHost(ref, onNotice: (_) {}, account: account);
+    }
+
+    final host = Provider(make);
+    final call = ProviderContainer(
+      parent: runtime.container,
+      overrides: [host.overrideWith(make)],
+    );
+    addTearDown(call.dispose);
+    final heard = call.read(host);
+    for (final (index, said) in words.indexed) {
+      heard.heard('$index', said);
+    }
+    return heard;
+  }
+
+  test("in the app's own chat, it stays there until it is asked for", () async {
+    final app = runtime.container;
+    final (answer: first) = await ask();
     final queue = app.read(chatDraftQueueProvider.notifier);
     check(queue.enqueue('And the lid?')).isNotNull();
 
@@ -126,6 +230,302 @@ void main() {
     await owui.chats.taskStarted.future;
     await until(app, isChatStreamingProvider, (streaming) => !streaming);
     check(asked()).deepEquals(['Is the kettle on?', 'And the lid?']);
+  });
+
+  test("in the app's own chat, it is in the message box again with its "
+      'account', () async {
+    final app = runtime.container;
+    app.read(draftItemsProvider);
+    final bo = await signIn('bo');
+    final switcher = app.read(primaryAccountSwitcherProvider);
+    await switcher.switchOpenWebUi(ada);
+    await inCharge(ada);
+    final (answer: first) = await ask();
+    final queue = app.read(chatDraftQueueProvider.notifier)
+      ..enqueue('And the lid?');
+    app
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'n1', displayName: 'Tea times');
+    queue.enqueue('Then pour.');
+    calling(['How hot is it?', 'And the cups?']);
+
+    await switcher.switchOpenWebUi(bo, force: true);
+    await inCharge(bo);
+    await first;
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    check(app.read(contextAttachmentsProvider)).isEmpty();
+
+    await switcher.switchOpenWebUi(ada);
+    await inCharge(ada);
+    await openChat();
+    final box = app.read(composerDraftContextProvider);
+    final words = jsonDecode((await box.store!.read(box.scope, chatId))!);
+    check((words as Map)['text'])
+        .equals('And the lid?\n\nThen pour.\n\nHow hot is it?\n\nAnd the cups?');
+    await until(app, contextAttachmentsProvider, (held) => held.isNotEmpty);
+    check(app.read(contextAttachmentsProvider).single.displayName)
+        .equals('Tea times');
+    check(asked()).deepEquals(['Is the kettle on?']);
+  });
+
+  /// The server ends Ada's session, with nothing saved that signs in again.
+  Future<void> sessionEnds() async {
+    owui
+      ..revokeSessions()
+      ..changePassword('ada@example.com', 'pw-ada-new');
+    runtime.container
+        .read(authStateManagerProvider.notifier)
+        .onAuthIssue(AuthFailureKind.sessionRejected);
+    await until(
+      runtime.container,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.credentialError,
+    );
+    owui.changePassword('ada@example.com', 'pw-ada');
+  }
+
+  test("in the app's own chat, it waits there again once the same person has "
+      'signed in after the session ended', () async {
+    final app = runtime.container;
+    final answer = owui.chats.holdStream!;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    calling(['How hot is it?']);
+    await sessionEnds();
+
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge(ada);
+    await openChat();
+    final waiting = Completer<ChatDraftQueue>();
+    final watch = app.listen(activeChatDraftQueueProvider, (_, queue) {
+      if (queue != null && queue.admissionFailed && !waiting.isCompleted) {
+        waiting.complete(queue);
+      }
+    }, fireImmediately: true);
+    addTearDown(watch.close);
+    check([for (final draft in (await waiting.future).drafts) draft.text])
+        .deepEquals(['And the lid?', 'How hot is it?']);
+    check(asked()).deepEquals(['Is the kettle on?']);
+
+    // Sent once the answer it waited for is there.
+    final models = await readSettled(app, modelsProvider.future);
+    app.read(selectedModelProvider.notifier).set(models.single);
+    owui.chats.taskStarted = Completer<void>();
+    app.read(chatDraftQueueProvider.notifier).retryAdmission();
+    answer.complete();
+    await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
+    await owui.chats.taskStarted.future;
+    check(asked())
+        .deepEquals(['Is the kettle on?', 'And the lid?\n\nHow hot is it?']);
+  });
+
+  test("in the app's own chat, somebody else who signs in there after the "
+      'session ended never has it', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'bo@example.com', password: 'pw-bo'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    check(app.read(currentUserProvider2)?.id).equals('user-bo');
+    await pumpEventQueue();
+    check(app.read(chatDraftQueueProvider).single.account).not(
+      (it) => it.equals(
+        chatDraftQueueAccount(app.read, ChatDraftQueueChat.openWebUi),
+      ),
+    );
+  });
+
+  test("in the app's own chat, it does not come back after a sign-out that "
+      'keeps the server', () async {
+    final app = runtime.container;
+    final answer = owui.chats.holdStream!;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    answer.complete();
+    await app.read(signOutCoordinatorProvider).signOut(keepServerDetails: true);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    await openChat();
+    await pumpEventQueue();
+    check(app.read(activeChatDraftQueueProvider)).isNull();
+  });
+
+  test("in the app's own chat, it is there again after a sign-out of "
+      'everything that gave way to signing in', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await until(
+      app,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.loading,
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await signingOut;
+    await inCharge(ada);
+    await openChat();
+    check([
+      for (final queue in app.read(chatDraftQueueProvider))
+        (
+          queue.account ==
+              chatDraftQueueAccount(app.read, ChatDraftQueueChat.openWebUi),
+          queue.admissionFailed,
+          [for (final draft in queue.drafts) draft.text].join(),
+        ),
+    ]).deepEquals([(true, true, 'And the lid?')]);
+  });
+
+  test("in the app's own chat, it does not come back when signing in overtook "
+      'a sign-out of everything that had deleted all by then', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    check(app.read(currentUserProvider2)?.id).equals('user-ada');
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    // What the new sign-in has wait is its own, and stays.
+    owui.chats
+      ..taskStarted = Completer<void>()
+      ..holdStream = Completer<void>();
+    unawaited((await ask('Still on?')).answer);
+    check(app.read(chatDraftQueueProvider.notifier).enqueue('Which lid?'))
+        .isNotNull();
+    cookies.complete();
+    await signingOut;
+    await pumpEventQueue();
+    check([
+      for (final queue in app.read(chatDraftQueueProvider))
+        for (final draft in queue.drafts) draft.text,
+    ]).deepEquals(['Which lid?']);
+  });
+
+  Future<AppDatabase> openDatabase() async {
+    final opened = Completer<AppDatabase>();
+    final watch = runtime.container.listen(appDatabaseProvider, (_, db) {
+      if (db != null && !opened.isCompleted) opened.complete(db);
+    }, fireImmediately: true);
+    addTearDown(watch.close);
+    return opened.future;
+  }
+
+  final pendingWipes = {
+    PreferenceKeys.pendingAccountDatabaseWipe,
+    PreferenceKeys.libreChatPendingDatabaseWipe,
+    PreferenceKeys.pendingDeviceDatabaseWipe,
+  };
+
+  test('what the accounts kept here is gone when signing in overtook a '
+      'sign-out of everything, and marked to go from its first moment on', () async {
+    final app = runtime.container;
+    await ask();
+    final before = await openDatabase();
+    check(await before.chatsDao.getChat(chatId)).isNotNull();
+    final device = app.read(directLocalDatabaseProvider);
+    await device.customStatement('CREATE TABLE tides (at TEXT)');
+    await sessionEnds();
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    // Should the app end here, the next start deletes them.
+    check(pendingWipes.where(PreferencesStore.containsKey).toSet())
+        .deepEquals(pendingWipes);
+    check(
+      app.read(databaseManagerProvider).openForServerIdIfReady(ada),
+    ).isA<DatabaseOpenDeferred>();
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    final after = await openDatabase();
+    check(after).not((it) => it.identicalTo(before));
+    check(await after.chatsDao.getChat(chatId)).isNull();
+    // The browser's data is still being cleared, and may be for long.
+    check(cookies.isCompleted).isFalse();
+    check(
+      await app
+          .read(directLocalDatabaseProvider)
+          .customSelect("SELECT 1 FROM sqlite_master WHERE name = 'tides'")
+          .get(),
+    ).isEmpty();
+    cookies.complete();
+    await signingOut;
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+    check(await openDatabase()).identicalTo(after);
+  });
+
+  test('what the accounts kept here is gone, too, when something else could '
+      'not be deleted', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    final before = await openDatabase();
+    await sessionEnds();
+    secrets.fails = true;
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    cookies.complete();
+    await signingOut;
+    await inCharge((await accounts.list()).activeAccountId!);
+    final after = await openDatabase();
+    check(after).not((it) => it.identicalTo(before));
+    check(await after.chatsDao.getChat(chatId)).isNull();
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+  });
+
+  test('a sign-out of everything that gave way leaves no mark', () async {
+    final app = runtime.container;
+    await ask();
+    await sessionEnds();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await until(
+      app,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.loading,
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await signingOut;
+    await inCharge(ada);
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+    final database = await openDatabase();
+    check(await database.chatsDao.getChat(chatId)).isNotNull();
   });
 
   test("in a window's chat, too", () async {

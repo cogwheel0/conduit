@@ -34,7 +34,8 @@ final class _MicrophoneCall implements MicrophoneCall {
       _current &&
       _controller._muted &&
       !_controller._paused &&
-      !_controller._replying;
+      !_controller._replying &&
+      !_controller._dropsLastWords;
 
   @override
   void saidLast(Future<String> words) {
@@ -65,33 +66,177 @@ final class _MicrophoneCall implements MicrophoneCall {
   }
 }
 
-extension _LastWords on ChatVoiceModeController {
-  /// Sends what was said before a mute, once it is recognized. The call stays
-  /// muted.
-  Future<void> _sendLastWords(Future<String> coming, int token) async {
-    final pauses = _facts.pauses;
-    final turn = _facts.turn;
-    final language = _transcriptLanguage;
-    // A pause throws it away, and so does anything said or asked for since,
-    // also once its reply is over.
-    bool dropped() =>
-        !_isCurrent(token) ||
-        pauses != _facts.pauses ||
-        turn != _facts.turn ||
-        _replying;
+/// Words said before a mute, from the mute on: the microphone still closes, or
+/// they are being recognized, or wait for others that are.
+final class _Unsent {
+  _Unsent(this.held, MicrophoneFacts facts)
+    : period = facts.period,
+      pauses = facts.pauses,
+      turn = facts.turn;
 
-    final String words;
+  /// The hold they end, when it was one.
+  final _Talk? held;
+  final Object period;
+  final int pauses;
+  final int turn;
+
+  /// Whether the microphone has closed: its last words are on their way, or it
+  /// had none.
+  bool coming = false;
+
+  /// Null until they are recognized, or can't be ([failure]).
+  String? words;
+  (Object, StackTrace)? failure;
+}
+
+extension _LastWords on ChatVoiceModeController {
+  void _enqueuePendingFinalTranscript(_FinalTranscript pending) {
+    if (pending.text == _lastSubmittedTranscript ||
+        (_pendingFinalTranscripts.isNotEmpty &&
+            _pendingFinalTranscripts.last.text == pending.text)) {
+      return;
+    }
+    _pendingFinalTranscripts.addLast(pending);
+  }
+
+  _FinalTranscript? _takePendingFinalTranscript() {
+    while (_pendingFinalTranscripts.isNotEmpty) {
+      final pending = _pendingFinalTranscripts.removeFirst();
+      if (pending.text != _lastSubmittedTranscript) return pending;
+    }
+    return null;
+  }
+
+  _Unsent _addUnsent(_Talk? held) {
+    final said = _Unsent(held, _facts);
+    _unsent.add(said);
+    return said;
+  }
+
+  /// The microphone closed for a mute, with words [coming]: they end the hold
+  /// that this mute ended, when it was one.
+  Future<void> _sendLastWords(Future<String> coming, int token) {
+    final held = _unsent.where(
+      (it) => !it.coming && it.period == _facts.period,
+    );
+    return _sendOnce(held.firstOrNull ?? _addUnsent(null), coming, token);
+  }
+
+  /// Whether a pause has thrown [it] away, or anything said or asked for
+  /// since, also once its reply is over.
+  bool _isStale(_Unsent it) =>
+      it.pauses != _facts.pauses || it.turn != _facts.turn || _replying;
+
+  /// What was said before, once all of it is recognized: none of it is left to
+  /// go by itself. Empty while some is not, which then goes with the last.
+  String _takeUnsent() {
+    _unsent.removeWhere(_isStale);
+    if (_unsent.any((it) => it.words == null)) return '';
+    final words = [
+      for (final it in _unsent)
+        if (it.words case final text? when text.isNotEmpty) text,
+    ].join(' ');
+    _unsent.clear();
+    return words;
+  }
+
+  /// Sends what was said before a mute, once it is recognized. The call stays
+  /// muted. What was said before it and is recognized only later goes first, in
+  /// the same message.
+  Future<void> _sendOnce(_Unsent said, Future<String> coming, int token) async {
+    said.coming = true;
+    final language = _transcriptLanguage;
+    var words = '';
     try {
       words = await coming;
     } catch (error, stackTrace) {
-      if (dropped()) return;
+      said.failure = (error, stackTrace);
+    }
+    if (!_isCurrent(token)) return;
+    _unsent.removeWhere(_isStale);
+    if (!_unsent.contains(said)) return;
+    if (isOnlyFillerSounds(words, language: language)) words = '';
+    said.words = [?said.held?.words, words].join(' ').trim();
+    if (_unsent.any((it) => it.words == null)) return;
+
+    final all = List.of(_unsent);
+    final failure = all.map((it) => it.failure).nonNulls.firstOrNull;
+    // The button is held again: they wait for what becomes of that.
+    if (_talk != null && failure == null) return;
+    words = _takeUnsent();
+    if (words.isNotEmpty) {
+      await _handleFinalTranscript((
+        text: words,
+        stillCaption: false,
+        beforeMute: true,
+      ), token);
+    }
+    // The call ends with it, whatever the others brought.
+    if (failure case (final error, final stackTrace)?) {
       return _failWith('last-words-failed', error, stackTrace, token);
     }
-    if (dropped() || isOnlyFillerSounds(words, language: language)) return;
-    await _handleFinalTranscript((
-      text: words,
-      stillCaption: false,
-      beforeMute: true,
-    ), token);
+    if (words.isEmpty && all.any((it) => it.held?.tapped == false)) {
+      _tell(ChatVoiceModeNotice.nothingHeard);
+    }
   }
+}
+
+/// The reply, heard by the microphone.
+extension _Echo on ChatVoiceModeController {
+  /// Whether [heard] is the reply coming back through the microphone.
+  ///
+  /// Where the platform cancels no echo (Android before 13 listens through
+  /// the recognizer's own microphone), a reply on the loudspeaker is heard
+  /// and transcribed.
+  bool _isEchoOfSpeech(_FinalTranscript heard) {
+    final index = _activeAssistantSpeechChunkIndex;
+    final chunks = _assistantSpeechChunks;
+    if (index < 0 || index >= chunks.length) return false;
+    return isReplyEcho(
+      heard.text,
+      chunks.sublist(0, index + 1),
+      playing: true,
+      stillCaption: heard.stillCaption,
+    );
+  }
+
+  /// Whether [heard] is the end of the reply that just played. A recognizer
+  /// that listened through it finalizes its last sentence only after the
+  /// silence that follows, once playback has ended.
+  bool _isEchoOfFinishedReply(_FinalTranscript heard) {
+    final window = heard.stillCaption
+        ? ChatVoiceModeController._stillCaptionEchoWindow
+        : ChatVoiceModeController._finishedReplyEchoWindow;
+    final finishedAt = _finishedReplyAt;
+    if (finishedAt == null ||
+        !clock.now().isBefore(finishedAt.add(window))) {
+      return false;
+    }
+    return isReplyEcho(
+      heard.text,
+      _finishedReplyChunks,
+      playing: false,
+      stillCaption: heard.stillCaption,
+    );
+  }
+}
+
+extension _Over on ChatVoiceModeSnapshot {
+  /// Whether End Call has nothing to wait for: no call runs yet, or any more.
+  bool get closesAtOnce =>
+      phase == ChatVoiceModePhase.starting || phase == ChatVoiceModePhase.error;
+
+  /// Nothing of the call is left on screen.
+  ChatVoiceModeSnapshot get over => copyWith(
+    phase: ChatVoiceModePhase.ended,
+    transcript: '',
+    assistantPreview: '',
+    clearSpokenResponse: true,
+    intensity: 0,
+    elapsed: Duration.zero,
+    clearStartedAt: true,
+    clearActiveCallId: true,
+    isMuted: false,
+    isSpeakerphoneEnabled: false,
+  );
 }

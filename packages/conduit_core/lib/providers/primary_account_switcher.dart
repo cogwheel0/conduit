@@ -143,10 +143,22 @@ final class PrimaryAccountSwitcher {
           return await _ref.read(replyStopsProvider).inOneLeave(run);
         } finally {
           // The next one, and whoever asks who is in charge once this is
-          // done, reads the account it ended on. Storage that does not answer
-          // holds nobody else up.
+          // done, reads the account it ended on, and routing the sign-in saved
+          // for it: until then it shows the loading page. Storage that does
+          // not answer holds nobody else up.
           await _ref
               .read(activeServerProvider.future)
+              .then<void>((_) {}, onError: (Object _) {})
+              .then<Object?>(
+                (_) => switch (_ref.read(primaryAccountKindProvider)) {
+                  PrimaryAccountKind.openWebUi => _ref.read(
+                    authStateManagerProvider.future,
+                  ),
+                  PrimaryAccountKind.libreChat => _ref.read(
+                    libreChatSessionProvider.future,
+                  ),
+                },
+              )
               .then<void>((_) {}, onError: (Object _) {})
               .timeout(_settledReadLimit, onTimeout: () {});
         }
@@ -239,6 +251,7 @@ final class PrimaryAccountSwitcher {
           _ref.read(addedAccountProvider.notifier).set(config.id);
         }
       }
+      await _ref.read(keepWaitingMessagesProvider)();
       return _ref
           .read(authStateManagerProvider.notifier)
           .selectUnauthenticatedServerConfig(
@@ -583,7 +596,7 @@ final class PrimaryAccountSwitcher {
     final from = _ref.read(primaryAccountProvider);
     if (!force &&
         from != to &&
-        _ref.read(accountChangeReplyGuardProvider)()) {
+        _ref.read(accountSwitchAsksProvider)()) {
       return PrimarySwitchResult.blockedByActiveReply;
     }
     // Before anything is written, so one that fails changes nothing.
@@ -621,6 +634,8 @@ final class PrimaryAccountSwitcher {
       throw const AccountChangeSuperseded();
     }
 
+    if (!current()) await superseded();
+    await _ref.read(keepWaitingMessagesProvider)();
     if (!current()) await superseded();
     await PrimarySwitchIntent(from: from, to: to).write();
     if (!current()) await superseded();
@@ -764,9 +779,11 @@ final class PrimaryAccountSwitcher {
           .read(openWebUiAccountsControllerProvider)
           .switchTo(accountId, force: force, stillFrom: stillFrom);
     }
-    if (!force && _ref.read(accountChangeReplyGuardProvider)()) {
+    if (!force && _ref.read(accountSwitchAsksProvider)()) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
+    await _ref.read(keepWaitingMessagesProvider)();
+    requireFrom();
     await PrimarySwitchIntent(from: from, to: to).write();
     _ref.read(accountChangeStopRepliesProvider)();
     _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);

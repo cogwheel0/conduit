@@ -32,5 +32,6 @@
   "recoveredFrom": "n0",
   "conflictCopyId": "n3",
   "conflictCopyFill": 4,
-  "conflictFills": 5
+  "conflictFills": 5,
+  "unsentDraft": true
 }

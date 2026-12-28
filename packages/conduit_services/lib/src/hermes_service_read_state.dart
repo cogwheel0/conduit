@@ -3,20 +3,47 @@ part of 'hermes_service.dart';
 /// Marking sessions read or unread on the gateway: Mark as Read and Mark
 /// as Unread ([HermesService.update]) and Mark All as Read.
 extension HermesServiceReadState on HermesService {
-  /// The session read in chat [chatId]: its own, or the one a temporary chat
-  /// asks in.
-  String? _sessionReadIn(String? chatId) => chatId == null
-      ? null
-      : hermesSessionOf(chatId) ?? sessionAskedIn?.call(chatId);
+  /// [chatId] is what view [view] shows now (null: no chat, or not a
+  /// Hermes one). A session coming on screen is read, as Hermes Desktop
+  /// reads a session it opens, and while on screen it stays read: a turn
+  /// that lands in it is read too.
+  void setShown(String view, String? chatId) {
+    final own = chatId == null ? null : hermesSessionOf(chatId);
+    final shown = own ?? (isTemporaryChat(chatId) ? chatId : null);
+    if (_shown[view] == shown) return;
+    if (shown == null) {
+      _shown.remove(view);
+      return;
+    }
+    _shown[view] = shown;
+    final sessionId = own ?? sessionAskedIn?.call(shown);
+    if (sessionId == null) return;
+    // Shown again: a mark of unread made while it was on screen is spent.
+    _marks.shownAgain([sessionId]);
+    final known = _known[sessionId];
+    if (known != null && _onPage.containsKey(sessionId)) {
+      _readOnScreen(known);
+    } else if (!connection.isElsewhere(sessionId)) {
+      // Not on the gateway's page (never listed, kept past it, or pushed
+      // off it since), where no list read refreshes it: its row is read
+      // from the gateway now, and it is listed from then on.
+      final reading = _adoptOpened(sessionId);
+      _adopting[sessionId] = reading;
+      unawaited(
+        reading.whenComplete(() {
+          if (identical(_adopting[sessionId], reading)) {
+            _adopting.remove(sessionId);
+          }
+        }),
+      );
+    }
+  }
 
   /// Whether session [id] is read in a view. A temporary chat may have asked in
   /// it only since it is shown.
-  bool _isOnScreen(String id) =>
-      _shown.containsValue(id) ||
-      _container
-          .read(shownTemporaryChatsProvider)
-          .values
-          .any((chatId) => sessionAskedIn?.call(chatId) == id);
+  bool _isOnScreen(String id) => _shown.values.any(
+    (shown) => shown == id || sessionAskedIn?.call(shown) == id,
+  );
 
   /// Mark All as Read: each listed session with news (archived ones
   /// too) marked read on the gateway as Mark as Read marks one; one the
@@ -34,7 +61,12 @@ extension HermesServiceReadState on HermesService {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
     final shown = notificationsDeliveredNow(_container);
+    final marks = _marks;
+    final asOf = marks.now;
     await first?.call(key);
+    // A mark still on its way is older than this.
+    await marks.settled();
+    connection.stillCurrent(key);
     // Counted from here: the rooms are the connection's, whichever account's
     // server is in use.
     final generation = _serverGeneration;
@@ -55,11 +87,19 @@ extension HermesServiceReadState on HermesService {
       connection.stillCurrent(key);
       try {
         await _changingRow(id, () async {
+          final deletes = _deletes;
           final session = await _summary(id);
           _stillServer(generation);
-          final marked = await _setUnread(session, false, shown: shown);
+          final marked = await _setUnread(
+            session,
+            false,
+            shown: shown,
+            asOf: asOf,
+          );
           _stillServer(generation);
-          if (!_deleted.contains(id)) _known[id] = marked;
+          if (!_deleted.contains(id) && !_deletedSince(id, deletes)) {
+            _known[id] = marked;
+          }
         });
       } on Object catch (error) {
         connection.stillCurrent(key);
@@ -72,6 +112,9 @@ extension HermesServiceReadState on HermesService {
         );
       }
     }
+    _container
+      ..invalidate(hermesArchivedSessionsProvider)
+      ..invalidate(hermesHiddenSessionsProvider);
     _announce();
     HermesSessions after;
     try {
@@ -127,11 +170,14 @@ extension HermesServiceReadState on HermesService {
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
   /// [update] makes it, or as one of several. [shown] is what the system
-  /// showed as it was asked for ([HermesSessionsController.setUnread]).
+  /// showed as it was asked for, and [asOf] when that was for several
+  /// ([HermesSessionsController.setUnread]): one marked by itself since stays
+  /// as it is.
   Future<HermesSessionSummary> _setUnread(
     HermesSessionSummary session,
     bool unread, {
     Future<List<DeliveredNotification>>? shown,
+    int? asOf,
   }) async {
     final controller = _sessions();
     if (session.unread == null) {
@@ -143,31 +189,17 @@ extension HermesServiceReadState on HermesService {
     // Asked of the connection in use now: after each wait, another
     // connection's gateway is never written to, nor its list filled.
     final began = connection.current;
-    // A mark made on screen holds until the session is shown again;
-    // a refused one puts back what was there.
-    final markedBefore = _unreadHere.contains(session.id);
-    if (unread && _isOnScreen(session.id)) {
-      _unreadHere.add(session.id);
-    } else if (!unread) {
-      _unreadHere.remove(session.id);
-    }
+    final bool marked;
     try {
-      // An automatic read still out lands first, or it would undo a
-      // Mark as Unread made after it.
-      await _reading[session.id];
+      marked = await controller.setUnread(
+        session,
+        unread,
+        shown: shown,
+        asOf: asOf,
+      );
+    } finally {
       connection.stillCurrent(began);
-      await controller.setUnread(session, unread, shown: shown);
-      connection.stillCurrent(began);
-    } on Object {
-      if (connection.current == began) {
-        if (markedBefore) {
-          _unreadHere.add(session.id);
-        } else {
-          _unreadHere.remove(session.id);
-        }
-      }
-      rethrow;
     }
-    return session.copyWith(unread: unread);
+    return marked ? session.copyWith(unread: unread) : session;
   }
 }

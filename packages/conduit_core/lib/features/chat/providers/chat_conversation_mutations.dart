@@ -396,6 +396,14 @@ Future<bool> _setLibreChatShareId(
 /// A shared chat's public link and its share id.
 typedef ChatShareLink = ({String shareId, String url});
 
+/// The account's permissions no longer let it share its chats.
+final class ChatShareForbiddenException implements Exception {
+  const ChatShareForbiddenException();
+
+  @override
+  String toString() => 'ChatShareForbiddenException';
+}
+
 /// Shares [conversationId] and returns its public link: a new share, or the
 /// existing one re-snapshotted so the link shows the chat as it is now.
 ///
@@ -408,6 +416,9 @@ typedef ChatShareLink = ({String shareId, String url});
 /// handed out as it is: snapshotting it again would show its recipients
 /// newer messages unasked. For a LibreChat chat it stands in for the link
 /// the chat's row holds, which another reader may have recorded since.
+///
+/// Throws [ChatShareForbiddenException] where Open WebUI refuses it for want
+/// of `chat.share`.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
   String conversationId, {
@@ -440,7 +451,23 @@ Future<ChatShareLink> shareConversationLink(
       );
     }
   }
-  return shareConversation(ref, conversationId);
+  final account = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  try {
+    return await shareConversation(ref, conversationId);
+  } on DioException catch (error) {
+    if (!const {401, 403}.contains(error.response?.statusCode)) rethrow;
+    // The same answer stands for a chat that is gone. The sheet offered to
+    // share by permissions read earlier: those of now tell the two apart.
+    await _readProvider(ref, userPermissionsRereadsProvider).changed();
+    if (!identical(
+          account,
+          _readProvider(ref, openWebUiAuthSessionEpochProvider),
+        ) ||
+        openWebUiAccountMay(ref.read, 'share')) {
+      rethrow;
+    }
+    throw const ChatShareForbiddenException();
+  }
 }
 
 Future<ChatShareLink> _shareLibreChatConversation(
@@ -978,7 +1005,7 @@ Future<void> deleteConversation(
     // Reset to default model for new conversations (fixes #296). A chat
     // opened before the default resolves keeps its own model.
     unawaited(
-      restoreDefaultModel(
+      restoreNewChatModel(
         ref,
         isCurrent: () => _readProvider(ref, activeConversationProvider) == null,
       ).catchError((Object error, StackTrace stack) {

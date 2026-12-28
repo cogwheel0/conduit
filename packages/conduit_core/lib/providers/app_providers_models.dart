@@ -16,13 +16,6 @@ enum _ListRead {
   again,
 }
 
-/// For Sync Now's equals on the phones, pulling a list down: reads the models
-/// again too ([Models.readAgain]), where anything shows them.
-void readModelsAgain(ProviderContainer container) {
-  if (!container.read(modelsProvider.exists)) return;
-  unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
-}
-
 /// How old the list is when opening the picker reads it again.
 const Duration _listFreshFor = Duration(minutes: 1);
 
@@ -85,9 +78,6 @@ class Models extends _$Models {
     final age = clock.now().difference(_answered!.at);
     return age < _listFreshFor ? allModels : null;
   }
-
-  /// When the server last gave its list: a newer one has another time.
-  DateTime? get serverListReadAt => _answered?.at;
 
   /// What the server had said ([openWebUiHasAnswered], [openWebUiHasNone])
   /// when the list was last shown: the default hangs on that too.
@@ -1065,6 +1055,7 @@ class Models extends _$Models {
         models: models,
         at: clock.now(),
       );
+      ref.read(serverModelsReadAtProvider.notifier).set(_answered!.at);
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
@@ -1481,8 +1472,10 @@ class SelectedModel extends _$SelectedModel {
   }
 
   void set(Model? model, {bool allowHidden = false}) {
-    state = model?.isHidden == true && !allowHidden ? null : model;
-    ref.read(isManualModelSelectionProvider.notifier)._model = state;
+    final next = model?.isHidden == true && !allowHidden ? null : model;
+    // First: who hears of the selection asks what is picked.
+    ref.read(isManualModelSelectionProvider.notifier)._model = next;
+    state = next;
   }
 
   /// An automatic choice of [model]: a default, or what a new list leaves. It

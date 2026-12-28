@@ -45,24 +45,7 @@ Future<ServerConfig?> atHttpsIfChosen(
     typedScheme: hasExplicitHttpScheme(typed),
   );
   if (offered == null || !context.mounted) return address;
-  final l10n = AppLocalizations.of(context)!;
-  bool? agreed;
-  await AdaptiveAlertDialog.show(
-    context: context,
-    title: l10n.serverHttpsOfferTitle,
-    message: l10n.serverHttpsOfferMessage(offered),
-    actions: [
-      AlertAction(
-        title: l10n.serverHttpsOfferDecline,
-        style: AlertActionStyle.cancel,
-        onPressed: () => agreed = false,
-      ),
-      AlertAction(
-        title: l10n.serverHttpsOfferAccept,
-        onPressed: () => agreed = true,
-      ),
-    ],
-  );
+  final agreed = await offerHttps(context, offered);
   if (agreed != true) return agreed == null ? null : address;
   if (move != null) {
     if (!context.mounted) return null;
@@ -86,6 +69,30 @@ Future<ServerConfig?> atHttpsIfChosen(
     }
   }
   return atHttps(address, offered);
+}
+
+/// Asks whether to go on at [address], a server's https one. Null when the
+/// question was left without an answer.
+Future<bool?> offerHttps(BuildContext context, String address) async {
+  final l10n = AppLocalizations.of(context)!;
+  bool? agreed;
+  await AdaptiveAlertDialog.show(
+    context: context,
+    title: l10n.serverHttpsOfferTitle,
+    message: l10n.serverHttpsOfferMessage(address),
+    actions: [
+      AlertAction(
+        title: l10n.serverHttpsOfferDecline,
+        style: AlertActionStyle.cancel,
+        onPressed: () => agreed = false,
+      ),
+      AlertAction(
+        title: l10n.serverHttpsOfferAccept,
+        onPressed: () => agreed = true,
+      ),
+    ],
+  );
+  return agreed;
 }
 
 /// [server] at [address], its https one.

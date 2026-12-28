@@ -60,7 +60,7 @@ final class PendingPhotoPick {
     }
     final storage = _storageOf(active);
     if (active == null
-        ? read(pendingFolderIdProvider) != null
+        ? read(newChatDraftFolderProvider) != null
         : storage == null) {
       return null;
     }
@@ -216,7 +216,7 @@ final class PendingPhotoPick {
       read,
       active: active,
       selected: model,
-      pendingFolderId: read(pendingFolderIdProvider),
+      pendingFolderId: read(newChatDraftFolderProvider),
       temporaryEnabled: openChatIsTemporary(read),
     );
     return !context.temporary &&
@@ -286,7 +286,8 @@ final class PendingPhotoPick {
         libreChat == null ||
         account == 'local' ||
         openWebUi.any((saved) => saved.id == account) ||
-        libreChat.accounts.any((saved) => saved.id == account);
+        libreChat.accounts.any((saved) => saved.id == account) ||
+        libreChat.unread.any((saved) => saved.accountId == account);
   }
 
   /// Waits after a start until chat can be used in this pick's account. False

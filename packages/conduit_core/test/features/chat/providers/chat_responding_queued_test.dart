@@ -344,7 +344,29 @@ void main() {
 
       await claim();
       await pumpEventQueue();
-      check(shown().stop).equals(messages.last.id == 'a1');
+      check(shown()).equals(written);
+    }
+  });
+
+  test('this account\'s running answer keeps its Stop with another person\'s '
+      'after it, in a stored chat too', () async {
+    final messages = [
+      _answer('a1', author: 'me'),
+      _question('q2'),
+      _answer('b2', author: 'bo'),
+    ];
+    for (final (state, stop) in [
+      (AnswerState.written, true),
+      (AnswerState.waiting, false),
+    ]) {
+      check(
+        storedReplyFacts(
+          messages,
+          userId: 'me',
+          ownerId: 'me',
+          states: {'a1': state},
+        ),
+      ).equals((answering: true, stop: stop));
     }
   });
 
@@ -543,26 +565,36 @@ void main() {
     check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
-  test('Stop ends this account\'s answer and its request, though another '
-      'person\'s runs after it', () async {
-    serverAt(_Server()..tasks = ['task-1']);
-    await request('a1', submitted: true);
-    open('c1');
-    show([
-      _answer('a1', author: 'me', task: 'task-1'),
-      _question('q2'),
-      _answer('b2', author: 'bo'),
-    ]);
-    await pumpEventQueue();
+  for (final (name, stop) in [
+    ('Stop', stopGenerationSettledProvider),
+    ('Stop & Send', stopOpenWebUiMainResponseProvider),
+  ]) {
+    test('$name ends this account\'s answer and its request, though another '
+        'person\'s runs after it', () async {
+      serverAt(_Server()..tasks = ['task-1']);
+      await request('a1', submitted: true);
+      open('c1');
+      show([
+        _answer('a1', author: 'me', task: 'task-1'),
+        _question('q2'),
+        _answer('b2', author: 'bo'),
+      ]);
+      await pumpEventQueue();
+      check(shown().stop).isTrue();
+      final marked = container.read(activeChatIdsProvider.notifier)
+        ..setActive('c1');
 
-    await container.read(stopGenerationSettledProvider)();
+      await container.read(stop)();
 
-    check(await requests()).deepEquals({'a1': true});
-    check({
-      for (final message in container.read(chatMessagesProvider))
-        if (message.role == 'assistant') message.id: message.isStreaming,
-    }).deepEquals({'a1': false, 'b2': true});
-  });
+      check(await requests()).deepEquals({'a1': true});
+      check(marked.endedHere).deepEquals({'c1'});
+      check({
+        for (final message in container.read(chatMessagesProvider))
+          if (message.role == 'assistant') message.id: message.isStreaming,
+      }).deepEquals({'a1': false, 'b2': true});
+      check(shown().stop).isFalse();
+    });
+  }
 
   test('a message to a Direct model waits for an answer that waits, and is '
       'queued behind it', () async {

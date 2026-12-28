@@ -16,6 +16,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/image_compression.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
+import 'package:conduit_core/services/file_refusal.dart' show FileRefusalReason;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
@@ -71,7 +72,12 @@ final class FilesService {
 
     /// The account whose server it is for, when the request says.
     String? account,
+
+    /// It is for a chat's message, which the account may not add files to.
+    bool forMessage = false,
   }) async {
+    // A file dropped before the server has said what the account may do.
+    if (forMessage) await accountPermissionsRead(_container.read);
     // Another account signed in since the request began: the file is
     // refused rather than sent to that account's server. No await between
     // this check and the upload's client read below.
@@ -93,6 +99,18 @@ final class FilesService {
       throw const RpcError(
         code: ConduitErrorCodes.sessionExpired,
         debugMessage: 'the file is for another account',
+      );
+    }
+    // Asked once, as the file goes up: one uploaded before the right went still
+    // goes with its message. Channels, notes and knowledge bases don't need
+    // it, as in Open WebUI's own client.
+    if (forMessage && !_container.read(openWebUiAttachingSwitchedOnProvider)) {
+      throw RpcError(
+        code: ConduitErrorCodes.unsupported,
+        args: <String, String>{
+          'reason': FileRefusalReason.uploadsNotAllowed.name,
+        },
+        debugMessage: 'the account may not add files',
       );
     }
     final trimmed = name.trim();
@@ -434,8 +452,13 @@ final class FilesService {
 /// `offline` (wait for the network), `indeterminate` (the server may hold
 /// the file: only the user retries), `retryable` (try again after
 /// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
-/// work at the server's http address is `exhausted` at once, with `httpsOnly`.
-Map<String, String> uploadRetryArgs(Object error, int attempt) {
+/// work at the server's http address is `exhausted` at once, with `httpsOnly`
+/// for an [openWebUi] server, whose addresses the user can change.
+Map<String, String> uploadRetryArgs(
+  Object error,
+  int attempt, {
+  bool openWebUi = true,
+}) {
   final kind = classifyUploadFailure(error);
   final needsHttps = kind == UploadFailureKind.needsHttps;
   final exhausted =
@@ -444,6 +467,6 @@ Map<String, String> uploadRetryArgs(Object error, int attempt) {
   return <String, String>{
     'retry': exhausted ? 'exhausted' : kind.name,
     'retryAfterMs': '${uploadRetryDelay(attempt).inMilliseconds}',
-    if (needsHttps) 'httpsOnly': 'true',
+    if (needsHttps && openWebUi) 'httpsOnly': 'true',
   };
 }

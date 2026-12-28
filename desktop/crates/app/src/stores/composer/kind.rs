@@ -18,8 +18,8 @@ impl ComposerStore {
         self.asked_temporary = Some(on);
     }
 
-    /// Nothing typed in a temporary chat is stored. Its draft, stored before,
-    /// goes once its words are sent or deleted.
+    /// Nothing typed in a temporary chat is stored. A draft shown in one that is
+    /// temporary by the account's rule goes once its words are sent or deleted.
     pub(super) fn may_store(&self, text: &str) -> bool {
         !self.temporary || text.is_empty()
     }
@@ -37,8 +37,31 @@ impl ComposerStore {
             .is_some_and(|why| why == "temporaryChatNotAllowed")
     }
 
+    /// What the box holds goes to a temporary chat, and New Chat's draft holds it
+    /// no more. As one opened as temporary, that chat has no stored draft until
+    /// it is one no longer.
+    fn take_draft_along(&mut self, cx: &mut Context<Self>) {
+        if self.from_outside() {
+            return;
+        }
+        let read = !self.draft_unknown && self.draft_reading.is_none();
+        let stored = std::mem::take(&mut self.draft_saved);
+        self._draft = None;
+        self._draft_read = None;
+        self.draft_unknown = false;
+        // One never seen is not in the box: it stays.
+        if let Some(key) = self.draft.take()
+            && read
+            && !stored.is_empty()
+        {
+            self.save_now(&key, "", cx);
+        }
+        self.end_draft_read(cx);
+    }
+
     /// The new chat shown becomes a `temporary` one, or no longer is. It is the
-    /// same chat: all it holds stays, its stored draft too.
+    /// same chat: all it holds stays. By the user's word nothing of it is stored
+    /// from then on, as its page says, also not what was.
     pub(crate) fn set_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
         // The two kinds each keep a pick with the daemon. The model shown goes
         // along whatever the other's is, and is kept there too, for the next
@@ -56,7 +79,14 @@ impl ComposerStore {
             }
             self.draft_model = Some(model.id);
         }
+        let by_hand = temporary && !self.temporary && self.asked_temporary();
+        if by_hand {
+            self.take_draft_along(cx);
+        }
         self.temporary = temporary;
+        if by_hand && self.from_outside() {
+            self.take_outside_along(cx);
+        }
         self.refresh_models(cx);
         // One opened as temporary has the stored draft from now on: at once, or
         // when what came from outside is gone.
@@ -86,8 +116,9 @@ impl ComposerStore {
     }
 
     /// `chat` was not saved. It is temporary still: nothing of it is stored.
-    pub(crate) fn not_saved(&mut self, chat: &str) {
+    pub(crate) fn not_saved(&mut self, chat: &str, cx: &mut Context<Self>) {
         self.owed.saving.take_if(|(saving, _)| saving == chat);
+        self.drop_unsent_of_unsaved(chat, cx);
     }
 
     /// The chat shown is left with `words` in its box.
@@ -133,9 +164,11 @@ impl ComposerStore {
         }
         self.draft_saved = words;
         self.rekey_chat(from, to, cx);
+        self.lasting.begun(&key(to));
         if reading {
             self.read_draft(key(to), cx);
         }
+        self.put_unsent_back(cx);
     }
 
     /// [`Self::saved_as`] for a chat that is not shown any more.
@@ -143,13 +176,16 @@ impl ComposerStore {
         let Some((_, words)) = self.owed.saving.take_if(|(chat, _)| chat == from) else {
             return;
         };
+        let key = DraftKey {
+            chat_id: Some(to.to_string()),
+            folder_id: None,
+        };
+        self.lasting.begun(&key);
         if !words.is_empty() {
-            let key = DraftKey {
-                chat_id: Some(to.to_string()),
-                folder_id: None,
-            };
             self.save_now(&key, &words, cx);
         }
+        // What was left in its box is stored too.
+        cx.notify();
     }
 }
 

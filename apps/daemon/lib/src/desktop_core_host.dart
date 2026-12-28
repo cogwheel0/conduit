@@ -12,6 +12,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/share_staging_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettingsHostDefaults;
@@ -20,6 +21,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as p;
 
 import 'bootstrap.dart';
+import 'daemon_kept_files.dart';
 import 'daemon_paths.dart';
 import 'ports/connectivity.dart';
 import 'ports/database_opener.dart';
@@ -100,6 +102,7 @@ Future<CoreHostBindings> openDesktopCoreHost({
   PreferencesStore.installLoader(() async => preferences);
   await PreferencesStore.ensureInitialized();
 
+  ShareStagingPort.hostDefault = DaemonKeptFiles(directories);
   final connectivity = DaemonConnectivity();
   connectivity.start();
   final tailscaleRuntime = FfiTailscaleRuntime();

@@ -1,5 +1,7 @@
 //! One sign-in's say over its browser window, for whoever started it.
 
+#[cfg(target_os = "macos")]
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -41,13 +43,17 @@ impl Attempt {
         left: T,
         cx: &mut App,
         open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
-        failed: impl FnOnce(String) -> T + 'static,
+        failed: impl FnOnce(super::NoPage) -> T + 'static,
     ) -> Task<T> {
         let attempt = self.clone();
-        let open = move |rule, cx: &mut App| match attempt.ended() {
-            true => Task::ready(left),
-            false => open(rule, cx),
+        let left = Rc::new(Cell::new(Some(left)));
+        let if_left = move || attempt.ended().then(|| left.take()).flatten();
+        let fails = if_left.clone();
+        let open = move |rule, cx: &mut App| match if_left() {
+            Some(left) => Task::ready(left),
+            None => open(rule, cx),
         };
+        let failed = move |why| fails().unwrap_or_else(|| failed(why));
         super::tailscale_proxy::with_current_rule(url, routing, cx, open, failed)
     }
 
@@ -135,27 +141,32 @@ mod tests {
     }
 
     /// The lookup a window waits for answers before or after the sign-in is
-    /// left: either way no window stays.
+    /// left: either way no window stays. Left first, it ends as that, also
+    /// where the answer shows no page or the lookup fails.
     #[gpui_kit::test]
     fn a_left_sign_in_keeps_no_window(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let none = TailscaleWebViewProxyDto {
-            page_script: String::new(),
-            enabled: false,
-            host: String::new(),
-            port: 0,
-            username: String::new(),
-            password: String::new(),
-            match_domains: vec![],
-            excluded_domains: vec![],
+        let none = TailscaleWebViewProxyDto::default();
+        let unread = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            servers_unread: true,
+            ..none.clone()
         };
-        daemon.returns::<methods::TailscaleWebviewProxy>(none);
+        let lost = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::ConnectionFailed);
         let temp = crate::temp_dir_for_test();
         cx.update(|cx| {
             let stores = crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx);
             crate::install_state_for_test(stores, cx)
         });
-        for answered_first in [true, false] {
+        for (answered_first, answer) in [
+            (true, Ok(none.clone())),
+            (false, Ok(none)),
+            (false, Ok(unread)),
+            (false, Err(lost)),
+        ] {
+            daemon.once::<methods::TailscaleWebviewProxy>(answer);
             let held = daemon.hold_one::<methods::TailscaleWebviewProxy>(0);
             let attempt = Attempt::default();
             let before = cx.update(|cx| cx.windows().len());

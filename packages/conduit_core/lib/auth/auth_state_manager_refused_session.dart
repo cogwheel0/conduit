@@ -18,11 +18,18 @@ final class RefusedSessionRenewed extends RefusedSessionOutcome {
 /// was issued. Nothing is cleared yet
 /// ([RefusedOpenWebUiSession.endRefusedSession]).
 final class RefusedSessionEnded extends RefusedSessionOutcome {
-  const RefusedSessionEnded._(this._by, this._saved, this._token, this._epoch);
+  const RefusedSessionEnded._(
+    this._by,
+    this._saved,
+    this._token,
+    this._signIn,
+    this._epoch,
+  );
 
   final Object _by;
   final Map<String, String>? _saved;
   final String _token;
+  final int _signIn;
   final int _epoch;
 }
 
@@ -110,6 +117,14 @@ final class _AttemptThroughProxy {
 
 final class _IssuedForAnotherUser implements Exception {
   const _IssuedForAnotherUser();
+}
+
+/// The end of the session of [token], the [signIn]th committed.
+final class _OwedEnd {
+  const _OwedEnd(this.token, this.signIn);
+
+  final String token;
+  final int signIn;
 }
 
 /// What follows once Open WebUI itself refused the session in use, and which
@@ -221,6 +236,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     final done = _renewingDone = Completer<void>();
     final startRevision = _authAttemptRevision;
     final startSafetyEpoch = _sessionSafetyEpoch;
+    final signIn = _signInsCommitted;
     int? claimed;
     bool canCommit() {
       if (!_ref.mounted) return false;
@@ -254,6 +270,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
           const OpenWebUiSessionEnded(OpenWebUiSessionEndReason.ended),
           all != null && _keepsToken(all) ? all : const {},
           refused,
+          signIn,
           startSafetyEpoch,
         );
       }
@@ -281,7 +298,13 @@ extension RefusedOpenWebUiSession on AuthStateManager {
           return RefusedSessionKept(why);
         }
         return canCommit()
-            ? RefusedSessionEnded._(error, saved, refused, startSafetyEpoch)
+            ? RefusedSessionEnded._(
+                error,
+                saved,
+                refused,
+                signIn,
+                startSafetyEpoch,
+              )
             : noAnswer;
       }
     } finally {
@@ -304,12 +327,12 @@ extension RefusedOpenWebUiSession on AuthStateManager {
   Future<bool> endRefusedSession(RefusedSessionEnded ended) async {
     if (!_ref.mounted ||
         _sessionSafetyEpoch != ended._epoch ||
-        _replacingAttempt == _authAttemptRevision ||
-        _browserSignInsUnderWay > 0 ||
+        _signInComesFirst ||
+        _signInsCommitted != ended._signIn ||
         _current.token != ended._token) {
       return false;
     }
-    // A silent sign-in still running for this session has nothing to add.
+    // A silent sign-in still asking for this session has nothing to add.
     final attempt = _beginAuthAttempt();
     var shown = false;
     await _handleSilentLoginFailure(
@@ -463,6 +486,32 @@ extension RefusedOpenWebUiSession on AuthStateManager {
         clearToken: true,
       ),
     );
+  }
+
+  /// [end]s the session [owed] is of, once the messages on their way are sent,
+  /// and forgets its token. A sign-in under way by then comes first:
+  /// a new session stays, whatever its token, and one that is called off leaves
+  /// the refused session, which ends after all.
+  Future<void> _endOwedSession(
+    OptimizedStorageService storage,
+    _OwedEnd owed,
+    Future<void> Function(bool Function() canCommit) end,
+  ) async {
+    bool isInUse() =>
+        _ref.mounted && identical(_endOwed, owed) && _endIsOwed;
+    try {
+      while (isInUse()) {
+        if (_signInComesFirst) {
+          await (_authChanged ??= Completer<void>()).future;
+          continue;
+        }
+        final revision = _authAttemptRevision;
+        await end(() => isInUse() && _authAttemptRevision == revision);
+        await _dropRefusedToken(storage, owed.token);
+      }
+    } finally {
+      if (identical(_endOwed, owed)) _endOwed = null;
+    }
   }
 
   /// The saved sign-in ended for good: the refused [token] goes with it.

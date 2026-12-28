@@ -184,6 +184,8 @@ use conduit_components::views::focus::ControlExt as _;
 mod area_hint;
 mod chat_marks;
 mod compose;
+mod deletable;
+mod empty_list;
 mod folder_empty;
 mod hermes_commands;
 mod hermes_footer;
@@ -925,9 +927,8 @@ impl SidebarView {
             cx.observe(&stores.accounts, |this, accounts, cx| {
                 this.sync_scope(cx);
                 // Another account: nothing chosen carries over.
-                let active = accounts.read(cx).scope_key();
-                if active != this.account {
-                    this.account = active;
+                if accounts.read(cx).is_another(&this.account) {
+                    this.account = accounts.read(cx).scope_key();
                     this.selecting = None;
                     this.checkboxes = false;
                     this.anchor = None;
@@ -5161,7 +5162,9 @@ impl SidebarView {
         if self.bulk_supported(cx) {
             items.push((l.desktop_select_chats(), ChatCommand::Select));
         }
-        items.push((l.desktop_delete_ellipsis(), ChatCommand::Delete));
+        if offered.delete {
+            items.push((l.desktop_delete_ellipsis(), ChatCommand::Delete));
+        }
         // The order every chat menu shares (the Chat menu's too).
         items.sort_by_key(|(_, c)| ChatCommandSlot::of(c).rank());
         items
@@ -5293,7 +5296,10 @@ impl SidebarView {
                     .detach();
             }
             ChatCommand::Rename => self.start_rename(&id, window, cx),
-            ChatCommand::Delete => self.confirm_delete(vec![id], window, cx),
+            ChatCommand::Delete if self.deletes(&id, cx) => {
+                self.confirm_delete(vec![id], window, cx)
+            }
+            ChatCommand::Delete => {}
             ChatCommand::Share => {
                 crate::views::chat::share_sheet::open(id, window, cx);
             }
@@ -5906,7 +5912,7 @@ impl SidebarView {
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
-                Ok(_) if accounts.read(cx).scope_key() != scope => {}
+                Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
                     list.update(cx, |l, cx| l.refresh(cx));
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
@@ -5917,6 +5923,7 @@ impl SidebarView {
                     let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
+                        Some("forkForbidden") => l.chat_fork_forbidden(),
                         _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
                     };
                     s.toast(NoticeLevel::Error, text, cx);
@@ -5941,6 +5948,7 @@ impl SidebarView {
             .stores
             .chat_list
             .update(cx, |c, cx| c.share(chat_id, true, None, None, cx));
+        let turn = crate::copy_turn::CopyTurn::begin(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let Ok(share) = task.await else {
                 return;
@@ -5950,6 +5958,9 @@ impl SidebarView {
             };
             let url = share_url(&server, &share_id);
             this.update(cx, |s, cx| {
+                if !turn.may_write(cx) {
+                    return;
+                }
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
                 let text = cx.l10n().desktop_share_link_copied();
                 s.toast(NoticeLevel::Success, text, cx);
@@ -6079,7 +6090,9 @@ impl SidebarView {
             return;
         }
         if action == BulkChatAction::Delete {
-            self.confirm_delete(ids, window, cx);
+            if self.deletes_selected(cx) {
+                self.confirm_delete(ids, window, cx);
+            }
             return;
         }
         self.stores
@@ -6118,27 +6131,6 @@ impl SidebarView {
             );
         }
         menu
-    }
-
-    /// The context menu of a multiple selection: what the bar above the
-    /// list does, in the chat menus' order (Mail's menu with several
-    /// messages selected).
-    fn selected_menu(&self, menu: NativeMenu, cx: &App) -> NativeMenu {
-        let l = cx.l10n();
-        menu.submenu(l.desktop_move_to_menu(), self.move_selected_menu(cx))
-            .menu(
-                l.desktop_archive_chat(),
-                Box::new(ActOnSelected {
-                    action: BulkChatAction::Archive,
-                }),
-            )
-            .separator()
-            .menu(
-                l.desktop_delete_ellipsis(),
-                Box::new(ActOnSelected {
-                    action: BulkChatAction::Delete,
-                }),
-            )
     }
 
     fn selection_bar(&mut self, t: &ConduitTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -6212,12 +6204,12 @@ impl SidebarView {
                         .size(26., 16.)
                         .on_click(move_menu),
                 )
-                .child(
+                .children(self.deletes_selected(cx).then(|| {
                     IconButton::new("bulk-delete", IconName::Trash, l.desktop_delete_ellipsis())
                         .size(26., 16.)
                         .shortcut(delete_keys)
-                        .on_click(act(BulkChatAction::Delete)),
-                )
+                        .on_click(act(BulkChatAction::Delete))
+                }))
                 // Done in words, as Mail's Edit/Done: what ends the
                 // checkboxes reads as a command, not as one more glyph beside
                 // the three actions. A selection made with ⌘ or ⇧ ends as
@@ -6413,6 +6405,7 @@ fn hint_text(hint: Hint, l: &L10n) -> String {
         Hint::SearchIncomplete => l.desktop_search_incomplete(),
         Hint::HermesSearchFailed => l.desktop_hermes_sessions_failed(),
         Hint::Failed => l.desktop_action_failed(),
+        Hint::ListFailed => l.failed_to_load_chats(),
         Hint::NoArchived => l.archived_chats_empty(),
     }
 }
@@ -6689,14 +6682,7 @@ fn build_rows(
     let folders = folder_rows(&sections, &store.expanded(), store.folder_contents());
     let chats = flatten(&sections, &list, chats_shown);
     if chats.is_empty() && folders.is_empty() {
-        // "No conversations yet" is only true once a sync has finished, or
-        // when there is no server to sync with (direct or Hermes only).
-        let synced = store.sync.as_ref().is_none_or(|s| s.ever_completed);
-        let hint = if synced || !has_account {
-            Hint::NoChats
-        } else {
-            Hint::Syncing
-        };
+        let hint = empty_list::hint(store.sync.as_ref(), has_account);
         return (vec![], vec![SidebarItem::Hint(hint)]);
     }
     (folders, chats)
@@ -6775,18 +6761,21 @@ impl Render for SidebarView {
             )
             // ⌘⌫ (Chat › Delete…) on the row the keyboard is on: a chat, or
             // the account's own folder (Delete Folder…, which asks first).
-            .on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
-                if this.run_on_selection(&ChatCommand::Delete, window, cx) {
-                    return;
-                }
-                match this.cursor.clone() {
-                    Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
-                        this.run(&id, ChatCommand::Delete, window, cx)
+            // Without one no handler, so that Chat › Delete… greys out.
+            .when(self.deletes_from_list(cx), |d| {
+                d.on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
+                    if this.run_on_selection(&ChatCommand::Delete, window, cx) {
+                        return;
                     }
-                    Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
-                    _ => {}
-                }
-            }))
+                    match this.cursor.clone() {
+                        Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
+                            this.run(&id, ChatCommand::Delete, window, cx)
+                        }
+                        Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
+                        _ => {}
+                    }
+                }))
+            })
             // A right click between rows: the list's own menu (New Folder).
             .on_mouse_down(
                 MouseButton::Right,
@@ -6887,6 +6876,7 @@ impl Render for SidebarView {
 #[cfg(test)]
 mod selection_tests {
     mod chat_marks;
+    mod delete_kept;
     mod footer_ring;
     mod hermes_footer;
     mod more_menu_cases;
@@ -6941,8 +6931,10 @@ mod selection_tests {
         let now = Local::now().timestamp_millis();
         let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": [
-                {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now},
-                {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1},
+                {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now,
+                    "menu": {"delete": true}},
+                {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1,
+                    "menu": {"delete": true}},
             ],
             "folders": [{"id": "recipes", "name": "Recipes"}],
         }))
@@ -7647,6 +7639,7 @@ mod selection_tests {
         // The open chat as the menu bar reads it, everything offered.
         let state = |choosing: bool| MenuState {
             choosing,
+            deletes: true,
             chat: Some(ChatMenuState {
                 pinned: false,
                 archived: false,
@@ -10577,6 +10570,12 @@ mod selection_tests {
             let target = NameTarget::NewFolder { parent: None };
             s.edit_name(target, "Plans".into(), window, cx);
             assert!(s.renaming.is_some());
+        });
+        // The daemon starts again, and has yet to say whose the window is.
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            assert!(s.renaming.is_some() && s.selecting.is_some())
         });
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(

@@ -17,7 +17,8 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 
 import '../web_embed/page_scripts.dart' show kPageScriptNonce, pageScriptPolicy;
-import '../web_embed/web_embed_document.dart' show escapeHtmlAttribute;
+import '../web_embed/web_embed_document.dart'
+    show escapeHtmlAttribute, withWebEmbedServerRule;
 
 /// The frame's content security policy (`VISUALIZATION_CSP`). Beside it stands
 /// [pageScriptPolicy]: only its script elements run, not every inline script.
@@ -78,7 +79,8 @@ const String _frameStyles =
 /// The frame's own script: Open WebUI's `visualizationRuntime`, given
 /// preview HTML already cut ([visualizationPreviewHtml]) and the host's
 /// colours with its context.
-final String _frameRuntime = r'''
+final String _frameRuntime =
+    r'''
 (() => {
   'use strict';
   const root = document.getElementById('visualization-root');
@@ -299,11 +301,15 @@ final String _frameRuntime = r'''
   parent.postMessage({ type: 'visualization:connect-ready' }, '*');
 })();
 '''
-    .replaceFirst('__NONCE__', kPageScriptNonce);
+        .replaceFirst('__NONCE__', kPageScriptNonce);
 
 /// The frame's document: the policy, the styles and the runtime, with no
-/// content. Content arrives over the port.
-String visualizationFrameDocument() =>
+/// content. Content arrives over the port. All of it is under [serverRule] too,
+/// as in Open WebUI (`webEmbedServerRuleProvider`).
+String visualizationFrameDocument({String serverRule = ''}) =>
+    withWebEmbedServerRule(_visualizationFrameDocument, serverRule);
+
+final String _visualizationFrameDocument =
     '<!doctype html><html><head><meta charset="utf-8">'
     '<meta http-equiv="Content-Security-Policy" '
     'content="$kVisualizationFramePolicy">'
@@ -327,8 +333,11 @@ String visualizationHostPage({
   required String title,
   required String bridge,
   required String deliverName,
+  String serverRule = '',
 }) {
-  final frame = escapeHtmlAttribute(visualizationFrameDocument());
+  final frame = escapeHtmlAttribute(
+    visualizationFrameDocument(serverRule: serverRule),
+  );
   final script =
       '''
 (() => {

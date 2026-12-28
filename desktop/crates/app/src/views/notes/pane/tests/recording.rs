@@ -71,6 +71,7 @@ fn another_account_stops_a_recording_in_a_pane_opened_with_none(cx: &mut gpui_ki
         size: 1,
         created_at_ms: 1,
         page_id: None,
+        needs_https: false,
     };
     let listed: Arc<Mutex<Vec<NoteRecordingDto>>> = Arc::default();
     {
@@ -278,6 +279,7 @@ fn a_waiting_recording_stops_once_its_row_offers_no_play(cx: &mut gpui_kit::Test
         size: 1,
         created_at_ms: 1,
         page_id: None,
+        needs_https: false,
     };
     let (daemon, _stores, area, vcx) = bench::open(cx);
     let listed: Arc<Mutex<Vec<NoteRecordingDto>>> = Arc::default();
@@ -392,6 +394,32 @@ fn a_refused_microphone_offers_its_settings(cx: &mut gpui_kit::TestAppContext) {
     });
     let second = refused(vcx);
     assert_ne!(first.id, second.id, "the second refusal was not said");
+}
+
+/// A recording in the note that the server takes at its https address only
+/// says that when it is to be written down.
+#[gpui_kit::test]
+fn a_transcript_refused_for_the_servers_address_says_so(cx: &mut gpui_kit::TestAppContext) {
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let pane = bench::pane(&area, vcx);
+    for (https_only, words) in [
+        (false, l10n.desktop_transcription_failed()),
+        (true, l10n.server_takes_files_https_only()),
+    ] {
+        let mut refused = conduit_daemon::protocol::error("rpc.serverError", "redirected");
+        if https_only {
+            refused.args.insert("httpsOnly".into(), "true".into());
+        }
+        pane.update(vcx, |p, cx| {
+            let asked = Transcription {
+                block: None,
+                page: p.page_asked,
+            };
+            p.transcribed(asked, Err(refused), cx)
+        });
+        assert_eq!(said(&stores, vcx).last(), Some(&(words, None)));
+    }
 }
 
 /// What the note says about its microphone: the message and its button.

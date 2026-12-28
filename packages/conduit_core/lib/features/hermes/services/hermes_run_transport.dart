@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show hermesSentSecrets;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openai_responses_codec.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -37,6 +39,7 @@ export 'package:conduit_core/features/hermes/services/hermes_identifier.dart'
     show kMaxHermesOpaqueIdentifierCharacters;
 
 part 'hermes_approval_summary.dart';
+part 'hermes_run_statuses.dart';
 
 /// Metadata key under which Hermes approval state is stored on an assistant
 /// [ChatMessage]. The value is a map: `{state, approvalId, runId, summary}`.
@@ -216,6 +219,7 @@ Future<bool> dispatchHermesTurn({
     sensitiveValues,
   );
   final statusAccumulator = _HermesStatusAccumulator(
+    updateMessage: updateMessage,
     sensitiveValues: sensitiveProviderValues,
     appendStatus: appendStatus,
   );
@@ -282,14 +286,7 @@ Future<bool> dispatchHermesTurn({
     onMayHaveTurn?.call();
   }
   if (taken) {
-    try {
-      onTurnAccepted?.call();
-    } catch (_) {
-      DebugLogger.error(
-        'turn-accepted-callback-failed',
-        scope: 'hermes/transport',
-      );
-    }
+    _tellAccepted(onTurnAccepted);
   }
 
   if (responseCancelToken.isCancelled) {
@@ -384,9 +381,10 @@ Future<bool> dispatchHermesTurn({
             event.content,
           );
           if (rest == null || rest.trim().isEmpty) return;
-          event = HermesReasoningDelta(rest);
+          event = HermesReasoningDelta(rest, terminal: true, at: event.at);
         }
       }
+      statusAccumulator.observe(event);
       switch (event) {
         case HermesTokenDelta(:final content):
           gotContent = true;
@@ -415,15 +413,16 @@ Future<bool> dispatchHermesTurn({
           sawTerminal = true;
           completedSuccessfully = true;
           if (!completer.isCompleted) completer.complete();
-        case HermesRunError(:final surface):
+        case HermesRunError(:final surface, :final before):
           sawTerminal = true;
           // A classified failure that is not a partial answer: what streamed
           // before it was its error copy, which its card shows, not a reply.
           // A partial answer, or a failure without a card, keeps its text.
           if (gotContent && surface != null && !surface.partial) {
             gotContent = false;
+            finalOutput = null;
             streamedText.clear();
-            replaceContent?.call('');
+            replaceContent?.call(before);
           }
           if (!completer.isCompleted) completer.complete();
         default:
@@ -496,6 +495,7 @@ Future<bool> dispatchHermesTurn({
     if (sawTerminal && finalOutput != null && finalOutput!.isNotEmpty) {
       _appendAuthoritativeOutput(
         finalOutput!,
+        thoughts: statusAccumulator,
         streamedText: streamedText.toString(),
         gotContent: gotContent,
         appendContent: appendContent,
@@ -529,6 +529,7 @@ Future<bool> dispatchHermesTurn({
         if (recovered.text.isNotEmpty) {
           _appendAuthoritativeOutput(
             recovered.text,
+            thoughts: statusAccumulator,
             streamedText: streamedText.toString(),
             gotContent: gotContent,
             appendContent: appendContent,
@@ -592,11 +593,24 @@ Future<bool> dispatchHermesTurn({
       cancelToken: responseCancelToken,
     );
     if (owned) {
+      statusAccumulator.settleThought();
       finishStreaming();
       completeStreamingUi();
     }
   }
   return completedSuccessfully;
+}
+
+/// Hermes has the turn, which goes on whatever [onTurnAccepted] does.
+void _tellAccepted(void Function()? onTurnAccepted) {
+  try {
+    onTurnAccepted?.call();
+  } catch (_) {
+    DebugLogger.error(
+      'turn-accepted-callback-failed',
+      scope: 'hermes/transport',
+    );
+  }
 }
 
 /// Drives one Hermes run end-to-end: creates the run, subscribes to its event
@@ -636,11 +650,13 @@ Future<void> dispatchHermesRun({
 
   /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
   void Function()? onMayHaveTurn,
+  void Function()? onTurnAccepted,
   required void Function() finishStreaming,
   required void Function() completeStreamingUi,
 }) async {
   final sensitiveProviderValues = _hermesSensitiveValues(service);
   final statusAccumulator = _HermesStatusAccumulator(
+    updateMessage: updateMessage,
     sensitiveValues: sensitiveProviderValues,
     appendStatus: appendStatus,
   );
@@ -721,8 +737,8 @@ Future<void> dispatchHermesRun({
     completeStreamingUi();
     return;
   }
-
   onMayHaveTurn?.call();
+  _tellAccepted(onTurnAccepted);
 
   // A Stop/New Chat can race a server that commits the run just before Dio
   // observes cancellation. Stop the newly-known remote id before subscribing.
@@ -766,11 +782,12 @@ Future<void> dispatchHermesRun({
   // Hermes v0.23 sends `run.queued` and closes the stream when it restarts
   // before the run starts; the input is saved and runs once it is back.
   var queuedForRestart = false;
-  final streamedText = StringBuffer();
+  final answer = HermesAnswerSegments();
   String? finalOutput;
   Object? streamError;
 
   void handle(HermesRunEvent event) {
+    statusAccumulator.observe(event);
     if (event is HermesApprovalRequested) {
       registry.promptAsked(
         registryKey(),
@@ -809,8 +826,9 @@ Future<void> dispatchHermesRun({
           if (sawTerminal || runCancelToken.isCancelled) return;
           if (event is HermesTokenDelta) {
             gotContent = true;
-            streamedText.write(event.content);
+            answer.add(event.content);
           }
+          if (event is HermesToolProgress && !event.subagent) answer.seal();
           if (event is HermesFinalOutput) finalOutput = event.text;
           if (event is HermesLifecycle) {
             queuedForRestart = event.status == 'queued';
@@ -863,9 +881,11 @@ Future<void> dispatchHermesRun({
     // `run.completed.output` is authoritative. Reconcile a missing terminal
     // suffix even when earlier deltas were received, without duplicating text.
     if (sawTerminal && finalOutput != null && finalOutput!.isNotEmpty) {
+      final streamedText = answer.text;
       _appendAuthoritativeOutput(
-        finalOutput!,
-        streamedText: streamedText.toString(),
+        answer.complete(finalOutput!),
+        thoughts: statusAccumulator,
+        streamedText: streamedText,
         gotContent: gotContent,
         appendContent: appendContent,
         replaceContent: replaceContent,
@@ -1003,9 +1023,11 @@ Future<void> dispatchHermesRun({
         }
         if (runCancelToken.isCancelled) return;
         if (recovered.text.isNotEmpty) {
+          final streamedText = answer.text;
           _appendAuthoritativeOutput(
-            recovered.text,
-            streamedText: streamedText.toString(),
+            answer.complete(recovered.text),
+            thoughts: statusAccumulator,
+            streamedText: streamedText,
             gotContent: gotContent,
             appendContent: appendContent,
             replaceContent: replaceContent,
@@ -1058,6 +1080,7 @@ Future<void> dispatchHermesRun({
     );
     final owned = registry.complete(registryKey(), cancelToken: runCancelToken);
     if (owned) {
+      statusAccumulator.settleThought();
       finishStreaming();
       completeStreamingUi();
     }
@@ -1208,6 +1231,7 @@ Future<void> _bestEffortStopRemote(
 
 void _appendAuthoritativeOutput(
   String output, {
+  required _HermesStatusAccumulator thoughts,
   required String streamedText,
   required bool gotContent,
   required void Function(String) appendContent,
@@ -1229,6 +1253,8 @@ void _appendAuthoritativeOutput(
     }
     // Terminal/recovered output is authoritative even when the server corrected
     // or normalized an earlier delta instead of merely extending it.
+    // A thought still open stands in what streamed: it moves with the text.
+    thoughts.settleThought();
     replaceContent?.call(output);
   }
 }
@@ -1799,179 +1825,6 @@ String _requireHermesRecoveryTextWithinLimit(
   return text;
 }
 
-/// Bounds all status rows introduced by one Hermes transport.
-///
-/// Tool invocations are admitted until the fixed row budget is exhausted.
-/// Once admitted, their in-flight updates and terminal event still reach the
-/// notifier. New invocations beyond the budget collapse into one already-done
-/// summary so an omitted provider event can never leave a permanent shimmer.
-final class _HermesStatusAccumulator {
-  _HermesStatusAccumulator({
-    required Iterable<String> sensitiveValues,
-    required void Function(ChatStatusUpdate) appendStatus,
-  }) : _appendStatus = appendStatus {
-    _reasoning = _HermesReasoningStatusAccumulator(
-      sensitiveValues: sensitiveValues,
-      appendStatus: _appendStatus,
-    );
-  }
-
-  static const int _maxToolRows = kMaxHermesStatusRowsPerTurn - 2;
-  static const String _overflowAction = 'hermes_tools_omitted';
-
-  final void Function(ChatStatusUpdate) _appendStatus;
-  late final _HermesReasoningStatusAccumulator _reasoning;
-  final Map<String, ChatStatusUpdate> _pendingTools = {};
-  final Map<String, ChatStatusUpdate> _lastCompletedTools = {};
-
-  int _toolRows = 0;
-  bool _reportedOverflow = false;
-
-  void appendReasoning(String content) => _reasoning.append(content);
-
-  void appendStatus(ChatStatusUpdate update) {
-    final action = update.action;
-    if (action == null || !action.startsWith('hermes_tool_')) {
-      _appendStatus(update);
-      return;
-    }
-
-    final pending = _pendingTools[action];
-    if (pending != null) {
-      if (_toolUpdatesEquivalent(pending, update)) return;
-      _appendStatus(update);
-      if (update.done == true) {
-        _pendingTools.remove(action);
-        _lastCompletedTools[action] = update;
-      } else {
-        _pendingTools[action] = update;
-      }
-      return;
-    }
-
-    // Providers sometimes retransmit a terminal frame. Suppress only an exact
-    // retransmission: the same named tool can be invoked repeatedly, and a
-    // later terminal-only failure may carry a distinct result or error.
-    final lastCompleted = _lastCompletedTools[action];
-    if (update.done == true &&
-        lastCompleted != null &&
-        _toolUpdatesEquivalent(lastCompleted, update)) {
-      return;
-    }
-
-    if (_toolRows >= _maxToolRows) {
-      _reportOverflow();
-      return;
-    }
-
-    _toolRows++;
-    _appendStatus(update);
-    if (update.done == true) {
-      _lastCompletedTools[action] = update;
-    } else {
-      _pendingTools[action] = update;
-    }
-  }
-
-  void _reportOverflow() {
-    if (_reportedOverflow) return;
-    _reportedOverflow = true;
-    _appendStatus(
-      const ChatStatusUpdate(
-        action: _overflowAction,
-        description: 'Additional Hermes tool activity omitted',
-        done: true,
-      ),
-    );
-  }
-
-  bool _toolUpdatesEquivalent(
-    ChatStatusUpdate previous,
-    ChatStatusUpdate next,
-  ) => previous == next;
-}
-
-/// Coalesces provider reasoning fragments into one bounded status description.
-///
-/// Hermes can emit a reasoning event per token. Letting every fragment become
-/// a distinct status row makes the notifier repeatedly copy an ever-growing
-/// history. Keeping only a bounded raw prefix also means hostile streams stop
-/// causing UI mutations once the visible detail cannot change anymore.
-final class _HermesReasoningStatusAccumulator {
-  _HermesReasoningStatusAccumulator({
-    required Iterable<String> sensitiveValues,
-    required void Function(ChatStatusUpdate) appendStatus,
-  }) : _sensitiveValues = sensitiveValues
-           .where((value) => value.isNotEmpty)
-           .toList(growable: false),
-       _appendStatus = appendStatus;
-
-  final List<String> _sensitiveValues;
-  final void Function(ChatStatusUpdate) _appendStatus;
-  final StringBuffer _rawDetail = StringBuffer();
-
-  int _rawCharacters = 0;
-  bool _sealed = false;
-  String? _lastDescription;
-
-  void append(String content) {
-    if (_sealed || content.isEmpty) return;
-
-    var changed = false;
-    for (final rune in content.runes) {
-      if (_rawCharacters >= kMaxHermesStatusDetailCharacters) {
-        _sealed = true;
-        break;
-      }
-      _rawDetail.writeCharCode(rune);
-      _rawCharacters++;
-      changed = true;
-    }
-    if (_rawCharacters >= kMaxHermesStatusDetailCharacters) {
-      _sealed = true;
-    }
-    if (!changed) return;
-
-    // Do not expose a trailing fragment that could still become a configured
-    // credential when the next provider delta arrives. Once the full value is
-    // present, the normal sanitizer replaces it atomically.
-    final visibleRaw = _withoutTrailingSensitivePrefix(_rawDetail.toString());
-    final safeReasoning = _sanitizeHermesStatusDetail(
-      visibleRaw,
-      sensitiveValues: _sensitiveValues,
-    );
-    final description = safeReasoning == null
-        ? 'Thinking…'
-        : 'Thinking… $safeReasoning';
-    if (description == _lastDescription) return;
-
-    _lastDescription = description;
-    _appendStatus(
-      ChatStatusUpdate(
-        action: 'reasoning',
-        description: description,
-        done: false,
-      ),
-    );
-  }
-
-  String _withoutTrailingSensitivePrefix(String raw) {
-    var withheldCodeUnits = 0;
-    for (final secret in _sensitiveValues) {
-      final maxPrefixLength = min(secret.length - 1, raw.length);
-      for (var length = maxPrefixLength; length > withheldCodeUnits; length--) {
-        if (raw.endsWith(secret.substring(0, length))) {
-          withheldCodeUnits = length;
-          break;
-        }
-      }
-    }
-    return withheldCodeUnits == 0
-        ? raw
-        : raw.substring(0, raw.length - withheldCodeUnits);
-  }
-}
-
 void _handleEvent(
   HermesRunEvent event, {
   required AnswerSource source,
@@ -1990,8 +1843,8 @@ void _handleEvent(
     case HermesTokenDelta(:final content):
       appendContent(content);
 
-    case HermesReasoningDelta(:final content):
-      appendReasoning(content);
+    case HermesReasoningDelta(:final content, :final terminal):
+      if (!terminal) appendReasoning(content);
 
     case HermesToolProgress(
       :final toolName,
@@ -2011,7 +1864,7 @@ void _handleEvent(
         sensitiveValues: sensitiveValues,
       );
       final failureDetail = detail?.trim();
-      final safeFailureDetail = failureDetail == null
+      final safeFailureDetail = failureDetail == null || failureDetail.isEmpty
           ? null
           : sanitizeHermesProviderErrorMessage(
               failureDetail,
@@ -2026,7 +1879,7 @@ void _handleEvent(
       final details = <ChatStatusItem>[
         ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
         ?hermesToolResultItem(
-          failed ? 'Error' : 'Result',
+          failed ? HermesToolDetail.error : HermesToolDetail.result,
           result,
           sensitiveValues: sensitiveValues,
         ),

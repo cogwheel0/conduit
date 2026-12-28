@@ -1,4 +1,5 @@
 {
   "outcome": "twoFactorRequired",
-  "flowId": "flow-1"
+  "flowId": "flow-1",
+  "httpsAddress": "https://chat.example.org:3443"
 }

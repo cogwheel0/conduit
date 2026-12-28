@@ -8,6 +8,7 @@ use conduit_protocol::{ErrorCode, MessageBlockDto, ModelList, QueueState};
 use crate::l10n::L10n;
 use crate::stores::chat::{ChatAction, EarlierMessages};
 use crate::stores::composer::{find_model, model_label};
+use crate::views::chat::error_words::failure_lines;
 use crate::views::words::tailscale_always_words;
 
 /// The send's refusal `args`: a comparison the core refused names its
@@ -20,7 +21,7 @@ pub fn send_failure_text(
     models: Option<&ModelList>,
     l10n: &L10n,
 ) -> String {
-    if let Some(text) = tailscale_always_words(args, l10n) {
+    if let Some(text) = known_words(args, l10n) {
         return text;
     }
     let reason = args.get("reason").map(String::as_str);
@@ -64,6 +65,19 @@ pub fn send_failure_text(
     }
 }
 
+/// Why what was asked for couldn't reach a model, whatever was asked: from the
+/// refusal's `args` alone. A `detail` beside them is for the log, never shown.
+fn known_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let arg = |key: &str| args.get(key).map(String::as_str);
+    match arg("reason") {
+        Some("httpsOnly") => Some(l10n.server_takes_https_only()),
+        Some("settingsUnread") => Some(l10n.settings_unread()),
+        Some("answerFailure") => failure_lines(arg("failure")?, arg("name"), arg("words"), l10n)
+            .map(|lines| lines.join(" ")),
+        _ => tailscale_always_words(args, l10n),
+    }
+}
+
 /// `said`, or where that is no more than that it failed, what the daemon's
 /// `code` tells: the server wasn't reached, or the session there ended. That
 /// code with the `reason` "account" is no ended session: another account was
@@ -91,6 +105,17 @@ pub fn or_by_code(
     }
 }
 
+/// Why whatever was asked for in a chat has no model to run on, by the
+/// refusal's `args` alone: a server that isn't reached, the chat's model gone,
+/// its backend not ready. `None` for anything else.
+pub fn no_model_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let reason = args.get("reason").map(String::as_str);
+    if reason.is_none() && args.contains_key("model") {
+        return Some(l10n.chat_backend_model_unavailable());
+    }
+    tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n))
+}
+
 /// Why the chat's backend cannot take a turn, in the phone's words
 /// (`chatBackendNotReadyMessage`), by the core's `ChatBackendNotReady` name.
 fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
@@ -110,8 +135,7 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
 
 /// What the window says when the chat's `action` failed: a send in the words
 /// above, any other that a file stopped (Regenerate) by that file's reason,
-/// one that needed the account's settings (Continue) by that, or one that
-/// names a `model` and no reason (the chat's is gone), else
+/// or one that names a `model` and no reason (the chat's is gone), else
 /// [`super::failure_text`]'s.
 pub fn action_failure_text(
     action: ChatAction,
@@ -123,9 +147,8 @@ pub fn action_failure_text(
     match (action, reason) {
         (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
-        (_, Some("settingsUnread")) => Some(l10n.settings_unread()),
         (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
-        _ => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
+        _ => known_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
     }
     .unwrap_or_else(|| super::failure_text(action, reason, l10n))
 }
@@ -140,7 +163,7 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
             Some("fileRefused") => file_refusal_text(args, l10n),
             Some("earlierMessagesNotSent") => EarlierMessages::of(args).map(|e| e.goes_to(l10n)),
             None if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
-            reason => tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
+            reason => known_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
         })
         .or_else(|| queue.refusal.clone())
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())
@@ -197,6 +220,22 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
     })
+}
+
+/// What is wrong with the attached file `name`, as its chip and its notice
+/// say it; that it was not attached, for a reason this build does not know.
+pub fn attached_file_refusal_text(
+    reason: &str,
+    name: &str,
+    limit: Option<u64>,
+    l10n: &L10n,
+) -> String {
+    let mut args = BTreeMap::from([
+        ("refusal".to_string(), reason.to_string()),
+        ("name".to_string(), name.to_string()),
+    ]);
+    args.extend(limit.map(|limit| ("limit".to_string(), limit.to_string())));
+    file_refusal_text(&args, l10n).unwrap_or_else(|| l10n.desktop_attachment_failed(name))
 }
 
 /// `ids` (a JSON array) by their names in `models`, an unlisted one by
@@ -257,6 +296,115 @@ mod tests {
         };
         assert_eq!(named(&["pier"]), ("Tide \u{b7} Pier".into(), 1));
         assert_eq!(named(&["own", "pier"]).1, 2);
+    }
+
+    /// Every code the core knows, in its shared cases.
+    #[test]
+    fn a_failed_request_says_the_cores_sentence_for_its_code() {
+        use crate::l10n::key_index;
+        use crate::shared_cases::file;
+        for l10n in [L10n::new("en"), L10n::new("de")] {
+            let of = |key: &str| l10n.message(key_index(key).unwrap()).to_string();
+            for case in file("transcript/error_wording.json")["failures"]
+                .as_array()
+                .unwrap()
+            {
+                let at = |key: &str| case[key].as_str();
+                let mut args = BTreeMap::from([
+                    ("reason".to_string(), "answerFailure".to_string()),
+                    ("failure".to_string(), at("code").unwrap().to_string()),
+                    ("name".to_string(), "Home Ollama".to_string()),
+                    ("detail".to_string(), "Bad state: synthetic".to_string()),
+                ]);
+                let mut want = of(at("key").unwrap());
+                if let Some(words) = at("words") {
+                    args.insert("words".into(), words.into());
+                    want = format!("{want} {}", of("answerErrorServerSays"));
+                    want = want.replace("{words}", words);
+                }
+                let want = want.replace("{name}", "Home Ollama");
+                for action in [ChatAction::Send, ChatAction::Continue] {
+                    let said =
+                        action_failure_text(action, Some("answerFailure"), &args, None, &l10n);
+                    assert_eq!(said, want, "{action:?} {}", at("code").unwrap());
+                }
+            }
+        }
+    }
+
+    /// What each action says for what the daemon tells of its failure. The
+    /// text for developers (`detail`) shows for none.
+    #[test]
+    fn an_action_says_why_it_failed_and_never_the_text_for_the_log() {
+        let l10n = L10n::new("en");
+        let general = l10n.desktop_action_failed();
+        let https = l10n.server_takes_https_only();
+        let refused = format!(
+            "{} {}",
+            l10n.answer_error_refused("Harbour"),
+            l10n.answer_error_server_says("Harbour", "No tides today.")
+        );
+        let provider = l10n.answer_error_unreachable("The provider");
+        let cases: &[(&[(&str, &str)], &str)] = &[
+            (&[("reason", "httpsOnly")], &https),
+            (
+                &[("reason", "answerFailure"), ("failure", "httpsOnly")],
+                &https,
+            ),
+            (
+                &[
+                    ("reason", "answerFailure"),
+                    ("failure", "refused"),
+                    ("name", "Harbour"),
+                    ("words", "No tides today."),
+                ],
+                &refused,
+            ),
+            (
+                &[("reason", "answerFailure"), ("failure", "unreachable")],
+                &provider,
+            ),
+            (&[("reason", "settingsUnread")], &l10n.settings_unread()),
+            (
+                &[("reason", "openWebUiSignedOut")],
+                &l10n.chat_backend_sign_in_required("Open WebUI"),
+            ),
+            (&[("model", "")], &l10n.chat_backend_model_unavailable()),
+            // Nothing a person could use.
+            (&[], &general),
+            (&[("reason", "aLaterReason")], &general),
+            (
+                &[("reason", "answerFailure"), ("failure", "aLaterCode")],
+                &general,
+            ),
+        ];
+        // What comes for Compare Models is a send's.
+        for action in [
+            ChatAction::Send,
+            ChatAction::Continue,
+            ChatAction::Regenerate,
+            ChatAction::Edit,
+            ChatAction::Delete,
+            ChatAction::Save,
+            ChatAction::Queue,
+            ChatAction::Queued,
+        ] {
+            for (args, want) in cases {
+                let mut args: BTreeMap<String, String> = args
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect();
+                args.insert("detail".into(), "Bad state: synthetic".into());
+                let reason = args.get("reason").cloned();
+                let said = action_failure_text(action, reason.as_deref(), &args, None, &l10n);
+                assert_eq!(&said, want, "{action:?} {args:?}");
+                // The code of a refusal that has words of its own adds none.
+                if *want != general {
+                    let code = ErrorCode::Offline;
+                    assert_eq!(or_by_code(said, Some(&code), None, &l10n), **want);
+                }
+            }
+        }
     }
 
     /// Continue Response refused for want of the account's settings says so;

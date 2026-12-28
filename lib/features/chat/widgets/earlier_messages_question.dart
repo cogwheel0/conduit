@@ -1,3 +1,4 @@
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -32,7 +33,8 @@ Future<bool> runAskingForEarlierMessages(
   Future<void> Function(EarlierMessagesYes? agreed) turn, {
   void Function()? onAsk,
   bool Function(String message)? tell,
-}) async {
+  // The message is on its way while its question is open.
+}) => onItsWay(container, () async {
   EarlierMessagesYes? agreed;
   while (true) {
     try {
@@ -52,7 +54,7 @@ Future<bool> runAskingForEarlierMessages(
       return false;
     }
   }
-}
+});
 
 Future<EarlierMessagesYes?> _yesTo(
   BuildContext context,

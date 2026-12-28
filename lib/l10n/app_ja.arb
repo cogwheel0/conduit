@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "サインアウトすると、このデバイスのアプリ設定と Direct／Hermes 接続が消去されます。保存済みの会話とサーバー上のデータには影響しません。",
+  "signOutOptionsDescription": "サインアウトすると、このデバイスのアプリ設定、アカウント、Direct／Hermes 接続が消去されます。サーバー上のチャットとデータには影響しません。",
+  "signOutDeletesChatsHere": "このデバイスにのみ保存されているチャットは削除されます。元に戻すことはできません。",
+  "signOutDeletesChatsAndNotesHere": "このデバイスにのみ保存されているチャットとノートは削除されます。元に戻すことはできません。",
   "keepServerDetails": "サーバー情報を保持",
   "keepServerDetailsDescription": "サーバーアドレスと機密性のない接続設定（トークンと Cookie ヘッダーは削除されます）",
   "defaultModel": "既定のモデル",
@@ -113,6 +115,10 @@
   "noResults": "結果がありません",
   "@noResults": {
     "description": "Shown when a search returns no matches."
+  },
+  "closeWhatIsOpenFirst": "まだ開いているものがあります。先に閉じてください。",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
   },
   "searchModels": "モデルを検索...",
   "@searchModels": {
@@ -884,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "新しいチャットの保存先",
+  "newChatFolderDescription": "新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。",
+  "newChatFolderUse": "新しいチャットに使用",
+  "newChatFolderOfChat": "このチャットのフォルダー",
   "more": "その他",
   "done": "完了",
   "@more": {
@@ -1142,6 +1152,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "思考を含めてコピー",
   "ttsSkipBackward": "15秒戻る",
   "ttsSkipForward": "15秒進む",
   "ttsListen": "聞く",
@@ -1712,6 +1723,7 @@
   "voiceProviderTranscriptionModel": "文字起こしモデル",
   "voiceProviderSpeechModel": "音声合成モデル",
   "voiceProviderModelsHint": "プロバイダーが提示するモデル名を使用してください。空欄にした方向は、代わりにこのデバイスで処理されます。",
+  "voiceProviderNotSetUp": "サーバーで文字起こしするには、Direct と Apple のチャットに文字起こしモデルを指定した音声プロバイダーが必要です。設定 › 音声で設定してください。",
   "voiceProviderRealtimeModel": "リアルタイムモデル",
   "voiceProviderRealtimeInstructions": "指示",
   "voiceProviderRealtimeInstructionsHint": "空欄にすると Conduit の指示を使用します。",
@@ -1724,6 +1736,7 @@
   "voiceCallNoticeTranscriptionFailed": "うまく聞き取れませんでした。もう一度話してください。",
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
+  "voiceCallNoticeWordsWait": "最後の言葉はチャットで待機しています。送信するまで送られません。",
   "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
   "voiceCallModelMissedWords": "{model} には伝わっていません。作業は続いています。",
   "voiceCallStopWork": "作業を停止",
@@ -2185,6 +2198,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "ほかのデバイスで削除された可能性があります。",
   "noteNotOnDevice": "このノートはまだこのデバイスにありません。開くには接続してください。",
   "noteRecovered": "このメモはほかのデバイスで削除されました。変更内容は新しいメモとして保持されています。",
   "madeItemCanvas": "キャンバス",
@@ -5529,6 +5543,12 @@
   "markdownShowMoreLines": "あと{count}行を表示",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "表示を減らす",
+  "voiceHoldToTalkDescription": "話している間、マイクボタンを押し続けます。「標準」の通話はミュートで始まります。短くタップすると、これまでどおりマイクのオンとオフが切り替わります。",
+  "voiceCallHoldRelease": "離すと送信",
+  "voiceHoldRelease": "離すと終了",
+  "voiceHoldBeside": "離すと破棄",
+  "voiceCallNoticeNothingHeard": "言葉が聞き取れなかったため、何も送信されませんでした。",
+  "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
   "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",
@@ -5851,6 +5871,7 @@
   "resourceSharingLoadFailed": "アクセス権を持つユーザーを読み込めませんでした。",
   "resourceSharingSaveFailed": "アクセス権を保存できませんでした。もう一度お試しください。",
   "resourceSharingNotConfirmed": "サーバーが変更を確認しなかったため、保存されたかどうかは不明です。もう一度試す前に、アクセス権を持つユーザーを確認してください。",
+  "resourceSharingSessionChangedUnconfirmed": "サインイン中のアカウントが変更されました。変更が保存されたかどうかは不明です。この画面を閉じて、もう一度開いてください。",
   "resourceAudiencePrivateHint": "下に表示されたユーザーとグループのみが開けます。",
   "resourceAudienceOpenHint": "リンクを知っている人なら誰でも閲覧できます。",
   "channelMembersSearchHint": "メンバーを検索",
@@ -6532,6 +6553,10 @@
   "accountsReplyInProgressTitle": "まだ返信を生成中です",
   "accountsSwitchStopsReply": "アカウントを切り替えると停止します。",
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
+  "accountsSwitchKeepsQueued": "キューのメッセージは、このアカウントに戻ると各チャットの入力欄に表示されます。",
+  "accountsSwitchLosesQueued": "一時チャットのキューにあるメッセージは失われます。",
+  "accountsQueuedLostTitle": "キューのメッセージは失われます",
+  "accountsSignOutLosesQueued": "キューのメッセージは失われます。",
   "accountsSwitchAnyway": "それでも切り替える",
   "accountsAddressChangeStopsReply": "使用中のアドレスを変更すると停止します。",
   "libreChatConnectionChangeStopsReply": "Conduit がこのサーバーに接続する方法を変更すると停止します。",
@@ -6645,6 +6670,8 @@
   "chatStatusSearching": "検索中",
   "chatStatusQuerying": "問い合わせ中",
   "chatStatusSources": "{count, plural, =0{ソースが見つかりませんでした} other{{count} 件のソースを取得しました}}",
+  "chatStatusArguments": "引数",
+  "chatStatusResult": "結果",
   "chatStatusProcessing": "処理中",
   "accountsSavedServers": "保存済みのサーバー",
   "computerEnabledDescription": "チャットでデスクトップとブラウザのセッションを表示・操作します。",
@@ -6698,6 +6725,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",
   "libreChatChooserSubtitle": "LibreChat サーバーにサインインして、チャットやエージェントなどを同期します。",
+  "libreChatAccountUnread": "このアカウントを読み込めません",
   "libreChatAddAccount": "LibreChat アカウントを追加",
   "libreChatFileSearch": "ファイル検索",
   "libreChatFileSearchDescription": "アップロードしたファイルから答えを探します。",
@@ -7427,6 +7455,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "選択したダイレクト接続を利用できません。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "モデルの一覧を読み込めませんでした。もう一度お試しください。",
   "voiceCallNotAllowed": "このサーバーでは、お使いのアカウントで音声通話はできません。",
   "voiceCallSignInRequired": "音声通話を始めるにはサインインしてください。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -7833,6 +7862,7 @@
   "tailscaleSignInUrlCopied": "サインインリンクをコピーしました",
   "tailscaleSignOutButton": "サインアウトしてノードをリセット",
   "tailscaleSignOutConfirmMessage": "このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。",
+  "tailscaleSignOutUnfinished": "サインアウトが完了しませんでした。このデバイスが Tailnet の一覧にまだ残っている可能性があります。",
   "tailscaleRoutingDescription": "*.ts.net、100.64.0.0/10、および Tailnet デバイスを自動的に Tailscale 経由にします。",
   "tailscaleAuthSectionTitle": "ノードと認証",
   "tailscaleAuthKeyLabel": "認証キー（任意）",
@@ -7942,6 +7972,7 @@
   "appleIntelligenceUnsupported": "このデバイスでは Apple Intelligence を利用できません。",
   "appleIntelligenceOff": "Apple On-Device を使うには Apple Intelligence をオンにしてください。",
   "appleOnDeviceNotReady": "Apple のオンデバイスモデルはダウンロード中か、まだ準備ができていません。",
+  "answerErrorLibreChatHttpsOnly": "このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。",
   "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "shortcutFocusMessageBox": "メッセージ入力欄へ移動",
   "shortcutDictate": "音声入力を開始または停止"

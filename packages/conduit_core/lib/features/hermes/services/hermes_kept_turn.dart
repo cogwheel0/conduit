@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 
 import '../../../models/chat_message.dart';
+import 'hermes_answer_text.dart';
 import 'hermes_message_mapper.dart';
 import 'hermes_tool_details.dart';
 
@@ -352,7 +353,13 @@ List<ChatMessage> _withKept(
           if (!_isTool(status) && !isThere(status)) status,
         ...last.statusHistory,
       ],
-      metadata: {...?answer.metadata, ...?last.metadata},
+      metadata: {
+        // The places of its thoughts are those in the text of all rows.
+        ...?rows.length > 1
+            ? withHermesThoughts(answer.metadata, const [])
+            : answer.metadata,
+        ...?last.metadata,
+      },
       error: last.error ?? (failure ? answer.error : null),
     ),
   ];
@@ -372,7 +379,7 @@ bool _sameTool(ChatStatusUpdate a, ChatStatusUpdate b) {
 /// What [tool] was called with ([hermesToolArgumentsItem]), null where it isn't
 /// told.
 String? _arguments(ChatStatusUpdate tool) => tool.items
-    .where((item) => item.title == kHermesToolArgumentsTitle)
+    .where((item) => HermesToolDetail.of(item) == HermesToolDetail.arguments)
     .firstOrNull
     ?.snippet;
 
@@ -386,7 +393,9 @@ ChatStatusUpdate _withDetails(
   required bool ended,
 }) {
   String? kind(ChatStatusItem item) =>
-      item.title == 'Error' ? 'Result' : item.title;
+      HermesToolDetail.of(item) == HermesToolDetail.error
+      ? HermesToolDetail.result.title
+      : item.title;
   final own = first?.items ?? tool.items;
   final others = first == null ? more!.items : tool.items;
   final kinds = own.map(kind).toSet();

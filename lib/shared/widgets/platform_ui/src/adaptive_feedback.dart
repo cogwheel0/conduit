@@ -5,6 +5,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/native_sheet_cover.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
 import 'adaptive_glass_controls.dart';
@@ -18,16 +19,38 @@ enum AdaptiveSnackBarType { info, success, warning, error }
 class AdaptiveSnackBar {
   AdaptiveSnackBar._();
 
+  /// The lines a message may take whose words are a server's, a tool's or the
+  /// system's. The app's own sentences are shown whole: the longest take
+  /// eight on a small iPhone.
+  static const foreignWordLines = 4;
+
   /// The message on an overlay, and the overlay.
   static OverlayEntry? _activeEntry;
   static OverlayState? _activeOverlay;
 
-  /// Android's messages behind that one, which wait their turn as Material's
-  /// own do: one can hold the only Undo.
+  /// What the message there was queued as, when it was.
+  static _QueuedNotice? _activeNotice;
+
+  /// The messages that wait their turn on an overlay: Android's behind the one
+  /// there, as Material's own do, since one can hold the only Undo; and those
+  /// not to be missed.
   static final List<_QueuedNotice> _queued = [];
+
+  /// Android's on the page, the one there first. Material keeps them, until a
+  /// popup lies over the page: then they go on in [_queued].
+  static final List<_QueuedNotice> _onPage = [];
 
   /// Shows [message]. What it returns takes the message away again: nothing
   /// happens once it has gone by itself, and nothing for iOS's own toast.
+  ///
+  /// [maxLines] is for a message with words that are not the app's, which can
+  /// be any length: what does not fit is neither shown nor read out. With
+  /// [ownFirst], its first line is a sentence of the app's all the same: that is
+  /// shown whole, and [maxLines] is for the lines after it.
+  ///
+  /// [whileMeant] marks one the user must not miss. It waits until no native
+  /// sheet lies over the app, and for those before it, and is dropped if it is
+  /// false by then.
   static VoidCallback show(
     BuildContext context, {
     required String message,
@@ -35,7 +58,11 @@ class AdaptiveSnackBar {
     Duration duration = const Duration(seconds: 4),
     String? action,
     VoidCallback? onActionPressed,
+    int? maxLines,
+    bool ownFirst = false,
+    bool Function()? whileMeant,
   }) {
+    if (ownFirst && !message.contains('\n')) maxLines = null;
     // A navigator's own context (kept by callers whose page may be gone by
     // the time they report) sits above that navigator's overlay.
     final contextOverlay = Overlay.maybeOf(context);
@@ -43,6 +70,8 @@ class AdaptiveSnackBar {
     if (PlatformUiCapabilities.usesNativeIOS26 &&
         contextOverlay != null &&
         action == null &&
+        maxLines == null &&
+        whileMeant == null &&
         nativeDuration != null) {
       final style = switch (type) {
         AdaptiveSnackBarType.info => CNToastStyle.info,
@@ -72,7 +101,9 @@ class AdaptiveSnackBar {
       var unwanted = false;
       var gone = false;
       late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
+      late final _QueuedNotice notice;
       void close() {
+        notice.takeAway();
         unwanted = true;
         if (visible && !gone && messenger!.mounted) bar.close();
       }
@@ -95,19 +126,28 @@ class AdaptiveSnackBar {
             AdaptiveSnackBarType.warning => Colors.orange.shade700,
             AdaptiveSnackBarType.error => Colors.red.shade700,
           };
-      SnackBar snackBar({VoidCallback? dismiss}) => SnackBar(
+      SnackBar snackBar({
+        VoidCallback? dismiss,
+        bool Function()? meant,
+        VoidCallback? unmeant,
+      }) => SnackBar(
         onVisible: () {
+          notice.seen = true;
           visible = true;
           if (unwanted) close();
         },
-        content: Text(
-          message,
-          style: status == null ? null : TextStyle(color: status.onBase),
+        content: _WhileMeant(
+          meant: meant,
+          unmeant: unmeant,
+          child: _NoticeText(
+            message,
+            style: status == null ? null : TextStyle(color: status.onBase),
+            maxLines: maxLines,
+            ownFirst: ownFirst,
+          ),
         ),
         duration: duration,
         persist: persist,
-        // Its own way out ends in a scaffold.
-        dismissDirection: over == null ? null : DismissDirection.none,
         backgroundColor: background,
         action: action == null
             ? null
@@ -120,44 +160,124 @@ class AdaptiveSnackBar {
                 },
               ),
       );
+      notice = _QueuedNotice(
+        over,
+        (dismiss) => _SnackBarOverPopup(
+          bar: snackBar(dismiss: dismiss),
+          onDismiss: dismiss,
+        ),
+        whileMeant,
+        hasAction: action != null,
+      );
       if (over != null) {
-        final notice = _QueuedNotice(
-          over,
-          (dismiss) => _SnackBarOverPopup(
-            bar: snackBar(dismiss: dismiss),
-            onDismiss: dismiss,
-          ),
-        );
         if (!busy) {
           // The page's own lies under the popup, and would still be there
-          // once that closes.
-          messenger?.hideCurrentSnackBar();
-          _queued.clear();
+          // once that closes. Those behind it come before this one; it comes
+          // again after, if its action can still be of use.
+          messenger?.clearSnackBars();
+          final page = [
+            for (final one in _onPage)
+              // Not one whose own page is gone.
+              if (identical(one.messenger, messenger)) one..overlay = over,
+          ];
+          _onPage.clear();
+          _queued
+            ..clear()
+            ..addAll(page.where((one) => !one.seen))
+            ..add(notice)
+            ..addAll(page.where((one) => one.seen && one.hasAction));
+          _showQueued();
+        } else {
+          _queued.add(notice);
         }
-        _queued.add(notice);
-        if (!busy) _showQueued();
-        return () {
-          if (!_queued.remove(notice)) notice.dismiss?.call();
-        };
+        return notice.takeAway;
       }
-      bar = messenger!.showSnackBar(snackBar());
-      bar.closed.then((_) => gone = true).ignore();
+      _onPage.add(notice..messenger = messenger);
+      // Each scaffold that draws it finds that it means nothing any more. Taken
+      // away twice, it would take the one behind it along.
+      var taken = false;
+      bar = messenger!.showSnackBar(
+        snackBar(
+          meant: whileMeant,
+          unmeant: () {
+            if (!taken) messenger.removeCurrentSnackBar();
+            taken = true;
+          },
+        ),
+      );
+      bar.closed.then((_) {
+        gone = true;
+        _onPage.remove(notice);
+      }).ignore();
       return close;
     }
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
     if (overlay == null) return _nothing;
-    return _insert(
-      overlay,
-      (dismiss) => _IOSBanner(
-        message: message,
-        type: type,
-        duration: duration,
-        action: action,
-        onActionPressed: onActionPressed,
-        onDismiss: dismiss,
-      ),
+    Widget banner(VoidCallback dismiss) => _IOSBanner(
+      message: message,
+      type: type,
+      duration: duration,
+      action: action,
+      onActionPressed: onActionPressed,
+      maxLines: maxLines,
+      ownFirst: ownFirst,
+      onDismiss: dismiss,
     );
+    // One that may be missed takes the place of another such, and shows under
+    // a sheet rather than after it.
+    if (whileMeant == null &&
+        (NativeSheetCover.instance.value || _activeNotice == null)) {
+      return _insert(overlay, banner);
+    }
+    final notice = _QueuedNotice(
+      // The page may be gone by the time it shows.
+      Navigator.maybeOf(context, rootNavigator: true)?.overlay ?? overlay,
+      banner,
+      whileMeant,
+    );
+    _queued.add(notice);
+    _forgetGonePages();
+    if (_activeNotice == null) _showQueued();
+    return notice.takeAway;
+  }
+
+  /// Follows the sheets only while a notice of iOS's waits for one or may be
+  /// covered: what nobody follows holds nothing back.
+  static bool _watchesCover = false;
+  static void _watchCover() {
+    final watches =
+        PlatformUiCapabilities.isIOS &&
+        (_queued.isNotEmpty || _activeNotice?.whileMeant != null);
+    if (watches == _watchesCover) return;
+    _watchesCover = watches;
+    final cover = NativeSheetCover.instance;
+    watches
+        ? cover.addListener(_coverChanged)
+        : cover.removeListener(_coverChanged);
+  }
+
+  /// Drops what stood or waited on an overlay that is gone.
+  static void _forgetGonePages() {
+    if (_activeOverlay?.mounted == false) {
+      _activeEntry = null;
+      _activeOverlay = null;
+      _activeNotice = null;
+    }
+    _queued.removeWhere((notice) => notice.overlay?.mounted != true);
+    _watchCover();
+  }
+
+  static void _coverChanged() {
+    if (!NativeSheetCover.instance.value) {
+      if (_activeNotice == null) _showQueued();
+      return;
+    }
+    // One not to be missed that a sheet now covers shows again after it.
+    if (_activeNotice case final notice? when notice.whileMeant != null) {
+      _queued.insert(0, notice..dismiss = null);
+      _removeActiveEntry();
+    }
   }
 
   /// Puts a message on [overlay] in place of the one there, and gives what
@@ -184,16 +304,30 @@ class AdaptiveSnackBar {
   }
 
   static void _showQueued() {
-    if (_queued.isEmpty) return;
-    final next = _queued.removeAt(0);
-    if (!next.overlay.mounted) return _queued.clear();
-    next.dismiss = _insert(next.overlay, next.build);
+    if (!NativeSheetCover.instance.value) _showNext();
+    _watchCover();
+  }
+
+  static void _showNext() {
+    while (_queued.isNotEmpty) {
+      final next = _queued.removeAt(0);
+      final overlay = next.overlay;
+      if (overlay == null ||
+          !overlay.mounted ||
+          next.whileMeant?.call() == false)
+        continue;
+      next.dismiss = _insert(overlay, next.build);
+      _activeNotice = next;
+      return;
+    }
   }
 
   static void _removeActiveEntry() {
     final entry = _activeEntry;
     _activeEntry = null;
+    _activeNotice = null;
     entry?.remove();
+    _watchCover();
   }
 
   /// Where a message shows above the sheet, dialog or menu that lies over the
@@ -216,6 +350,7 @@ class AdaptiveSnackBar {
   /// own toast.
   static void clear(BuildContext context) {
     ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    _onPage.clear();
     _queued.clear();
     _removeActiveEntry();
   }
@@ -249,15 +384,136 @@ class AdaptiveSnackBar {
   }
 }
 
-/// A message on Android that waits for its turn on [overlay].
+/// A message that waits for its turn on [overlay].
 class _QueuedNotice {
-  _QueuedNotice(this.overlay, this.build);
+  _QueuedNotice(
+    this.overlay,
+    this.build,
+    this.whileMeant, {
+    this.hasAction = false,
+  });
 
-  final OverlayState overlay;
+  /// None yet for one on the page, which its [messenger] keeps.
+  OverlayState? overlay;
+  ScaffoldMessengerState? messenger;
   final Widget Function(VoidCallback dismiss) build;
+  final bool Function()? whileMeant;
+  final bool hasAction;
+
+  /// Whether it was all there on the page once.
+  bool seen = false;
+
+  void takeAway() {
+    if (!AdaptiveSnackBar._queued.remove(this)) return dismiss?.call();
+    AdaptiveSnackBar._watchCover();
+  }
 
   /// Takes it away, once shown.
   VoidCallback? dismiss;
+}
+
+/// Asks whether a message still means something as its turn comes. Material
+/// builds one that waits behind others only then, before any of it is seen.
+class _WhileMeant extends StatefulWidget {
+  const _WhileMeant({this.meant, this.unmeant, required this.child});
+
+  final bool Function()? meant;
+  final VoidCallback? unmeant;
+  final Widget child;
+
+  @override
+  State<_WhileMeant> createState() => _WhileMeantState();
+}
+
+class _WhileMeantState extends State<_WhileMeant> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.meant?.call() ?? true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.unmeant?.call();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// [message], cut where [maxLines] end, which count after its first line with
+/// [ownFirst]. An ellipsis of the text's own would
+/// leave a screen reader the whole of it.
+class _NoticeText extends StatelessWidget {
+  const _NoticeText(
+    this.message, {
+    this.style,
+    this.maxLines,
+    this.ownFirst = false,
+  });
+
+  final String message;
+  final TextStyle? style;
+  final int? maxLines;
+  final bool ownFirst;
+
+  @override
+  Widget build(BuildContext context) => maxLines == null
+      ? Text(message, style: style)
+      : ownFirst
+      ? MergeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(message.substring(0, message.indexOf('\n')), style: style),
+              _NoticeText(
+                message.substring(message.indexOf('\n') + 1),
+                style: style,
+                maxLines: maxLines,
+              ),
+            ],
+          ),
+        )
+      : LayoutBuilder(
+          builder: (context, constraints) => Text(
+            _shown(context, constraints.maxWidth),
+            style: style,
+            maxLines: maxLines,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+
+  String _shown(BuildContext context, double width) {
+    var measured = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      measured = measured.copyWith(fontWeight: FontWeight.bold);
+    }
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: maxLines,
+    );
+    bool fits(String text) {
+      painter
+        ..text = TextSpan(text: text, style: measured)
+        ..layout(maxWidth: width);
+      return !painter.didExceedMaxLines;
+    }
+
+    try {
+      if (fits(message)) return message;
+      final characters = message.characters;
+      String cut(int count) => '${characters.take(count).string.trimRight()}…';
+      var (fitting, tooMany) = (0, characters.length);
+      while (tooMany - fitting > 1) {
+        final count = (fitting + tooMany) ~/ 2;
+        fits(cut(count)) ? fitting = count : tooMany = count;
+      }
+      return cut(fitting);
+    } finally {
+      painter.dispose();
+    }
+  }
 }
 
 /// Material's own [bar], shown without a scaffold.
@@ -304,18 +560,28 @@ class _SnackBarOverPopupState extends State<_SnackBarOverPopup>
       alignment: Alignment.bottomCenter,
       child: SafeArea(
         top: false,
-        child: Dismissible(
-          key: ObjectKey(_bar),
-          direction: DismissDirection.down,
-          resizeDuration: null,
-          onDismissed: (_) => widget.onDismiss(),
-          // The bar closes itself with the messenger above it, which is not to
-          // be the page's.
-          child: ScaffoldMessenger(child: _bar),
-        ),
+        child: _NoticeMessenger(onDismiss: widget.onDismiss, child: _bar),
       ),
     ),
   );
+}
+
+/// What Material's bar closes itself with, swiped away or by a screen reader:
+/// not the page's, which doesn't have it.
+class _NoticeMessenger extends ScaffoldMessenger {
+  const _NoticeMessenger({required this.onDismiss, required super.child});
+
+  final VoidCallback onDismiss;
+
+  @override
+  ScaffoldMessengerState createState() => _NoticeMessengerState();
+}
+
+class _NoticeMessengerState extends ScaffoldMessengerState {
+  @override
+  void removeCurrentSnackBar({
+    SnackBarClosedReason reason = SnackBarClosedReason.remove,
+  }) => (widget as _NoticeMessenger).onDismiss();
 }
 
 class _IOSBanner extends StatefulWidget {
@@ -326,6 +592,8 @@ class _IOSBanner extends StatefulWidget {
     required this.onDismiss,
     this.action,
     this.onActionPressed,
+    this.maxLines,
+    this.ownFirst = false,
   });
 
   final String message;
@@ -333,6 +601,8 @@ class _IOSBanner extends StatefulWidget {
   final Duration duration;
   final String? action;
   final VoidCallback? onActionPressed;
+  final int? maxLines;
+  final bool ownFirst;
   final VoidCallback onDismiss;
 
   @override
@@ -355,6 +625,8 @@ class _IOSBannerState extends State<_IOSBanner> {
   @override
   void dispose() {
     _timer?.cancel();
+    // With the whole page, say: it is unmounted only after this.
+    scheduleMicrotask(AdaptiveSnackBar._forgetGonePages);
     super.dispose();
   }
 
@@ -464,7 +736,14 @@ class _IOSBannerState extends State<_IOSBanner> {
                         children: [
                           Icon(icon, color: tint, size: _iconSize),
                           const SizedBox(width: _gap),
-                          Expanded(child: Text(widget.message, style: style)),
+                          Expanded(
+                            child: _NoticeText(
+                              widget.message,
+                              style: style,
+                              maxLines: widget.maxLines,
+                              ownFirst: widget.ownFirst,
+                            ),
+                          ),
                         ],
                       );
                       final action = widget.action;

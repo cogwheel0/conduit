@@ -224,8 +224,10 @@ void main() {
           },
         });
 
-        check(because: '$admin / $provider', model.description)
-            .equals(expected);
+        check(
+          because: '$admin / $provider',
+          model.description,
+        ).equals(expected);
         check(
           because: '$admin / $provider, cached',
           Model.fromJson(model.toJson()).description,
@@ -750,6 +752,93 @@ void main() {
       check(pollOnly.pollingOnly).isTrue();
     });
 
+    test("reads the admin's rule for embedded pages, and keeps it", () {
+      BackendConfig kept(Map<String, dynamic> json) => BackendConfig.fromJson(
+        BackendConfig.fromJson(json).copyWith(serverId: 'a').toJson(),
+      );
+      for (final (said, rule) in [
+        // Not signed in, or not let in yet: nothing is said of it.
+        (<String, dynamic>{}, null),
+        ({'version': '0.9.5', 'features': <String, dynamic>{}}, null),
+        ({'version': '0.14.3', 'features': <String, dynamic>{}}, null),
+        (
+          {
+            'version': '0.14.3',
+            'ui': {'pending_user_overlay_title': 'Soon'},
+          },
+          null,
+        ),
+        // The server has it, and something on the way took it out.
+        ({'version': '0.14.3', 'permissions': <String, dynamic>{}}, null),
+        // A server without the setting: 0.5 has no `ui` at all, and knows the
+        // app as nobody.
+        ({'version': '0.5.20', 'features': <String, dynamic>{}}, ''),
+        (
+          {
+            'version': '0.6.5',
+            'default_models': 'tides',
+            'audio': <String, dynamic>{},
+            'permissions': <String, dynamic>{},
+          },
+          '',
+        ),
+        (
+          {
+            'version': '0.9.4',
+            'permissions': <String, dynamic>{},
+            'ui': {'response_watermark': ''},
+          },
+          '',
+        ),
+        // As it was kept before the app knew of the rule.
+        ({'version': '0.6.43', 'server_id': 'a'}, ''),
+        // Without its version, by what only a signed-in account is told.
+        ({'permissions': <String, dynamic>{}}, ''),
+        ({'audio': <String, dynamic>{}}, ''),
+        // One where it is empty.
+        (
+          {
+            'ui': {'iframe_csp': ''},
+          },
+          '',
+        ),
+        (
+          {
+            'ui': {'iframe_csp': null},
+          },
+          '',
+        ),
+        (
+          {
+            'ui': {'iframe_csp': " default-src 'none' "},
+          },
+          "default-src 'none'",
+        ),
+        // Not to be read as none.
+        (
+          {
+            'ui': {
+              'iframe_csp': ["default-src 'none'"],
+            },
+          },
+          unreadableEmbedRule,
+        ),
+        (
+          {
+            'ui': {'iframe_csp': 0},
+          },
+          unreadableEmbedRule,
+        ),
+        ({'ui': 'closed'}, unreadableEmbedRule),
+      ]) {
+        check(
+          because: '$said',
+          BackendConfig.fromJson(said).embedRule,
+        ).equals(rule);
+        check(because: 'kept: $said', kept(said).embedRule).equals(rule);
+      }
+    });
+
     test('fromJson parses OAuth providers', () {
       final config = BackendConfig.fromJson({
         'oauth': {
@@ -785,8 +874,12 @@ void main() {
         isConnected: true,
         transport: 'websocket',
         reconnectCount: 0,
+        tried: false,
       );
       final json = health.toJson();
+      check(SocketHealth.fromJson(json)).equals(health);
+      check(health.copyWith()).equals(health);
+      check(health.copyWith(tried: true)).not((it) => it.equals(health));
 
       check(json['latencyMs']).equals(100);
       check(json['isConnected']).equals(true);
@@ -860,6 +953,7 @@ void main() {
       check(health.transport).equals('unknown');
       check(health.reconnectCount).equals(0);
       check(health.lastHeartbeat).isNull();
+      check(health.tried).isTrue();
     });
   });
 

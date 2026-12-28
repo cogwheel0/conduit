@@ -46,7 +46,18 @@ pub enum PageEnd {
     /// Another sign-in, or another account, took its place, or the daemon
     /// it began with is gone.
     Replaced,
+    /// As [`super::SsoOutcome::ServersUnread`].
+    ServersUnread,
     Failed(String),
+}
+
+impl From<super::NoPage> for PageEnd {
+    fn from(why: super::NoPage) -> Self {
+        match why {
+            super::NoPage::ServersUnread => Self::ServersUnread,
+            super::NoPage::Rule(why) => Self::Failed(why),
+        }
+    }
 }
 
 /// An open window's task: the page's first of `callbacks`, unless the

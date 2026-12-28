@@ -81,6 +81,12 @@ class UiUtils {
     android: Icons.more_vert,
   );
 
+  /// After a name that opens a menu.
+  static IconData get opensMenuIcon => platformIcon(
+    ios: CupertinoIcons.chevron_down,
+    android: Icons.keyboard_arrow_down,
+  );
+
   static IconData get closeIcon =>
       platformIcon(ios: CupertinoIcons.xmark, android: Icons.close);
 

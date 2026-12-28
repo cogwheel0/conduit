@@ -36,6 +36,7 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::mcp_catalog::McpCatalogOffer;
 use crate::stores::hermes_admin::{self, Loaded};
 
 use super::controls::{self, buttons, value};
@@ -238,7 +239,11 @@ pub(crate) fn load_capabilities(stores: &Stores, cx: &mut App) {
     let want_catalog = usable && admin.catalog.is_none();
     let want_mcp =
         usable && admin.mcp.is_none() && admin.active().is_some_and(|c| c.mode == "desktop");
-    if !(want_connections || want_catalog || want_mcp) {
+    // Asked beside the servers: once for each connection.
+    let want_offer = usable
+        && admin.mcp_catalog_offer == McpCatalogOffer::Unasked
+        && admin.active().is_some_and(|c| c.mode == "desktop");
+    if !(want_connections || want_catalog || want_mcp || want_offer) {
         return;
     }
     let store = stores.hermes_admin.clone();
@@ -246,6 +251,9 @@ pub(crate) fn load_capabilities(stores: &Stores, cx: &mut App) {
         store.update(cx, |a, cx| {
             if want_connections {
                 a.refresh_connections(cx);
+            }
+            if want_offer {
+                a.probe_mcp_catalog(cx);
             }
             if want_catalog {
                 a.refresh_catalog(cx);
@@ -758,6 +766,11 @@ pub(crate) fn show_catalog(stores: &Stores, window: &mut Window, cx: &mut App) {
         let result = call.await;
         let l = cx.update(|cx| cx.l10n().clone());
         let entries = match result {
+            // Opened before the page knew: the row goes.
+            Ok(catalog) if catalog.removed => {
+                let _ = admin.update(cx, |a, cx| a.mcp_catalog_gone(&asked, cx));
+                return;
+            }
             Ok(catalog) => catalog.entries,
             Err(e) => {
                 log::info!("hermes.mcp.catalog: {e}");

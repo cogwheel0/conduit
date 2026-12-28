@@ -294,7 +294,7 @@ class _MissedDoneRecovery {
   }) async {
     bool isCurrent() => !_disposed && generation == _generation;
     _RecoveryPollResult result;
-    final read = clock.stopwatch()..start();
+    final read = steadyStopwatch()..start();
     try {
       result = await _poll(
         poll,

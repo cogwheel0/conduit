@@ -58,29 +58,38 @@ class _ChannelsDenied extends Notifier<bool> {
 
 /// The server's last no to a read of each channel in this session, by the
 /// channel's id: its details, its messages or a thread's. One that goes through
-/// takes it back, and nothing else does, such as a read that times out later.
+/// takes it back, and nothing else does, such as a read that times out later. A
+/// thread's says nothing against the channel's own.
 ///
 /// Kept as the error: a 401 counts once the permissions are there to tell
 /// ([channelRefusedProvider]).
 final refusedChannelsProvider =
-    NotifierProvider<RefusedChannels, Map<String, Object>>(RefusedChannels.new);
+    NotifierProvider<RefusedChannels, Map<String, ChannelRefusal>>(
+      RefusedChannels.new,
+    );
 
-class RefusedChannels extends Notifier<Map<String, Object>> {
+/// The server's no, and whether only a thread of the channel had it.
+typedef ChannelRefusal = ({Object error, bool threadOnly});
+
+class RefusedChannels extends Notifier<Map<String, ChannelRefusal>> {
   @override
-  Map<String, Object> build() {
+  Map<String, ChannelRefusal> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
     return const {};
   }
 
-  /// A read of channel [channelId] ended, with [error] or through.
-  void readEnded(String channelId, [Object? error]) {
+  /// A read of channel [channelId], or of a [thread] in it, ended, with [error]
+  /// or through.
+  void readEnded(String channelId, [Object? error, bool thread = false]) {
+    final known = state[channelId];
+    if (thread && known?.threadOnly == false) return;
     if (error != null) {
       if (!refusesChannel(error)) return;
       // A 401 may be the sign-in's, which takes no clearer no back.
       final ranOut = (error as DioException).response?.statusCode == 401;
-      if (ranOut && state.containsKey(channelId)) return;
-      state = {...state, channelId: error};
-    } else if (state.containsKey(channelId)) {
+      if (ranOut && known != null) return;
+      state = {...state, channelId: (error: error, threadOnly: thread)};
+    } else if (known != null) {
       state = {...state}..remove(channelId);
     }
   }
@@ -89,8 +98,10 @@ class RefusedChannels extends Notifier<Map<String, Object>> {
 /// Whether the server refuses the account channel [channelId]: nothing of it is
 /// shown then, whatever is still held.
 final channelRefusedProvider = Provider.autoDispose.family<bool, String>(
-  (ref, channelId) =>
-      channelRefused(ref.watch, ref.watch(refusedChannelsProvider)[channelId]),
+  (ref, channelId) => channelRefused(
+    ref.watch,
+    ref.watch(refusedChannelsProvider)[channelId]?.error,
+  ),
 );
 
 /// Whether [error] is a server that could not be reached, and not its answer.

@@ -33,6 +33,7 @@ class WorkspaceEditorField extends StatelessWidget {
     required this.isDetail,
     required this.enabled,
     required this.onChanged,
+    this.showLabel = true,
     this.detailValue,
     this.hint,
     this.helperText,
@@ -48,6 +49,7 @@ class WorkspaceEditorField extends StatelessWidget {
   final String fieldKey;
   final TextEditingController controller;
   final String label;
+  final bool showLabel;
   final bool isDetail;
   final bool enabled;
   final ValueChanged<String> onChanged;
@@ -77,6 +79,7 @@ class WorkspaceEditorField extends StatelessWidget {
         key: Key(fieldKey),
         controller: controller,
         label: label,
+        showLabel: showLabel,
         hint: hint,
         enabled: enabled,
         minLines: minLines,

@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 import 'capture_ports.dart';
 import 'recorder_ownership.dart';
@@ -154,6 +155,25 @@ abstract class VoiceCapture implements VoiceModeInput {
   Timer? _intensityDecayTimer;
   List<double>? _vadPendingSamples;
 
+  /// Kept while the microphone button is held.
+  bool get listensThroughPauses => _listensThroughPauses;
+  bool _listensThroughPauses = false;
+  @override
+  set listensThroughPauses(bool value) {
+    _listensThroughPauses = value;
+    if (!value) _decide();
+  }
+
+  void _decide() {
+    _decided?.complete();
+    _decided = null;
+  }
+
+  /// A held dictation has run into its time limit: the microphone is closed,
+  /// and what was said goes nowhere before the button is let go of.
+  void Function()? onHeldAtLimit;
+  Completer<void>? _decided;
+
   Stream<String> get textStream =>
       _textStreamController?.stream ?? const Stream<String>.empty();
   Stream<VoiceTranscriptEvent> get transcriptEvents =>
@@ -164,7 +184,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// Ends a server listen that has heard no speech for
   /// [_serverNoSpeechTimeout]; see [_armNoSpeechTimer].
   Timer? _noSpeechTimer;
-  final Stopwatch _sinceServerSpeech = Stopwatch();
+  final Stopwatch _sinceServerSpeech = steadyStopwatch();
   StreamSubscription<List<double>>? _vadSpeechEndSub;
   StreamSubscription<({double isSpeech, double notSpeech, List<double> frame})>?
   _vadFrameSub;
@@ -323,6 +343,10 @@ abstract class VoiceCapture implements VoiceModeInput {
       !_cutOff &&
       (_stopAsked && !_discardOnStop && _currentText.trim().isNotEmpty ||
           _completedTranscriptIsSendable && _endsFinal);
+
+  /// Whether its time limit ended the last listen: what it had heard by then is
+  /// all there is.
+  bool get endedAtLimit => _cutOff;
   bool get localeMetadataIncomplete => _usingFallbackLocales;
 
   /// Checks if on-device STT is properly supported.
@@ -880,6 +904,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// whoever listens for them.
   Future<void> cancelListening() async {
     _discardOnStop = true;
+    _decide();
     await stopListening();
   }
 
@@ -987,6 +1012,13 @@ abstract class VoiceCapture implements VoiceModeInput {
       await _closeRecording();
       final samples = _vadPendingSamples;
       _vadPendingSamples = null;
+      if (_cutOff &&
+          !_discardOnStop &&
+          _listensThroughPauses &&
+          _ownership.use != RecorderUse.call) {
+        onHeldAtLimit?.call();
+        await (_decided ??= Completer<void>()).future;
+      }
       final last = _lastWords;
       if (last != null && !last.isCompleted) {
         if (samples != null && samples.isNotEmpty && !_discardOnStop) {
@@ -1218,7 +1250,7 @@ abstract class VoiceCapture implements VoiceModeInput {
           : (Float64List(pending.length + samples.length)
               ..setAll(0, pending)
               ..setAll(pending.length, samples));
-      if (_isListening) {
+      if (_isListening && !listensThroughPauses) {
         unawaited(
           _stopListening(
             holdServerRecorderForResponseWait:
@@ -1266,8 +1298,11 @@ abstract class VoiceCapture implements VoiceModeInput {
     _noSpeechTimer?.cancel();
     _noSpeechTimer = Timer(delay, () {
       final remaining = _serverNoSpeechTimeout - _sinceServerSpeech.elapsed;
-      if (remaining > Duration.zero) {
-        _scheduleNoSpeechCheck(remaining, listenGeneration);
+      if (remaining > Duration.zero || listensThroughPauses) {
+        _scheduleNoSpeechCheck(
+          remaining > Duration.zero ? remaining : _serverNoSpeechTimeout,
+          listenGeneration,
+        );
         return;
       }
       _noSpeechTimer = null;
@@ -1410,6 +1445,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   }
 
   Future<void> dispose() async {
+    listensThroughPauses = false;
     await stopListening();
     _cancelNativeDictationSettle();
     _cancelNoSpeechTimer();

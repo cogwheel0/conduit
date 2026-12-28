@@ -1,11 +1,10 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
-import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
-    show nativeProfileSheetFieldsDiffer;
 import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
 import 'package:conduit/features/settings/pages/hermes_page_ids.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -98,6 +97,8 @@ List<NativeSheetSectionConfig> _root({
   NativeProfileRootVisibility visibility = const NativeProfileRootVisibility(),
   int? otherAccountCount = 0,
   String appLanguageTag = 'system',
+  bool messagesWait = false,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
 }) => buildNativeProfileRootSections(
   _l10n,
   account: account,
@@ -105,6 +106,8 @@ List<NativeSheetSectionConfig> _root({
   card: _card,
   appLanguageTag: appLanguageTag,
   otherAccountCount: otherAccountCount,
+  messagesWait: messagesWait,
+  onlyHere: onlyHere,
 );
 
 
@@ -400,6 +403,8 @@ void main() {
       Set<String> pushAttention = const {},
       bool appleOnDevice = false,
       bool applePcc = false,
+      bool messagesWait = false,
+      KeptOnlyHere onlyHere = (chats: false, notes: false),
     }) => buildNativeAccountsDetail(
       _l10n,
       accounts: accounts,
@@ -409,6 +414,8 @@ void main() {
       pushAttention: pushAttention,
       appleOnDevice: appleOnDevice,
       applePcc: applePcc,
+      messagesWait: messagesWait,
+      onlyHere: onlyHere,
     );
 
     test('a card for each server, its accounts under it, the active one '
@@ -752,6 +759,31 @@ void main() {
       );
     });
 
+    test('signing out of all says what is deleted and lost, on both '
+        'pages', () {
+      for (final wait in [false, true]) {
+        final accounts = accountsPage(
+          accounts: [
+            _entry('alex-home', _home, name: 'Alex', isActive: true),
+            _entry('sam-home', _home, name: 'Sam'),
+          ],
+          messagesWait: wait,
+          onlyHere: (chats: wait, notes: false),
+        );
+        for (final sections in [
+          _root(messagesWait: wait, onlyHere: (chats: wait, notes: false)),
+          accounts.sections,
+        ]) {
+          final question = _item(sections, nativeSignOutActionId).placeholder!;
+          check(question).contains(_l10n.signOutOptionsDescription);
+          check(question.contains(_l10n.accountsSignOutLosesQueued))
+              .equals(wait);
+          check(question.startsWith(_l10n.signOutDeletesChatsHere))
+              .equals(wait);
+        }
+      }
+    });
+
     // Signing out of one account leaves the others signed in; it asks
     // first, so on iOS the sheet closes before the question.
     test('one saved account can be signed out of alone', () {
@@ -947,54 +979,5 @@ void main() {
     expect(details(profile(dateOfBirth: '2001-02-03')), 'Feb 3, 2001');
     expect(details(profile()), _l10n.profileDetailsSummary);
     expect(details(null), _l10n.profileDetailsSummary);
-  });
-
-  test('a refreshed profile reaches the sheet only when an edited field '
-      'changed', () {
-    const shown = AccountMetadata(
-      id: 'user-1',
-      email: 'ada@example.com',
-      name: 'Ada',
-      role: 'user',
-      isActive: true,
-      bio: 'Hello',
-      gender: 'female',
-      dateOfBirth: '1990-01-01',
-      profileImageUrl: '/avatar.png',
-    );
-    AccountMetadata copy({
-      String? bio = 'Hello',
-      String? gender = 'female',
-      String? dateOfBirth = '1990-01-01',
-      String? profileImageUrl = '/avatar.png',
-      String timezone = 'UTC',
-    }) => AccountMetadata(
-      id: 'user-1',
-      email: 'ada@example.com',
-      name: 'Ada',
-      role: 'user',
-      isActive: true,
-      bio: bio,
-      gender: gender,
-      dateOfBirth: dateOfBirth,
-      profileImageUrl: profileImageUrl,
-      timezone: timezone,
-    );
-
-    expect(nativeProfileSheetFieldsDiffer(shown, copy()), isFalse);
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(timezone: 'CET')),
-      isFalse,
-    );
-    expect(nativeProfileSheetFieldsDiffer(shown, copy(bio: 'New')), isTrue);
-    expect(nativeProfileSheetFieldsDiffer(shown, copy(gender: null)), isTrue);
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(dateOfBirth: '1991-01-01')),
-      isTrue,
-    );
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(profileImageUrl: '/new.png')),
-      isTrue,
-    );
   });
 }

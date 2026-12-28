@@ -8,6 +8,7 @@ use super::*;
 use crate::l10n::ActiveL10n as _;
 use crate::views::chat::composer::PlusRow;
 
+mod by_rule;
 mod while_saved;
 
 fn rule(on: bool, stores: &Stores, vcx: &mut VisualTestContext) {
@@ -64,78 +65,7 @@ fn attached(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> Vec<String>
     names
 }
 
-/// The rule can come while a new chat is written in: it is temporary from
-/// then on, whatever its switch is asked, keeps what was written and attached,
-/// offers no Compare, and goes out temporary. Once the rule ends, its switch
-/// is the user's, and all of it is free again once they turn it off.
-#[gpui_kit::test]
-fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
-    let (daemon, stores, pane, vcx) = bench(cx);
-    drafts(&daemon);
-    daemon.on::<methods::ComposerOptions>(|_| {
-        Ok(serde_json::json!({
-            "compareModels": true,
-            "context": true,
-            "attachmentRoute": {"destination": "openWebUi"},
-        }))
-    });
-    daemon.on::<methods::TurnsSend>(|_| {
-        Ok(serde_json::json!({
-            "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
-        }))
-    });
-    new_chat(&stores, vcx);
-    pane.update_in(vcx, |p, window, cx| {
-        p.composer
-            .update(cx, |c, cx| c.set_text("Which beans first?", window, cx));
-        p.composer_store.update(cx, |s, cx| {
-            s.adopt_attachments(vec![uploaded("beds.md")], cx);
-            s.knowledge = vec![
-                serde_json::from_value(serde_json::json!({"id": "k1", "name": "Garden"})).unwrap(),
-            ];
-        });
-    });
-    wait_past_saves(vcx);
-    assert!(!is_temporary(&pane, vcx));
-    assert!(offers_compare(&pane, vcx));
-
-    rule(true, &stores, vcx);
-    assert!(is_temporary(&pane, vcx));
-    assert_eq!(text_of(&pane, vcx), "Which beans first?");
-    assert_eq!(attached(&pane, vcx), ["beds.md", "Garden"]);
-    assert_eq!(
-        saves(&daemon).last().map(String::as_str),
-        Some("Which beans first?")
-    );
-    assert!(!offers_compare(&pane, vcx));
-    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
-    vcx.run_until_parked();
-    assert!(is_temporary(&pane, vcx), "the switch turned it off");
-
-    // Begun under it, it is not saved for the rule's end alone.
-    rule(false, &stores, vcx);
-    assert!(is_temporary(&pane, vcx));
-    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
-    vcx.run_until_parked();
-    assert!(!is_temporary(&pane, vcx));
-    assert_eq!(text_of(&pane, vcx), "Which beans first?");
-    assert_eq!(attached(&pane, vcx), ["beds.md", "Garden"]);
-
-    rule(true, &stores, vcx);
-    new_chat(&stores, vcx);
-    assert!(is_temporary(&pane, vcx), "the next new chat is not");
-    pane.update_in(vcx, |p, window, cx| {
-        p.send_text("Which beans first?".into(), vec![], window, cx)
-    });
-    vcx.run_until_parked();
-    let sent = daemon.calls::<methods::TurnsSend>();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["temporary"], true);
-    assert_eq!(sent[0]["fileIds"], serde_json::json!(["file-beds.md"]));
-    assert_eq!(sent[0]["knowledge"][0]["id"], "k1");
-}
-
-/// A Hermes agent's chats are not that server's.
+/// A Hermes agent's chats are not that server's, and Hermes keeps each.
 #[gpui_kit::test]
 fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -151,7 +81,7 @@ fn a_hermes_agents_new_chat_stays_free(cx: &mut TestAppContext) {
     assert!(!is_temporary(&pane, vcx));
     pane.update(vcx, |p, cx| p.toggle_temporary(cx));
     vcx.run_until_parked();
-    assert!(is_temporary(&pane, vcx));
+    assert!(!is_temporary(&pane, vcx));
 }
 
 /// Save Chat is offered for a temporary chat only where the server would keep
@@ -228,7 +158,8 @@ fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
             daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
             daemon.on::<methods::DraftsSave>(|p| {
                 let stored = p["chatId"] == "server-1";
-                Ok(serde_json::json!({"text": p["text"], "stored": stored}))
+                let text = p["text"].as_str().unwrap_or_default();
+                Ok(serde_json::json!({"text": text, "stored": stored}))
             });
             daemon.on::<methods::ChatsGet>(|p| {
                 let mut chat = chat_a(serde_json::json!([
@@ -309,7 +240,16 @@ fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
                     .calls::<methods::DraftsSave>()
                     .iter()
                     .filter(|c| c["chatId"] == "server-1")
-                    .map(|c| c["text"].as_str().unwrap().to_string())
+                    .filter_map(|c| c["text"].as_str().map(str::to_string))
+                    .collect()
+            };
+            // What is stored beside the words: how many things, each time.
+            let beside = |daemon: &FakeDaemon| -> Vec<(String, usize)> {
+                (daemon.calls::<methods::DraftsSave>().iter())
+                    .filter_map(|c| {
+                        let chat = c["chatId"].as_str().unwrap_or("new").to_string();
+                        Some((chat, c["items"].as_array()?.len()))
+                    })
                     .collect()
             };
             assert_eq!(text_of(&pane, vcx), "And the north bed?", "{case}");
@@ -324,6 +264,7 @@ fn a_saved_chat_keeps_its_box(cx: &mut TestAppContext) {
             wait_past_saves(vcx);
             assert_eq!(stored(&daemon), ["And the north bed?"], "{case}");
             assert!(!is_temporary(&pane, vcx), "{case}");
+            assert_eq!(beside(&daemon), [("server-1".into(), 3)], "{case}");
 
             pane.update_in(vcx, |p, window, cx| {
                 p.composer
@@ -865,8 +806,9 @@ fn the_box_is_stored_once_the_user_turns_the_switch_off(cx: &mut TestAppContext)
     assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
 }
 
-/// The switch leaves the words in the box both ways. Those typed while it is on
-/// are stored once it is off, unless New Chat is asked for instead.
+/// The switch leaves the words in the box both ways. While it is on, none of
+/// them are stored, also not those that were: they are once it is off, unless
+/// New Chat is asked for instead. A draft that was never shown stays.
 #[gpui_kit::test]
 fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
     for opened_temporary in [false, true] {
@@ -890,12 +832,18 @@ fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
                 assert_eq!(text_of(&pane, vcx), "An older draft");
             }
             assert!(is_temporary(&pane, vcx));
+            let left = if opened_temporary {
+                "An older draft"
+            } else {
+                ""
+            };
+            assert_eq!(*kept.lock().unwrap(), left);
             type_in("and more", &pane, vcx);
-            assert_eq!(*kept.lock().unwrap(), "An older draft");
+            assert_eq!(*kept.lock().unwrap(), left);
             words += "and more";
             if !off {
                 stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
-                words = "An older draft".into();
+                words = left.into();
             } else {
                 pane.update(vcx, |p, cx| p.toggle_temporary(cx));
             }
@@ -905,6 +853,26 @@ fn the_switch_keeps_the_words_in_the_box(cx: &mut TestAppContext) {
             assert_eq!(*kept.lock().unwrap(), words);
         }
     }
+}
+
+/// The switch is moved right after a word was typed: that one is not stored
+/// behind it.
+#[gpui_kit::test]
+fn what_was_just_typed_is_not_stored_after_the_switch(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    picks_per_kind(&daemon, "k", "k");
+    let kept = stored_draft(&daemon, "An older draft");
+    new_chat(&stores, vcx);
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input(", and more");
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert!(is_temporary(&pane, vcx));
+    assert_eq!(text_of(&pane, vcx), "An older draft, and more");
+    assert_eq!(*kept.lock().unwrap(), "");
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert_eq!(*kept.lock().unwrap(), "An older draft, and more");
 }
 
 /// The rule goes while Notes covers the new chat.

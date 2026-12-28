@@ -91,6 +91,25 @@ ComposerAttachmentKinds composerAttachmentKinds(
   );
 }
 
+/// [composerAttachmentKinds] while the message box has no model, where a file
+/// waits for one (`MediaUploadCoordinator`, as on the phones): whether the
+/// model reads it is said once it is there. What the server keeps waits for
+/// nothing, and an account that may not add files is not offered them.
+ComposerAttachmentKinds composerAttachmentKindsBeforeModel(
+  ComposerAvailabilityRead read,
+) {
+  final waits =
+      isDirectLocalConversation(read(activeConversationProvider)) ||
+      read(openWebUiAttachingSwitchedOnProvider);
+  return (
+    file: waits,
+    serverFile: false,
+    image: waits,
+    web: webPagesAllowedFor(read, null),
+    mcpContent: false,
+  );
+}
+
 /// [ComposerAttachmentKinds.image] for a [model] not selected yet, once a
 /// Hermes server has said what it takes.
 Future<bool> modelTakesPictures(

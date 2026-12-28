@@ -330,7 +330,7 @@ void main() {
     );
 
     test(
-      'an admin is always allowed, and an unreadable set grants nothing',
+      'an admin is always allowed, and an unreadable set takes nothing away',
       () async {
         permissions = {
           'chat': {'import': false},
@@ -353,7 +353,7 @@ void main() {
           await containerWith().read(
             openWebUiChatActionAllowedProvider('export').future,
           ),
-        ).isFalse();
+        ).isTrue();
       },
     );
 

@@ -107,15 +107,22 @@ abstract class SendTurn with _$SendTurn {
     /// (`invalidParams`).
     @Default(false) bool followUp,
 
+    /// The windows' message box sends what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, goes with the message. False for
+    /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+    /// draft stays as it is.
+    @Default(false) bool fromDraft,
+
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
     /// to that Direct connection, Private Cloud Compute or Hermes, which has not
     /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
-    /// account's server or of the connection; `serverHost`, where another one has
-    /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along;
+    /// account's server or of the connection; `serverHost`, where another one or
+    /// the model has that name too; `model`; `documents`, where the chat has some,
+    /// whose text stays on this device; `documentsSent`, where their text goes
+    /// along;
     /// `hermesKeeps`, where Hermes answers, which keeps the question and the
     /// answer in a session of its own until somebody deletes it there;
     /// `staysHere`, where nothing said before goes along and that is all there is

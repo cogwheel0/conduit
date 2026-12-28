@@ -55,8 +55,6 @@ dependencies = [
 [[package]]
 name = "accesskit_macos"
 version = "0.26.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce02dc63b43f0c9296af9ac946312a2dc8814427d7a64d2d600971dac55b6076"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -1156,6 +1154,8 @@ dependencies = [
 name = "conduit-components"
 version = "0.0.0"
 dependencies = [
+ "accesskit",
+ "accesskit_macos",
  "gpui-kit",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

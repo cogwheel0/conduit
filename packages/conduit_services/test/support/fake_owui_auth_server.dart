@@ -100,6 +100,10 @@ final class FakeOwuiAuthServer {
   /// The session the last password sign-in was given.
   String? lastIssued;
 
+  /// The token the next password sign-in is given, once: an older server can
+  /// give the same one again.
+  String? nextToken;
+
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
   final _signOuts = StreamController<void>.broadcast(sync: true);
@@ -133,6 +137,9 @@ final class FakeOwuiAuthServer {
 
   /// Told of each request, as [requests] keeps it, before it is answered.
   void Function(String request)? onRequest;
+
+  /// Sends every POST on to its https address, as a proxy in front does.
+  bool httpsOnly = false;
 
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
@@ -290,6 +297,16 @@ final class FakeOwuiAuthServer {
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
+    if (httpsOnly && request.method == 'POST') {
+      await request.drain<void>();
+      response
+        ..statusCode = 301
+        ..headers.set(
+          'location',
+          '${request.requestedUri.replace(scheme: 'https')}',
+        );
+      return response.close();
+    }
     Future<void> json(Object? body, [int status = 200]) async {
       response
         ..statusCode = status
@@ -452,7 +469,8 @@ final class FakeOwuiAuthServer {
       }
       final token = sessionRoutes.enabled
           ? sessionRoutes._signIn(this, email)
-          : _issue('fake-token');
+          : nextToken ?? _issue('fake-token');
+      nextToken = null;
       _tokens[token] = email;
       lastIssued = token;
       return json(<String, dynamic>{
@@ -511,9 +529,14 @@ final class FakeOwuiAuthServer {
     }
     if (email == null) {
       await request.drain<void>();
+      final refusal = request.method == 'GET'
+          ? chats._shareRefusedToNobody(path)
+          : null;
       // `utils/auth.py`: no token, or one it no longer takes.
       return json(<String, dynamic>{
-        'detail': token == null ? 'Not authenticated' : '401 Unauthorized',
+        'detail':
+            refusal ??
+            (token == null ? 'Not authenticated' : '401 Unauthorized'),
       }, 401);
     }
     // Open WebUI's `routers/utils.py`: 403 while code execution is off,

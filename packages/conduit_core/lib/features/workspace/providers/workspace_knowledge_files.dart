@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
@@ -407,7 +408,9 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       // rest go in, and the user hears why the others did not.
       final failed = await _waitForProcessing(session, uploaded);
       await _attachProcessed(session, uploaded, failed, destination);
-      if (failed.isNotEmpty) throw _unprocessed(failed, names: names);
+      if (failed.isNotEmpty) {
+        throw _unprocessed(session.api, failed, names: names);
+      }
     });
   }
 
@@ -438,7 +441,9 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       }
       final failed = await _waitForProcessing(session, fileIds);
       await _attachProcessed(session, fileIds, failed, destination);
-      if (failed.isNotEmpty) throw _unprocessed(failed);
+      if (failed.isNotEmpty) {
+        throw _unprocessed(session.api, failed);
+      }
     });
   }
 
@@ -448,7 +453,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   Future<void> _attachProcessed(
     WorkspaceSessionIdentity session,
     List<String> fileIds,
-    Map<String, String> failed,
+    Map<String, String?> failed,
     String? destination,
   ) async {
     await _discardUploads(session.api, failed.keys.toList());
@@ -468,13 +473,13 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   /// Waits until the server has processed [fileIds], which it does in the
   /// background after each upload, so they can be linked; see
   /// [ApiService.waitForFileProcessing]. Returns the uploads it could not
-  /// process, with its reason for each. The uploads are deleted again if the
+  /// process, with its reason for each that it gave one for. The uploads are deleted again if the
   /// wait fails or the session changes meanwhile.
-  Future<Map<String, String>> _waitForProcessing(
+  Future<Map<String, String?>> _waitForProcessing(
     WorkspaceSessionIdentity session,
     List<String> fileIds,
   ) async {
-    final failed = <String, String>{};
+    final failed = <String, String?>{};
     try {
       for (final id in fileIds) {
         final error = await session.api.waitForFileProcessing(
@@ -482,7 +487,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
           keepWaiting: () => session.isCurrent(ref),
         );
         session.ensureCurrent(ref);
-        if (error != null) failed[id] = error;
+        if (error != null) failed[id] = error.reason;
       }
     } catch (_) {
       await _discardUploads(session.api, fileIds);
@@ -495,26 +500,31 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   /// and throws its reasons.
   Future<void> _refuseUnprocessed(
     WorkspaceSessionIdentity session,
-    Map<String, String> failed,
+    Map<String, String?> failed,
   ) async {
     if (failed.isEmpty) return;
     await _discardUploads(session.api, failed.keys.toList());
-    throw _unprocessed(failed);
+    throw _unprocessed(session.api, failed);
   }
 
-  /// The server's reasons for not processing the uploads in [failed], each
-  /// named from [names] when there is a list of them.
+  /// That the uploads in [failed] were not processed, each named from [names]
+  /// when there is a list of them. Only the server's own reasons are told as
+  /// what it said.
   static KnowledgeUploadRefused _unprocessed(
-    Map<String, String> failed, {
+    ApiService api,
+    Map<String, String?> failed, {
     Map<String, String>? names,
-  }) => KnowledgeUploadRefused(
-    names == null
-        ? failed.values.join('\n')
-        : [
-            for (final entry in failed.entries)
-              '${names[entry.key] ?? entry.key}: ${entry.value}',
-          ].join('\n'),
-  );
+  }) {
+    String told(MapEntry<String, String?> file) {
+      final reason = file.value ?? 'The file could not be processed.';
+      return names == null ? reason : '${names[file.key] ?? file.key}: $reason';
+    }
+
+    return KnowledgeUploadRefused(
+      failed.entries.map(told).join('\n'),
+      said: api.said(failed.values.nonNulls.toSet().join('\n')),
+    );
+  }
 
   /// The folder files go into: the one open as the change began, null for
   /// the root. Read once, so opening another folder while an upload is
@@ -548,7 +558,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
             for (final id in fileIds)
               if (!linked.contains(id)) id,
           ]);
-          throw KnowledgeUploadRefused(warning);
+          throw KnowledgeUploadRefused(warning, said: api.said(warning));
         }
       }
     } on DioException catch (error) {
@@ -575,7 +585,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     final data = error.response?.data;
     final detail = data is Map ? data['detail'] : null;
     return detail is String && detail.trim().isNotEmpty
-        ? KnowledgeUploadRefused(detail.trim())
+        ? KnowledgeUploadRefused(detail.trim(), said: serverSaid(error))
         : null;
   }
 

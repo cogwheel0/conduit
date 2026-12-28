@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -10,6 +9,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 typedef OpenWebUiDirectChannelEmitter = bool Function(
   String channel,
@@ -88,7 +88,8 @@ final class OpenWebUiDirectCompletionRelay {
   /// [payload] is the nested `data` object from Open WebUI's
   /// `request:chat:completion` event. The profile, model id, URL index, and
   /// socket session are trusted runtime bindings supplied by Conduit, rather
-  /// than values inferred from that server-controlled payload.
+  /// than values inferred from that server-controlled payload. [onLeaving] is
+  /// called as the request goes to the provider: never for one refused here.
   OpenWebUiDirectCompletionRelayRun start({
     required DirectConnectionProfile profile,
     required String trustedRemoteModelId,
@@ -97,6 +98,7 @@ final class OpenWebUiDirectCompletionRelay {
     required String expectedSessionId,
     required Map<String, dynamic> payload,
     required OpenWebUiDirectRpcAcknowledgement acknowledge,
+    void Function()? onLeaving,
   }) {
     if (_disposed) {
       throw StateError('OpenWebUiDirectCompletionRelay is disposed');
@@ -137,6 +139,7 @@ final class OpenWebUiDirectCompletionRelay {
             expectedSessionId: expectedSessionId,
             payload: payload,
             acknowledge: acknowledge,
+            onLeaving: onLeaving,
             transportCancelToken: transportCancelToken,
             transportState: transportState,
           );
@@ -163,6 +166,7 @@ final class OpenWebUiDirectCompletionRelay {
     required String expectedSessionId,
     required Map<String, dynamic> payload,
     required OpenWebUiDirectRpcAcknowledgement acknowledge,
+    required void Function()? onLeaving,
     required CancelToken transportCancelToken,
     required _RelayTransportState transportState,
   }) async {
@@ -191,7 +195,8 @@ final class OpenWebUiDirectCompletionRelay {
         clientLease = _clientPool.acquire(profile);
         dio = clientLease.dio;
       }
-      final sinceRequest = clock.stopwatch()..start();
+      if (!transportCancelToken.isCancelled) onLeaving?.call();
+      final sinceRequest = steadyStopwatch()..start();
       final response = await dio.post<ResponseBody>(
         'chat/completions',
         cancelToken: transportCancelToken,

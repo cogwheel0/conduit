@@ -6,6 +6,7 @@ import 'package:conduit_core/models/chat_message.dart';
 
 import 'package:conduit_core/features/chat/views/transcript_time_lines.dart'
     show knownMessageTime;
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -24,6 +25,7 @@ import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesRunNoticeAction;
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart';
 import 'package:conduit_core/features/hermes/services/hermes_tool_details.dart';
+import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 const int kHermesMaxHistoryMessageTextCharacters = 512 * 1024;
@@ -248,6 +250,13 @@ List<ChatMessage> hermesMessagesToChatMessages(
       },
       'hermesSessionId': ?sessionId,
       kHermesRowIdMeta: ?hermesTranscriptRowId(item),
+      if (acceptedRole == 'assistant')
+        if (safeHermesThought(
+              item['reasoning'] ?? item['reasoning_content'],
+              sensitiveValues,
+            )
+            case final thought?)
+          ...withHermesThoughts(null, [(at: 0, text: thought)]),
       if (stored != null && content != restoredDocuments.visibleText.trim())
         kHermesStoredPromptMeta: restoredDocuments.visibleText.trim(),
       // Bound to the error it explains, as a live failure stores it.
@@ -429,11 +438,19 @@ void _completePersistedHermesTool(
   final inlineDiff = rawDiff is String
       ? sanitizeHermesInlineDiff(rawDiff, sensitiveValues: sensitiveValues)
       : null;
+  final result =
+      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'];
+  final tool = (statuses[pending.statusIndex].action ?? '').replaceFirst(
+    'hermes_tool_',
+    '',
+  );
+  final failed =
+      item['error'] != null || storedHermesToolFailed(tool, result);
   final details = <ChatStatusItem>[
     ...statuses[pending.statusIndex].items,
     ?hermesStoredToolResultItem(
-      item['error'] != null ? 'Error' : 'Result',
-      item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'],
+      failed ? HermesToolDetail.error : HermesToolDetail.result,
+      result,
       sensitiveValues: sensitiveValues,
     ),
     if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),

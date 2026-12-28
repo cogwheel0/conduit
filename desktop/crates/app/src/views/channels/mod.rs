@@ -58,6 +58,7 @@ use crate::stores::composer::ComposerStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
+use crate::views::chat::error_words::refusal_text;
 use timeline::{ChannelTimeline, Source};
 use words::ChannelWords;
 
@@ -141,6 +142,8 @@ pub struct ChannelPane {
     picker: Option<Picker>,
     picker_focus: FocusHandle,
     pub unavailable: bool,
+    /// What was last known of it: the page of a refused one keeps its name.
+    known: Option<ChannelSummary>,
     /// What the daemon was last told about this channel being in front.
     in_front: Option<bool>,
     _subscriptions: Vec<Subscription>,
@@ -275,6 +278,7 @@ impl ChannelPane {
             picker: None,
             picker_focus: cx.focus_handle(),
             unavailable: false,
+            known: None,
             in_front: None,
             _subscriptions: subscriptions,
         };
@@ -342,7 +346,8 @@ impl ChannelPane {
 
     /// The channel's title, as its toolbar says it.
     pub fn title(&self, cx: &App) -> Option<String> {
-        self.summary(cx).map(|c| display_title(&c, cx.l10n()))
+        let known = self.summary(cx).or_else(|| self.known.clone());
+        known.map(|c| display_title(&c, cx.l10n()))
     }
 
     /// What `/files` takes as the server: the active account's id.
@@ -384,8 +389,8 @@ impl ChannelPane {
     fn on_store_event(&mut self, event: &ChannelStoreEvent, cx: &mut Context<Self>) {
         let l = cx.l10n().clone();
         match event {
-            ChannelStoreEvent::Unavailable => {
-                self.unavailable = true;
+            ChannelStoreEvent::Unavailable(gone) => {
+                self.unavailable = *gone;
                 cx.notify();
             }
             ChannelStoreEvent::Posted => {
@@ -399,9 +404,9 @@ impl ChannelPane {
                     Failure::React => l.desktop_channel_react_failed(),
                     Failure::Pin => l.desktop_channel_pin_failed(),
                     Failure::LoadOlder => l.desktop_channel_older_failed(),
-                    Failure::AppAction { detail, .. } => detail
-                        .clone()
-                        .unwrap_or_else(|| l.channel_app_error_fallback()),
+                    Failure::AppAction { error, .. } => {
+                        refusal_text(l.channel_app_error_fallback(), error, &l)
+                    }
                 };
                 self.toast(NoticeLevel::Error, text, cx);
             }
@@ -1070,6 +1075,7 @@ impl Render for ChannelPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.report_front(window, cx);
         self.sync_placeholder(window, cx);
+        self.known = self.summary(cx).or(self.known.take());
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
         let r = t.roles;
@@ -1349,6 +1355,8 @@ mod day_tests;
 mod kept_words_tests;
 #[cfg(test)]
 mod read_only_tests;
+#[cfg(test)]
+mod refused_tests;
 
 #[cfg(test)]
 mod tests {

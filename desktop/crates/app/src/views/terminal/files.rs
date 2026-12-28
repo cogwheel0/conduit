@@ -469,7 +469,8 @@ impl FilesView {
         });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let files = reads.await;
-            let mut failed = files.is_empty();
+            // Whether one was for the server's address, once one failed.
+            let mut failed = files.is_empty().then_some(false);
             let mut last = None;
             for (name, bytes) in files {
                 if !cx.update(|cx| began.lasts(cx)) {
@@ -492,11 +493,12 @@ impl FilesView {
                         if cx.update(|cx| over(&began, &e, cx)) {
                             break;
                         }
-                        failed = true;
+                        let https = crate::stores::rpc::file_needs_https(&e);
+                        failed = Some(https || failed == Some(true));
                     }
                     Err(e) => {
                         log::warn!("terminal upload: {e}");
-                        failed = true;
+                        failed = failed.or(Some(false));
                     }
                 }
             }
@@ -504,7 +506,10 @@ impl FilesView {
                 if last.is_some() {
                     f.selected = last;
                 }
-                let failed = failed.then(|| cx.l10n().terminal_upload_failed());
+                let failed = failed.map(|https| match https {
+                    true => cx.l10n().server_takes_files_https_only(),
+                    false => cx.l10n().terminal_upload_failed(),
+                });
                 f.changed(&began, failed, cx);
             })
             .ok();

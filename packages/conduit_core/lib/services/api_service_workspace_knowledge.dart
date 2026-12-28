@@ -79,11 +79,10 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
       '/api/v1/knowledge/$id/access/update',
       data: {'access_grants': workspaceGrantInputs(grants)},
     );
-    return response.data is Map
-        ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
-          )
-        : null;
+    // Any other answer is a proxy's: what became of the change is not known.
+    return WorkspaceKnowledgeDetail.fromJson(
+      _requireResponseMap(response.data, 'updateWorkspaceKnowledgeAccess'),
+    );
   }
 
   Future<WorkspaceKnowledgeFilePage> getWorkspaceKnowledgeFiles(
@@ -152,7 +151,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
         return;
       }
       if ((status == 400 || status == 413) && detail != null) {
-        throw KnowledgeUploadRefused(detail);
+        throw KnowledgeUploadRefused(detail, said: said(detail));
       }
       rethrow;
     }

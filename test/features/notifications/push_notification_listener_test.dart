@@ -11,6 +11,7 @@ import 'package:conduit/features/notifications/services/notification_tap_router.
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show AuthNavigationState, authNavigationStateProvider;
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
@@ -147,6 +148,16 @@ void main() {
 
     check(opened).length.equals(1);
     check(port.launchTapTaken).equals(1);
+  });
+
+  test('a launch tap that waited gives way to what was asked for since', () async {
+    port.launchTap = PushTap(scope: 'owui:acct-2', payloadJson: _reply());
+    final listener = container.read(pushNotificationListenerProvider.notifier);
+
+    await listener.handleLaunchTap(openWebUiReady: false);
+    container.read(frontRequestsProvider).ask();
+    await listener.handleLaunchTap(openWebUiReady: true);
+    check(opened).isEmpty();
   });
 
   test(

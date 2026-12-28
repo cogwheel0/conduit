@@ -2,7 +2,7 @@
 //! (`settings.setInterface`), in the panes they belong to: Chat
 //! (auto-generation, scrolling, messages, attachments, default parameters),
 //! Appearance (chat bubbles, widescreen, your name, text direction) and
-//! Audio (auto-playback, auto-send). Shown only while an Open WebUI account
+//! Voice (auto-playback, auto-send). Shown only while an Open WebUI account
 //! is signed in: they are kept in its settings on the server.
 //!
 //! Each switch shows at once what it asked for and the daemon's answer
@@ -664,7 +664,7 @@ fn appearance_switches(
     )
 }
 
-/// Settings › Audio: Auto-Playback Response and Auto-Send.
+/// Settings › Voice: Auto-Playback Response and Auto-Send.
 pub fn voice_section(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
     let section = voice_switches(store, l10n, cx)?;
     Some(with_save_error(store, section, l10n, cx))

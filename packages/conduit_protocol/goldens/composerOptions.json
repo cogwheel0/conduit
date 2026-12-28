@@ -55,6 +55,7 @@
     ".bmp"
   ],
   "compareModels": true,
+  "comparedAnswer": false,
   "quickPills": [
     {
       "id": "web",
@@ -70,7 +71,10 @@
     }
   ],
   "voiceCall": true,
+  "voiceCallAllowed": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
-  "ownEffortControl": false
+  "ownEffortControl": false,
+  "chatInFolder": true
 }

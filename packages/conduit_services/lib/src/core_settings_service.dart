@@ -25,7 +25,7 @@ import 'event_bus.dart';
 import 'settled.dart';
 
 /// The rest of `settings.*`: core's `AppSettings` (what the phone's Chats,
-/// Personalization, Data & Connection, Audio and Voice Provider pages
+/// Personalization, Data & Connection, Voice and Voice Provider pages
 /// change), the Open WebUI account's own system prompt, models' prompts,
 /// and what those pages offer to choose from.
 ///
@@ -36,9 +36,13 @@ import 'settled.dart';
 final class CoreSettingsService {
   CoreSettingsService(this._container, {EventBus? events}) : _events = events {
     if (events != null) {
-      _announced = settingsDto(_container.read(appSettingsProvider));
+      _announced = get();
       _watch = _container.listen<AppSettings>(
         appSettingsProvider,
+        (_, _) => _announceIfChanged(),
+      );
+      _watchFolder = _container.listen<String?>(
+        newChatFolderProvider,
         (_, _) => _announceIfChanged(),
       );
     }
@@ -47,6 +51,7 @@ final class CoreSettingsService {
   final ProviderContainer _container;
   final EventBus? _events;
   ProviderSubscription<AppSettings>? _watch;
+  ProviderSubscription<String?>? _watchFolder;
 
   /// Set by [dispose]: a save still waiting on storage then finishes
   /// without announcing.
@@ -56,6 +61,8 @@ final class CoreSettingsService {
     _disposed = true;
     _watch?.close();
     _watch = null;
+    _watchFolder?.close();
+    _watchFolder = null;
   }
 
   /// What the windows were last told the settings are.
@@ -66,7 +73,7 @@ final class CoreSettingsService {
   void _announceIfChanged() {
     final events = _events;
     if (events == null || _disposed) return;
-    final now = settingsDto(_container.read(appSettingsProvider));
+    final now = get();
     if (now == _announced) return;
     _announced = now;
     events.emit(ConduitEventSpecs.settingsChanged, null);
@@ -81,6 +88,7 @@ final class CoreSettingsService {
   static const Set<String> clearable = <String>{
     'inlineMessageActions',
     'defaultModel',
+    'newChatFolder',
     'openRouterImageGenerationModel',
     'voiceLocaleId',
     'sttLanguageCode',
@@ -99,10 +107,16 @@ final class CoreSettingsService {
   static const Set<String> _ttsEngines = <String>{'device', 'server'};
   static const Set<String> _transports = <String>{'ws', 'polling'};
 
-  AppSettingsDto get() => settingsDto(_container.read(appSettingsProvider));
+  AppSettingsDto get() => _settingsDto(
+    _container.read(appSettingsProvider),
+    newChatFolder: _container.read(newChatFolderProvider),
+  );
 
   /// [settings] on the wire.
-  static AppSettingsDto settingsDto(AppSettings settings) => AppSettingsDto(
+  static AppSettingsDto _settingsDto(
+    AppSettings settings, {
+    required String? newChatFolder,
+  }) => AppSettingsDto(
     computerEnabled: settings.computerEnabled,
     quickPills: List<String>.of(settings.quickPills),
     inlineMessageActions: settings.inlineMessageActions == null
@@ -116,6 +130,7 @@ final class CoreSettingsService {
     citationBackground: settings.citationBackground,
     advancedFeaturesEnabled: settings.advancedFeaturesEnabled,
     defaultModel: settings.defaultModel,
+    newChatFolder: newChatFolder,
     openRouterImageGenerationModel: settings.openRouterImageGenerationModel,
     socketTransportMode: settings.socketTransportMode,
     voiceCallMode: settings.voiceCallMode.name,
@@ -124,6 +139,7 @@ final class CoreSettingsService {
     sttLanguageCode: settings.sttLanguageCode,
     voiceSilenceDuration: settings.voiceSilenceDuration,
     voiceBargeInEnabled: settings.voiceBargeInEnabled,
+    voiceAutoSendFinal: settings.voiceAutoSendFinal,
     ttsEngine: settings.ttsEngine.name,
     ttsVoice: settings.ttsVoice,
     ttsVoiceName: settings.ttsVoiceName,
@@ -213,6 +229,12 @@ final class CoreSettingsService {
     } else if (patch.defaultModel case final v?) {
       await n().setDefaultModel(v.trim());
     }
+    if (cleared('newChatFolder') || patch.newChatFolder != null) {
+      n();
+      await _container
+          .read(newChatFolderChoiceProvider.notifier)
+          .choose(cleared('newChatFolder') ? null : patch.newChatFolder);
+    }
     if (cleared('openRouterImageGenerationModel')) {
       await n().setOpenRouterImageGenerationModel(null);
     } else if (patch.openRouterImageGenerationModel case final v?) {
@@ -249,6 +271,9 @@ final class CoreSettingsService {
     }
     if (patch.voiceBargeInEnabled case final v?) {
       await n().setVoiceBargeInEnabled(v);
+    }
+    if (patch.voiceAutoSendFinal case final v?) {
+      await n().setVoiceAutoSendFinal(v);
     }
     if (patch.ttsEngine case final v?) {
       await n().setTtsEngineSelection(TtsEngine.values.byName(v));
@@ -319,6 +344,12 @@ final class CoreSettingsService {
     oneOf(patch.socketTransportMode, _transports, 'socketTransportMode');
     if (patch.defaultModel case final id? when id.trim().isEmpty) {
       bad('defaultModel is empty; clear it to pick one automatically');
+    }
+    if (patch.newChatFolder case final id?
+        when !(_container.read(foldersProvider).value ?? const []).any(
+          (folder) => folder.id == id && folder.canWrite,
+        )) {
+      bad('no folder "$id" that takes new chats');
     }
     if (patch.directVoiceProvider case final p?
         when p.profileId.trim().isEmpty) {
@@ -659,12 +690,14 @@ final class CoreSettingsService {
     return QuickPillOptions(
       options: <QuickPillOption>[
         for (final pill in quickPillCandidates(tools: tools, filters: filters))
-          QuickPillOption(
-            id: pill.id,
-            kind: pill.kind.name,
-            name: pill.name,
-            targetId: pill.targetId,
-          ),
+          if (pill.kind != QuickPillKind.image ||
+              _container.read(openWebUiImageGenerationSwitchedOnProvider))
+            QuickPillOption(
+              id: pill.id,
+              kind: pill.kind.name,
+              name: pill.name,
+              targetId: pill.targetId,
+            ),
       ],
     );
   }

@@ -44,6 +44,22 @@ final class FakeOwuiChats {
   final Map<String, Map<String, dynamic>> shares =
       <String, Map<String, dynamic>>{};
 
+  static const _noShare = "We could not find what you're looking for :/";
+
+  /// What a request without a session that counts is told at [path], where
+  /// that is a share's: Open WebUI takes the reader optionally there
+  /// (`get_shared_chat_by_id`, 0.11 to 0.14.3), and speaks of the session only
+  /// for a share there is.
+  String? _shareRefusedToNobody(String path) {
+    final id = RegExp(r'^/api/v1/chats/share/([^/]+)$').firstMatch(path)?[1];
+    if (id == null) return null;
+    shareReads.add(id);
+    return shares.containsKey(id)
+        ? 'Your session has expired or the token is invalid. '
+              'Please sign in again.'
+        : _noShare;
+  }
+
   /// The share ids read, in order.
   final List<String> shareReads = <String>[];
 
@@ -817,10 +833,9 @@ final class FakeOwuiChats {
       await request.drain<void>();
       shareReads.add(share[1]!);
       final shared = shares[share[1]];
-      if (shared == null) {
-        return json(<String, dynamic>{'detail': 'not found'}, 401);
-      }
-      return json(shared);
+      return shared == null
+          ? json(<String, dynamic>{'detail': _noShare}, 401)
+          : json(shared);
     }
     // Clone Chat on a shared chat: a copy in the user's own chats.
     final sharedClone = RegExp(

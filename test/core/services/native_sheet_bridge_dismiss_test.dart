@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_cover.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/fake_time.dart';
 
 final _dismissChannel = BasicMessageChannel<Object?>(
   'dev.flutter.pigeon.conduit.NativeSheetHostApi.dismiss',
@@ -78,6 +81,60 @@ void main() {
 
     expect(gone, isTrue);
     expect(bridge.settingsLeaving, isFalse);
+  });
+
+  fakeTimeTest('a sheet covers the window until it has gone, one over Settings '
+      'too', () async {
+    final picker = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final picked = Completer<List<Object?>>();
+    messenger.setMockDecodedMessageHandler<Object?>(
+      picker,
+      (_) => picked.future,
+    );
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(picker, null),
+    );
+    final seen = <bool>[];
+    void note() => seen.add(bridge.covering.value);
+    bridge.covering.addListener(note);
+    addTearDown(() => bridge.covering.removeListener(note));
+    expect(bridge.covering.value, isTrue);
+
+    final picking = bridge.presentOptionsSelector(
+      title: 'Voice',
+      options: const [NativeSheetOptionConfig(id: 'a', label: 'A')],
+    );
+    bridge.onDismissed();
+    expect(bridge.covering.value, isTrue);
+    picked.complete(<Object?>['a']);
+    expect(await picking, 'a');
+
+    // Answered, but still sliding away.
+    expect(seen, isEmpty);
+    await Future<void>.delayed(NativeSheetCover.leaving);
+    expect(seen, [false]);
+  });
+
+  fakeTimeTest('the window stays covered from one sheet to the next', () async {
+    bridge.debugSettingsSheetOpen = false;
+    final cover = NativeSheetCover.instance;
+    final seen = <bool>[];
+    void note() => seen.add(cover.value);
+    cover.addListener(note);
+    addTearDown(() => cover.removeListener(note));
+    await cover.over(() async {});
+    final second = Completer<void>();
+    final presenting = cover.over(() => second.future);
+    await Future<void>.delayed(NativeSheetCover.leaving * 2);
+    expect(seen, [true]);
+
+    second.complete();
+    await presenting;
+    await Future<void>.delayed(NativeSheetCover.leaving);
+    expect(seen, [true, false]);
   });
 
   test('a sheet that does not close says so', () async {

@@ -113,6 +113,7 @@ final class LibreChatAuthService {
   final LibreChatHttpClient _client;
   final DateTime Function() _clock;
 
+  static const _loginPath = '/api/auth/login';
   static const _refreshPath = '/api/auth/refresh';
   static const _logoutPath = '/api/auth/logout';
 
@@ -140,6 +141,19 @@ final class LibreChatAuthService {
     if (refusal != null) throw refusal;
   }
 
+  /// The https address this http server sends a sign-in on to, asked now with
+  /// nothing of the user's; null where it doesn't, or can't be asked.
+  Future<String?> httpsOfSignIn() async {
+    try {
+      await _refuseBeforeHttps(_loginPath);
+      return null;
+    } on PasswordNeedsHttps catch (refusal) {
+      return LibreChatServer.normalizeBaseUrl(refusal.address);
+    } on DioException {
+      return null;
+    }
+  }
+
   /// Signs in with an email (or, on an LDAP server set up that way, a
   /// username) and password. The server picks local or LDAP itself.
   Future<LibreChatSignInResult> signIn({
@@ -147,7 +161,7 @@ final class LibreChatAuthService {
     required String password,
   }) async {
     final response = await _post(
-      '/api/auth/login',
+      _loginPath,
       data: {'email': email.trim(), 'password': password},
       fallback: 'Sign-in failed.',
     );
@@ -215,6 +229,9 @@ final class LibreChatAuthService {
         ),
       );
     } on PasswordNotSent catch (error) {
+      if (error is PasswordNeedsHttps && previousUser == null) {
+        throw LibreChatSignInNeedsHttps(error.address);
+      }
       // Nothing was asked of the session: it is kept.
       throw libreChatErrorOf(
         error,

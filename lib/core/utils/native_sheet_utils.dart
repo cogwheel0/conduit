@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../shared/utils/locale_display_formatters.dart';
+import '../../shared/widgets/sign_out_options_dialog.dart'
+    show signOutOptionsMessage;
 
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart'
@@ -42,6 +45,7 @@ import 'account_display.dart';
 import 'native_librechat_server_pages.dart';
 export 'native_memory_sheets.dart';
 import 'native_push_sheets.dart';
+import 'native_unread_account_section.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
 
@@ -314,7 +318,8 @@ class NativeProfileRootAccount {
 /// [otherAccountCount] counts the saved Open WebUI accounts besides the
 /// active one, and is null when they could not be read in time. There may
 /// be several then, and signing out signs out of every one, so the sign-out
-/// row says so.
+/// row says so. It says that what is [onlyHere] is deleted and, with
+/// [messagesWait], that those are lost.
 List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   AppLocalizations l10n, {
   required NativeProfileRootAccount? account,
@@ -322,6 +327,8 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   required ({String title, String? subtitle}) card,
   required String appLanguageTag,
   int? otherAccountCount = 0,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
+  bool messagesWait = false,
 }) {
   final hasAccount = account != null;
   final notificationsItem = NativeSheetItemConfig(
@@ -509,6 +516,8 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
               title: otherAccountCount == null
                   ? l10n.accountsSignOutAll
                   : l10n.signOut,
+              onlyHere: onlyHere,
+              messagesWait: messagesWait,
             ),
         ],
       ),
@@ -532,7 +541,8 @@ const nativeLibreChatPersonalizationActionId = 'librechat-personalization';
 /// [accounts] and [directProfiles] are null when they could not be read in
 /// time; [hermesInUseId] is null while Hermes is off. An account or
 /// connection whose push scope is in [pushAttention] says its push setup
-/// needs the user.
+/// needs the user. Signing out of all says that what is [onlyHere] is deleted
+/// and, with [messagesWait], that those are lost.
 NativeSheetDetailConfig buildNativeAccountsDetail(
   AppLocalizations l10n, {
   required List<OpenWebUiAccountEntry>? accounts,
@@ -543,9 +553,12 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
   bool applePcc = false,
   bool libreChatEnabled = false,
   List<LibreChatAccount> libreChatAccounts = const [],
+  List<LibreChatUnreadAccount> libreChatUnread = const [],
   String? libreChatInChargeId,
   bool libreChatInChargeSignedIn = true,
   Set<String> pushAttention = const {},
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
+  bool messagesWait = false,
 }) {
   String? withAttention(String scope, String? subtitle) =>
       nativePushAttentionSubtitle(l10n, pushAttention, scope, subtitle);
@@ -671,6 +684,8 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               ),
           ],
         ),
+      for (final entry in libreChatUnread)
+        unreadLibreChatAccountSection(l10n, entry),
       NativeSheetSectionConfig(
         items: [
           // Hermes Agent's own page of Settings.
@@ -783,7 +798,12 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               sfSymbol: 'rectangle.portrait.and.arrow.right',
               showsDisclosure: true,
             ),
-            _nativeSignOutItem(l10n, title: l10n.accountsSignOutAll),
+            _nativeSignOutItem(
+              l10n,
+              title: l10n.accountsSignOutAll,
+              onlyHere: onlyHere,
+              messagesWait: messagesWait,
+            ),
           ],
         ),
     ],
@@ -1023,10 +1043,16 @@ NativeSheetItemConfig _nativeAddItem(
 NativeSheetItemConfig _nativeSignOutItem(
   AppLocalizations l10n, {
   required String title,
+  required KeptOnlyHere onlyHere,
+  required bool messagesWait,
 }) => NativeSheetItemConfig(
   id: nativeSignOutActionId,
   title: title,
-  placeholder: l10n.signOutOptionsDescription,
+  placeholder: signOutOptionsMessage(
+    l10n,
+    onlyHere: onlyHere,
+    messagesWait: messagesWait,
+  ),
   options: [
     NativeSheetOptionConfig(
       id: 'keep-server-details',
@@ -1255,6 +1281,46 @@ NativeSheetItemConfig buildNativeLoadingItem(
   );
 }
 
+/// What the Profile page shows. Its editors save every field, so they come with
+/// the account's profile as the server has it, or the copy held of it.
+enum NativeProfilePageState { loading, shown, unavailable }
+
+/// The Profile page of an account whose profile couldn't be read.
+NativeSheetDetailConfig buildNativeProfileUnavailableDetail(
+  AppLocalizations l10n,
+) => NativeSheetDetailConfig(
+  id: NativeSheetRoutes.profile,
+  title: nativeProfileTitle(l10n),
+  items: buildNativeDetailErrorItems(
+    NativeSheetRoutes.profile,
+    l10n.unableToLoadProfile,
+    retry: l10n.retry,
+  ),
+);
+
+/// Page [detailId] once it couldn't be loaded; [retry] is what the row that
+/// loads it again reads, where that can help.
+List<NativeSheetItemConfig> buildNativeDetailErrorItems(
+  String detailId,
+  String title, {
+  String? retry,
+}) => [
+  NativeSheetItemConfig(
+    id: '$detailId-error',
+    title: title,
+    sfSymbol: 'exclamationmark.triangle',
+    kind: NativeSheetItemKind.info,
+  ),
+  if (retry != null)
+    NativeSheetItemConfig(
+      id: '$nativeDetailRetryPrefix$detailId',
+      title: retry,
+      sfSymbol: 'arrow.clockwise',
+      accent: true,
+      showsDisclosure: false,
+    ),
+];
+
 /// Whether [page] is a [buildNativeLoadingDetail].
 bool isNativeLoadingDetail(NativeSheetDetailConfig page) =>
     page.items.singleOrNull?.id == '${page.id}-loading';
@@ -1281,6 +1347,7 @@ class NativeVoiceEngineAvailability {
   const NativeVoiceEngineAvailability({
     this.deviceRecognition = true,
     this.serverRecognition = true,
+    this.lacksVoiceProvider = false,
     this.deviceSpeech = true,
     this.serverSpeech = true,
     this.voiceSamples = true,
@@ -1288,6 +1355,9 @@ class NativeVoiceEngineAvailability {
 
   final bool deviceRecognition;
   final bool serverRecognition;
+
+  /// Whether that is for want of a Voice provider that transcribes.
+  final bool lacksVoiceProvider;
   final bool deviceSpeech;
   final bool serverSpeech;
 
@@ -1536,6 +1606,14 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
       disabled: bargeInUnavailable,
     ),
+    NativeSheetItemConfig(
+      id: 'voice-hold-to-talk',
+      title: l10n.voiceHoldToTalk,
+      subtitle: l10n.voiceHoldToTalkDescription,
+      sfSymbol: 'hand.tap',
+      kind: NativeSheetItemKind.toggle,
+      value: appSettings.voiceHoldToTalk,
+    ),
   ];
 
   final ttsItems = <NativeSheetItemConfig>[
@@ -1697,7 +1775,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
           SttPreference.deviceOnly when !availability.deviceRecognition =>
             l10n.sttDeviceUnavailableWarning,
           SttPreference.serverOnly when !availability.serverRecognition =>
-            l10n.sttServerUnavailableWarning,
+            availability.lacksVoiceProvider
+                ? l10n.voiceProviderNotSetUp
+                : l10n.sttServerUnavailableWarning,
           _ => null,
         },
         items: sttItems,
@@ -1935,7 +2015,8 @@ const nativeNotificationWaitingId = 'notification-waiting';
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the
 /// privacy explainer. Android without a relay points at UnifiedPush; with
-/// notifications blocked a row opens the system settings. With Advanced on,
+/// notifications blocked a row opens the system settings, unless the page has
+/// one already ([blockedSaid]). With Advanced on,
 /// Android chooses its delivery service and distributor, and either
 /// platform may reset its keys. [push] is null where push was never turned
 /// on; [distributors] is null until read. Its footer names the [localAlerts]
@@ -1949,6 +2030,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
   bool distributorsFailed = false,
   List<LocalAlertsBackend> localAlerts = const [],
   bool autoUpdatePlugins = true,
+  bool blockedSaid = false,
 }) {
   final available = push?.available ?? true;
   final enabled = push?.enabled ?? false;
@@ -1985,7 +2067,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
           value: enabled,
         ),
         if (!available && android) getDistributor('push-get-distributor'),
-        if (enabled && (push?.permissionDenied ?? false))
+        if (enabled && !blockedSaid && (push?.permissionDenied ?? false))
           NativeSheetItemConfig(
             id: nativePushPermissionId,
             title: l10n.pushStatusPermissionDenied,

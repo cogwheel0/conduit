@@ -86,6 +86,7 @@ impl NotePane {
             page_id: Some(self.page_id.clone()),
             base_ops: Some(self.base_ops.clone()),
             base_title: Some(self.saved_title.clone()),
+            draft_of: None,
             account_id: self.opened_under.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -165,6 +166,12 @@ impl NotePane {
                 } else {
                     self.held_for_account = true;
                 }
+            }
+            Err(e) if is_refusal(&e, "note") => {
+                // Deleted elsewhere, and only its title was changed here.
+                self.save = SaveState::Saved;
+                self.save_again = false;
+                self.set_load(Load::Missing, cx);
             }
             Err(e) if is_refusal(&e, "page") => {
                 self.refused = Some(Refusal::PageMissing);
@@ -347,8 +354,9 @@ impl NotePane {
             title,
             ops: Some(ops),
             markdown: None,
-            page_id: None,
-            // What was not edited is written as it stands in that text.
+            // What was not edited is written as it stands in this note.
+            draft_of: Some(self.id.clone()),
+            page_id: Some(self.page_id.clone()),
             base_ops: Some(self.base_ops.clone()),
             base_title: None,
             account_id: self.opened_under.clone(),
@@ -386,8 +394,48 @@ impl NotePane {
         .detach();
     }
 
+    /// The words, or some written before them, may be stored here: conduitd
+    /// lets go of those first, once the server's text can take their place.
+    fn discard_stored_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Given up only under the account the note was opened under.
+        if !self.account_active(cx) {
+            return;
+        }
+        let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteOpen {
+            id: self.id.clone(),
+            page_id: Some(self.page_id.clone()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = call.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(e) = result {
+                    log::warn!("notes.discardDraft: {e}");
+                    if this.draft_stored() {
+                        let l = cx.l10n();
+                        let text = match e.code {
+                            ErrorCode::Offline => l.desktop_couldnt_reach_server(),
+                            _ => l.error_message(),
+                        };
+                        this.toast(NoticeLevel::Error, text, cx);
+                        return;
+                    }
+                }
+                this.show_as_stored(window, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Discard Changes: the refused text goes; the note shows as stored.
     pub fn discard_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refused == Some(Refusal::ReadOnly) {
+            self.discard_stored_draft(window, cx);
+            return;
+        }
+        self.show_as_stored(window, cx);
+    }
+
+    fn show_as_stored(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refused = None;
         self.save = SaveState::Saved;
         let page = self.page_id.clone();

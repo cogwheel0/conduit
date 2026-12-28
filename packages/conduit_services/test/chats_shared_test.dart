@@ -62,8 +62,23 @@ final class _SharedApi extends ApiService {
   /// What a link that is made or deleted fails with.
   Object linkFails = StateError('no link asked for');
 
+  /// The account's right to share as the server has it, and once it refused
+  /// a link.
+  bool mayShare = true;
+  bool mayShareThen = true;
+
   @override
-  Future<String?> shareConversation(String id) async => throw linkFails;
+  Future<Map<String, dynamic>> getUserPermissions({
+    ApiAuthSnapshot? authSnapshot,
+  }) async => {
+    'chat': {'share': mayShare},
+  };
+
+  @override
+  Future<String?> shareConversation(String id) async {
+    mayShare = mayShareThen;
+    throw linkFails;
+  }
 
   @override
   Future<void> deleteSharedConversation(String id) async => throw linkFails;
@@ -139,6 +154,7 @@ void main() {
     User user = _me,
     Future<Map<String, dynamic>> Function()? permissions,
     bool signedIn = false,
+    bool asksPermissions = false,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -148,9 +164,10 @@ void main() {
         primaryAccountKindProvider.overrideWithValue(kind),
         libreChatFileBaseUrlProvider.overrideWithValue(null),
         currentUserProvider2.overrideWith((ref) => user),
-        userPermissionsProvider.overrideWith(
-          (ref) => permissions?.call() ?? Future.value(const {}),
-        ),
+        if (!asksPermissions)
+          userPermissionsProvider.overrideWith(
+            (ref) => permissions?.call() ?? Future.value(const {}),
+          ),
         // An audience is read by a signed-in session only.
         isAuthenticatedProvider2.overrideWithValue(signedIn),
         loadConversationProvider.overrideWith((ref, id) async {
@@ -493,6 +510,39 @@ void main() {
         );
       });
 
+      for (final (status, mayShareThen, code) in [
+        (401, false, ConduitErrorCodes.unauthorized),
+        // The answer for a chat that is gone, too.
+        (401, true, ConduitErrorCodes.serverError),
+        (500, false, ConduitErrorCodes.serverError),
+      ]) {
+        test('a $status to a publish is '
+            '${code == ConduitErrorCodes.unauthorized ? '' : 'not '}for want '
+            'of the right where the server ${mayShareThen ? 'still' : 'no longer'}'
+            ' gives it', () async {
+          final asked = RequestOptions(path: '/api/v1/chats/chat-1/share');
+          final api = _SharedApi(const [])
+            ..chats['chat-1'] = {'id': 'chat-1', 'share_id': 'share-9'}
+            ..mayShareThen = mayShareThen
+            ..linkFails = DioException.badResponse(
+              statusCode: status,
+              requestOptions: asked,
+              response: Response(requestOptions: asked, statusCode: status),
+            );
+          final service = ChatsService(
+            containerFor(
+              api,
+              stored: {'chat-1': chat('chat-1', shareId: 'share-9')},
+              asksPermissions: true,
+            ),
+          );
+          await expectLater(
+            service.share(const ShareChat(id: 'chat-1', publish: true)),
+            throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+          );
+        });
+      }
+
       test('a publish is dropped when another account signs in while the '
           'permission is read', () {
         fakeAsync((async) {
@@ -527,11 +577,12 @@ void main() {
         });
       });
 
-      test('not while the permissions cannot be read', () async {
+      test('also while the permissions cannot be read: the server '
+          'decides', () async {
         final share = await read(
           permissions: () => Future.error(StateError('unreadable')),
         );
-        expect(share.canPublish, isFalse);
+        expect(share.canPublish, isTrue);
         expect(share.shareId, 'share-9');
       });
     });

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show TlsException;
 
+import 'package:characters/characters.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -84,44 +85,64 @@ String answerErrorEnglish(
   AnswerErrorCode code, {
   required String kind,
   String? words,
+}) => answerErrorSentence(
+  code,
+  strings: CoreStrings.of('en'),
+  kind: kind,
+  words: words,
+);
+
+/// [code]'s sentence in [strings]' language, about a server called or of
+/// [kind], with [words], when there are any, [wordsAfter] it.
+String answerErrorSentence(
+  AnswerErrorCode code, {
+  required CoreStrings strings,
+  required String kind,
+  String? words,
+  String wordsAfter = ' ',
 }) {
-  final en = CoreStrings.of('en');
-  String capitalized(String text) =>
-      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+  // It may start with a word ("the provider") in place of a name.
+  String capitalized(String text) {
+    final first = text.characters.firstOrNull ?? '';
+    return first.toUpperCase() + text.substring(first.length);
+  }
+
   final sentence = capitalized(switch (code) {
-    AnswerErrorCode.unreachable => en.answerErrorUnreachable(kind),
-    AnswerErrorCode.timedOut => en.answerErrorTimedOut(kind),
-    AnswerErrorCode.cutOff => en.answerErrorCutOff,
-    AnswerErrorCode.keyRejected => en.answerErrorKeyRejected(kind),
-    AnswerErrorCode.signedOut => en.answerErrorSignedOut(kind),
-    AnswerErrorCode.noCredit => en.answerErrorNoCredit,
-    AnswerErrorCode.tooManyRequests => en.answerErrorTooManyRequests(kind),
-    AnswerErrorCode.dailyLimit => en.answerErrorDailyLimit(kind),
-    AnswerErrorCode.serverProblem => en.answerErrorServerProblem(kind),
-    AnswerErrorCode.refused => en.answerErrorRefused(kind),
-    AnswerErrorCode.modelUnavailable => en.answerErrorModelUnavailable(kind),
+    AnswerErrorCode.unreachable => strings.answerErrorUnreachable(kind),
+    AnswerErrorCode.timedOut => strings.answerErrorTimedOut(kind),
+    AnswerErrorCode.cutOff => strings.answerErrorCutOff,
+    AnswerErrorCode.keyRejected => strings.answerErrorKeyRejected(kind),
+    AnswerErrorCode.signedOut => strings.answerErrorSignedOut(kind),
+    AnswerErrorCode.noCredit => strings.answerErrorNoCredit,
+    AnswerErrorCode.tooManyRequests => strings.answerErrorTooManyRequests(kind),
+    AnswerErrorCode.dailyLimit => strings.answerErrorDailyLimit(kind),
+    AnswerErrorCode.serverProblem => strings.answerErrorServerProblem(kind),
+    AnswerErrorCode.refused => strings.answerErrorRefused(kind),
+    AnswerErrorCode.modelUnavailable => strings.answerErrorModelUnavailable(kind),
     AnswerErrorCode.imageModelUnavailable =>
-      en.answerErrorImageModelUnavailable(kind),
-    AnswerErrorCode.chatTooLong => en.answerErrorChatTooLong,
-    AnswerErrorCode.declined => en.answerErrorDeclined(kind),
-    AnswerErrorCode.unreadable => en.answerErrorUnreadable(kind),
-    AnswerErrorCode.toolServer => en.answerErrorToolServer(kind),
-    AnswerErrorCode.tooManyTools => en.answerErrorTooManyTools,
-    AnswerErrorCode.optionsConflict => en.answerErrorOptionsConflict,
-    AnswerErrorCode.accountBlocked => en.answerErrorAccountBlocked(kind),
-    AnswerErrorCode.httpsOnly => en.serverTakesHttpsOnly,
-    AnswerErrorCode.hermesReadOnly => en.answerErrorHermesReadOnly,
-    AnswerErrorCode.hermesChatGone => en.answerErrorHermesChatGone,
-    AnswerErrorCode.hermesUnsure => en.answerErrorHermesUnsure,
-    AnswerErrorCode.hermesTooOld => en.answerErrorHermesTooOld,
-    AnswerErrorCode.hermesSavedMessage => en.answerErrorHermesSavedMessage,
-    AnswerErrorCode.unknown => en.answerErrorUnknown,
-    AnswerErrorCode.toolsUnsupported => en.directModelToolsUnsupported,
-    AnswerErrorCode.tooManyImages => en.directModelTooManyImages,
+      strings.answerErrorImageModelUnavailable(kind),
+    AnswerErrorCode.chatTooLong => strings.answerErrorChatTooLong,
+    AnswerErrorCode.declined => strings.answerErrorDeclined(kind),
+    AnswerErrorCode.unreadable => strings.answerErrorUnreadable(kind),
+    AnswerErrorCode.toolServer => strings.answerErrorToolServer(kind),
+    AnswerErrorCode.tooManyTools => strings.answerErrorTooManyTools,
+    AnswerErrorCode.optionsConflict => strings.answerErrorOptionsConflict,
+    AnswerErrorCode.accountBlocked => strings.answerErrorAccountBlocked(kind),
+    AnswerErrorCode.httpsOnly => strings.serverTakesHttpsOnly,
+    AnswerErrorCode.libreChatHttpsOnly => strings.answerErrorLibreChatHttpsOnly,
+    AnswerErrorCode.hermesReadOnly => strings.answerErrorHermesReadOnly,
+    AnswerErrorCode.hermesChatGone => strings.answerErrorHermesChatGone,
+    AnswerErrorCode.hermesUnsure => strings.answerErrorHermesUnsure,
+    AnswerErrorCode.hermesTooOld => strings.answerErrorHermesTooOld,
+    AnswerErrorCode.hermesSavedMessage => strings.answerErrorHermesSavedMessage,
+    AnswerErrorCode.unknown => strings.answerErrorUnknown,
+    AnswerErrorCode.toolsUnsupported => strings.directModelToolsUnsupported,
+    AnswerErrorCode.tooManyImages => strings.directModelTooManyImages,
   });
   return words == null
       ? sentence
-      : '$sentence ${capitalized(en.answerErrorServerSays(kind, words))}';
+      : '$sentence$wordsAfter'
+            '${capitalized(strings.answerErrorServerSays(kind, words))}';
 }
 
 /// What [error]'s banner says in English, on every platform. Never its raw
@@ -141,19 +162,6 @@ String answerErrorText(ChatMessageError error) {
         kind: failure.name ?? AnswerSource.genericKind,
         words: answerServerWords(failure.words),
       );
-}
-
-/// What [error] says without the server's words, for a voice call: they can
-/// hold prompts or keys, and are never said there.
-String? answerErrorWithoutWords(ChatMessageError error) {
-  final failure = error.failure;
-  final code = failure?.known;
-  return failure == null || code == null
-      ? error.content
-      : answerErrorEnglish(
-          code,
-          kind: failure.name ?? AnswerSource.genericKind,
-        );
 }
 
 /// What a provider's failure means, from its HTTP [status], the `code` or
@@ -361,7 +369,7 @@ String? answerServerWords(
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
   final safe = withoutKeys(
-    raw.replaceAll(_invisible, ''),
+    raw.replaceAll(invisibleCharacters, ''),
     sensitiveValues: sensitiveValues,
   );
   if (safe == null) return null;
@@ -384,32 +392,31 @@ String? answerServerWords(
       : '${String.fromCharCodes(scalars.take(kMaxAnswerServerWords - 1))}…';
 }
 
-/// [text] without [sensitiveValues] and what reads as a key; null when that
-/// can't be told.
+/// [text] without [sensitiveValues], as they are and as JSON spells them, and
+/// what reads as a key; null when that can't be told.
 String? withoutKeys(
   String text, {
   Iterable<String> sensitiveValues = const <String>[],
 }) => redactSecretsAndCredentialLabels(
   text,
-  sensitiveValues: sensitiveValues,
+  sensitiveValues: secretsAsSpelled(sensitiveValues),
 )?.replaceAllMapped(
   _urlSecrets,
   (match) => '${match[1]}[REDACTED]',
 ).replaceAll(_keyShaped, '[REDACTED]');
 
 /// [text] without [secrets], else as it is; null, as for none, when they are
-/// too many to look for. In JSON a secret can be spelled with escapes.
+/// too many to look for.
 String? withoutSecrets(String? text, Iterable<String> secrets) {
   if (text == null) return null;
-  final spelled = secretsAsSpelled(secrets);
-  return spelled.any(text.contains)
-      ? withoutKeys(text, sensitiveValues: spelled)
+  return secretsAsSpelled(secrets).any(text.contains)
+      ? withoutKeys(text, sensitiveValues: secrets)
       : text;
 }
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
-final RegExp _invisible = RegExp(
+final RegExp invisibleCharacters = RegExp(
   r'[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]'
   r'|[\u{E0000}-\u{E007F}]',
   unicode: true,

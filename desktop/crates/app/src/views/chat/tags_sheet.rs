@@ -60,6 +60,8 @@ pub struct TagsSheet {
     chat_id: String,
     /// The account the sheet opened under.
     account: Option<String>,
+    /// Nobody is known to be in charge: the service started again.
+    account_unread: bool,
     /// Every tag the account has, once read, with those learned since.
     pub all: Option<Vec<TagDto>>,
     /// The chat's tags, as the daemon last answered; None until it has.
@@ -95,15 +97,44 @@ impl TagsSheet {
             ),
             // Another account: the chat and its tags are not its own.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                if accounts.read(cx).scope_key() != this.account {
+                let accounts = accounts.read(cx);
+                if accounts.is_another(&this.account) {
                     super::sheets::close(cx);
+                } else if accounts.known_scope().is_none() {
+                    this.account_unread = true;
+                } else if std::mem::take(&mut this.account_unread)
+                    && (this.tags.is_none() || this.all.is_none())
+                {
+                    // Asked of the service that ended.
+                    this.failed = false;
+                    this.read(cx);
+                    cx.notify();
                 }
             }),
         ];
         name.update(cx, |i, cx| i.focus(window, cx));
         let focus = cx.focus_handle();
-        let list = stores.chat_list.read(cx);
-        let (all, tags) = (list.all_tags(cx), list.chat_tags(&chat_id, cx));
+        let mut sheet = Self {
+            stores,
+            chat_id,
+            account,
+            account_unread: false,
+            all: None,
+            tags: None,
+            failed: false,
+            name,
+            busy: false,
+            focus,
+            _subscriptions: subscriptions,
+        };
+        sheet.read(cx);
+        sheet
+    }
+
+    /// Asks for the account's tags and the chat's.
+    fn read(&mut self, cx: &mut Context<Self>) {
+        let list = self.stores.chat_list.read(cx);
+        let (all, tags) = (list.all_tags(cx), list.chat_tags(&self.chat_id, cx));
         cx.spawn(async move |this, cx| {
             let result = all.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
@@ -141,22 +172,10 @@ impl TagsSheet {
             });
         })
         .detach();
-        Self {
-            stores,
-            chat_id,
-            account,
-            all: None,
-            tags: None,
-            failed: false,
-            name,
-            busy: false,
-            focus,
-            _subscriptions: subscriptions,
-        }
     }
 
     fn same_account(&self, cx: &App) -> bool {
-        self.stores.accounts.read(cx).scope_key() == self.account
+        !self.stores.accounts.read(cx).is_another(&self.account)
     }
 
     /// The chat's tags are `list`, and they are the account's.
@@ -489,6 +508,32 @@ mod tests {
 
     fn names(tags: Vec<TagDto>) -> Vec<String> {
         tags.into_iter().map(|t| t.name).collect()
+    }
+
+    /// The service starts again while the tags are read, and is asked for them once
+    /// the account is known.
+    #[gpui_kit::test]
+    fn a_restarted_service_is_asked_for_the_tags_again(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        let mut held = None;
+        let (daemon, stores, sheet, vcx) = bench(cx, |d| {
+            d.once::<methods::ChatsTagsGet>(Err(conduit_daemon::RpcError::new(
+                conduit_protocol::ErrorCode::ConnectionFailed,
+            )));
+            held = Some(d.hold::<methods::ChatsTagsGet>());
+        });
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        held.take().unwrap().release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert!(s.tags.is_none() && s.failed));
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!((names(s.shown()), s.failed), (vec!["Garden".into()], false));
+        });
+        assert_eq!(daemon.calls::<methods::ChatsTagsGet>().len(), 2);
     }
 
     /// The chat's tags come from its server: the list's row has none.

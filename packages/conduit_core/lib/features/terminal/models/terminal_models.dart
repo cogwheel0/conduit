@@ -1,5 +1,8 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/utils/undisguised_name.dart';
@@ -201,6 +204,16 @@ String terminalProxySessionId(String value) {
   return 'local:$id';
 }
 
+/// The account's terminals where Open WebUI's own could not be read: only those
+/// it connects to itself, which may be none.
+final class HalfReadTerminalServers
+    extends UnmodifiableListView<TerminalServerInfo> {
+  HalfReadTerminalServers(super.source, this.failure);
+
+  /// Where the other half failed.
+  final StackTrace failure;
+}
+
 class TerminalFileEntry {
   const TerminalFileEntry({
     required this.name,
@@ -361,4 +374,49 @@ class TerminalDownloadedFile {
   final String fileName;
   final String contentType;
   final Uint8List bytes;
+}
+
+/// What is known of a list of the terminal's, for the place shown now.
+enum TerminalListState {
+  /// Nobody has asked for it.
+  unread,
+  loading,
+
+  /// It could not be read, so there is no list to show.
+  failed,
+
+  /// It was read. A list with something in it stays when reading it again
+  /// fails.
+  read,
+}
+
+/// The terminal's files or ports, with the place and the request they were
+/// read for: who clears the list clears what is known of it.
+@immutable
+final class TerminalList<T> {
+  const TerminalList() : _place = null, _asked = 0, _items = null;
+  const TerminalList._(this._place, this._asked, this._items);
+
+  final Object? _place;
+  final int _asked;
+
+  /// Null where they could not be read.
+  final List<T>? _items;
+
+  List<T> get items => _items ?? const <Never>[];
+
+  TerminalListState stateFor(Object? place) => place == null || place != _place
+      ? TerminalListState.unread
+      : _items == null
+      ? TerminalListState.failed
+      : TerminalListState.read;
+
+  /// This list after request [asked] for [place] brought [items], or null
+  /// where it failed: itself where a newer one was answered before.
+  TerminalList<T> answered(Object place, int asked, List<T>? items) {
+    final again = place == _place;
+    if (again && asked < _asked) return this;
+    final kept = again && this.items.isNotEmpty ? _items : null;
+    return TerminalList._(place, asked, items ?? kept);
+  }
 }

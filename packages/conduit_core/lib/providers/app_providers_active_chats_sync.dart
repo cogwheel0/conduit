@@ -57,11 +57,26 @@ class ActiveChatIds extends _$ActiveChatIds {
   final Map<String, int> _activationToken = {};
   final Map<String, int> _changedAt = {};
 
+  /// The marked chats where an answer of this account's ended here. The server
+  /// says that nothing runs in a chat only once nobody's answer does, and in a
+  /// shared chat it then tells the person whose answer was the last.
+  Set<String> get endedHere => Set.unmodifiable(_endedHere);
+  final Set<String> _endedHere = {};
+
+  /// An answer of this account's in [chatId] ended here; another may still run,
+  /// but in a temporary chat, which is one person's.
+  void answerEnded(String chatId) {
+    if (state.contains(chatId) && !isTemporaryChat(chatId)) {
+      _endedHere.add(chatId);
+    }
+  }
+
   /// Mark a chat as active (background task running).
   /// A delayed task receipt must respect any socket update since the request.
   void setActive(String chatId, {int? since}) {
     if (since != null && (_changedAt[chatId] ?? 0) > since) return;
     _activationToken[chatId] = _changedAt[chatId] = ++_seq;
+    _endedHere.remove(chatId);
     if (state.contains(chatId)) return;
     state = {...state, chatId};
   }
@@ -70,6 +85,7 @@ class ActiveChatIds extends _$ActiveChatIds {
   void setInactive(String chatId) {
     _changedAt[chatId] = ++_seq;
     _activationToken.remove(chatId);
+    _endedHere.remove(chatId);
     if (!state.contains(chatId)) return;
     state = {...state}..remove(chatId);
   }
@@ -83,6 +99,7 @@ class ActiveChatIds extends _$ActiveChatIds {
     _changedAt.removeWhere((_, at) => at <= mark);
     _activationToken.removeWhere((id, _) => !_changedAt.containsKey(id));
     final kept = state.where(_changedAt.containsKey).toSet();
+    _endedHere.retainAll(kept);
     state = kept.isEmpty ? const <String>{} : kept;
   }
 
@@ -121,6 +138,7 @@ class ActiveChatIds extends _$ActiveChatIds {
       }
     }
     if (since == null) _changedAt.clear();
+    _endedHere.retainAll(next);
     state = next;
   }
 }
@@ -453,20 +471,32 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   /// Ends the mark of each chat the server runs nothing in, as `chat:active`
   /// would, where no live connection brings that, and once more when one comes.
-  /// A chat marked again since it was asked for stays, and so does one the
-  /// server says nothing of, which keeps no other from being asked for.
+  /// With one, only those whose answer ended here, ever less often
+  /// ([_askEnded]). A chat marked again since it was asked for stays, and so
+  /// does one the server says nothing of, which keeps no other from being asked
+  /// for.
   Future<void> _askUnconnected([Duration waited = _askEvery]) async {
     final timer = _askAgain;
     var next = _askEvery;
     final api = ref.read(apiServiceProvider);
     final connected = _socket?.isConnected == true;
     if (!connected) _unheard = true;
-    if (api != null &&
-        _unheard &&
-        ref.read(appLifecycleProvider).current?.isBackground != true) {
-      final chats = ref.read(activeChatIdsProvider.notifier);
+    final chats = ref.read(activeChatIdsProvider.notifier);
+    final foreground =
+        ref.read(appLifecycleProvider).current?.isBackground != true;
+    if (api != null && !_unheard && chats.endedHere.isNotEmpty && foreground) {
+      await _askEnded(api, chats);
+      if (!ref.mounted || !identical(timer, _askAgain)) return;
+      next = waited * 2 > _askAtMost ? _askAtMost : waited * 2;
+    } else if (api != null && _unheard && foreground) {
       var (answered, failed) = (false, false);
-      for (final id in ref.read(activeChatIdsProvider)) {
+      // This account's tasks say nothing of another person's answer there.
+      final ended = chats.endedHere;
+      if (ended.isNotEmpty) {
+        await _askEnded(api, chats) ? answered = true : failed = true;
+        if (!ref.mounted || !identical(timer, _askAgain)) return;
+      }
+      for (final id in ref.read(activeChatIdsProvider).difference(ended)) {
         // One not made on the server yet, of which it can say nothing. A
         // temporary chat it knows by its session.
         if (isTemporaryChat(id) && temporaryChatSessionOf(id) == null) continue;
@@ -500,6 +530,28 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     _askAgain = ref.read(activeChatIdsProvider).isEmpty
         ? null
         : Timer(next, () => _askUnconnected(next));
+  }
+
+  /// Ends the mark of each chat whose answer ended here once nobody's runs in
+  /// it ([ActiveChatIds.endedHere]): asked for the chat, as its list row is, not
+  /// for this account's tasks in it. Whether the server answered.
+  Future<bool> _askEnded(ApiService api, ActiveChatIds chats) async {
+    final tokens = {
+      for (final id in chats.endedHere) id: chats.activationToken(id),
+    };
+    final Set<String> running;
+    try {
+      running = (await api.checkChatActivity(tokens.keys.toList())).active;
+    } catch (_) {
+      return false;
+    }
+    if (!ref.mounted || !identical(api, ref.read(apiServiceProvider))) {
+      return false;
+    }
+    for (final MapEntry(key: id, value: token) in tokens.entries) {
+      if (!running.contains(id)) chats.setInactiveIfUnchanged(id, token);
+    }
+    return true;
   }
 
   void _handleChatActiveEvent(Map<String, dynamic> map) {

@@ -804,6 +804,42 @@ void main() {
     expect(store.values['birch'], controller.snapshotDraft());
   });
 
+  test('words that join a text the app put in go below it as it is by then, '
+      'and alone over a draft of the user\'s own', () async {
+    final chat = context('birch');
+    await binding.bind(chat);
+    controller.text = 'My own';
+    await tick();
+    await binding.applyPrefill(chat, 'Tides', below: true);
+    expect(controller.text, 'Tides');
+    await binding.applyPrefill(chat, 'Tides', below: true);
+    expect(controller.text, 'Tides');
+    await binding.applyPrefill(chat, 'Lamps', below: true);
+    expect(controller.text, 'Tides\n\nLamps');
+    // The last one again is there once; one further up can be meant.
+    await binding.applyPrefill(chat, 'Lamps', below: true);
+    expect(controller.text, 'Tides\n\nLamps');
+    await binding.applyPrefill(chat, 'Tides', below: true);
+    expect(controller.text, 'Tides\n\nLamps\n\nTides');
+
+    controller.text = 'Tides, changed';
+    await tick();
+    await binding.applyPrefill(chat, 'Nets', below: true);
+    expect(controller.text, 'Tides, changed\n\nNets');
+    await binding.applyPrefill(chat, 'Nets', below: true);
+    expect(controller.text, 'Tides, changed\n\nNets');
+
+    // Emptied: the user's draft is back, and stays under what comes.
+    controller.clear();
+    await tick();
+    expect(controller.text, 'My own');
+    await binding.applyPrefill(chat, 'Sails', below: true);
+    expect(controller.text, 'Sails');
+    controller.clear();
+    await tick();
+    expect(controller.text, 'My own');
+  });
+
   group('a prefill when one new chat replaces another', () {
     late _Store hermesStore;
 

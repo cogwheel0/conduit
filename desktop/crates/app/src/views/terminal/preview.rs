@@ -35,6 +35,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::NoPage;
 use crate::stores::Stores;
 
 /// Where a navigation the page starts may go.
@@ -126,6 +127,8 @@ pub struct PortPreview {
     page: Option<Page>,
     /// Retry's lookup of the Tailscale rule.
     asking: Option<Task<()>>,
+    /// Why Retry found no page.
+    why: Option<NoPage>,
     scripts: Vec<String>,
     /// The terminal the page comes from: its rule goes by that, as the page's
     /// own address is the daemon's.
@@ -315,6 +318,7 @@ impl PortPreview {
     #[cfg(target_os = "macos")]
     fn end(&mut self, cx: &mut Context<Self>) {
         self.page = None;
+        self.why = None;
         self.can_back = false;
         self.can_forward = false;
         cx.notify();
@@ -331,9 +335,10 @@ impl PortPreview {
             });
         });
         self.asking = Some(cx.spawn(async move |this, cx| {
-            asking.await;
+            let asked = asking.await;
             let _ = this.update(cx, |p, cx| {
                 p.asking = None;
+                p.why = asked.err();
                 cx.notify();
             });
         }));
@@ -441,7 +446,7 @@ impl Render for PortPreview {
                 .gap(px(12.))
                 .text_size(px(m.control))
                 .text_color(r.text_subtle)
-                .child(SharedString::from(l.terminal_port_preview_load_failed()))
+                .child(SharedString::from(no_page_words(self.why.as_ref(), &l)))
                 .child(
                     Button::new("port-preview-retry", l.retry())
                         .disabled(self.asking.is_some())
@@ -503,14 +508,22 @@ pub fn open(stores: Stores, handle: String, port: u16, cx: &mut App) {
         }
         Err(e) => {
             log::warn!("terminal.previewPort: {e}");
-            cx.update(|cx| not_opened(&stores, cx));
+            cx.update(|cx| not_opened(&stores, None, cx));
         }
     })
     .detach();
 }
 
-fn not_opened(stores: &Stores, cx: &mut App) {
-    let text = cx.l10n().terminal_port_preview_load_failed();
+/// Why there is no page.
+fn no_page_words(why: Option<&NoPage>, l10n: &crate::l10n::L10n) -> String {
+    match why {
+        Some(NoPage::ServersUnread) => l10n.desktop_embed_servers_unread(),
+        _ => l10n.terminal_port_preview_load_failed(),
+    }
+}
+
+fn not_opened(stores: &Stores, why: Option<NoPage>, cx: &mut App) {
+    let text = no_page_words(why.as_ref(), cx.l10n());
     stores.toasts.update(cx, |t, cx| {
         t.show(conduit_protocol::NoticeLevel::Error, text, cx)
     });
@@ -530,12 +543,12 @@ pub struct OpenPreviews(
 impl gpui_kit::Global for OpenPreviews {}
 
 /// Runs `open` with the daemon's Tailscale rule for a page that may load
-/// from anywhere; false when it can't be had, and `open` doesn't run.
+/// from anywhere; why not when it can't be had, and `open` doesn't run.
 fn with_rule(
     server: &str,
     cx: &mut App,
     open: impl FnOnce(Option<conduit_protocol::TailscaleWebViewProxyDto>, &mut App) + 'static,
-) -> Task<bool> {
+) -> Task<Result<(), NoPage>> {
     #[cfg(target_os = "macos")]
     return crate::shell::sso::tailscale_proxy::with_current_rule(
         server.to_string(),
@@ -543,18 +556,18 @@ fn with_rule(
         cx,
         move |rule, cx| {
             open(rule, cx);
-            Task::ready(true)
+            Task::ready(Ok(()))
         },
         |e| {
-            log::warn!("port preview: no Tailscale rule, not loaded: {e}");
-            false
+            log::warn!("port preview: not loaded: {e:?}");
+            Err(e)
         },
     );
     #[cfg(not(target_os = "macos"))]
     {
         let _ = server;
         open(None, cx);
-        Task::ready(true)
+        Task::ready(Ok(()))
     }
 }
 
@@ -575,10 +588,10 @@ fn open_window(
         }
     });
     cx.spawn(async move |cx| {
-        if !opening.await {
+        if let Err(why) = opening.await {
             cx.update(|cx| {
                 if current(cx) {
-                    not_opened(&stores, cx);
+                    not_opened(&stores, Some(why), cx);
                 }
             });
         }
@@ -612,6 +625,7 @@ fn open_with_rule(
             let mut view = PortPreview {
                 page: None,
                 asking: None,
+                why: None,
                 scripts: preview.scripts,
                 server: preview.server,
                 url: format!("{origin}/"),
@@ -745,6 +759,7 @@ mod tests {
         let preview = cx.new(|_| PortPreview {
             page: None,
             asking: None,
+            why: None,
             scripts: vec![],
             server: SERVER.into(),
             origin: ORIGIN.into(),
@@ -759,6 +774,53 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(rule_lookups(&daemon), 1);
         preview.read_with(cx, |p, _| assert!(p.page.is_none() && !p.can_back));
+    }
+
+    /// Try Again says why there is no page still, as the first opening does.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn a_retry_says_that_the_saved_servers_are_unread(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TailscaleWebviewProxy>(
+            conduit_protocol::TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                servers_unread: true,
+                ..Default::default()
+            },
+        );
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let (preview, vcx) = cx.add_window_view(|_, _| PortPreview {
+            page: None,
+            asking: None,
+            why: None,
+            scripts: vec![],
+            server: SERVER.into(),
+            origin: ORIGIN.into(),
+            entry: format!("{ORIGIN}/?key=k"),
+            port: 5173,
+            url: format!("{ORIGIN}/docs"),
+            can_back: false,
+            can_forward: false,
+        });
+        preview.update_in(vcx, |p, window, cx| p.retry(window, cx));
+        vcx.run_until_parked();
+        let (said, unread) = vcx.update(|_, cx| {
+            let why = preview.read(cx).why.as_ref();
+            (
+                no_page_words(why, cx.l10n()),
+                cx.l10n().desktop_embed_servers_unread(),
+            )
+        });
+        assert_eq!(said, unread);
     }
 
     #[test]

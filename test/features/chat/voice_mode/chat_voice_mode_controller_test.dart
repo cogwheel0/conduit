@@ -424,10 +424,12 @@ class _CancelledVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async => ChatVoiceModeStartResult.cancelled;
 }
 
@@ -439,10 +441,12 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     state = const ChatVoiceModeSnapshot(
       phase: ChatVoiceModePhase.error,
@@ -464,10 +468,12 @@ class _RecordingVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     this.accounts = accounts;
     admittedModels.add(admittedModel);

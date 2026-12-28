@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
-import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -421,10 +421,7 @@ void main() {
         }
 
         check(failure, because: key).isA<DioException>();
-        check(
-          automationErrorDetail(failure!),
-          because: key,
-        ).equals(value.detail);
+        check(serverSaid(failure!)?.words, because: key).equals(value.detail);
       }
     });
   });

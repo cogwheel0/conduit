@@ -1,18 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/features/chat/composer/from_outside.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
-import '../features/chat/voice_mode/voice_mode_error_text.dart';
+import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 import '../shared/services/navigation_service.dart';
 import '../core/services/media_upload_controller.dart';
 import '../features/navigation/providers/conversation_selection_provider.dart';
@@ -22,6 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 
 final androidAssistantProvider = Provider(
   (ref) => AndroidAssistantHandler(ref),
@@ -105,18 +107,21 @@ class ScreenRequestNotifier extends Notifier<ScreenRequest?> {
 class AndroidAssistantHandler {
   static const platform = MethodChannel('app.cogwheel.conduit/assistant');
   final Ref _ref;
-  final void Function(Ref ref) _resetChat;
+  final void Function(Ref ref, {required bool brings}) _resetChat;
 
   AndroidAssistantHandler(
     this._ref, {
-    @visibleForTesting void Function(Ref ref) resetChat = _newChatFromOutside,
+    @visibleForTesting
+    void Function(Ref ref, {required bool brings}) resetChat =
+        _newChatFromOutside,
   }) : _resetChat = resetChat {
     platform.setMethodCallHandler(_handleMethodCall);
     unawaited(_takePendingAction());
   }
 
-  static void _newChatFromOutside(Ref ref) =>
-      startNewChat(ref);
+  /// A new chat; for something it [brings], the one that goes into.
+  static void _newChatFromOutside(Ref ref, {required bool brings}) =>
+      brings ? ref.read(fromOutsideProvider).openNewChat() : startNewChat(ref);
 
   /// Runs what the assistant asked for before this handler listened. A cold
   /// start delivers the request before Dart runs, so Android holds it (#514).
@@ -158,9 +163,13 @@ class AndroidAssistantHandler {
   /// under a pushed one as current, so Settings pushed over chat still reads
   /// as chat; going to chat closes it either way. The sidebar is not a route,
   /// so it is asked to close as well.
-  Future<void> _showChat() async {
+  /// Returns false when something asked for later than [request], or chosen by
+  /// the user, takes its place.
+  Future<bool> _showChat(FrontRequest request) async {
+    if (!await comesUp(_ref.read, request)) return false;
     await NavigationService.navigateToChat();
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
+    return true;
   }
 
   /// Name prefix of the screenshots the Android assistant session caches.
@@ -186,6 +195,7 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _processScreenshot(String requestedPath) async {
+    final request = askForFront(_ref.read);
     try {
       final screenshotPath = await _screenshotInCache(requestedPath);
       if (screenshotPath == null) {
@@ -209,11 +219,10 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
+      if (!await _showChat(request)) return;
       if (NavigationService.currentRoute != Routes.chat) return;
 
-      // Start a fresh chat context
-      _resetChat(_ref);
+      _resetChat(_ref, brings: true);
 
       // Add screenshot as attachment
       final file = File(screenshotPath);
@@ -260,16 +269,16 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _startVoiceCall() async {
+    final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting voice call from assistant', scope: 'assistant');
       // A cold start can still be signing in or loading models, and a call
       // started then fails back to text chat (#514).
-      if (await waitForChatEntryReady(_ref, requireModel: true)) {
-        await _showChat();
-      }
+      await waitForChatEntryReady(_ref, requireModel: true);
+      if (gaveWay(_ref.read, request)) return;
       await _ref
           .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: true);
+          .launch(startNewConversation: true, asked: request);
 
       DebugLogger.log('Voice call page launched', scope: 'assistant');
     } catch (error, stackTrace) {
@@ -279,21 +288,17 @@ class AndroidAssistantHandler {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is VoiceCallStartException && error.chatCovered) return;
+      if (gaveWay(_ref.read, request)) return;
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
-      final l10n = AppLocalizations.of(context);
-      final message = error is VoiceCallStartException && l10n != null
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n?.errorMessage ?? 'Unable to start a voice call.';
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(message)));
+      sayVoiceCallNotStarted(context, error);
     }
   }
 
   Future<void> _startNewChat({bool focusComposer = false}) async {
+    final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting new chat from assistant', scope: 'assistant');
 
@@ -302,8 +307,8 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
-      _resetChat(_ref);
+      if (!await _showChat(request)) return;
+      _resetChat(_ref, brings: false);
       if (focusComposer) {
         // Opening the sidebar turns composer autofocus off, and the composer
         // ignores a focus request until it is back on.

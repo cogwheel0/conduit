@@ -1,5 +1,7 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/database/database_provider.dart';
@@ -11,6 +13,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
     show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -77,7 +80,7 @@ final composerDraftContextProvider = Provider<ComposerDraftContext>(
     ref.watch,
     active: ref.watch(activeConversationProvider),
     selected: ref.watch(selectedModelProvider),
-    pendingFolderId: ref.watch(pendingFolderIdProvider),
+    pendingFolderId: ref.watch(newChatDraftFolderProvider),
     temporaryEnabled: openChatIsTemporary(ref.watch),
   ),
 );
@@ -117,7 +120,12 @@ ComposerDraftContext resolveComposerDraftContext(
         )
       : _accountDraftOwner(read);
   final userId = _userId(read);
-  final temporary = temporaryEnabled || isUnstoredChat(active);
+  // Hermes keeps a session of its own: its id here only looks like a temporary
+  // chat's.
+  final session =
+      hermes &&
+      (active?.id.startsWith(kHermesSessionConversationIdPrefix) ?? false);
+  final temporary = temporaryEnabled || isUnstoredChat(active) && !session;
   final readOnly =
       active != null &&
       (isSharedLinkChatId(active.id) ||
@@ -160,6 +168,10 @@ ComposerDraftContext resolveComposerDraftContext(
   );
 }
 
+/// Whether the host's windows keep their drafts: as plain texts, and one for a new
+/// chat, whatever model it is for ([newChatDraftOfAnyModel]).
+final windowsKeepDraftsProvider = Provider<bool>((_) => false);
+
 /// Where a host whose windows each show a model of their own keeps a new chat's
 /// draft in [folderId]: in one place, whatever model that is.
 ComposerDraftContext newChatDraftOfAnyModel(
@@ -185,14 +197,22 @@ ComposerDraftContext newChatDraftOfAnyModel(
 /// Moves what was kept apart for new chats of Hermes models into [draft]
 /// ([newChatDraftOfAnyModel]), below what is there: what its own database has,
 /// and only while [atWrite] doesn't throw. Another database's stays there, as
-/// its other new chats' drafts do.
+/// its other new chats' drafts do, and so does what a connection that isn't
+/// saved any more left (`hermesGoneDraftsProvider` clears that). While the
+/// saved ones can't all be told, nothing moves: the next time, then.
 Future<void> bringHermesNewChatDrafts(
   ComposerDraftContext draft, {
   required void Function() atWrite,
 }) async {
   final folder = draft.scope.substring('new'.length);
+  final saved = HermesConnectionStore.savedIdentities();
+  if (saved == null) return;
   await draft.store?.bring(
-    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    where: (scope) {
+      final identity = ComposerDraftsDao.hermesIdentityOf(scope);
+      return scope == 'new:hermes:$identity$folder' &&
+          saved.contains(identity);
+    },
     to: draft.scope,
     atWrite: atWrite,
   );
@@ -244,15 +264,7 @@ ComposerDraftStore? newChatDraftStore(
   if (draft.temporary || draft.chatId.isNotEmpty) return null;
   final owner = draft.owner;
   final hermes = owner.backend == 'hermes';
-  final stands = hermes
-      ? read(hermesConnectionsProvider).any(
-          (profile) =>
-              profile.id == owner.account &&
-              HermesConfigController.connectionIdentityFor(profile) ==
-                  owner.principal,
-        )
-      : owner == _accountDraftOwner(read);
-  if (!stands) return null;
+  if (!draftOwnerStands(read, owner)) return null;
   final database = _newChatDatabase(
     read,
     hermes: hermes,
@@ -265,6 +277,18 @@ ComposerDraftStore? newChatDraftStore(
   );
   return database == null ? null : read(_composerDraftStoreProvider(database));
 }
+
+/// Whether drafts of [owner] are still of who uses the app now: the account that
+/// has the chats, or a saved Hermes connection.
+bool draftOwnerStands(ComposerDraftRead read, ComposerDraftOwner owner) =>
+    owner.backend == 'hermes'
+    ? read(hermesConnectionsProvider).any(
+        (profile) =>
+            profile.id == owner.account &&
+            HermesConfigController.connectionIdentityFor(profile) ==
+                owner.principal,
+      )
+    : owner == _accountDraftOwner(read);
 
 bool _accountsSettled(ComposerDraftRead read) {
   final server = read(activeServerProvider);

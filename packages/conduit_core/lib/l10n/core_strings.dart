@@ -64,6 +64,21 @@ abstract base class CoreStrings {
   /// Option to let the app pick a suitable model automatically.
   String get autoSelect;
 
+  /// New Chats Go To
+  ///
+  /// Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder.
+  String get newChatFolder;
+
+  /// New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.
+  ///
+  /// Under the New Chats Go To row: what it does, and which chats have no folder.
+  String get newChatFolderDescription;
+
+  /// No Folder
+  ///
+  /// Option to remove a chat from any folder.
+  String get noFolder;
+
   /// Default Image Generation Model
   ///
   /// Label for choosing the default image generation model.
@@ -518,6 +533,11 @@ abstract base class CoreStrings {
   ///
   /// Confirmation dialog body before signing out of Tailscale.
   String get tailscaleSignOutConfirmMessage;
+
+  /// Signing out didn't finish: your tailnet may still list this device.
+  ///
+  /// On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word.
+  String get tailscaleSignOutUnfinished;
 
   /// Connected
   ///
@@ -1234,10 +1254,70 @@ abstract base class CoreStrings {
   /// Shown under an answer that failed. Nothing more is known about why.
   String get answerErrorUnknown;
 
+  /// The model kept using tools without giving an answer. Try again, or turn off web search and tools.
+  ///
+  /// Error shown when a Direct model kept asking for tools instead of answering after Conduit stopped offering them.
+  String get directToolLoopNoAnswer;
+
+  /// The server is still working on this reply. Open this chat again later to see it.
+  ///
+  /// Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it.
+  String get heldReplyStillRunning;
+
+  /// Failed to send message
+  ///
+  /// Error message when a channel message fails to send
+  String get channelSendError;
+
+  /// Couldn't read your settings on the server, so no answer was requested. Try again.
+  ///
+  /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
+  String get settingsUnread;
+
+  /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
+  ///
+  /// Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it.
+  String get tetherRelayInterrupted;
+
+  /// Your device isn't available through Tether right now. Check that Tether is running on it.
+  ///
+  /// Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated.
+  String get tetherRelayUnavailable;
+
+  /// Your device is busy with other requests through Tether. Try again when they finish.
+  ///
+  /// Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated.
+  String get tetherRelayBusy;
+
+  /// This server is set to always use Tailscale, and Tailscale isn't connected.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error).
+  String get tailscaleAlwaysNotConnected;
+
+  /// This server is set to always use Tailscale, which isn't included in this build.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library.
+  String get tailscaleAlwaysNotInBuild;
+
+  /// This server is set to always use Tailscale, but Tailscale has no route to its address.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
+  String get tailscaleAlwaysNoRoute;
+
+  /// Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only.
+  ///
+  /// Shown where a request was not sent because a list of saved servers could not be read, so Conduit cannot tell whether the address belongs to a server set to Always use Tailscale. Names the way out; use the locale's own words for tailscaleServerRoutingLabel and tailscaleServerRoutingNever.
+  String get savedServersUnread;
+
   /// {name} says: "{words}"
   ///
   /// A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.
   String answerErrorServerSays(Object name, Object words);
+
+  /// the provider
+  ///
+  /// Takes the place of {name} in the answerError… sentences for a model provider of no known kind whose connection has no name. It has to read right in each of them, as the subject and after a preposition, without changing: in a language that declines nouns, put it in quotation marks like a name. Starts with a small letter where the language allows it; the app capitalizes the start of a line.
+  String get answerErrorProvider;
 
   /// This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again.
   ///
@@ -1249,10 +1329,20 @@ abstract base class CoreStrings {
   /// Error shown when a Direct model rejects a request for having too many images.
   String get directModelTooManyImages;
 
+  /// The list of models couldn't be loaded. Try again.
+  ///
+  /// Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help.
+  String get voiceCallModelsUnread;
+
   /// Your account can't make voice calls on this server.
   ///
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
+
+  /// The voice call couldn't continue.
+  ///
+  /// Generic error shown when a voice call fails for a reason with no specific message.
+  String get voiceCallFailed;
 
   /// The model didn't get {name} from earlier in the chat.
   ///
@@ -1368,6 +1458,21 @@ abstract base class CoreStrings {
   ///
   /// On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.
   String signInHttpsNeeded(Object address);
+
+  /// This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.
+  ///
+  /// Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does.
+  String get answerErrorLibreChatHttpsOnly;
+
+  /// Part of the call could not be saved to the chat.
+  ///
+  /// Toast in a realtime call when what was said could not be saved.
+  String get voiceCallNoticeTranscriptNotSaved;
+
+  /// What you said last waits in the chat. It isn't sent until you send it.
+  ///
+  /// Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it.
+  String get voiceCallNoticeWordsWait;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1393,6 +1498,15 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get autoSelect => 'Server Provided';
+
+  @override
+  String get newChatFolder => 'New Chats Go To';
+
+  @override
+  String get newChatFolderDescription => 'New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.';
+
+  @override
+  String get noFolder => 'No Folder';
 
   @override
   String get defaultImageGenerationModel => 'Default Image Generation Model';
@@ -1666,6 +1780,9 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'This disconnects this device from your tailnet and removes its saved Tailscale keys.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Signing out didn\'t finish: your tailnet may still list this device.';
 
   @override
   String get tailscaleStatusConnected => 'Connected';
@@ -2097,7 +2214,43 @@ final class _CoreStringsEn extends CoreStrings {
   String get answerErrorUnknown => 'Something went wrong with this answer. Try again.';
 
   @override
+  String get directToolLoopNoAnswer => 'The model kept using tools without giving an answer. Try again, or turn off web search and tools.';
+
+  @override
+  String get heldReplyStillRunning => 'The server is still working on this reply. Open this chat again later to see it.';
+
+  @override
+  String get channelSendError => 'Failed to send message';
+
+  @override
+  String get settingsUnread => 'Couldn\'t read your settings on the server, so no answer was requested. Try again.';
+
+  @override
+  String get tetherRelayInterrupted => 'The connection to your device was interrupted. It may have finished anyway, so check before you try again.';
+
+  @override
+  String get tetherRelayUnavailable => 'Your device isn\'t available through Tether right now. Check that Tether is running on it.';
+
+  @override
+  String get tetherRelayBusy => 'Your device is busy with other requests through Tether. Try again when they finish.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'This server is set to always use Tailscale, and Tailscale isn\'t connected.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'This server is set to always use Tailscale, which isn\'t included in this build.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'This server is set to always use Tailscale, but Tailscale has no route to its address.';
+
+  @override
+  String get savedServersUnread => 'Conduit can\'t connect because it couldn\'t read your list of saved servers: restart Conduit, or set this server\'s Tailscale routing to Direct only.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name says: "$words"';
+
+  @override
+  String get answerErrorProvider => 'the provider';
 
   @override
   String get directModelToolsUnsupported => 'This model can\'t use tools, so it can\'t search the web. Turn off web search and any tools, then try again.';
@@ -2106,7 +2259,13 @@ final class _CoreStringsEn extends CoreStrings {
   String get directModelTooManyImages => 'This model accepts fewer images per request than this chat sent. Lower Images per request in Direct Connections settings, then try again. If this message alone has more images than the model accepts, send it again with fewer.';
 
   @override
+  String get voiceCallModelsUnread => 'The list of models couldn\'t be loaded. Try again.';
+
+  @override
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
+
+  @override
+  String get voiceCallFailed => 'The voice call couldn\'t continue.';
 
   @override
   String attachmentLeftOut(Object name) => 'The model didn\'t get $name from earlier in the chat.';
@@ -2176,6 +2335,15 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'This server sends the app on to $address. A password can only be used there, where it is encrypted on the way.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'What you said last waits in the chat. It isn\'t sent until you send it.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2201,6 +2369,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do složky';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.';
+
+  @override
+  String get noFolder => 'Žádná složka';
 
   @override
   String get defaultImageGenerationModel => 'Výchozí model generování obrázků';
@@ -2474,6 +2651,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odpojí toto zařízení od vašeho tailnetu a odstraní uložené klíče Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Odhlášení se nedokončilo: váš tailnet může toto zařízení stále uvádět.';
 
   @override
   String get tailscaleStatusConnected => 'Připojeno';
@@ -2905,7 +3085,43 @@ final class _CoreStringsCs extends CoreStrings {
   String get answerErrorUnknown => 'U této odpovědi se něco pokazilo. Zkuste to znovu.';
 
   @override
+  String get directToolLoopNoAnswer => 'Model stále používal nástroje, aniž by odpověděl. Zkuste to znovu, nebo vypněte vyhledávání na webu a nástroje.';
+
+  @override
+  String get heldReplyStillRunning => 'Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli.';
+
+  @override
+  String get channelSendError => 'Zprávu se nepodařilo odeslat';
+
+  @override
+  String get settingsUnread => 'Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu.';
+
+  @override
+  String get tetherRelayInterrupted => 'Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte.';
+
+  @override
+  String get tetherRelayUnavailable => 'Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží.';
+
+  @override
+  String get tetherRelayBusy => 'Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get savedServersUnread => 'Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name hlásí: „$words“';
+
+  @override
+  String get answerErrorProvider => '„Poskytovatel“';
 
   @override
   String get directModelToolsUnsupported => 'Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu.';
@@ -2914,7 +3130,13 @@ final class _CoreStringsCs extends CoreStrings {
   String get directModelTooManyImages => 'Tento model přijímá v jednom požadavku méně obrázků, než tento chat odeslal. Snižte Obrázky na požadavek v nastavení Přímá připojení a zkuste to znovu. Pokud samotná tato zpráva obsahuje více obrázků, než model přijímá, odešlete ji znovu s menším počtem obrázků.';
 
   @override
+  String get voiceCallModelsUnread => 'Seznam modelů se nepodařilo načíst. Zkuste to znovu.';
+
+  @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohl pokračovat.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal soubor $name, který byl v chatu dříve.';
@@ -2984,6 +3206,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server přesměruje aplikaci na $address. Heslo lze použít jen tam, kde se přenáší šifrovaně.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vaše poslední slova čekají v chatu. Neodešlou se, dokud je neodešlete.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3009,6 +3240,15 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get autoSelect => 'Serverstandard';
+
+  @override
+  String get newChatFolder => 'Neue Chats ablegen in';
+
+  @override
+  String get newChatFolderDescription => 'Neue Chats beginnen in diesem Ordner, mit seinem Standardmodell. Ein temporärer Chat kommt dorthin, wenn du ihn speicherst. Chats, die auf diesem Gerät bleiben, Hermes-Chats und Chats eines LibreChat-Kontos haben keinen Ordner.';
+
+  @override
+  String get noFolder => 'Kein Ordner';
 
   @override
   String get defaultImageGenerationModel => 'Standardmodell für die Bildgenerierung';
@@ -3282,6 +3522,9 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Dadurch wird dieses Gerät von deinem Tailnet getrennt und die gespeicherten Tailscale-Schlüssel werden entfernt.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Das Abmelden wurde nicht abgeschlossen: Dein Tailnet führt dieses Gerät vielleicht noch auf.';
 
   @override
   String get tailscaleStatusConnected => 'Verbunden';
@@ -3713,7 +3956,43 @@ final class _CoreStringsDe extends CoreStrings {
   String get answerErrorUnknown => 'Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.';
 
   @override
+  String get directToolLoopNoAnswer => 'Das Modell hat immer weiter Werkzeuge verwendet, ohne zu antworten. Versuche es erneut oder schalte die Websuche und Werkzeuge aus.';
+
+  @override
+  String get heldReplyStillRunning => 'Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen.';
+
+  @override
+  String get channelSendError => 'Nachricht konnte nicht gesendet werden';
+
+  @override
+  String get settingsUnread => 'Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut.';
+
+  @override
+  String get tetherRelayInterrupted => 'Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst.';
+
+  @override
+  String get tetherRelayUnavailable => 'Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft.';
+
+  @override
+  String get tetherRelayBusy => 'Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.';
+
+  @override
+  String get savedServersUnread => 'Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name meldet: „$words“';
+
+  @override
+  String get answerErrorProvider => '„Anbieter“';
 
   @override
   String get directModelToolsUnsupported => 'Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut.';
@@ -3722,7 +4001,13 @@ final class _CoreStringsDe extends CoreStrings {
   String get directModelTooManyImages => 'Dieses Modell akzeptiert pro Anfrage weniger Bilder, als dieser Chat gesendet hat. Verringere „Bilder pro Anfrage“ in den Einstellungen für Direktverbindungen und versuche es erneut. Wenn schon diese Nachricht mehr Bilder enthält, als das Modell akzeptiert, sende sie erneut mit weniger Bildern.';
 
   @override
+  String get voiceCallModelsUnread => 'Die Modellliste konnte nicht geladen werden. Versuche es noch einmal.';
+
+  @override
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
+
+  @override
+  String get voiceCallFailed => 'Der Sprachanruf konnte nicht fortgesetzt werden.';
 
   @override
   String attachmentLeftOut(Object name) => 'Das Modell hat $name von weiter oben im Chat nicht erhalten.';
@@ -3792,6 +4077,15 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Dieser Server leitet die App an $address weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Dieser Server nimmt Nachrichten, Änderungen und Dateien nur unter seiner https-Adresse an. Melde dich dort noch einmal an, unter Einstellungen › Konten › Konto hinzufügen.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Was du zuletzt gesagt hast, wartet im Chat. Es wird erst gesendet, wenn du es sendest.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -3817,6 +4111,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get autoSelect => 'Predeterminado del servidor';
+
+  @override
+  String get newChatFolder => 'Los chats nuevos van a';
+
+  @override
+  String get newChatFolderDescription => 'Los chats nuevos empiezan en esta carpeta, con su modelo predeterminado. Un chat temporal va ahí cuando lo guardas. Los chats que se quedan en este dispositivo, los de Hermes y los de una cuenta de LibreChat no tienen carpeta.';
+
+  @override
+  String get noFolder => 'Sin carpeta';
 
   @override
   String get defaultImageGenerationModel => 'Modelo predeterminado de generación de imágenes';
@@ -4090,6 +4393,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Esto desconectará este dispositivo de tu tailnet y eliminará sus claves guardadas de Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'No se terminó de cerrar la sesión: es posible que este dispositivo siga apareciendo en tu tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Conectado';
@@ -4521,7 +4827,43 @@ final class _CoreStringsEs extends CoreStrings {
   String get answerErrorUnknown => 'Algo salió mal con esta respuesta. Inténtalo de nuevo.';
 
   @override
+  String get directToolLoopNoAnswer => 'El modelo siguió usando herramientas sin dar una respuesta. Vuelve a intentarlo o desactiva la búsqueda web y las herramientas.';
+
+  @override
+  String get heldReplyStillRunning => 'El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla.';
+
+  @override
+  String get channelSendError => 'No se pudo enviar el mensaje';
+
+  @override
+  String get settingsUnread => 'No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo.';
+
+  @override
+  String get tetherRelayInterrupted => 'Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo.';
+
+  @override
+  String get tetherRelayUnavailable => 'Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él.';
+
+  @override
+  String get tetherRelayBusy => 'Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.';
+
+  @override
+  String get savedServersUnread => 'Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
+
+  @override
+  String get answerErrorProvider => 'este proveedor';
 
   @override
   String get directModelToolsUnsupported => 'Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo.';
@@ -4530,7 +4872,13 @@ final class _CoreStringsEs extends CoreStrings {
   String get directModelTooManyImages => 'Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.';
 
   @override
+  String get voiceCallModelsUnread => 'No se pudo cargar la lista de modelos. Inténtalo de nuevo.';
+
+  @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
+
+  @override
+  String get voiceCallFailed => 'La llamada de voz no pudo continuar.';
 
   @override
   String attachmentLeftOut(Object name) => 'El modelo no recibió $name, enviado antes en el chat.';
@@ -4600,6 +4948,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Este servidor redirige la app a $address. Solo ahí se puede usar una contraseña, que viaja cifrada.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Este servidor solo acepta mensajes, cambios y archivos en su dirección https. Vuelve a iniciar sesión allí en Ajustes › Cuentas › Añadir cuenta.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Lo último que dijiste espera en el chat. No se envía hasta que lo envíes.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -4625,6 +4982,15 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get autoSelect => 'Fourni par le serveur';
+
+  @override
+  String get newChatFolder => 'Dossier des nouveaux chats';
+
+  @override
+  String get newChatFolderDescription => 'Les nouveaux chats commencent dans ce dossier, avec son modèle par défaut. Un chat temporaire y va quand vous l’enregistrez. Les chats gardés sur cet appareil, ceux d’Hermes et ceux d’un compte LibreChat n’ont pas de dossier.';
+
+  @override
+  String get noFolder => 'Aucun dossier';
 
   @override
   String get defaultImageGenerationModel => 'Modèle de génération d’images par défaut';
@@ -4898,6 +5264,9 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Cela déconnecte cet appareil de votre tailnet et supprime ses clés Tailscale enregistrées.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'La déconnexion n\'a pas abouti : cet appareil figure peut-être encore dans votre tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Connecté';
@@ -5329,7 +5698,43 @@ final class _CoreStringsFr extends CoreStrings {
   String get answerErrorUnknown => 'Un problème est survenu avec cette réponse. Réessayez.';
 
   @override
+  String get directToolLoopNoAnswer => 'Le modèle a continué d\'utiliser des outils sans donner de réponse. Réessayez ou désactivez la recherche Web et les outils.';
+
+  @override
+  String get heldReplyStillRunning => 'Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir.';
+
+  @override
+  String get channelSendError => 'Impossible d\'envoyer le message';
+
+  @override
+  String get settingsUnread => 'Impossible de lire vos réglages sur le serveur, aucune réponse n\'a donc été demandée. Réessayez.';
+
+  @override
+  String get tetherRelayInterrupted => 'La connexion à votre appareil a été interrompue. L\'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer.';
+
+  @override
+  String get tetherRelayUnavailable => 'Votre appareil n\'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d\'exécution.';
+
+  @override
+  String get tetherRelayBusy => 'Votre appareil traite d\'autres requêtes via Tether. Réessayez lorsqu\'elles seront terminées.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n\'est pas connecté.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Ce serveur est configuré pour toujours utiliser Tailscale, qui n\'est pas inclus dans cette version.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n\'a aucune route vers son adresse.';
+
+  @override
+  String get savedServersUnread => 'Conduit ne peut pas se connecter, car il n\'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name indique : « $words »';
+
+  @override
+  String get answerErrorProvider => 'ce fournisseur';
 
   @override
   String get directModelToolsUnsupported => 'Ce modèle ne peut pas utiliser d\'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez.';
@@ -5338,7 +5743,13 @@ final class _CoreStringsFr extends CoreStrings {
   String get directModelTooManyImages => 'Ce modèle accepte moins d\'images par requête que cette discussion n\'en a envoyé. Réduisez Images par requête dans les réglages Connexions directes, puis réessayez. Si ce message contient à lui seul plus d\'images que le modèle n\'en accepte, renvoyez-le avec moins d\'images.';
 
   @override
+  String get voiceCallModelsUnread => 'Impossible de charger la liste des modèles. Réessayez.';
+
+  @override
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
+
+  @override
+  String get voiceCallFailed => 'L\'appel vocal n\'a pas pu continuer.';
 
   @override
   String attachmentLeftOut(Object name) => 'Le modèle n\'a pas reçu $name, joint plus tôt dans le chat.';
@@ -5408,6 +5819,15 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ce serveur redirige l\'application vers $address. Un mot de passe ne peut être utilisé que là, où il est chiffré pendant le transfert.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Ce serveur n\'accepte les messages, les modifications et les fichiers qu\'à son adresse https. Reconnectez-vous à cette adresse dans Réglages › Comptes › Ajouter un compte.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vos dernières paroles attendent dans le chat. Elles ne partiront que lorsque vous les enverrez.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -5433,6 +5853,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get autoSelect => 'Predefinito del server';
+
+  @override
+  String get newChatFolder => 'Le nuove chat vanno in';
+
+  @override
+  String get newChatFolderDescription => 'Le nuove chat iniziano in questa cartella, con il suo modello predefinito. Una chat temporanea ci va quando la salvi. Le chat conservate su questo dispositivo, quelle di Hermes e quelle di un account LibreChat non hanno una cartella.';
+
+  @override
+  String get noFolder => 'Nessuna cartella';
 
   @override
   String get defaultImageGenerationModel => 'Modello predefinito per la generazione di immagini';
@@ -5706,6 +6135,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Disconnette questo dispositivo dalla tua tailnet e rimuove le chiavi Tailscale salvate.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'L\'uscita non è stata completata: questo dispositivo potrebbe figurare ancora nella tua tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Connesso';
@@ -6137,7 +6569,43 @@ final class _CoreStringsIt extends CoreStrings {
   String get answerErrorUnknown => 'Qualcosa è andato storto con questa risposta. Riprova.';
 
   @override
+  String get directToolLoopNoAnswer => 'Il modello ha continuato a usare strumenti senza dare una risposta. Riprova oppure disattiva la ricerca web e gli strumenti.';
+
+  @override
+  String get heldReplyStillRunning => 'Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla.';
+
+  @override
+  String get channelSendError => 'Impossibile inviare il messaggio';
+
+  @override
+  String get settingsUnread => 'Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova.';
+
+  @override
+  String get tetherRelayInterrupted => 'La connessione al tuo dispositivo si è interrotta. L\'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare.';
+
+  @override
+  String get tetherRelayUnavailable => 'Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione.';
+
+  @override
+  String get tetherRelayBusy => 'Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.';
+
+  @override
+  String get savedServersUnread => 'Conduit non può connettersi perché non è riuscito a leggere l\'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
+
+  @override
+  String get answerErrorProvider => 'questo provider';
 
   @override
   String get directModelToolsUnsupported => 'Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova.';
@@ -6146,7 +6614,13 @@ final class _CoreStringsIt extends CoreStrings {
   String get directModelTooManyImages => 'Questo modello accetta meno immagini per richiesta di quante ne abbia inviate questa chat. Riduci Immagini per richiesta nelle impostazioni di Connessioni dirette, poi riprova. Se questo messaggio da solo contiene più immagini di quante il modello ne accetti, invialo di nuovo con meno immagini.';
 
   @override
+  String get voiceCallModelsUnread => 'Impossibile caricare l\'elenco dei modelli. Riprova.';
+
+  @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
+
+  @override
+  String get voiceCallFailed => 'La chiamata vocale non può continuare.';
 
   @override
   String attachmentLeftOut(Object name) => 'Il modello non ha ricevuto $name, inviato in precedenza nella chat.';
@@ -6216,6 +6690,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Questo server reindirizza l\'app a $address. Una password si può usare solo lì, dove viaggia crittografata.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Le tue ultime parole aspettano nella chat. Non vengono inviate finché non le invii.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -6241,6 +6724,15 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get autoSelect => 'サーバー提供';
+
+  @override
+  String get newChatFolder => '新しいチャットの保存先';
+
+  @override
+  String get newChatFolderDescription => '新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。';
+
+  @override
+  String get noFolder => 'フォルダーなし';
 
   @override
   String get defaultImageGenerationModel => 'デフォルトの画像生成モデル';
@@ -6514,6 +7006,9 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'サインアウトが完了しませんでした。このデバイスが Tailnet の一覧にまだ残っている可能性があります。';
 
   @override
   String get tailscaleStatusConnected => '接続済み';
@@ -6945,7 +7440,43 @@ final class _CoreStringsJa extends CoreStrings {
   String get answerErrorUnknown => 'この回答で問題が発生しました。もう一度お試しください。';
 
   @override
+  String get directToolLoopNoAnswer => 'モデルが回答せずにツールを使い続けました。もう一度お試しいただくか、Web 検索とツールをオフにしてください。';
+
+  @override
+  String get heldReplyStillRunning => 'サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。';
+
+  @override
+  String get channelSendError => 'メッセージの送信に失敗しました';
+
+  @override
+  String get settingsUnread => 'サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。';
+
+  @override
+  String get tetherRelayInterrupted => 'デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。';
+
+  @override
+  String get tetherRelayUnavailable => '現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。';
+
+  @override
+  String get tetherRelayBusy => 'デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。';
+
+  @override
+  String get savedServersUnread => '保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name からのメッセージ：「$words」';
+
+  @override
+  String get answerErrorProvider => 'プロバイダー';
 
   @override
   String get directModelToolsUnsupported => 'このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。';
@@ -6954,7 +7485,13 @@ final class _CoreStringsJa extends CoreStrings {
   String get directModelTooManyImages => 'このモデルが 1 回のリクエストで受け付ける画像は、このチャットが送信した数より少なくなっています。ダイレクト接続の設定で「リクエストあたりの画像数」を減らしてから、もう一度お試しください。このメッセージだけでモデルが受け付ける数より多くの画像が含まれている場合は、画像を減らして送信し直してください。';
 
   @override
+  String get voiceCallModelsUnread => 'モデルの一覧を読み込めませんでした。もう一度お試しください。';
+
+  @override
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
+
+  @override
+  String get voiceCallFailed => '音声通話を続行できませんでした。';
 
   @override
   String attachmentLeftOut(Object name) => 'このチャットの前のほうにある $name はモデルに送られませんでした。';
@@ -7024,6 +7561,15 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'このサーバーはアプリを $address に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '最後の言葉はチャットで待機しています。送信するまで送られません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7049,6 +7595,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get autoSelect => '서버 기본값';
+
+  @override
+  String get newChatFolder => '새 채팅을 넣을 폴더';
+
+  @override
+  String get newChatFolderDescription => '새 채팅은 이 폴더에서 폴더의 기본 모델로 시작합니다. 임시 채팅은 저장하면 여기로 들어갑니다. 이 기기에 보관되는 채팅, Hermes 채팅, LibreChat 계정의 채팅에는 폴더가 없습니다.';
+
+  @override
+  String get noFolder => '폴더 없음';
 
   @override
   String get defaultImageGenerationModel => '기본 이미지 생성 모델';
@@ -7322,6 +7877,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '이 기기를 Tailnet에서 연결 해제하고 저장된 Tailscale 키를 삭제합니다.';
+
+  @override
+  String get tailscaleSignOutUnfinished => '로그아웃이 완료되지 않았습니다. 이 기기가 Tailnet 목록에 아직 남아 있을 수 있습니다.';
 
   @override
   String get tailscaleStatusConnected => '연결됨';
@@ -7753,7 +8311,43 @@ final class _CoreStringsKo extends CoreStrings {
   String get answerErrorUnknown => '이 답변에 문제가 발생했습니다. 다시 시도하세요.';
 
   @override
+  String get directToolLoopNoAnswer => '모델이 답변하지 않고 도구를 계속 사용했습니다. 다시 시도하거나 웹 검색과 도구를 끄세요.';
+
+  @override
+  String get heldReplyStillRunning => '서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요.';
+
+  @override
+  String get channelSendError => '메시지를 보내지 못했습니다';
+
+  @override
+  String get settingsUnread => '서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요.';
+
+  @override
+  String get tetherRelayInterrupted => '기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요.';
+
+  @override
+  String get tetherRelayUnavailable => '지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요.';
+
+  @override
+  String get tetherRelayBusy => '기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.';
+
+  @override
+  String get savedServersUnread => '저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 \'직접 연결만\'으로 설정하세요.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name의 메시지: “$words”';
+
+  @override
+  String get answerErrorProvider => '공급자';
 
   @override
   String get directModelToolsUnsupported => '이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요.';
@@ -7762,7 +8356,13 @@ final class _CoreStringsKo extends CoreStrings {
   String get directModelTooManyImages => '이 모델은 이 채팅이 보낸 것보다 적은 수의 이미지만 요청당 받습니다. 직접 연결 설정에서 요청당 이미지 수를 낮춘 후 다시 시도하세요. 이 메시지 하나에 모델이 받는 것보다 많은 이미지가 있다면 이미지를 줄여 다시 보내세요.';
 
   @override
+  String get voiceCallModelsUnread => '모델 목록을 불러오지 못했습니다. 다시 시도하세요.';
+
+  @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
+
+  @override
+  String get voiceCallFailed => '음성 통화를 계속할 수 없습니다.';
 
   @override
   String attachmentLeftOut(Object name) => '이 채팅의 앞부분에 있는 $name 파일은 모델에 전달되지 않았습니다.';
@@ -7832,6 +8432,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '이 서버는 앱을 $address 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '이 서버는 https 주소에서만 메시지, 변경 내용, 파일을 받습니다. 설정 › 계정 › 계정 추가에서 그 주소로 다시 로그인하세요.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
+
+  @override
+  String get voiceCallNoticeWordsWait => '마지막으로 한 말이 채팅에서 대기 중입니다. 직접 보낼 때까지 전송되지 않습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -7857,6 +8466,15 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get autoSelect => 'Serverstandaard';
+
+  @override
+  String get newChatFolder => 'Nieuwe chats gaan naar';
+
+  @override
+  String get newChatFolderDescription => 'Nieuwe chats beginnen in deze map, met het standaardmodel ervan. Een tijdelijke chat gaat erheen als je hem bewaart. Chats die op dit apparaat blijven, Hermes-chats en chats van een LibreChat-account hebben geen map.';
+
+  @override
+  String get noFolder => 'Geen map';
 
   @override
   String get defaultImageGenerationModel => 'Standaardmodel voor afbeeldingsgeneratie';
@@ -8130,6 +8748,9 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Hiermee wordt dit apparaat losgekoppeld van je tailnet en worden opgeslagen Tailscale-sleutels verwijderd.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Het uitloggen is niet voltooid: dit apparaat staat mogelijk nog in je tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Verbonden';
@@ -8561,7 +9182,43 @@ final class _CoreStringsNl extends CoreStrings {
   String get answerErrorUnknown => 'Er ging iets mis met dit antwoord. Probeer het opnieuw.';
 
   @override
+  String get directToolLoopNoAnswer => 'Het model bleef hulpmiddelen gebruiken zonder antwoord te geven. Probeer het opnieuw of zet webzoeken en hulpmiddelen uit.';
+
+  @override
+  String get heldReplyStillRunning => 'De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien.';
+
+  @override
+  String get channelSendError => 'Bericht kon niet worden verzonden';
+
+  @override
+  String get settingsUnread => 'Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw.';
+
+  @override
+  String get tetherRelayInterrupted => 'De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert.';
+
+  @override
+  String get tetherRelayUnavailable => 'Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait.';
+
+  @override
+  String get tetherRelayBusy => 'Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.';
+
+  @override
+  String get savedServersUnread => 'Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name meldt: ‘$words’';
+
+  @override
+  String get answerErrorProvider => 'deze provider';
 
   @override
   String get directModelToolsUnsupported => 'Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw.';
@@ -8570,7 +9227,13 @@ final class _CoreStringsNl extends CoreStrings {
   String get directModelTooManyImages => 'Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.';
 
   @override
+  String get voiceCallModelsUnread => 'De lijst met modellen kan niet worden geladen. Probeer het opnieuw.';
+
+  @override
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
+
+  @override
+  String get voiceCallFailed => 'Het spraakgesprek kon niet worden voortgezet.';
 
   @override
   String attachmentLeftOut(Object name) => 'Het model heeft $name van eerder in de chat niet gekregen.';
@@ -8640,6 +9303,15 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Deze server stuurt de app door naar $address. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Deze server neemt berichten, wijzigingen en bestanden alleen aan op zijn https-adres. Log daar opnieuw in via Instellingen › Accounts › Account toevoegen.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Wat je het laatst zei, wacht in de chat. Het wordt pas verstuurd als je het verstuurt.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -8665,6 +9337,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get autoSelect => 'Dostarczany przez serwer';
+
+  @override
+  String get newChatFolder => 'Folder nowych czatów';
+
+  @override
+  String get newChatFolderDescription => 'Nowe czaty zaczynają się w tym folderze, z jego domyślnym modelem. Czat tymczasowy trafia tam po zapisaniu. Czaty przechowywane na tym urządzeniu, czaty Hermes i czaty konta LibreChat nie mają folderu.';
+
+  @override
+  String get noFolder => 'Bez folderu';
 
   @override
   String get defaultImageGenerationModel => 'Domyślny model generowania obrazów';
@@ -8938,6 +9619,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Wylogowywanie nie zostało ukończone: to urządzenie może nadal figurować w Twoim tailnecie.';
 
   @override
   String get tailscaleStatusConnected => 'Połączono';
@@ -9369,7 +10053,43 @@ final class _CoreStringsPl extends CoreStrings {
   String get answerErrorUnknown => 'Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.';
 
   @override
+  String get directToolLoopNoAnswer => 'Model wciąż używał narzędzi, nie udzielając odpowiedzi. Spróbuj ponownie lub wyłącz wyszukiwanie w sieci i narzędzia.';
+
+  @override
+  String get heldReplyStillRunning => 'Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć.';
+
+  @override
+  String get channelSendError => 'Nie udało się wysłać wiadomości';
+
+  @override
+  String get settingsUnread => 'Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie.';
+
+  @override
+  String get tetherRelayInterrupted => 'Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą.';
+
+  @override
+  String get tetherRelayUnavailable => 'Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.';
+
+  @override
+  String get savedServersUnread => 'Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name informuje: „$words”';
+
+  @override
+  String get answerErrorProvider => '„Dostawca”';
 
   @override
   String get directModelToolsUnsupported => 'Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie.';
@@ -9378,7 +10098,13 @@ final class _CoreStringsPl extends CoreStrings {
   String get directModelTooManyImages => 'Ten model przyjmuje mniej obrazów na żądanie, niż wysłał ten czat. Zmniejsz Obrazy na żądanie w ustawieniach Połączeń bezpośrednich, a następnie spróbuj ponownie. Jeśli już sama ta wiadomość ma więcej obrazów, niż model przyjmuje, wyślij ją ponownie z mniejszą liczbą obrazów.';
 
   @override
+  String get voiceCallModelsUnread => 'Nie udało się wczytać listy modeli. Spróbuj ponownie.';
+
+  @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
+
+  @override
+  String get voiceCallFailed => 'Nie można kontynuować połączenia głosowego.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nie otrzymał pliku $name, wysłanego wcześniej na czacie.';
@@ -9448,6 +10174,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ten serwer przekierowuje aplikację na adres $address. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -9473,6 +10208,15 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get autoSelect => 'По умолчанию сервера';
+
+  @override
+  String get newChatFolder => 'Папка для новых чатов';
+
+  @override
+  String get newChatFolderDescription => 'Новые чаты начинаются в этой папке, с её моделью по умолчанию. Временный чат попадает туда, когда вы его сохраняете. У чатов, хранящихся на этом устройстве, чатов Hermes и чатов учётной записи LibreChat папки нет.';
+
+  @override
+  String get noFolder => 'Без папки';
 
   @override
   String get defaultImageGenerationModel => 'Модель генерации изображений по умолчанию';
@@ -9746,6 +10490,9 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Выход не завершён: это устройство, возможно, ещё числится в вашем tailnet.';
 
   @override
   String get tailscaleStatusConnected => 'Подключено';
@@ -10177,7 +10924,43 @@ final class _CoreStringsRu extends CoreStrings {
   String get answerErrorUnknown => 'С этим ответом что-то пошло не так. Повторите попытку.';
 
   @override
+  String get directToolLoopNoAnswer => 'Модель продолжала использовать инструменты, не давая ответа. Повторите попытку или отключите веб-поиск и инструменты.';
+
+  @override
+  String get heldReplyStillRunning => 'Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его.';
+
+  @override
+  String get channelSendError => 'Не удалось отправить сообщение';
+
+  @override
+  String get settingsUnread => 'Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку.';
+
+  @override
+  String get tetherRelayInterrupted => 'Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять.';
+
+  @override
+  String get tetherRelayUnavailable => 'Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.';
+
+  @override
+  String get savedServersUnread => 'Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name сообщает: «$words»';
+
+  @override
+  String get answerErrorProvider => '«Провайдер»';
 
   @override
   String get directModelToolsUnsupported => 'Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку.';
@@ -10186,7 +10969,13 @@ final class _CoreStringsRu extends CoreStrings {
   String get directModelTooManyImages => 'Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.';
 
   @override
+  String get voiceCallModelsUnread => 'Не удалось загрузить список моделей. Попробуйте снова.';
+
+  @override
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
+
+  @override
+  String get voiceCallFailed => 'Не удалось продолжить голосовой вызов.';
 
   @override
   String attachmentLeftOut(Object name) => 'Модель не получила файл $name, отправленный ранее в чате.';
@@ -10256,6 +11045,15 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Этот сервер перенаправляет приложение на адрес $address. Пароль можно использовать только там, где он передаётся в зашифрованном виде.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Этот сервер принимает сообщения, изменения и файлы только по своему адресу https. Войдите там ещё раз: Настройки › Аккаунты › Добавить аккаунт.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Ваши последние слова ждут в чате. Они не отправятся, пока вы их не отправите.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -10281,6 +11079,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do priečinka';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty sa začínajú v tomto priečinku s jeho predvoleným modelom. Dočasný chat sa tam presunie, keď ho uložíte. Chaty uložené v tomto zariadení, chaty Hermes a chaty účtu LibreChat priečinok nemajú.';
+
+  @override
+  String get noFolder => 'Žiadny priečinok';
 
   @override
   String get defaultImageGenerationModel => 'Predvolený model generovania obrázkov';
@@ -10554,6 +11361,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => 'Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.';
+
+  @override
+  String get tailscaleSignOutUnfinished => 'Odhlásenie sa nedokončilo: váš tailnet môže toto zariadenie stále uvádzať.';
 
   @override
   String get tailscaleStatusConnected => 'Pripojené';
@@ -10985,7 +11795,43 @@ final class _CoreStringsSk extends CoreStrings {
   String get answerErrorUnknown => 'Pri tejto odpovedi sa niečo pokazilo. Skúste to znova.';
 
   @override
+  String get directToolLoopNoAnswer => 'Model stále používal nástroje bez toho, aby odpovedal. Skúste to znova alebo vypnite vyhľadávanie na webe a nástroje.';
+
+  @override
+  String get heldReplyStillRunning => 'Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli.';
+
+  @override
+  String get channelSendError => 'Správu sa nepodarilo odoslať';
+
+  @override
+  String get settingsUnread => 'Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova.';
+
+  @override
+  String get tetherRelayInterrupted => 'Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte.';
+
+  @override
+  String get tetherRelayUnavailable => 'Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get savedServersUnread => 'Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name hlási: „$words“';
+
+  @override
+  String get answerErrorProvider => '„Poskytovateľ“';
 
   @override
   String get directModelToolsUnsupported => 'Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova.';
@@ -10994,7 +11840,13 @@ final class _CoreStringsSk extends CoreStrings {
   String get directModelTooManyImages => 'Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.';
 
   @override
+  String get voiceCallModelsUnread => 'Zoznam modelov sa nepodarilo načítať. Skúste to znova.';
+
+  @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohol pokračovať.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal súbor $name, ktorý bol v chate skôr.';
@@ -11064,6 +11916,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server presmeruje aplikáciu na $address. Heslo možno použiť len tam, kde sa prenáša šifrovane.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server prijíma správy, zmeny a súbory len na svojej adrese https. Prihláste sa tam znova v Nastavenia › Účty › Pridať účet.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vaše posledné slová čakajú v čete. Neodošlú sa, kým ich neodošlete.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11089,6 +11950,15 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get autoSelect => '服务器默认';
+
+  @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天会在此文件夹中开始，并使用其默认模型。临时聊天在保存后会放入此处。保留在此设备上的聊天、Hermes 聊天以及 LibreChat 账户的聊天没有文件夹。';
+
+  @override
+  String get noFolder => '无文件夹';
 
   @override
   String get defaultImageGenerationModel => '默认图像生成模型';
@@ -11362,6 +12232,9 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '这将把此设备从你的 tailnet 断开并删除已保存的 Tailscale 密钥。';
+
+  @override
+  String get tailscaleSignOutUnfinished => '退出未完成：此设备可能仍列在你的 tailnet 中。';
 
   @override
   String get tailscaleStatusConnected => '已连接';
@@ -11793,7 +12666,43 @@ final class _CoreStringsZh extends CoreStrings {
   String get answerErrorUnknown => '此回答出了点问题。请重试。';
 
   @override
+  String get directToolLoopNoAnswer => '模型一直在使用工具，没有给出回答。请重试，或关闭网页搜索和工具。';
+
+  @override
+  String get heldReplyStillRunning => '服务器仍在处理此回复。请稍后重新打开此对话查看。';
+
+  @override
+  String get channelSendError => '无法发送消息';
+
+  @override
+  String get settingsUnread => '无法读取你在服务器上的设置，因此没有请求回答。请重试。';
+
+  @override
+  String get tetherRelayInterrupted => '与您设备的连接已中断。操作可能已经完成，请在重试前先确认。';
+
+  @override
+  String get tetherRelayUnavailable => '目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。';
+
+  @override
+  String get tetherRelayBusy => '您的设备正在通过 Tether 处理其他请求。请在完成后重试。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。';
+
+  @override
+  String get savedServersUnread => 'Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name 提示：“$words”';
+
+  @override
+  String get answerErrorProvider => '提供商';
 
   @override
   String get directModelToolsUnsupported => '此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。';
@@ -11802,7 +12711,13 @@ final class _CoreStringsZh extends CoreStrings {
   String get directModelTooManyImages => '此模型每次请求接受的图片少于此聊天发送的数量。请在“直接连接”设置中调低“每次请求的图片数”，然后重试。如果这条消息本身包含的图片就超过模型可接受的数量，请减少图片后重新发送。';
 
   @override
+  String get voiceCallModelsUnread => '无法加载模型列表。请重试。';
+
+  @override
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
+
+  @override
+  String get voiceCallFailed => '语音通话无法继续。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
@@ -11872,6 +12787,15 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此服务器会将应用转到 $address。密码只能在该地址使用，并会加密传输。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '此服务器只在其 https 地址接收消息、更改和文件。请在“设置 › 账户 › 添加账户”中用该地址重新登录。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '您最后说的话正在聊天中等待，在您发送之前不会发出。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -11897,6 +12821,15 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get autoSelect => '伺服器預設';
+
+  @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天會在此資料夾中開始，並使用其預設模型。暫時聊天在儲存後會放入此處。保留在此裝置上的聊天、Hermes 聊天以及 LibreChat 帳號的聊天沒有資料夾。';
+
+  @override
+  String get noFolder => '無資料夾';
 
   @override
   String get defaultImageGenerationModel => '預設圖像生成模型';
@@ -12170,6 +13103,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get tailscaleSignOutConfirmMessage => '這會將此裝置從你的 tailnet 中斷並移除已儲存的 Tailscale 金鑰。';
+
+  @override
+  String get tailscaleSignOutUnfinished => '登出未完成：此裝置可能仍列在你的 tailnet 中。';
 
   @override
   String get tailscaleStatusConnected => '已連線';
@@ -12601,7 +13537,43 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get answerErrorUnknown => '此回答發生問題。請再試一次。';
 
   @override
+  String get directToolLoopNoAnswer => '模型一直在使用工具，沒有給出回答。請再試一次，或關閉網頁搜尋和工具。';
+
+  @override
+  String get heldReplyStillRunning => '伺服器仍在處理此回覆。請稍後重新開啟此對話查看。';
+
+  @override
+  String get channelSendError => '無法傳送訊息';
+
+  @override
+  String get settingsUnread => '無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。';
+
+  @override
+  String get tetherRelayInterrupted => '與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。';
+
+  @override
+  String get tetherRelayUnavailable => '目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。';
+
+  @override
+  String get tetherRelayBusy => '您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。';
+
+  @override
+  String get savedServersUnread => 'Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name 表示：「$words」';
+
+  @override
+  String get answerErrorProvider => '供應商';
 
   @override
   String get directModelToolsUnsupported => '此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。';
@@ -12610,7 +13582,13 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get directModelTooManyImages => '此模型每次請求接受的圖片少於此聊天傳送的數量。請在「直接連線」設定中調低「每次請求的圖片數」，然後再試一次。如果這則訊息本身包含的圖片就超過模型可接受的數量，請減少圖片後重新傳送。';
 
   @override
+  String get voiceCallModelsUnread => '無法載入模型清單。請再試一次。';
+
+  @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String get voiceCallFailed => '語音通話無法繼續。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
@@ -12680,4 +13658,13 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此伺服器會將應用程式轉到 $address。密碼只能在該位址使用，並會加密傳輸。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '您最後說的話正在聊天中等待，在您傳送之前不會送出。';
 }

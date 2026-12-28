@@ -621,10 +621,6 @@
   "@desktopNoteLoadFailed": {
     "description": "Shown in the note's pane when it could not be read."
   },
-  "desktopNoteMissingMessage": "It may have been deleted on another device.",
-  "@desktopNoteMissingMessage": {
-    "description": "Shown under Note not found: the note is gone."
-  },
   "desktopNoteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
   "@desktopNoteCopyKept": {
     "description": "Quiet line in an open note's pane, with Open Copy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
@@ -1317,6 +1313,15 @@
   "@desktopFilesRefusedForMessage": {
     "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
   },
+  "desktopComparisonOff": "Comparing models isn't available here now, so only {model} answers.",
+  "@desktopComparisonOff": {
+    "description": "Notice as a message is sent on the desktop with two models chosen under Compare Models, where only one may answer now (for example the server has comparing switched off for the account): the message went to {model}, the first of them.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "desktopHeldFilesNotCompared": "A file kept on this computer goes only with one model's own request, so this message can't go to a comparison. Remove the comparison or the file.",
   "@desktopHeldFilesNotCompared": {
     "description": "Notice when Send is pressed on the desktop with Compare Models chosen and a file held on this computer for a Direct or Apple model: such a file goes only with that one model's own request, so nothing is sent. Says what to do."
@@ -1604,7 +1609,7 @@
   },
   "desktopEmbedServersUnread": "This page can’t be shown because Conduit couldn’t read your list of saved servers. Restart Conduit.",
   "@desktopEmbedServersUnread": {
-    "description": "Shown in place of a web page embedded in an answer: a list of saved servers could not be read, so no page may load (one of them may be set to always use Tailscale). Names the only way out; use the words of savedServersUnread for the list. Retry is beside it."
+    "description": "Shown in place of a web page embedded in an answer, or on the form a sign-in window (single sign-on, a sign-in proxy, a tool, the Hermes dashboard) was opened from: a list of saved servers could not be read, so no page may load (one of them may be set to always use Tailscale). Names the only way out; use the words of savedServersUnread for the list. Retry is beside it."
   },
   "desktopImageViewerZoomIn": "Zoom In",
   "@desktopImageViewerZoomIn": {
@@ -7143,15 +7148,9 @@
       }
     }
   },
-  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint: {error}",
+  "desktopHermesCheckpointRestoreFailed": "Couldn't restore the checkpoint.",
   "@desktopHermesCheckpointRestoreFailed": {
-    "description": "Notice when a Hermes checkpoint restore failed. {error} is the gateway's own explanation, in English.",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "checkpoint not found"
-      }
-    }
+    "description": "Notice when a Hermes checkpoint restore failed. What the gateway said about it can follow on a line of its own."
   },
   "desktopHermesCheckpointRestoredNotRefreshed": "Restored checkpoint {hash}, but this chat couldn't be refreshed. Open it again to see the restored conversation.",
   "@desktopHermesCheckpointRestoredNotRefreshed": {
@@ -7390,6 +7389,10 @@
   "desktopSpeechAutoSendDescription": "Send your message as soon as dictation ends.",
   "@desktopSpeechAutoSendDescription": {
     "description": "Description under the Auto-Send switch in Settings › Voice (Open WebUI's Instant Auto-Send After Voice Transcription)."
+  },
+  "desktopAutoSendElsewhereDescription": "Send your message as soon as dictation ends, in chats that don't use an Open WebUI account.",
+  "@desktopAutoSendElsewhereDescription": {
+    "description": "Description under the second Auto-Send switch in Settings › Voice, kept on this computer: for chats with LibreChat, Hermes, a direct connection or an Apple model. The Open WebUI account has an Auto-Send switch of its own on the same page."
   },
   "desktopFolderAutomationBy": "By {name}",
   "@desktopFolderAutomationBy": {

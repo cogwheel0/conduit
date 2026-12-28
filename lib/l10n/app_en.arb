@@ -197,9 +197,17 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
+  "signOutOptionsDescription": "Signing out clears app preferences, accounts, and Direct and Hermes connections from this device. Chats and data on your servers aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
+  },
+  "signOutDeletesChatsHere": "Chats kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsHere": {
+    "description": "First sentences of the question before signing out, of one account or of all: chats that no server has are deleted with it. Shown only when there are such chats."
+  },
+  "signOutDeletesChatsAndNotesHere": "Chats and notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsAndNotesHere": {
+    "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
@@ -248,6 +256,10 @@
   "noResults": "No results",
   "@noResults": {
     "description": "Shown when a search returns no matches."
+  },
+  "closeWhatIsOpenFirst": "Something is still open. Close it first.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
   },
   "searchModels": "Search models...",
   "@searchModels": {
@@ -1176,6 +1188,22 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "New Chats Go To",
+  "@newChatFolder": {
+    "description": "Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder."
+  },
+  "newChatFolderDescription": "New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.",
+  "@newChatFolderDescription": {
+    "description": "Under the New Chats Go To row: what it does, and which chats have no folder."
+  },
+  "newChatFolderUse": "Use for New Chats",
+  "@newChatFolderUse": {
+    "description": "Item of a folder's menu, with a tick when it is on: new chats start in this folder."
+  },
+  "newChatFolderOfChat": "Folder of this chat",
+  "@newChatFolderOfChat": {
+    "description": "Read by screen readers for the menu above the message box of a new chat that names its folder."
+  },
   "more": "More",
   "@more": {
     "description": "Opens additional actions or content."
@@ -1245,7 +1273,7 @@
     "description": "Error notice when archiving/unarchiving fails."
   },
   "markAllAsRead": "Mark All as Read",
-  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes room and chat read, archived chats too, so no unread dot is left on them."},
   "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
   "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
@@ -1510,6 +1538,10 @@
   "copy": "Copy",
   "@copy": {
     "description": "Action to copy text to clipboard."
+  },
+  "copyWithThinking": "Copy with Thinking",
+  "@copyWithThinking": {
+    "description": "In the More menu of an answer that holds the model's thinking: copies the answer with that thinking in it. Beside it, Copy takes the answer alone. The word for thinking is the one of chatExportIncludeThinking."
   },
   "ttsSkipBackward": "Go Back 15 Seconds",
   "@ttsSkipBackward": {"description": "Accessibility label for jumping backward 15 seconds in read-aloud audio."},
@@ -2168,6 +2200,10 @@
   "@voiceProviderModelsHint": {
     "description": "Hint under the Voice provider's model fields."
   },
+  "voiceProviderNotSetUp": "To transcribe on a server, Direct and Apple chats need a Voice Provider with a transcription model. Set it up in Settings › Voice.",
+  "@voiceProviderNotSetUp": {
+    "description": "Why dictation or a call could not listen in a Direct or Apple chat: Speech to Text is set to Server, no Voice Provider (voiceProviderTitle) is chosen or it has no Transcription Model (voiceProviderTranscriptionModel), and this device could not listen instead. Voice is the page of Settings (voice)."
+  },
   "voiceProviderRealtimeModel": "Realtime Model",
   "@voiceProviderRealtimeModel": {
     "description": "Label of the field for the Voice provider's realtime call model."
@@ -2215,6 +2251,10 @@
   "voiceCallNoticeTranscriptNotSaved": "Part of the call could not be saved to the chat.",
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
+  },
+  "voiceCallNoticeWordsWait": "What you said last waits in the chat. It isn't sent until you send it.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
   },
   "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
   "@voiceCallAnsweredByVoice": {
@@ -2711,6 +2751,10 @@
   "noteNotFound": "Note not found",
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
+  },
+  "noteMissingMessage": "It may have been deleted on another device.",
+  "@noteMissingMessage": {
+    "description": "Shown under Note not found: the note is gone."
   },
   "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
   "@noteNotOnDevice": {
@@ -4493,11 +4537,11 @@
   },
   "audioSettingsTitle": "Audio",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Dictation and spoken responses",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Account",
   "@accountSettingsTitle": {
@@ -8212,6 +8256,18 @@
   "@markdownShowMoreLines": {"description":"Action that expands a collapsed Markdown code block.","placeholders":{"count":{"type":"int","example":"12"}}},
   "markdownShowLess": "Show Less",
   "@markdownShowLess": {"description":"Action that collapses an expanded Markdown code block."},
+  "voiceHoldToTalkDescription": "Hold the microphone button while you speak. Standard calls start muted. A short tap still turns the microphone on or off.",
+  "@voiceHoldToTalkDescription": {"description":"Explains the Hold to Talk setting. Standard is the name of the voice call kind, as in voiceCallModeStandard."},
+  "voiceCallHoldRelease": "Let go to send",
+  "@voiceCallHoldRelease": {"description":"State line of a voice call while the microphone button is held: letting go sends what was said."},
+  "voiceHoldRelease": "Let go to finish",
+  "@voiceHoldRelease": {"description":"Hint while the dictation button is held: letting go ends the dictation."},
+  "voiceHoldBeside": "Let go to discard",
+  "@voiceHoldBeside": {"description":"Said while the finger that holds the microphone button is beside it: letting go there throws away what was said."},
+  "voiceCallNoticeNothingHeard": "No words were heard, so nothing was sent.",
+  "@voiceCallNoticeNothingHeard": {"description":"Notice in a voice call: the microphone button was held, and no words were heard."},
+  "voiceCallNoticeHoldTooLong": "That's the longest you can hold.",
+  "@voiceCallNoticeHoldTooLong": {"description":"Notice in a voice call: the microphone button was held for as long as it can be. Whether words were heard is not known yet."},
   "voiceBargeIn": "Barge In",
   "@voiceBargeIn": {"description":"Setting that allows speech to interrupt a voice response."},
   "voiceBargeInDescription": "Keep listening while the assistant speaks so you can interrupt it.",
@@ -8600,6 +8656,8 @@
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
   "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
   "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
+  "resourceSharingSessionChangedUnconfirmed": "The signed-in account changed, and it isn't known whether your change was saved. Close this and open it again.",
+  "@resourceSharingSessionChangedUnconfirmed": {"description": "Shown in place of resourceSharingSessionChanged when a change of who has access had been sent before the account changed."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -8944,7 +9002,7 @@
   "scheduledTaskScheduleIncomplete": "Complete the schedule.",
   "@scheduledTaskScheduleIncomplete": {"description": "Shown when a weekly schedule has no day or the rule is empty."},
   "scheduledTaskSaveFailed": "Could not save this task.",
-  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails and the server gave no reason."},
+  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails. What the server said can follow on a line of its own."},
   "scheduledTaskRunNow": "Run Now",
   "@scheduledTaskRunNow": {"description": "Button that asks the server to run a scheduled task immediately."},
   "scheduledTaskRunRequested": "Run requested. The server runs it in the background, and the result appears in History when it finishes.",
@@ -10461,6 +10519,22 @@
   "@accountsSignOutStopsReply": {
     "description": "Body of the confirmation shown before signing out of the current account while a reply is still streaming."
   },
+  "accountsSwitchKeepsQueued": "Queued messages will be in their chats' message boxes when you come back.",
+  "@accountsSwitchKeepsQueued": {
+    "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
+  },
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "@accountsSwitchLosesQueued": {
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+  },
+  "accountsQueuedLostTitle": "Queued messages will be lost",
+  "@accountsQueuedLostTitle": {
+    "description": "Title of the confirmation before switching accounts when no reply is being written, but messages are queued in a temporary chat, which can't be kept."
+  },
+  "accountsSignOutLosesQueued": "Queued messages will be lost.",
+  "@accountsSignOutLosesQueued": {
+    "description": "Sentence added to the confirmation before signing out of the current account while messages are queued in its chats."
+  },
   "accountsSwitchAnyway": "Switch Anyway",
   "@accountsSwitchAnyway": {
     "description": "Confirms switching accounts even though it stops the reply that is still streaming."
@@ -10918,6 +10992,14 @@
       }
     }
   },
+  "chatStatusArguments": "Arguments",
+  "@chatStatusArguments": {
+    "description": "In the details of a tool a Hermes agent used: what stands before the arguments it was called with, as in \"Arguments: …\"."
+  },
+  "chatStatusResult": "Result",
+  "@chatStatusResult": {
+    "description": "In the details of a tool a Hermes agent used: what stands before what it gave back, as in \"Result: …\"."
+  },
   "chatStatusProcessing": "Processing",
   "@chatStatusProcessing": {
     "description": "A line of an answer's status timeline for an update that says nothing more."
@@ -11045,6 +11127,10 @@
   "libreChatChooserSubtitle": "Sign in to your LibreChat server for synced chats, agents, and more.",
   "@libreChatChooserSubtitle": {
     "description": "Subtitle of the LibreChat option on the first-run backend chooser."
+  },
+  "libreChatAccountUnread": "This account can't be read",
+  "@libreChatAccountUnread": {
+    "description": "Title of a row in Accounts for a saved LibreChat account whose stored entry cannot be read. Its server's host may stand under it, and Remove follows."
   },
   "libreChatAddAccount": "Add LibreChat Account",
   "@libreChatAddAccount": {
@@ -13549,6 +13635,10 @@
   "@voiceCallDirectUnavailable": {
     "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
   },
+  "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
+  "@voiceCallModelsUnread": {
+    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+  },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {
     "description": "Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short."
@@ -13757,7 +13847,7 @@
   },
   "toolCallFailed": "Failed {name}",
   "@toolCallFailed": {
-    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "description": "Says that a tool the model or a Hermes agent used failed: the title of its sheet, and its line in the answer; {name} is the tool's name.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -14554,6 +14644,10 @@
   "@tailscaleSignOutConfirmMessage": {
     "description": "Confirmation dialog body before signing out of Tailscale."
   },
+  "tailscaleSignOutUnfinished": "Signing out didn't finish: your tailnet may still list this device.",
+  "@tailscaleSignOutUnfinished": {
+    "description": "On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word."
+  },
   "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
   "@tailscaleRoutingDescription": {
     "description": "Explains which addresses inbuilt Tailscale carries; everything else connects directly."
@@ -15050,6 +15144,10 @@
   "appleOnDeviceNotReady": "Apple's on-device model is still downloading or isn't ready yet.",
   "@appleOnDeviceNotReady": {
     "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
+  },
+  "answerErrorLibreChatHttpsOnly": "This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.",
+  "@answerErrorLibreChatHttpsOnly": {
+    "description": "Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does."
   },
   "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesFilesHttpsOnly": {

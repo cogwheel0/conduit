@@ -3,7 +3,7 @@ package app.cogwheel.conduit
 import android.content.Intent
 
 /** What the home screen widget's plugin starts the app with, and reads. */
-private const val HOME_WIDGET_LAUNCH_ACTION = "es.antonborri.home_widget.action.LAUNCH"
+internal const val HOME_WIDGET_LAUNCH_ACTION = "es.antonborri.home_widget.action.LAUNCH"
 
 /** [intent] without the widget's action when it only brings the app back from Recents. */
 internal fun sanitizeHistoryHomeWidgetIntent(intent: Intent?): Intent? {

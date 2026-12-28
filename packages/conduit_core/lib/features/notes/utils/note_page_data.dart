@@ -147,7 +147,7 @@ String notePageMarkdown(Map<String, dynamic> data, String pageId) {
 /// the page is marked edited ([kNoteDirtyPagesKey]) so the next sync sends it
 /// there. Without [pageId] the content goes to the note's only page; a note
 /// with several pages then throws [NotePageRequiredException], and a page it
-/// lacks throws [NotePageMissingException].
+/// lacks, or whose text isn't known here, throws [NotePageMissingException].
 Map<String, dynamic> applyNoteContentEdit(
   Map<String, dynamic> existing,
   Map<String, dynamic> patch, {
@@ -170,6 +170,9 @@ Map<String, dynamic> applyNoteContentEdit(
   final pages = notePagesOf(existing);
   final int index = pages.indexWhere((page) => page['id'] == target);
   if (index < 0) throw NotePageMissingException(target);
+  // Not known here ([noteDataWithoutPageText]): the edit would go over what the
+  // server has.
+  if (pages[index]['content'] is! Map) throw NotePageMissingException(target);
   final Map<String, dynamic> pageContent = Map<String, dynamic>.from(content);
   // The combined view of a note with several pages follows its pages, unless
   // an earlier build edited it as a whole: that edit is kept for the sync to
@@ -194,6 +197,40 @@ Map<String, dynamic> applyNoteContentEdit(
       target,
     }.toList(),
   };
+}
+
+/// [data], a note with several pages, with what page [pageId] says taken out,
+/// as it isn't known what the server has there. The page has no content then,
+/// which the server's always have, and takes no edit until it is read again.
+Map<String, dynamic> noteDataWithoutPageText(
+  Map<String, dynamic> data,
+  String pageId,
+) {
+  final pages = <Map<String, dynamic>>[
+    for (final page in notePagesOf(data))
+      page['id'] == pageId
+          ? ({...page}
+              ..remove('content')
+              ..remove('versions'))
+          : page,
+  ];
+  return <String, dynamic>{
+    ...data,
+    'pages': pages,
+    'content': noteContentWithMarkdown(null, noteCombinedMarkdown(pages)),
+  };
+}
+
+/// The title of the note as the server had it when [data] was read: its main
+/// page has that until it is renamed on its own. Null when it isn't known.
+String? noteTitleThere(Map<String, dynamic> data) {
+  for (final page in notePagesOf(data)) {
+    if (page['id'] != kNoteMainPageId || page['inherit_note_title'] == false) {
+      continue;
+    }
+    return page['title'] as String?;
+  }
+  return null;
 }
 
 /// The combined markdown a 0.12.5 server makes a note with several pages

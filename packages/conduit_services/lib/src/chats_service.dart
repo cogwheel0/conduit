@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show withShownText;
+    show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner, AnswerWriter, speechAccounts, writerOf, writerOfVersion;
@@ -40,12 +40,16 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectChatBranch,
         shareConversationLink,
         lookUpChatShareLink,
+        ChatShareForbiddenException,
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
-    show LibreChatChatUnavailableException, libreChatSyncEngineProvider;
+    show
+        LibreChatChatUnavailableException,
+        libreChatPullingProvider,
+        libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException, LibreChatSessionExpiredException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
@@ -68,7 +72,7 @@ import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
-    show messageCopyText;
+    show messageCopyText, messageCopyTextWithThinking;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show
         transcriptRowIsSkipped,
@@ -132,6 +136,8 @@ import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart'
+    show accountChatListReadProvider;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -156,6 +162,8 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         chatRunsCode,
         codeExecutionAvailableProvider,
         runCodeOnServer;
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show anyDetailsBlocks, withoutBlocks;
@@ -367,15 +375,25 @@ final class ChatsService {
   /// `net.connectionFailed`: the window then asks for it again.
   SyncState syncState() => _describe(_container.read(syncEngineProvider));
 
-  SyncState _describe(SyncStatus status) => SyncState(
-    running: status.phase == SyncPhase.running,
-    progress: status.progress,
-    everCompleted: status.lastSuccessUpdatedAtWatermark != null,
-    lastError: _container.read(chatListFailedProvider)
-        ? ConduitErrorCodes.connectionFailed
-        : status.lastError,
-    online: _online,
-  );
+  SyncState _describe(SyncStatus status) {
+    // The engine's own state is Open WebUI's alone.
+    final own =
+        _container.read(primaryAccountKindProvider) !=
+        PrimaryAccountKind.libreChat;
+    return SyncState(
+      running: own
+          ? status.phase == SyncPhase.running
+          : _container.read(libreChatPullingProvider),
+      progress: own ? status.progress : null,
+      everCompleted: _container.read(accountChatListReadProvider),
+      lastError: _container.read(chatListFailedProvider)
+          ? ConduitErrorCodes.connectionFailed
+          : own
+          ? status.lastError
+          : null,
+      online: _online,
+    );
+  }
 
   /// Republishes `sync.status` when the network comes or goes, so
   /// a window can say it is offline rather than letting a send fail.
@@ -448,10 +466,19 @@ final class ChatsService {
       syncEngineProvider,
       (_, next) => changed(next),
     );
-    _container.listen<bool>(
-      chatListFailedProvider,
-      (_, _) => changed(_container.read(syncEngineProvider)),
-    );
+    _container
+      ..listen<bool>(
+        chatListFailedProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      )
+      ..listen<bool>(
+        accountChatListReadProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      )
+      ..listen<bool>(
+        libreChatPullingProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      );
   }
 
   /// Publishes `chats.changed` whenever the list itself changes.
@@ -600,12 +627,13 @@ final class ChatsService {
         return;
       }
     }
+    // A window came to the front, among others.
+    readRightsAgain(_container, asked: false);
     final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
-    // No announcement of its own. If the pull changes the list, the
-    // projection listener above says so, and if it changes nothing there is
-    // nothing to say.
+    // No announcement of its own: the projection listener above says what the
+    // pull changes.
     unawaited(_pullForList(scope));
   }
 
@@ -690,8 +718,7 @@ final class ChatsService {
   /// its own failures, but a refusal of a server set to Always fails the
   /// refresh, for the screen to say why over the chats it shows.
   Future<ChatList> refresh() async {
-    // The phone's pull to refresh reads the models too.
-    readModelsAgain(_container);
+    readOffersAgain(_container);
     final scope = captureAccount();
     // The list a window asks for next is this one: no pull of its own, from
     // now on, as what this one brings is announced before it is done.
@@ -1139,8 +1166,13 @@ final class ChatsService {
     // An Open WebUI chat, as Run tells it: a temporary one (no storage to
     // tell by) is one when no answer came to it as a Direct or Hermes one.
     final openWebUiChat = _runsCode(conversation, temporary: temporary);
+    // Whose it is says more: the account's too once the account answered in it,
+    // whoever else did.
+    final owner = _temporary.ownerNow(conversation, temporary: temporary);
     final openWebUi =
-        _container.read(apiServiceProvider) != null && !native && openWebUiChat;
+        _container.read(apiServiceProvider) != null &&
+        !native &&
+        owner == ChatOwner.openWebUi;
     try {
       final offered = await chatActionAvailability(
         _container,
@@ -1380,6 +1412,7 @@ final class ChatsService {
               snippet: found.snippet,
               updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
               summary: _summarize(conversation),
+              deletable: chatMenuAbilitiesOf(_container, conversation).delete,
             )
           else
             ChatSearchHit(
@@ -1387,6 +1420,10 @@ final class ChatsService {
               title: found.conversation.title,
               snippet: found.snippet,
               updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
+              deletable: chatMenuAbilitiesOf(
+                _container,
+                found.conversation,
+              ).delete,
             ),
       ],
     );
@@ -1999,28 +2036,6 @@ final class ChatsService {
         : 'this chat could not be read again: $error',
   );
 
-  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
-  /// undo left stale, only what its gateway answers now.
-  Future<List<core.ChatMessage>> _hermesAnswers(
-    String chatId,
-    String sessionId,
-    HermesService hermes,
-  ) async {
-    final other = await hermes.elsewhere(sessionId);
-    if (turns?.staleHermesRevision(chatId) == null) {
-      return other?.messages ?? await hermes.transcript(sessionId);
-    }
-    if (other != null) throw _staleNotRead(null);
-    try {
-      final read = await hermes.gatewayTranscript(sessionId, reload: true);
-      return read ?? (throw _staleNotRead(null));
-    } on RpcError {
-      rethrow;
-    } on Object catch (error) {
-      throw _staleNotRead(error);
-    }
-  }
-
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
@@ -2053,10 +2068,12 @@ final class ChatsService {
     );
     // A grouped answer is read whole, from its row's part, as the phone does.
     final parts = _answerPlaces(messages, botTitle: botTitle).parts[messageId];
-    messages = [for (final message in messages) withShownText(message, chatId)];
+    messages = [for (final message in messages) withWordsAlone(message, chatId)];
     for (final message in messages) {
       if (message.id == messageId) {
-        final whole = wholeAnswerText(messages, parts);
+        final whole = wholeAnswerText({
+          for (final m in messages) m.id: m,
+        }, parts);
         return (content: whole ?? message.content, owner: owner(writerOf(message)));
       }
       for (final version in message.versions) {
@@ -2236,7 +2253,9 @@ final class ChatsService {
   /// its server is that account's, and kept to show read-only; one of the
   /// account's own is answered with its id, once it is here or was read. A
   /// link to another account's server, or to one no account is on, is
-  /// answered with that, and nothing is fetched.
+  /// answered with that, and nothing is fetched. One the server refuses is
+  /// `resource.notFound`, with `reason: signedOut` where it refused the
+  /// account's session and so says nothing of the chat.
   Future<SharedLinkOpened> openShared(SharedLinkRef request) async {
     final link = mutations.parseChatLink(request.url);
     if (link == null) {
@@ -2274,10 +2293,14 @@ final class ChatsService {
           read = mutations.SharedChatRead.own(chatId);
       }
     } on DioException catch (error) {
-      if (mutations.sharedChatRefusal(error) != null) {
-        throw const RpcError(
+      if (mutations.sharedChatRefusal(error) case final refusal?) {
+        throw RpcError(
           code: ConduitErrorCodes.notFound,
           debugMessage: 'no chat this account may read at that link',
+          args: {
+            if (refusal == mutations.SharedChatRefusal.signedOut)
+              'reason': 'signedOut',
+          },
         );
       }
       final offline =
@@ -2395,11 +2418,14 @@ final class ChatsService {
 
   /// What Copy and Share give for a message, a version shown in an
   /// answer's place, or a grouped response's answers in order: the core's
-  /// [messageCopyText] over the transcript [get] answers with, so a page
-  /// copies what it was given to draw.
+  /// [messageCopyText], or [messageCopyTextWithThinking], over the transcript
+  /// [get] answers with, so a page copies what it was given to draw.
   Future<MessageCopyText> copyText(MessageCopyRef request) async {
     final ids = request.messageIds;
     final version = request.version;
+    final copied = request.withThinking
+        ? messageCopyTextWithThinking
+        : messageCopyText;
     if (ids.isEmpty || (version != null && (ids.length > 1 || version < 0))) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -2451,7 +2477,7 @@ final class ChatsService {
         );
       }
       return MessageCopyText(
-        text: messageCopyText([stripAssistantContentPlaceholders(content)]),
+        text: copied([stripAssistantContentPlaceholders(content)]),
       );
     }
     if (messages.any((message) => message.role != 'assistant')) {
@@ -2461,7 +2487,7 @@ final class ChatsService {
       );
     }
     return MessageCopyText(
-      text: messageCopyText([for (final message in messages) message.content]),
+      text: copied([for (final message in messages) message.content]),
     );
   }
 
@@ -3057,10 +3083,7 @@ final class ChatsService {
       );
     }
     if (request.publish && !state.canPublish) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthorized,
-        debugMessage: 'this account may not make a link to that chat',
-      );
+      throw _mayNotShare;
     }
     String? shareId;
     String? url;
@@ -3076,6 +3099,8 @@ final class ChatsService {
         shareId = link.shareId;
         url = link.url;
         confirmed = true;
+      } on ChatShareForbiddenException {
+        throw _mayNotShare;
       } on Object catch (error) {
         throw RpcError(
           code: failedOrNotReachedCode(error),
@@ -3352,7 +3377,7 @@ final class ChatsService {
         messages,
         _container.read(apiServiceProvider),
       ))
-        withShownText(message, chatId),
+        withThoughts(message, chatId),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
@@ -3446,6 +3471,10 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    // An answer of a page may begin in another part of the window.
+    final rowById = within == null
+        ? byId
+        : {for (final row in within) row.id: row, ...byId};
     final ranOut = await _container
         .read(openWebUiRanOutQuestionsProvider.notifier)
         .known(chatId);
@@ -3468,6 +3497,7 @@ final class ChatsService {
           written: written,
           ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
+          wholeText: wholeAnswerText(rowById, places.parts[messages[i].id]),
           regenerateFrom: places.from[messages[i].id],
           timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],

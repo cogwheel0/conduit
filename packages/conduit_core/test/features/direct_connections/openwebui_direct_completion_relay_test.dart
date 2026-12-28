@@ -399,6 +399,7 @@ void main() {
       );
       final acknowledgements = <Object?>[];
       final emitted = <Object>[];
+      var left = false;
       final relay = OpenWebUiDirectCompletionRelay(
         emitChannel: (_, payload) => _recordEmission(emitted, payload),
         dioFactory: (_) => _dio(http),
@@ -416,12 +417,14 @@ void main() {
         expectedSessionId: 'socket-1',
         payload: payload,
         acknowledge: acknowledgements.add,
+        onLeaving: () => left = true,
       );
       await run.done;
 
       expect(http.requests, isEmpty);
       expect((acknowledgements.single as Map)['status'], isFalse);
       expect(emitted, isEmpty);
+      expect(left, isFalse);
     });
 
     test(

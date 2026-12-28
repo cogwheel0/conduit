@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -99,13 +100,18 @@ Future<List<TerminalServerInfo>> _probeTerminalServers(
   final hasModel =
       listed.any((server) => server.requiresModelContext) &&
       ref.watch(selectedModelProvider.select((model) => model != null));
-  final servers = listed
+  final offered = listed
       .where(
         (server) =>
             server.isAvailableForChatScope(sessionScopeId) &&
             (!server.requiresModelContext || hasModel),
       )
       .toList(growable: false);
+  final servers = listed is HalfReadTerminalServers
+      ? HalfReadTerminalServers(offered, listed.failure)
+      : offered;
+  // Nobody knows whether the other half has any.
+  if (servers is HalfReadTerminalServers && servers.isEmpty) return servers;
   // A real probe succeeded for the current API/session: persist whether
   // terminal is enabled so the offline/error fallback reflects the true
   // last-known state. Deferred — can't mutate a provider during build.
@@ -185,7 +191,8 @@ final terminalRouteAvailabilityProvider = Provider<TerminalAvailability>((ref) {
   return terminalAvailability(
     hermesOnly: ref.watch(hermesOnlyModeProvider),
     hasAccount: ref.watch(openWebUiAccountAvailableProvider),
-    serverCount: servers.isLoading || servers.hasError
+    serverCount:
+        servers.isLoading || servers.hasError || _isUnknown(servers.value)
         ? null
         : servers.value?.length,
   );
@@ -205,10 +212,91 @@ final terminalTabVisibleProvider = Provider<bool>((ref) {
   )[(service: service, sessionScopeId: sessionScopeId)];
   final serversAsync = ref.watch(terminalAvailableServersProvider);
   return serversAsync.maybeWhen(
-    data: (servers) => servers.isNotEmpty,
+    data: (servers) =>
+        _isUnknown(servers) ? cached ?? false : servers.isNotEmpty,
     orElse: () => cached ?? false,
   );
 });
+
+/// Whether [servers] is empty only because half of it could not be read.
+bool _isUnknown(List<TerminalServerInfo>? servers) =>
+    servers is HalfReadTerminalServers && servers.isEmpty;
+
+/// Where [servers] could not be read, or not the server's own; null where they
+/// were, and before.
+StackTrace? _failureOf(AsyncValue<List<TerminalServerInfo>> servers) =>
+    switch (servers.asData?.value) {
+      HalfReadTerminalServers(:final failure) => failure,
+      _ => servers.stackTrace,
+    };
+
+/// The failure of [terminalAvailableServersProvider], or of half of it, that
+/// Retry was asked for, by its stack trace. It stands beside the new try until that has ended.
+final terminalServersRetriedProvider =
+    NotifierProvider<TerminalServersRetried, StackTrace?>(
+      TerminalServersRetried.new,
+    );
+
+class TerminalServersRetried extends Notifier<StackTrace?> {
+  @override
+  StackTrace? build() => null;
+
+  void set(StackTrace? failure) => state = failure;
+}
+
+/// How the reading of [servers] stands, all of them: half a list counts as one
+/// that failed. [retried] is [terminalServersRetriedProvider]'s.
+TerminalListState terminalServerListState(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  StackTrace? retried,
+) {
+  final asked = retried != null && identical(_failureOf(servers), retried);
+  // Tried again by itself for a while, which nobody should have to wait for,
+  // unless they asked for it.
+  if (servers.isLoading && asked) return TerminalListState.loading;
+  if (servers.asData == null) {
+    // Given up as the session settled, a read says nothing of the list yet.
+    final error = servers.error;
+    final givenUp = error is DioException && CancelToken.isCancel(error);
+    return servers.isLoading && (!servers.retrying || givenUp)
+        ? TerminalListState.loading
+        : TerminalListState.failed;
+  }
+  return servers.value is HalfReadTerminalServers
+      ? TerminalListState.failed
+      : TerminalListState.read;
+}
+
+/// Whether it is known which terminal is [selected], out of [servers]. Only
+/// where it is does no terminal mean that none is: the selected one may be in
+/// the half that could not be read.
+TerminalListState terminalServersState(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  AsyncValue<TerminalServerInfo?> selected,
+  StackTrace? retried,
+) {
+  final list = terminalServerListState(servers, retried);
+  if (servers.asData == null) return list;
+  if (selected.asData == null) return TerminalListState.loading;
+  return selected.value == null ? list : TerminalListState.read;
+}
+
+/// What a sheet offers to choose a terminal from, and how reading the list
+/// stands: loading or failed beside the terminals there are, or in place of
+/// them.
+({List<TerminalServerInfo> servers, TerminalListState list}) terminalChoices(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  AsyncValue<TerminalServerInfo?> selected,
+  StackTrace? retried,
+) {
+  final known = servers.asData?.value ?? const <TerminalServerInfo>[];
+  return (
+    servers: known,
+    list: known.isEmpty
+        ? terminalServersState(servers, selected, retried)
+        : terminalServerListState(servers, retried),
+  );
+}
 
 final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
   _terminalSelectedServer,
@@ -295,6 +383,8 @@ FolderMachine? folderMachineFor(
 ) {
   final machineId = folder?.machineId;
   if (machineId == null) return null;
+  // It is one of the server's own.
+  if (servers is HalfReadTerminalServers) servers = null;
   final server = servers
       ?.where((s) => s.isSystem && s.systemServerId?.trim() == machineId)
       .firstOrNull;
@@ -394,14 +484,14 @@ final terminalCurrentPathProvider =
     );
 
 final terminalEntriesProvider =
-    NotifierProvider<TerminalEntriesNotifier, List<TerminalFileEntry>>(
+    NotifierProvider<TerminalEntriesNotifier, TerminalList<TerminalFileEntry>>(
       TerminalEntriesNotifier.new,
     );
 
 final terminalListeningPortsProvider =
     NotifierProvider<
       TerminalListeningPortsNotifier,
-      List<TerminalListeningPort>
+      TerminalList<TerminalListeningPort>
     >(TerminalListeningPortsNotifier.new);
 
 final terminalConnectionStateProvider =
@@ -510,16 +600,26 @@ class TerminalSelectionController {
     ref.invalidate(terminalSelectedServerProvider);
   }
 
+  /// Retry, for a list that could not be read. One read since stays: reading
+  /// it again would take a running terminal's connection.
+  void retryAvailableServers() {
+    final servers = ref.read(terminalAvailableServersProvider);
+    final retried = ref.read(terminalServersRetriedProvider);
+    if (terminalServerListState(servers, retried) != TerminalListState.failed) {
+      return;
+    }
+    ref.read(terminalServersRetriedProvider.notifier).set(_failureOf(servers));
+    refreshAvailableServers();
+  }
+
   void requestTerminalRefresh() {
     ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
   }
 
   void _resetTerminalState() {
     ref.read(terminalCurrentPathProvider.notifier).set('/');
-    ref.read(terminalEntriesProvider.notifier).set(const <TerminalFileEntry>[]);
-    ref
-        .read(terminalListeningPortsProvider.notifier)
-        .set(const <TerminalListeningPort>[]);
+    ref.read(terminalEntriesProvider.notifier).set(const TerminalList());
+    ref.read(terminalListeningPortsProvider.notifier).set(const TerminalList());
     ref.read(terminalActiveSessionProvider.notifier).clear();
     ref
         .read(terminalConnectionStateProvider.notifier)
@@ -533,22 +633,30 @@ class TerminalCurrentPathNotifier extends Notifier<String> {
   @override
   String build() => '/';
 
-  void set(String path) => state = path;
+  /// Whether the user or a chat went to the directory. Otherwise it is only
+  /// where the terminal began.
+  bool chosen = false;
+
+  void set(String path, {bool chosen = false}) {
+    this.chosen = chosen;
+    state = path;
+  }
 }
 
-class TerminalEntriesNotifier extends Notifier<List<TerminalFileEntry>> {
+class TerminalEntriesNotifier
+    extends Notifier<TerminalList<TerminalFileEntry>> {
   @override
-  List<TerminalFileEntry> build() => const <TerminalFileEntry>[];
+  TerminalList<TerminalFileEntry> build() => const TerminalList();
 
-  void set(List<TerminalFileEntry> entries) => state = entries;
+  void set(TerminalList<TerminalFileEntry> entries) => state = entries;
 }
 
 class TerminalListeningPortsNotifier
-    extends Notifier<List<TerminalListeningPort>> {
+    extends Notifier<TerminalList<TerminalListeningPort>> {
   @override
-  List<TerminalListeningPort> build() => const <TerminalListeningPort>[];
+  TerminalList<TerminalListeningPort> build() => const TerminalList();
 
-  void set(List<TerminalListeningPort> ports) => state = ports;
+  void set(TerminalList<TerminalListeningPort> ports) => state = ports;
 }
 
 class TerminalConnectionStateNotifier
@@ -632,7 +740,10 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
       if (type != 'terminal:run_command' && path.isEmpty) return;
       ref
           .read(terminalCurrentPathProvider.notifier)
-          .set(type == 'terminal:run_command' ? '/' : parentTerminalPath(path));
+          .set(
+            type == 'terminal:run_command' ? '/' : parentTerminalPath(path),
+            chosen: type != 'terminal:run_command',
+          );
       ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
     }
   }

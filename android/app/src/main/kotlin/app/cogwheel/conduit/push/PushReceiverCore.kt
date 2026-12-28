@@ -20,6 +20,12 @@ interface PushDelivery {
     /** Main thread. Takes back the app's reminder scheduled under [localNotificationId]. */
     fun cancelLocal(localNotificationId: String)
 
+    /**
+     * Main thread. Removes what says that the chat [group] of [scope] waits for the user, but for a question asked
+     * after [replyTime] (Unix seconds).
+     */
+    fun cancelWaiting(scope: String, group: String, replyTime: Long?)
+
     fun testReceived(sid: String, nonce: String)
 
     fun dropped(reason: String)
@@ -78,10 +84,15 @@ class PushReceiverCore(
             return delivery.dropped("dedup key does not match its kind")
         }
 
-        if (currentContent(sid, scope, payload) == null) return
+        if (currentContent(sid, scope, payload) == null) {
+            // Not shown, it still says that its turn is over.
+            if (payload.endsWaiting) delivery.runOnMain { endWaiting(sid, scope, payload) }
+            return
+        }
 
         val key = payload.appDedupKey(scope)
         delivery.runOnMain {
+            endWaiting(sid, scope, payload)
             // The account may have gone, or its settings changed, since.
             val content = currentContent(sid, scope, payload) ?: return@runOnMain
             val claim = ledger.claimForPush(key)
@@ -112,6 +123,12 @@ class PushReceiverCore(
                 post(key, scope, payload, content)
             }
         }
+    }
+
+    /** Main thread. Takes away what [payload] ends, shown itself or not, while its subscription is there. */
+    private fun endWaiting(sid: String, scope: String, payload: PushPayload) {
+        if (!payload.endsWaiting || subscriptions(sid)?.scope != scope) return
+        payload.group?.let { delivery.cancelWaiting(scope, it, payload.replyTime) }
     }
 
     /** Main thread. Gives the claim on [key] back when nothing was posted. */

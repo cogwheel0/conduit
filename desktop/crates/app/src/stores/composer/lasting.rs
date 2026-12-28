@@ -1,0 +1,741 @@
+//! What unsent messages hold beside their words is stored with their drafts, so
+//! that it is there again after a restart: files (the daemon keeps a copy of
+//! each), pages, notes and knowledge. A chat's draft gives it back the first
+//! time it is read in a run; from then on this app knows better.
+//!
+//! Nothing is noted down as files come and go: after every change what each
+//! draft holds is compared with what is stored of it.
+
+use std::collections::{HashMap, HashSet};
+
+use conduit_protocol::{ContextAttachmentKind, DraftFileDto, DraftItemDto, methods};
+
+use super::*;
+
+type Answer<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+type Keep = Box<dyn Fn(DraftKey, String, Arc<Vec<u8>>) -> Answer<Option<String>>>;
+type Read = Box<dyn Fn(DraftKey, String) -> Answer<Result<Vec<u8>, NoCopy>>>;
+
+/// The daemon's copies of files, by the draft they are for. `keep` gives none
+/// where the file can't be kept.
+pub struct Copies {
+    pub keep: Keep,
+    pub read: Read,
+}
+
+/// Why a copy could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoCopy {
+    /// It is not there any more.
+    Gone,
+    /// It may be: the daemon did not say.
+    NotNow,
+}
+
+type Making = futures::future::Shared<Answer<Option<String>>>;
+
+/// A copy that is being made, and its file as it is stored then, but for the
+/// copy's name.
+type Coming = (Making, DraftFileDto);
+
+enum FileCopy {
+    /// Also waited for as the app quits.
+    Making(Making),
+    Kept(String),
+    /// Not to be had: the next start says that the file is gone.
+    None,
+    /// It is gone, as is the file. What is stored of it stays until the file is
+    /// taken out.
+    Gone(DraftFileDto),
+}
+
+#[derive(Default)]
+pub(super) struct Lasting {
+    /// None: this composer stores words alone.
+    copies: Option<Copies>,
+    /// By the file's id.
+    of: HashMap<u64, FileCopy>,
+    /// Files that are back, while their bytes are read: as they are stored.
+    coming: HashMap<u64, DraftFileDto>,
+    /// Those of them whose copy could not be read just now: the draft that
+    /// names it, and its name.
+    unread: HashMap<u64, (DraftKey, String)>,
+    /// What is stored of the drafts read in this run.
+    stored: HashMap<DraftKey, Vec<DraftItemDto>>,
+    /// What was refused: not tried again as it is, until the daemon is back.
+    refused: HashMap<DraftKey, Vec<DraftItemDto>>,
+    saving: bool,
+}
+
+impl Lasting {
+    /// Another account.
+    pub(super) fn forget(&mut self) {
+        let copies = self.copies.take();
+        *self = Self {
+            copies,
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn moved(&mut self, now: impl Fn(&DraftKey) -> DraftKey) {
+        self.refused.clear();
+        for (key, items) in std::mem::take(&mut self.stored) {
+            self.stored.insert(now(&key), items);
+        }
+    }
+
+    pub(super) fn deleted(&mut self, of_it: impl Fn(&DraftKey) -> bool) {
+        self.stored.retain(|key, _| !of_it(key));
+    }
+
+    /// `key`'s chat was just made: nothing is stored of it.
+    pub(super) fn begun(&mut self, key: &DraftKey) {
+        if self.copies.is_some() {
+            self.stored.entry(key.clone()).or_default();
+        }
+    }
+}
+
+/// What one message holds, wherever it waits.
+#[derive(Clone, Copy)]
+pub(super) struct Held<'a> {
+    files: &'a [Attachment],
+    knowledge: &'a [KnowledgeSummary],
+    context: &'a [ContextAttachmentDto],
+}
+
+impl<'a> From<&'a OneShot> for Held<'a> {
+    fn from(used: &'a OneShot) -> Self {
+        Self {
+            files: &used.attachments,
+            knowledge: &used.knowledge,
+            context: &used.context,
+        }
+    }
+}
+
+/// A message that is not sent, and the draft it is stored in.
+struct Message<'a> {
+    key: &'a DraftKey,
+    held: Held<'a>,
+    /// Of a temporary chat: nothing more of it is stored.
+    temporary: bool,
+}
+
+/// Whether both are the same file, page, note or knowledge base, whatever has
+/// become of its upload.
+fn same_thing(one: &DraftItemDto, other: &DraftItemDto) -> bool {
+    let same = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
+    // One stored before its copy was made.
+    let bare = |file: &DraftFileDto| file.kept.is_none() && file.file_id.is_none();
+    match (&one.file, &other.file, &one.context, &other.context) {
+        (Some(a), Some(b), ..) => {
+            same(&a.kept, &b.kept)
+                || same(&a.file_id, &b.file_id)
+                || (bare(a) || bare(b)) && (&a.name, a.size) == (&b.name, b.size)
+        }
+        (None, None, Some(a), Some(b)) => (a.kind, &a.id) == (b.kind, &b.id),
+        _ => false,
+    }
+}
+
+fn of_file(file: DraftFileDto) -> DraftItemDto {
+    DraftItemDto {
+        file: Some(file),
+        context: None,
+    }
+}
+
+/// The id that `file` has on the server its message goes to.
+fn on_its_server(file: &DraftFileDto) -> Option<String> {
+    let to = file.destination.as_deref().and_then(destination);
+    (file.file_id.clone()).filter(|_| to == Some(UploadTo::OpenWebUi) && !file.failed)
+}
+
+/// The copies that `items` name.
+fn copies_of(items: &[DraftItemDto]) -> HashSet<String> {
+    let files = items.iter().filter_map(|item| item.file.as_ref());
+    files.filter_map(|file| file.kept.clone()).collect()
+}
+
+fn of_context(context: &ContextAttachmentDto) -> DraftItemDto {
+    DraftItemDto {
+        file: None,
+        context: Some(context.clone()),
+    }
+}
+
+fn knowledge_item(base: &KnowledgeSummary) -> DraftItemDto {
+    DraftItemDto {
+        file: None,
+        context: Some(ContextAttachmentDto {
+            id: base.id.clone(),
+            kind: ContextAttachmentKind::Knowledge,
+            name: base.name.clone(),
+            url: None,
+            content: None,
+            collection_name: None,
+            file_id: None,
+        }),
+    }
+}
+
+fn wire(to: UploadTo) -> &'static str {
+    match to {
+        UploadTo::OpenWebUi => "openWebUi",
+        UploadTo::HermesGateway => "hermes",
+        UploadTo::Device => "device",
+        UploadTo::LibreChat => "libreChat",
+    }
+}
+
+fn destination(wire: &str) -> Option<UploadTo> {
+    use UploadTo::*;
+    [OpenWebUi, HermesGateway, Device, LibreChat]
+        .into_iter()
+        .find(|to| self::wire(*to) == wire)
+}
+
+impl ComposerStore {
+    /// Stores what this composer's messages hold with their drafts, and gives
+    /// it back after a restart.
+    pub fn keep_items(&mut self, copies: Copies, cx: &mut Context<Self>) {
+        self.lasting.copies = Some(copies);
+        cx.observe_self(Self::store_items).detach();
+    }
+
+    /// Every message that is not sent, with the draft it is stored in, those
+    /// from outside in front of the draft put aside. What a temporary chat holds
+    /// is there too, but only what was stored before may stay stored
+    /// ([`Message::temporary`]).
+    fn unsent_messages(&self) -> Vec<Message<'_>> {
+        let shown = Held {
+            files: &self.attachments,
+            knowledge: &self.knowledge,
+            context: &self.context,
+        };
+        let of = |temporary: bool| {
+            move |(key, held)| Message {
+                key,
+                held,
+                temporary,
+            }
+        };
+        let outside = self.from_outside();
+        let mut all: Vec<Message> = vec![];
+        if !outside || self.outside_is_stored() {
+            let shown = self.draft.iter().map(|key| (key, shown));
+            all.extend(shown.map(of(self.temporary)));
+        }
+        if self.outside_is_stored() {
+            all.extend(self.unsent_held(true).map(of(self.outside_was_temporary())));
+        }
+        all.extend((self.aside_held().into_iter()).map(of(self.aside_was_temporary())));
+        all.extend(self.unsent_held(false).map(of(false)));
+        all
+    }
+
+    /// Of `used`, which leaves the box of the new chat `key`, temporary by the
+    /// account's rule: what is stored since before that stays with it, as the
+    /// stored words do. The rest is given back.
+    pub(super) fn part_unstored(&self, key: &DraftKey, used: &mut OneShot) -> OneShot {
+        let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
+        let has = |item: DraftItemDto| stored.iter().any(|stored| same_thing(stored, &item));
+        let gone = |file: &mut Attachment| !has(of_file(self.file_item(self.by_now(file))));
+        let files = used.attachments.extract_if(.., gone).collect();
+        used.knowledge.retain(|base| has(knowledge_item(base)));
+        used.context.retain(|context| has(of_context(context)));
+        (used.mention, used.compare_with) = (None, vec![]);
+        OneShot {
+            scope: used.scope,
+            attachments: files,
+            ..OneShot::default()
+        }
+    }
+
+    /// Whether what is stored of `key` can't be told or isn't known now.
+    fn leaves_stored(&self, key: &DraftKey) -> bool {
+        if self.owed.sending.contains_key(key) {
+            return true;
+        }
+        let new_chat = key.chat_id.is_none() && key.folder_id.is_none();
+        if new_chat && self.has_aside() {
+            return !self.aside_is_read();
+        }
+        self.draft.as_ref() == Some(key) && (self.draft_unknown || self.draft_reading.is_some())
+    }
+
+    /// `file` as it is by now: its upload goes on while its draft is not shown.
+    fn by_now<'a>(&'a self, file: &'a Attachment) -> &'a Attachment {
+        let parked = self.parked.iter().find(|p| p.local_id == file.local_id);
+        parked.unwrap_or(file)
+    }
+
+    /// `file` as it is stored: also before it has a copy, and without one, so
+    /// that the next start says at least what is missing.
+    fn file_item(&self, file: &Attachment) -> DraftFileDto {
+        if let Some(coming) = self.lasting.coming.get(&file.local_id) {
+            return coming.clone();
+        }
+        match self.lasting.of.get(&file.local_id) {
+            Some(FileCopy::Gone(stored)) => stored.clone(),
+            Some(FileCopy::Kept(name)) => self.file_item_with(file, Some(name.clone())),
+            _ => self.file_item_with(file, None),
+        }
+    }
+
+    fn file_item_with(&self, file: &Attachment, kept: Option<String>) -> DraftFileDto {
+        // Another backend's id is only this daemon's.
+        let file_id = match (&file.to, &file.state) {
+            (Some(UploadTo::OpenWebUi), UploadState::Done { file_id }) => Some(file_id.clone()),
+            (Some(UploadTo::OpenWebUi), _) => file.kept_file_id.clone(),
+            _ => None,
+        };
+        let on_a_server = matches!(file.to, Some(UploadTo::OpenWebUi | UploadTo::LibreChat));
+        let error = match &file.state {
+            _ if file_id.is_some() => None,
+            _ if kept.is_none() => Some("its copy was not finished".into()),
+            UploadState::Failed { error, .. } => Some(error.clone()),
+            // May be on the server when the app ends: never sent again by itself.
+            UploadState::Uploading { .. } | UploadState::Done { .. } if on_a_server => {
+                Some("the app ended while it was sent".into())
+            }
+            _ => None,
+        };
+        DraftFileDto {
+            name: file.name.clone(),
+            size: file.size as i64,
+            kept,
+            file_id,
+            destination: file.to.map(|to| wire(to).to_string()),
+            account: file.to.and_then(|to| self.accounts.of(to)),
+            failed: error.is_some(),
+            error,
+        }
+    }
+
+    fn items(&self, key: &DraftKey) -> Vec<DraftItemDto> {
+        let items = self.items_with_copies(key).into_iter();
+        items.map(|(item, _)| item).collect()
+    }
+
+    /// What is to be stored of `key`; with a file whose copy is still being made
+    /// that, and the file as it is stored then.
+    fn items_with_copies(&self, key: &DraftKey) -> Vec<(DraftItemDto, Option<Coming>)> {
+        let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
+        let mut items = vec![];
+        for message in self.unsent_messages() {
+            if message.key != key {
+                continue;
+            }
+            let held = message.held;
+            let files = held.files.iter().map(|file| {
+                let file = self.by_now(file);
+                let coming = match self.lasting.of.get(&file.local_id) {
+                    Some(FileCopy::Making(copy)) => {
+                        Some((copy.clone(), self.file_item_with(file, Some(String::new()))))
+                    }
+                    _ => None,
+                };
+                (of_file(self.file_item(file)), coming)
+            });
+            let knowledge = held.knowledge.iter().map(knowledge_item);
+            let beside = knowledge.chain(held.context.iter().map(of_context));
+            let its = files.chain(beside.map(|item| (item, None)));
+            // Nothing of a temporary chat is stored. Where the account's rule
+            // alone made it one, what was before stays until it is sent or taken
+            // out, as its words do.
+            items.extend(its.filter(|(item, _)| {
+                !message.temporary || stored.iter().any(|stored| same_thing(stored, item))
+            }));
+        }
+        items
+    }
+
+    pub(super) fn store_items(&mut self, cx: &mut Context<Self>) {
+        if self.lasting.copies.is_none() {
+            return;
+        }
+        self.copy_files(cx);
+        if self.lasting.saving {
+            return;
+        }
+        let mut next: Option<(DraftKey, Vec<DraftItemDto>)> = None;
+        for (key, stored) in &self.lasting.stored {
+            if self.leaves_stored(key) {
+                continue;
+            }
+            let items = self.items(key);
+            if items == *stored || self.lasting.refused.get(key) == Some(&items) {
+                continue;
+            }
+            // A file that moves from one draft to another is named by the new
+            // one first, and by the old one until that is stored: a copy no
+            // draft names is deleted.
+            let (now, before) = (copies_of(&items), copies_of(stored));
+            if self.needed_elsewhere(key, before.difference(&now)) {
+                continue;
+            }
+            let names_more = !now.is_subset(&before);
+            if next.is_none() || names_more {
+                next = Some((key.clone(), items));
+            }
+            if names_more {
+                break;
+            }
+        }
+        let Some((key, items)) = next else {
+            return;
+        };
+        self.lasting.saving = true;
+        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
+            chat_id: key.chat_id.clone(),
+            folder_id: key.folder_id.clone(),
+            text: None,
+            items: Some(items.clone()),
+            account: self.accounts.in_charge.clone(),
+        });
+        let scope = self.scope;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.scope != scope {
+                    return;
+                }
+                s.lasting.saving = false;
+                let key = s.owed.now(&key);
+                let kept = match result {
+                    Ok(draft) => draft.stored,
+                    Err(e) => {
+                        log::warn!("drafts.save: {e}");
+                        false
+                    }
+                };
+                if !kept {
+                    s.lasting.refused.insert(key, items);
+                } else {
+                    // Refused once, a list can be stored later all the same.
+                    s.lasting.refused.remove(&key);
+                    if let Some(stored) = s.lasting.stored.get_mut(&key) {
+                        *stored = items;
+                    }
+                }
+                s.store_items(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Whether another draft than `key`'s holds one of `copies`, and is not
+    /// stored with it yet.
+    fn needed_elsewhere<'a>(
+        &self,
+        key: &DraftKey,
+        mut copies: impl Iterator<Item = &'a String>,
+    ) -> bool {
+        let others: HashSet<_> = (self.unsent_messages().iter())
+            .map(|message| message.key.clone())
+            .filter(|other| other != key)
+            .collect();
+        let mut needed = HashSet::new();
+        for other in others {
+            let stored = self.lasting.stored.get(&other);
+            let stored = stored.map(|items| copies_of(items)).unwrap_or_default();
+            let wanted = copies_of(&self.items(&other));
+            needed.extend(wanted.difference(&stored).cloned());
+        }
+        copies.any(|name| needed.contains(name))
+    }
+
+    /// The app quits: what the drafts hold is stored as it is, at once, and
+    /// again with every copy that is made while the quit waits. A file whose copy
+    /// is not is said to be gone at the next start. All of it runs in what is
+    /// given back: the store's own tasks have ended by then.
+    pub(super) fn store_items_on_quit(
+        &self,
+    ) -> Option<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
+        use futures::FutureExt as _;
+        self.lasting.copies.as_ref()?;
+        let mut drafts = vec![];
+        for (key, stored) in &self.lasting.stored {
+            if self.leaves_stored(key) {
+                continue;
+            }
+            let items = self.items_with_copies(key);
+            let now: Vec<_> = items.iter().map(|(item, _)| item.clone()).collect();
+            if now != *stored || items.iter().any(|(_, coming)| coming.is_some()) {
+                let names_more = !copies_of(&now).is_subset(&copies_of(stored));
+                drafts.push((key.clone(), names_more, now, items));
+            }
+        }
+        if drafts.is_empty() {
+            return None;
+        }
+        // As ever: what names a copy anew comes first. When that fails, the
+        // others stay as they are stored.
+        drafts.sort_by_key(|(_, names_more, ..)| !names_more);
+        let (rpc, account) = (self.rpc.clone(), self.accounts.in_charge.clone());
+        let save = move |key: &DraftKey, items: Vec<DraftItemDto>| {
+            let saved = rpc.call::<methods::DraftsSave>(&DraftSave {
+                chat_id: key.chat_id.clone(),
+                folder_id: key.folder_id.clone(),
+                text: None,
+                items: Some(items),
+                account: account.clone(),
+            });
+            async move {
+                match saved.await?.stored {
+                    true => Ok(()),
+                    false => Err(conduit_daemon::protocol::error("drafts.notStored", "")),
+                }
+            }
+        };
+        let work = async move {
+            for (key, _, now, _) in &drafts {
+                save(key, now.clone()).await?;
+            }
+            for (key, _, _, items) in drafts {
+                if items.iter().all(|(_, coming)| coming.is_none()) {
+                    continue;
+                }
+                let made = items.into_iter().map(|(item, coming)| async move {
+                    let Some((copy, mut file)) = coming else {
+                        return item;
+                    };
+                    file.kept = copy.await;
+                    if file.kept.is_some() {
+                        of_file(file)
+                    } else {
+                        item
+                    }
+                });
+                save(&key, futures::future::join_all(made).await).await?;
+            }
+            Ok(())
+        };
+        Some(work.boxed())
+    }
+
+    /// Asks for a copy of every file that a draft can name and that has none,
+    /// and forgets those of files that are gone.
+    fn copy_files(&mut self, cx: &mut Context<Self>) {
+        let mut copied = vec![];
+        let mut there: HashSet<u64> = self.parked.iter().map(|file| file.local_id).collect();
+        for message in self.unsent_messages() {
+            let key = message.key;
+            let stores = !message.temporary && self.lasting.stored.contains_key(key);
+            for file in message.held.files {
+                there.insert(file.local_id);
+                if let Some(bytes) = &self.by_now(file).bytes
+                    && stores
+                    && !self.lasting.of.contains_key(&file.local_id)
+                {
+                    copied.push((key.clone(), file.local_id, file.name.clone(), bytes.clone()));
+                }
+            }
+        }
+        self.lasting.of.retain(|id, _| there.contains(id));
+        self.lasting.coming.retain(|id, _| there.contains(id));
+        self.lasting.unread.retain(|id, _| there.contains(id));
+        let Some(copies) = &self.lasting.copies else {
+            return;
+        };
+        for (key, id, name, bytes) in copied {
+            use futures::FutureExt as _;
+            let copy = (copies.keep)(key, name, bytes).shared();
+            self.lasting.of.insert(id, FileCopy::Making(copy.clone()));
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let name = copy.await;
+                let _ = this.update(cx, |s, cx| {
+                    match (s.lasting.of.get_mut(&id), name) {
+                        (Some(copy @ FileCopy::Making(_)), Some(name)) => {
+                            *copy = FileCopy::Kept(name)
+                        }
+                        (Some(copy), None) => *copy = FileCopy::None,
+                        // The file was sent or taken out meanwhile.
+                        (_, Some(name)) => s.release_held_ids(vec![name], cx),
+                        (None, None) => {}
+                    }
+                    s.store_items(cx);
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// `key`'s draft was read, and holds `items`: back they are, the first time.
+    pub(super) fn items_read(
+        &mut self,
+        key: &DraftKey,
+        items: Option<Vec<DraftItemDto>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(items) = items.filter(|_| self.lasting.copies.is_some()) else {
+            return;
+        };
+        if self.lasting.stored.contains_key(key) {
+            return;
+        }
+        let mut used = OneShot {
+            scope: self.scope,
+            ..OneShot::default()
+        };
+        for item in &items {
+            if let Some(file) = &item.file {
+                used.attachments.push(self.file_back(key, file, cx));
+            } else if let Some(context) = &item.context {
+                if context.kind == ContextAttachmentKind::Knowledge && context.file_id.is_none() {
+                    used.knowledge.push(KnowledgeSummary {
+                        id: context.id.clone(),
+                        name: context.name.clone(),
+                        description: None,
+                    });
+                } else {
+                    used.context.push(context.clone());
+                }
+            }
+        }
+        let some = !items.is_empty();
+        self.lasting.stored.insert(key.clone(), items);
+        if some {
+            self.hold_stored(key, used, cx);
+        }
+    }
+
+    /// A stored file as its message shows it again. What may be on a server
+    /// already is not sent again by itself, nor one for another account.
+    fn file_back(
+        &mut self,
+        key: &DraftKey,
+        file: &DraftFileDto,
+        cx: &mut Context<Self>,
+    ) -> Attachment {
+        let to = file.destination.as_deref().and_then(destination);
+        let account = to.and_then(|to| self.accounts.of(to));
+        let elsewhere = account.is_some() && file.account.is_some() && account != file.account;
+        let mut stored = file.clone();
+        stored.failed |= elsewhere;
+        let mut back = self.new_attachment(
+            file.name.clone(),
+            file.size.max(0) as u64,
+            content_type_for(&file.name),
+        );
+        (back.to, back.added_for) = (to, None);
+        let uploaded = on_its_server(&stored);
+        if let Some(file_id) = &uploaded {
+            back.state = UploadState::Done {
+                file_id: file_id.clone(),
+            };
+        } else if file.kept.is_none() {
+            back.state = UploadState::Failed {
+                error: "its copy is gone".into(),
+                retry: false,
+            };
+        }
+        let picture = (back.content_type.as_deref())
+            .and_then(format_for_mime)
+            .is_some();
+        let id = back.local_id;
+        let Some(name) = file.kept.clone() else {
+            if uploaded.is_none() {
+                self.lasting.of.insert(id, FileCopy::Gone(file.clone()));
+            }
+            return back;
+        };
+        self.lasting.of.insert(id, FileCopy::Kept(name.clone()));
+        if uploaded.is_some() && !picture {
+            return back;
+        }
+        self.lasting.coming.insert(id, stored);
+        if uploaded.is_none() {
+            self.parked.push(back.clone());
+        }
+        self.read_copy(id, key.clone(), name, cx);
+        back
+    }
+
+    fn read_copy(&mut self, id: u64, key: DraftKey, name: String, cx: &mut Context<Self>) {
+        let Some(copies) = &self.lasting.copies else {
+            return;
+        };
+        let copy = (copies.read)(key.clone(), name.clone());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let bytes = copy.await;
+            let _ = this.update(cx, |s, cx| {
+                if bytes != Err(NoCopy::NotNow) {
+                    s.copy_read(id, bytes.ok(), cx);
+                } else if s.lasting.coming.contains_key(&id) {
+                    let uploaded = (s.lasting.coming.get(&id)).and_then(on_its_server);
+                    s.lasting.unread.insert(id, (key, name));
+                    // One on its server only has no picture for now.
+                    if uploaded.is_none() {
+                        s.fail(id, "its copy could not be read".into(), true, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Reads the copy of file `id` again, if it could not be read before.
+    pub(super) fn read_copy_again(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
+        let Some((key, name)) = self.lasting.unread.remove(&id) else {
+            return false;
+        };
+        let uploaded = (self.lasting.coming.get(&id)).and_then(on_its_server);
+        if let Some(file) = self.get(id).filter(|_| uploaded.is_none()) {
+            file.state = UploadState::Reading;
+        }
+        // What was said about it no longer holds.
+        cx.emit(ComposerEvent::FileGone { id });
+        self.read_copy(id, self.owed.now(&key), name, cx);
+        cx.notify();
+        true
+    }
+
+    /// The daemon is back: what it refused, or did not say, is asked again.
+    pub(super) fn ask_copies_again(&mut self, cx: &mut Context<Self>) {
+        self.lasting.refused.clear();
+        for id in self.lasting.unread.keys().copied().collect::<Vec<_>>() {
+            self.read_copy_again(id, cx);
+        }
+    }
+
+    fn copy_read(&mut self, id: u64, bytes: Option<Vec<u8>>, cx: &mut Context<Self>) {
+        let Some(stored) = self.lasting.coming.remove(&id) else {
+            return;
+        };
+        let Some(file) = self.get(id) else {
+            return;
+        };
+        let uploaded = on_its_server(&stored).is_some();
+        let Some(bytes) = bytes else {
+            let copy = if uploaded {
+                FileCopy::None
+            } else {
+                FileCopy::Gone(stored)
+            };
+            self.lasting.of.insert(id, copy);
+            if !uploaded {
+                self.fail(id, "its copy is gone".into(), false, cx);
+            }
+            return;
+        };
+        if let Some(format) = file.content_type.as_deref().and_then(format_for_mime) {
+            file.image = Some(Arc::new(Image::from_bytes(format, bytes.clone())));
+        }
+        if uploaded {
+            cx.notify();
+        } else if stored.failed {
+            file.bytes = Some(Arc::new(bytes));
+            file.state = UploadState::Failed {
+                error: stored.error.unwrap_or_else(|| "not sent".into()),
+                retry: true,
+            };
+            cx.notify();
+        } else {
+            self.upload(id, Arc::new(bytes), cx);
+        }
+    }
+}

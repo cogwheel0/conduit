@@ -6,12 +6,15 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 
+import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -23,7 +26,7 @@ import 'package:conduit_core/features/notifications/models/app_notification.dart
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesApiServiceProvider;
+    show hermesActiveConnectionIdProvider, hermesApiServiceProvider;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
@@ -54,14 +57,20 @@ NotificationRouter notificationRouter(Ref ref) {
   // A native screen pushed over the app hides Flutter's page: a banner there
   // goes unseen, and the chat under it is not on screen.
   final screenPushed = ref.read(nativeScreenPushedProvider);
-  final router = NotificationRouter(
+  late final NotificationRouter router;
+  router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
     isAppForeground: () => _isAppForeground() && !screenPushed.value,
     bannerSeen: () => !ref.read(flutterPageCoveredProvider)(),
+    bannerWaits: () => NativeSheetBridge.instance.covering.value,
+    inUse: () => (
+      ref.read(primaryAccountProvider),
+      ref.read(hermesActiveConnectionIdProvider),
+    ),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
-    showInAppBanner: (n) => _showInAppBanner(ref, n),
+    showInAppBanner: (n) => _showInAppBanner(ref, n, router),
     onChannelUnread: (n) => _bumpChannelUnread(ref, n),
     // The ledger the push extension shares: a socket notification and a push
     // for the same event never both show.
@@ -91,6 +100,7 @@ NotificationRouter notificationRouter(Ref ref) {
   final uncovered = Listenable.merge([
     ref.read(nativeScreenFinishedProvider),
     NativeChatPage.instance.covering,
+    NativeSheetBridge.instance.covering,
   ])..addListener(router.appInFront);
   ref.onDispose(() => uncovered.removeListener(router.appInFront));
   final lifecycle = ref
@@ -193,14 +203,24 @@ bool _isAppForeground() {
   return state == null || state == AppLifecycleState.resumed;
 }
 
-void _showInAppBanner(Ref ref, AppNotification notification) {
+void _showInAppBanner(
+  Ref ref,
+  AppNotification notification,
+  NotificationRouter router,
+) {
   final context = NavigationService.navigatorKey.currentContext;
   if (context == null) return;
   final l10n = currentAppLocalizations();
+  final before = router.signOutMark(notification.scope);
   AdaptiveSnackBar.show(
     context,
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
+    maxLines: 3,
+    whileMeant: () =>
+        ref.mounted &&
+        router.signOutMark(notification.scope) == before &&
+        !ref.read(activeViewProvider).isViewing(notification),
     action: l10n.notificationViewAction,
     onActionPressed: () => unawaited(
       ref.read(notificationTapRouterProvider).openNotification(notification),

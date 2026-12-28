@@ -78,6 +78,10 @@ abstract interface class VoiceModeInput {
     bool iosAudioSessionManagedExternally = false,
   });
 
+  /// While set, a pause in speaking ends no listen: what is said goes on in
+  /// the same one, until it is stopped.
+  set listensThroughPauses(bool value);
+
   /// Ends the listen so the assistant can answer. Returns true when the input
   /// keeps its own capture running through the response wait (a held server
   /// recorder), so the audio session need not start one.
@@ -121,8 +125,9 @@ abstract interface class VoiceModeSpeech {
   /// Feeds the accumulated reply; complete sentences start speaking.
   Future<void> feedStreamingText(String accumulatedText);
 
-  /// Flushes the rest of the reply; [TtsCompleted] follows once spoken.
-  Future<void> finishStreamingTts({String? finalText});
+  /// The reply is over, and [finalText] is all of it: what the feeds held
+  /// back is only said from there. [TtsCompleted] follows once spoken.
+  Future<void> finishStreamingTts({required String finalText});
 
   Future<void> stopStreamingTts();
   Future<void> pause();
@@ -265,6 +270,9 @@ abstract interface class VoiceModePlatformPort {
 /// initialization failed" instead of listening.
 class UnavailableVoiceModeInput implements VoiceModeInput {
   const UnavailableVoiceModeInput();
+
+  @override
+  set listensThroughPauses(bool value) {}
 
   @override
   bool get hasLocalStt => false;

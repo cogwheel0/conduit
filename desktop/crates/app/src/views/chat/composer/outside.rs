@@ -6,8 +6,10 @@ use super::*;
 impl ChatComposer {
     /// `text` comes in from outside, in the new chat shown: the draft there is
     /// put aside whole ([`ComposerStore::begin_outside`]), and the prompt form,
-    /// panel, menu and dictation that were its go. True when `text` has the
-    /// box for itself; an earlier one that was changed stays before it.
+    /// panel, menu and dictation that were its go. An earlier one still in the
+    /// box stays before it; the one that came last is there once, while nobody
+    /// changed the words. True when nobody changed what the box holds from
+    /// outside.
     pub fn start_outside(
         &mut self,
         text: &str,
@@ -25,15 +27,22 @@ impl ChatComposer {
             self.set_text(&base, window, cx);
         }
         let (was, mentions) = (self.text(cx), self.mentions(cx));
+        let as_it_came = self.composer.read(cx).outside_ends(true, &was);
+        let same = self.composer.read(cx).outside_said_last(text, &was);
         let alone = self
             .composer
             .update(cx, |c, cx| c.begin_outside(&was, mentions.clone(), cx));
-        self.set_text(text, window, cx);
-        if !alone {
+        if alone || !same {
+            self.set_text(text, window, cx);
+        }
+        if !alone && !same {
             self.restore_with(&was, &mentions, window, cx);
         }
+        let words = self.text(cx);
+        self.composer
+            .update(cx, |c, _| c.outside_said(text, &words));
         cx.notify();
-        alone
+        alone || as_it_came
     }
 
     /// Says that nothing is left of what came from outside, unless a prompt

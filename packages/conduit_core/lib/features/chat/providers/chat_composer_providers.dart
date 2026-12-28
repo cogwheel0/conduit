@@ -6,7 +6,26 @@ class PrefilledInputText extends _$PrefilledInputText {
   @override
   String? build() => null;
 
-  void set(String? value) => state = value;
+  /// Whether it goes below what the message box holds of a text put in before.
+  bool get below => _below;
+  bool _below = false;
+  String? _last;
+
+  void set(String? value) {
+    _below = false;
+    state = value;
+  }
+
+  /// Adds [value] below what the message box was given before, whether it has
+  /// taken that yet or not.
+  void add(String value) {
+    final waiting = state;
+    // Twice at once is one request.
+    if (waiting != null && _last == value) return;
+    _last = value;
+    if (waiting == null) _below = true;
+    state = waiting == null ? value : '$waiting\n\n$value';
+  }
 
   void clear() => state = null;
 }

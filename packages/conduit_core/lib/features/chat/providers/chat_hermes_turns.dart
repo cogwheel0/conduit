@@ -732,73 +732,6 @@ Future<void>? _requireAnsweringBackendReady(
   });
 }
 
-String? _lastHermesMetadataId(
-  Iterable<ChatMessage> messages,
-  String key, {
-  required bool allowNativeHermesMetadata,
-  _HermesMixedSessionProvenance? mixedProvenance,
-}) {
-  for (final message in messages.toList(growable: false).reversed) {
-    if (message.role != 'assistant') continue;
-    final metadata = message.metadata ?? const <String, dynamic>{};
-    final value = (allowNativeHermesMetadata
-        ? metadata
-        : hermesSessionCandidate(metadata))?[key];
-    final validated = validateHermesOpaqueIdentifier(value);
-    if (validated == null) continue;
-    if (allowNativeHermesMetadata ||
-        (mixedProvenance != null &&
-            _mixedHermesMessageHasLocalProvenance(message, mixedProvenance))) {
-      return validated;
-    }
-  }
-  return null;
-}
-
-({String? sessionId, String? connectionIdentity}) _lastHermesSessionBinding(
-  Iterable<ChatMessage> messages,
-  _HermesMixedSessionProvenance? provenance,
-) {
-  if (provenance == null) {
-    return (sessionId: null, connectionIdentity: null);
-  }
-  for (final message in messages.toList(growable: false).reversed) {
-    if (message.role != 'assistant') continue;
-    final sessionId = validateHermesOpaqueIdentifier(
-      hermesSessionCandidate(message.metadata ?? const {})?['hermesSessionId'],
-    );
-    if (sessionId == null) continue;
-    final connectionIdentity =
-        message.metadata?[kHermesConnectionIdentityMetadataKey];
-    if (!_mixedHermesMessageHasLocalProvenance(message, provenance)) continue;
-    return (
-      sessionId: sessionId,
-      connectionIdentity:
-          connectionIdentity is String && connectionIdentity.isNotEmpty
-          ? connectionIdentity
-          : null,
-    );
-  }
-  return (sessionId: null, connectionIdentity: null);
-}
-
-@visibleForTesting
-String? reusableHermesSessionId({
-  required Object? candidateSessionId,
-  required Object? candidateConnectionIdentity,
-  required String? currentConnectionIdentity,
-  Iterable<String> sensitiveValues = const <String>[],
-}) {
-  if (currentConnectionIdentity == null ||
-      candidateConnectionIdentity != currentConnectionIdentity) {
-    return null;
-  }
-  return validateHermesOpaqueIdentifier(
-    candidateSessionId,
-    sensitiveValues: sensitiveValues,
-  );
-}
-
 String? _hermesMessageTransportId(ChatMessage message) {
   for (final key in const <String>['hermesResponseId', 'hermesRunId']) {
     final value = message.metadata?[key];
@@ -1041,7 +974,14 @@ void _bindHermesSessionToConversation(
       !isNativeHermesConversation(ownedConversation)) {
     // A Hermes turn inside an OpenWebUI chat remains owned by that chat. The
     // message metadata above is enough to recover this Hermes segment later.
-    return;
+    return _noteTemporaryHermesTurn(
+      ref,
+      ownedConversation,
+      ownerMessages,
+      answerId: assistantMessageId,
+      sessionId: normalizedSessionId,
+      principal: connectionIdentity,
+    );
   }
 
   final nextConversationId =
@@ -1363,7 +1303,9 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   projection = projectionStore.begin(
     initialRunKey,
     cancelToken: cancelToken,
-    requiresDurablePersistence: owner.usesOpenWebUiBackend,
+    // A temporary chat is stored nowhere.
+    requiresDurablePersistence:
+        owner.usesOpenWebUiBackend && !isUnstoredChat(originConversation),
     initialMessage: assistantSeed,
   )..rememberQuestion(ownerMessages);
   if (owner.usesOpenWebUiBackend) {
@@ -1713,8 +1655,18 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
 
   void replaceProjectedContent(String content) {
     updateProjectionIfOwned(
-      (message) => message.copyWith(content: content),
-      () => notifier.replaceMessageContentById(assistantMessageId, content),
+      (message) => withCorrectedText(message, content),
+      () {
+        notifier.replaceMessageContentById(assistantMessageId, content);
+        final thoughts = hermesThoughtsOf(projection.message.metadata);
+        if (thoughts.isEmpty) return;
+        notifier.updateMessageById(
+          assistantMessageId,
+          (message) => message.copyWith(
+            metadata: withHermesThoughts(message.metadata, thoughts),
+          ),
+        );
+      },
     );
     sayLeftOut();
   }
@@ -1789,6 +1741,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
+    (ref.read(sentMessagesProvider) as SentMessages).safe(
+      sendHandle?.userMessageId ??
+          ownerMessages
+              .takeWhile((message) => message.id != assistantMessageId)
+              .where((message) => message.role == 'user')
+              .lastOrNull
+              ?.id,
+    );
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(
@@ -1994,6 +1954,21 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ownedSessionId,
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         );
+  final place = forceNewSession
+      ? null
+      : await _temporaryHermesPlace(
+          ref,
+          service,
+          owner._conversationSnapshot,
+          existingMessages,
+          principal: documentTrustConnectionIdentity,
+        );
+  if (cancelled()) return;
+  if (place != null) {
+    sessionId = place.sessionId;
+    truncateBeforeRowId = place.cutBefore;
+    truncateSeenThroughRowId = place.seenThrough;
+  }
   var responsePreviousResponseId = responseInput == null
       ? null
       : previousResponseIdOverride;
@@ -2425,7 +2400,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .read(composerTextInsertionProvider.notifier)
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
-      onTurnAccepted: markPromptAccepted,
+      onTurnAccepted: () {
+        if (place != null && place.cutBefore != null) {
+          _noteTemporaryHermesCut(ref, place, answerId: assistantMessageId);
+        }
+        markPromptAccepted();
+      },
       onMayHaveTurn: () => _markToldToHermes(
         ref,
         owner._conversationSnapshot,
@@ -2579,6 +2559,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       assistantMessageId,
       told,
     ),
+    onTurnAccepted: markPromptAccepted,
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,
@@ -2599,6 +2580,22 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   } else {
     unsettledRuns.remember(runSessionId, runId);
   }
+}
+
+/// What [message] says once its run, read after a restart, ended with
+/// [output]. A Responses answer is given whole, a run's last message alone.
+String _hermesAnswerSettledWith(String? output, ChatMessage message) {
+  if (output == null || output.isEmpty) return message.content;
+  if (message.metadata?['hermesTransportMode'] == kHermesResponsesMode) {
+    return output;
+  }
+  return hermesAnswerEndedWith(
+    output,
+    shown: message.content,
+    usedTools: message.statusHistory.any(
+      (status) => status.action?.startsWith('hermes_tool_') ?? false,
+    ),
+  );
 }
 
 /// The run id of the newest Hermes `/v1/runs` answer when that answer ended
@@ -2702,24 +2699,36 @@ Future<void> _followQueuedHermesAnswer(
       final placeholder = messages()
           .where((message) => message.id == assistantMessageId)
           .firstOrNull;
-      final reply = hermesMessagesToChatMessages(
+      final read = hermesMessagesToChatMessages(
         rows,
         modelId: placeholder?.model,
         sensitiveValues: hermesSentSecrets(service),
-      ).lastWhere((message) => message.role == 'assistant');
+      );
+      // Hermes stores a row for each step of the answer.
+      final steps = [
+        for (final message in read.skip(
+          read.lastIndexWhere((message) => message.role == 'user') + 1,
+        ))
+          if (message.role == 'assistant') message,
+      ];
+      final reply = steps.last;
+      final (:content, :thoughts) = joinHermesSteps(steps);
       update(
         (message) => message.copyWith(
-          content: reply.content,
+          content: content,
           files: reply.files,
           attachmentIds: reply.attachmentIds,
           // The answer's response id, so the next turn continues from it.
-          metadata: {...?message.metadata, ...?reply.metadata},
+          metadata: withHermesThoughts({
+            ...?message.metadata,
+            ...?reply.metadata,
+          }, thoughts),
           statusHistory: [
             ...settled(
               message.statusHistory,
               kHermesQueuedAnswerArrivedMessage,
             ),
-            ...reply.statusHistory,
+            for (final step in steps) ...step.statusHistory,
           ],
         ),
       );
@@ -2819,6 +2828,11 @@ Future<bool> _persistCompletedHermesProjection(
       projection.persistenceRevision == revisionSnapshot;
   final database = owner._mutationOwner.openWebUiDatabase;
   final recordedChatId = owner._conversationId;
+  // A temporary chat is stored nowhere, for as long as it is one.
+  if (!projection.requiresDurablePersistence &&
+      isTemporaryChat(recordedChatId)) {
+    return true;
+  }
   if (database == null || recordedChatId == null || recordedChatId.isEmpty) {
     return false;
   }

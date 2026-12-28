@@ -1,5 +1,6 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/models/note.dart';
 
 /// Whether the signed-in account may change a note's content.
@@ -79,6 +80,28 @@ NoteWriteAccess noteRowWriteAccess(NoteRow row, {required String? accountId}) {
     ownerId: noteOwnerId(raw),
     accountId: accountId,
   );
+}
+
+/// Whether [row] holds words written here that its server doesn't take: the
+/// right to edit the note went away before they were sent. They stay in the
+/// row until the right is back, or the user keeps them in a note of their own
+/// or gives them up.
+///
+/// With [pageId], whether that page shows any of them: its own, the note's
+/// title, or a text that names no page.
+bool noteRowHoldsUnsentDraft(
+  NoteRow row, {
+  required String? accountId,
+  String? pageId,
+}) {
+  if (row.deleted ||
+      !(row.dirtyTitle || row.dirtyData) ||
+      noteRowWriteAccess(row, accountId: accountId) != NoteWriteAccess.denied) {
+    return false;
+  }
+  if (pageId == null || row.dirtyTitle) return true;
+  final pages = noteDirtyPageIds(decodeNoteData(row.data));
+  return pages.isEmpty || pages.contains(pageId);
 }
 
 /// Whether [row] is the account's own note, as opposed to one shared with it.

@@ -136,8 +136,10 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
     }
   }
 
-  String _failureMessage(AppLocalizations l10n, ResourceAccessFailure failure) {
-    return switch (failure) {
+  String _failureMessage(AppLocalizations l10n, ResourceAccessException error) {
+    return switch (error.failure) {
+      ResourceAccessFailure.sessionChanged when error.sent || _unconfirmed =>
+        l10n.resourceSharingSessionChangedUnconfirmed,
       ResourceAccessFailure.sessionChanged =>
         l10n.resourceSharingSessionChanged,
       ResourceAccessFailure.denied => l10n.resourceSharingDenied,
@@ -192,7 +194,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
         return _readAfterUnconfirmed(l10n, error);
       }
       return WorkspaceAccessSaveOutcome.failed(
-        _failureMessage(l10n, error.failure),
+        _failureMessage(l10n, error),
       );
     } catch (error) {
       return WorkspaceAccessSaveOutcome.failed(
@@ -208,7 +210,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
     AppLocalizations l10n,
     ResourceAccessException unconfirmed,
   ) async {
-    final message = _failureMessage(l10n, unconfirmed.failure);
+    final message = _failureMessage(l10n, unconfirmed);
     try {
       final now = await widget.controller.load();
       widget.onSaved?.call(now);
@@ -218,12 +220,18 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
         keptAudience: now.audience,
         message: message,
       );
-    } catch (_) {
+    } catch (error) {
       _unconfirmed = true;
       if (mounted) {
         setState(() {
           _snapshot = null;
-          _loadFailure = unconfirmed;
+          _loadFailure = switch (error) {
+            ResourceAccessException(
+              failure: ResourceAccessFailure.sessionChanged,
+            ) =>
+              error,
+            _ => unconfirmed,
+          };
         });
       }
       return WorkspaceAccessSaveOutcome.failed(message);
@@ -295,7 +303,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
                                     _loadError,
                                     l10n.resourceSharingLoadFailed,
                                   )
-                                : _failureMessage(l10n, failure.failure),
+                                : _failureMessage(l10n, failure),
                             key: const Key('resource-sharing-error'),
                             textAlign: TextAlign.center,
                             style: theme.bodyMedium?.copyWith(

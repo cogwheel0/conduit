@@ -41,12 +41,15 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::SheetSpec;
+use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
-use crate::views::forms::{self, field, field_hinted, form_buttons, form_error, form_group};
+use crate::views::forms::{
+    self, field, field_hinted, form_buttons, form_error, form_group, form_note,
+};
+use crate::views::https_address::offer_spec;
 use crate::views::librechat_address::{goes_by, libre_chat_base_url};
 use crate::views::sign_in::manage_accounts;
 use crate::views::{privacy, words};
@@ -79,6 +82,9 @@ pub struct LibreChatSignInView {
     pub code: Entity<InputState>,
     /// The server the probe found.
     pub server: Option<LibreChatServerDto>,
+    /// Where a password held back at that server can be used, until a server is
+    /// found there.
+    https: Option<String>,
     /// Whether inbuilt Tailscale carries the server, as picked here for one
     /// not saved yet ([`Self::picked_routing`]).
     pub routing: Option<String>,
@@ -155,6 +161,7 @@ impl LibreChatSignInView {
             password,
             code,
             server: None,
+            https: None,
             routing: None,
             advanced: None,
             flow_id: None,
@@ -178,6 +185,7 @@ impl LibreChatSignInView {
         }
         self.step = Step::Server;
         self.server = None;
+        self.https = None;
         self.routing = None;
         self.advanced = None;
         self.flow_id = None;
@@ -241,7 +249,8 @@ impl LibreChatSignInView {
             && match self.step {
                 Step::Server => forms::filled(&[&self.address], cx),
                 Step::Methods => {
-                    self.server.as_ref().is_some_and(|s| s.password_sign_in)
+                    self.https.is_none()
+                        && self.server.as_ref().is_some_and(|s| s.password_sign_in)
                         && forms::filled(&[&self.email, &self.password], cx)
                 }
                 Step::TwoFactor => forms::filled(&[&self.code], cx),
@@ -298,9 +307,17 @@ impl LibreChatSignInView {
                         Ok(found) => match found.outcome {
                             LibreChatProbeOutcome::Found => {
                                 s.server = found.server;
+                                s.https = None;
                                 s.step = Step::Methods;
                                 let first = s.first_field();
                                 forms::focus_invalid(&first, window, cx);
+                            }
+                            LibreChatProbeOutcome::NeedsHttps => {
+                                let address = found.https_address.unwrap_or_default();
+                                s.error = Some(needs_https(Some(address.clone()), &l10n, cx));
+                                if s.step == Step::Server {
+                                    s.offer_https(url, address, window, cx);
+                                }
                             }
                             other => s.error = Some(probe_error(other, &l10n)),
                         },
@@ -317,6 +334,43 @@ impl LibreChatSignInView {
             },
         )
         .detach();
+    }
+
+    /// Asks whether to go on at `address`, where the one `typed` leads.
+    fn offer_https(
+        &mut self,
+        typed: String,
+        address: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let spec = offer_spec(&address, cx);
+        let ask = present_sheet(window, spec, cx);
+        let round = self.round;
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                if !ask.await {
+                    return;
+                }
+                let _ = this.update_in(cx, |s, window, cx| {
+                    if s.round == round && forms::text(&s.address, cx) == typed {
+                        s.use_https(address, window, cx);
+                    }
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// Goes on at `address`, once the user has agreed to it.
+    fn use_https(&mut self, address: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.address
+            .update(cx, |i, cx| i.set_value(address, window, cx));
+        self.probe(window, cx);
     }
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -461,7 +515,7 @@ impl LibreChatSignInView {
                             s.error = match other {
                                 SsoOutcome::Cancelled => None,
                                 SsoOutcome::TimedOut => Some(l10n.desktop_sso_timed_out()),
-                                _ => Some(l10n.libre_chat_sso_unfinished()),
+                                e => Some(e.why(l10n.libre_chat_sso_unfinished(), &l10n)),
                             };
                             cx.notify();
                         });
@@ -588,6 +642,12 @@ impl LibreChatSignInView {
                 self.flow_id = None;
                 self.error = Some(l10n.sign_in_two_step_verification_required());
             }
+            O::NeedsHttps => {
+                // What was typed for it can be used there.
+                self.step = Step::Methods;
+                self.flow_id = None;
+                self.https = result.https_address;
+            }
             O::Rejected => {
                 self.error = Some(
                     result
@@ -683,6 +743,7 @@ impl LibreChatSignInView {
                     input.update(cx, |i, cx| i.set_value("", window, cx));
                 }
                 self.server = None;
+                self.https = None;
                 self.ended = None;
                 self.step = Step::Server;
             }
@@ -940,7 +1001,13 @@ impl Render for LibreChatSignInView {
                     ldap_uses_username: false,
                     sso_providers: Vec::new(),
                 });
-                if server.password_sign_in {
+                if let Some(address) = &self.https {
+                    body = body.child(form_note(
+                        needs_https(Some(address.clone()), &l10n, cx),
+                        false,
+                        cx,
+                    ));
+                } else if server.password_sign_in {
                     let ldap = server.ldap && server.ldap_uses_username;
                     body = body.child(form_group(
                         vec![
@@ -1077,13 +1144,25 @@ impl Render for LibreChatSignInView {
                     .on_click(back)
                     .into_any_element()
             }),
-            show_primary.then(|| {
-                Button::new("librechat-continue", primary_text)
-                    .primary()
-                    .disabled(!self.ready(cx))
-                    .on_click(submit)
-                    .into_any_element()
-            }),
+            match self.https.clone().filter(|_| self.step == Step::Methods) {
+                Some(address) => Some(
+                    Button::new("librechat-use-https", l10n.server_https_offer_accept())
+                        .primary()
+                        .disabled(self.busy)
+                        .on_click(Rc::new(move |_: &ClickEvent, window, cx| {
+                            let address = address.clone();
+                            let _ = this.update(cx, |s, cx| s.use_https(address, window, cx));
+                        }))
+                        .into_any_element(),
+                ),
+                None => show_primary.then(|| {
+                    Button::new("librechat-continue", primary_text)
+                        .primary()
+                        .disabled(!self.ready(cx))
+                        .on_click(submit)
+                        .into_any_element()
+                }),
+            },
         ]
         .into_iter()
         .flatten()
@@ -1149,7 +1228,8 @@ fn switch_while_in_charge(
     account_id: String,
     cx: &mut App,
 ) -> Option<Task<Result<AccountChangeResult, RpcError>>> {
-    // No account recorded (the list was not there): nothing is sent.
+    // No account recorded (the list was not there): nothing is sent. Nor while it is
+    // read again: what this stops doesn't come back.
     asked_over.as_ref()?;
     stores.accounts.update(cx, |a, cx| {
         (a.scope_key() == *asked_under).then(|| {
@@ -1158,8 +1238,15 @@ fn switch_while_in_charge(
     })
 }
 
+/// That a sign-in goes on at `address`.
+fn needs_https(address: Option<String>, l10n: &L10n, cx: &App) -> String {
+    let address = address.unwrap_or_default();
+    l10n.sign_in_https_needed(&privacy::host(&address, cx))
+}
+
 #[cfg(test)]
 mod tests {
+    mod https;
     mod overtaken;
 
     use gpui_kit::TestAppContext;
@@ -1168,6 +1255,47 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     mod window_routing;
+
+    /// No window opens for single sign-on while the saved servers can't be read,
+    /// and the form says why.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn single_sign_on_says_that_the_saved_servers_are_unread(cx: &mut TestAppContext) {
+        let url = "https://tide.example.org";
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        daemon.returns::<methods::LibrechatSsoStart>(conduit_protocol::LibreChatSsoPlan {
+            start_url: format!("{url}/oauth/openid"),
+            cookie_url: url.into(),
+            server_origins: vec![url.into()],
+            base_path: String::new(),
+            start_id: Some("sso-start-1".into()),
+        });
+        daemon.returns::<methods::TailscaleWebviewProxy>(
+            conduit_protocol::TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                servers_unread: true,
+                ..Default::default()
+            },
+        );
+        let view =
+            vcx.update(|window, cx| cx.new(|cx| LibreChatSignInView::new(stores, window, cx)));
+        let windows = vcx.update(|_, cx| cx.windows().len());
+        view.update_in(vcx, |v, window, cx| {
+            v.server = Some(
+                serde_json::from_value(serde_json::json!({"baseUrl": url, "title": "Tide"}))
+                    .unwrap(),
+            );
+            v.start_sso("openid".into(), window, cx);
+        });
+        vcx.run_until_parked();
+        let (said, open) =
+            vcx.update(|_, cx| (cx.l10n().desktop_embed_servers_unread(), cx.windows().len()));
+        assert_eq!(view.read_with(vcx, |v, _| v.error.clone()), Some(said));
+        assert_eq!(open, windows);
+    }
 
     /// Single sign-on finished for a form that has started over (another
     /// account's sign-in began meanwhile) completes nothing: conduitd would

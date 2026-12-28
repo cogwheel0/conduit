@@ -59,6 +59,7 @@ pub mod panes;
 pub mod privacy;
 pub mod proxy_sign_in_again;
 pub mod quick_ask;
+pub mod refused_chats;
 pub mod release_notes;
 pub mod server_files;
 pub mod server_form;
