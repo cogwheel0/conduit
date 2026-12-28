@@ -20,6 +20,7 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -1041,6 +1042,7 @@ void main() {
 
         for (final entry in cases.entries) {
           api = _BranchApi()..forkError = entry.value;
+          engine = _CountingSyncEngine();
           final c = container(
             active: await _loaded(db, 'c1'),
             permissions: allowed,
@@ -1133,6 +1135,13 @@ void main() {
         'is asked for', () async {
       await seed();
       final c = container(permissions: allowed);
+      const connection = ChatConnectionNote(
+        modelId: 'm',
+        profileId: 'first',
+        address: 'address',
+      );
+      final notes = c.read(chatConnectionNotesProvider.notifier);
+      await notes.put(db, 'c1', const [connection]);
       final source = await _loaded(db, 'c1');
       await editChatAnswer(
         c,
@@ -1154,6 +1163,7 @@ void main() {
       check(engine.sent).deepEquals(['c1']);
       check(api.wholeClones).deepEquals(['c1']);
       check(await db.chatsDao.getChat('clone-1')).isNotNull();
+      check(notes.allOf('clone-1').values).deepEquals([connection]);
     });
 
     test('is refused while the chat is answering, and the server is asked '

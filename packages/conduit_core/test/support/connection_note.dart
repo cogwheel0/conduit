@@ -15,10 +15,14 @@ Future<void> checkConnectionNote(
   DirectConnectionProfile profile,
 ) async {
   await pumpEventQueue();
-  final note = ChatConnectionNote.decode(
-    (await db.appCacheDao.getValue('$kChatConnectionKeyPrefix$chatId'))!,
-  )!;
-  check(note.modelId).equals(modelId);
-  check(note.profileId).equals(profile.id);
-  check(note.address).equals(ChatConnectionNote.hashAddress(profile.baseUrl));
+  final notes = decodeChatNotes(
+    await db.appCacheDao.getValue('$kChatConnectionKeyPrefix$chatId'),
+  );
+  check(notes[modelId]).equals(
+    ChatConnectionNote(
+      modelId: modelId,
+      profileId: profile.id,
+      address: ChatConnectionNote.hashAddress(profile.baseUrl),
+    ),
+  );
 }

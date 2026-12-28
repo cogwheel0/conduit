@@ -305,6 +305,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     }
   }
 
+  final noteAnswerer = answererToNote(ref, models);
   final userMessageId = const Uuid().v4();
   final slots = <ComparisonSlotSnapshot>[
     for (var index = 0; index < models.length; index++)
@@ -565,6 +566,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     // goes wrong next, the outbox owns the send.
     committed = true;
     handles.first.accepted = true;
+    noteAnswerer(activeConversation, db);
     final presentingTurn = handles.first.ownsActiveChat(ref);
     ref
         .read(contextAttachmentsProvider.notifier)

@@ -983,20 +983,6 @@ String? comparisonColumnModelId({
   answerId: answerId,
 )?.modelId;
 
-/// The listed model of [id], else [turn]'s when it is that
-/// one, else one known by its id alone: a comparison's column model the list
-/// no longer holds is still asked by its id. Never a direct model by its id
-/// alone, which the server would be asked for as its own: null then.
-Model? _listedModel(dynamic ref, String id, TurnModel turn) {
-  final listed =
-      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
-      const <Model>[];
-  final selected = turn.now(ref);
-  return listed.where((model) => model.id == id).firstOrNull ??
-      (selected?.id == id ? selected : null) ??
-      (DirectModelId.decode(id) == null ? Model(id: id, name: id) : null);
-}
-
 /// One answer of a multi-model turn (only an Open WebUI chat holds one)
 /// regenerates on its own column's model, or the one picked since that turn
 /// was sent and before [turn] was asked for: that column's target in
@@ -1131,6 +1117,15 @@ Future<void> regenerateMessage(
     turn,
     answerId: comparisonAnswerId,
   );
+  if (waitForAnswerer(
+        ref,
+        conversationAtRegenerationStart,
+        comparisonTarget?.modelId,
+      )
+      case final waiting?) {
+    await waiting;
+    if (!ownsCurrentPreparationState()) return;
+  }
   final selectedModelCandidate = comparisonTarget == null
       ? turnModelNow(ref, agreed, turn)
       : _listedModel(ref, comparisonTarget.modelId, turn);
@@ -1269,10 +1264,9 @@ Future<void> regenerateMessage(
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
-  noteChatConnection(
+  final noteAnswerer = answererToNote(
     ref,
-    activeConversation,
-    openWebUiDirectRoute?.model,
+    [selectedModel],
     address: openWebUiDirectRoute?.profile.baseUrl,
   );
   final regenerationOwner = captureOpenWebUiCompletionOwner(
@@ -1291,6 +1285,14 @@ Future<void> regenerateMessage(
       session: regenerationOwner.authSnapshot,
     ),
   );
+  void taken(ChatSendPlaceholderHandle placeholder) {
+    placeholder.accepted = true;
+    noteAnswerer(
+      activeConversation.copyWith(id: regenerationOwner.chatId),
+      regenerationOwner.database,
+    );
+  }
+
   void requireRegenerationOwner() {
     final activeChatId = activeOpenWebUiChatIdForMutation(
       ref,
@@ -1761,7 +1763,7 @@ Future<void> regenerateMessage(
         // by a server not known to read what it names, fails as any
         // regeneration does, and keeps that answer here.
         if (earlierHolds == null) rethrow;
-        regenerationPlaceholderForAttempt.accepted = true;
+        taken(regenerationPlaceholderForAttempt);
         await settleHeldOpenWebUiCompletion(
           ref,
           api: api,
@@ -1773,7 +1775,7 @@ Future<void> regenerateMessage(
         return;
       }
       submittedSession = session;
-      regenerationPlaceholderForAttempt.accepted = true;
+      taken(regenerationPlaceholderForAttempt);
 
       // Stop/replacement can race the completion POST itself. The request may
       // now own a remote task, but it must never attach that task to a row the

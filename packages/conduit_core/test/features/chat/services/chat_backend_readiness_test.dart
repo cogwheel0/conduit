@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -747,8 +748,10 @@ void main() {
       return container;
     }
 
-    test('an unconfigured Hermes in the composer does not refuse it', () {
+    test('an unconfigured Hermes in the composer does not refuse it', () async {
       final container = comparison(signedIn: true);
+      // A regeneration waits for it before it asks.
+      await container.read(chatConnectionNotesProvider.future);
       final chat = container.read(activeConversationProvider);
       final model = regenerationModelFor(
         container,

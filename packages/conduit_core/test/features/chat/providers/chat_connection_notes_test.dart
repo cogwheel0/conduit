@@ -52,6 +52,10 @@ void main() {
   late FakeOpenWebUiServer server;
 
   setUp(() {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     db = AppDatabase(NativeDatabase.memory());
@@ -110,58 +114,65 @@ void main() {
 
   /// The server is back: the outbox has it make the chat, which gets its id.
   Future<String> made(ChatApp app) async {
+    final given = app.engine.remapEvents.first;
     app.goOnline();
     await app.engine.drainNow();
-    for (var i = 0; i < 100 && server.getChatList().isEmpty; i++) {
-      await pumpEventQueue();
-    }
+    await given;
     await pumpEventQueue();
     return server.getChatList().single['id'] as String;
   }
 
-  Future<Map<String, String>> noted(ChatApp app) async => {
-    for (final MapEntry(:key, :value) in (await app.container.read(
-      chatConnectionNotesProvider.future,
-    )).entries)
-      key: value.profileId,
-  };
+  /// What is noted of chat [id], as whoever asks in [container] is told.
+  Future<String?> noted(
+    ProviderContainer container,
+    String id, [
+    String model = 'shared',
+  ]) async {
+    await container.read(chatConnectionNotesProvider.future);
+    return container
+        .read(chatConnectionNotesProvider.notifier)
+        .of(id, model)!
+        .note
+        ?.profileId;
+  }
+
+  Future<void> answer(ProviderContainer container, Conversation chat) async {
+    answererToNote(container, [_model(container, 'first')])(chat, db);
+    await pumpEventQueue();
+  }
 
   test('a chat stored before its server had it keeps its note under the '
       'server\'s id, now and after a restart', () async {
     await storedHere('shared');
     final app = start(online: false);
-    noteChatConnection(
-      app.container,
-      await open(app, _local),
-      _model(app.container, 'first'),
-    );
-    await pumpEventQueue();
-    check(await noted(app)).deepEquals({_local: 'first'});
+    await answer(app.container, await open(app, _local));
+    check(await noted(app.container, _local)).equals('first');
 
     final id = await made(app);
     check(id).not((it) => it.equals(_local));
-    check(await noted(app)).deepEquals({id: 'first'});
+    check(await noted(app.container, id)).equals('first');
+    // A window may still know the chat by its first id.
+    check(await noted(app.container, _local)).equals('first');
 
     final again = start(online: true);
-    check(await noted(again)).deepEquals({id: 'first'});
+    check(await noted(again.container, id)).equals('first');
+    check(await noted(again.container, _local)).isNull();
   });
 
   test('a note put as the chat gets its id is under the new one', () async {
     await storedHere('shared');
     final app = start(online: false);
     final chat = await open(app, _local);
-    final first = _model(app.container, 'first');
     await app.container.read(chatConnectionNotesProvider.future);
     final id = await made(app);
-    noteChatConnection(app.container, chat, first);
-    await pumpEventQueue();
-    check(await noted(app)).deepEquals({id: 'first'});
-    check(await noted(start(online: true))).deepEquals({id: 'first'});
+    await answer(app.container, chat);
+    check(await noted(app.container, id)).equals('first');
+    check(await noted(start(online: true).container, id)).equals('first');
   });
 
   test('a temporary chat leaves none', () async {
     final app = start(online: true);
-    noteChatConnection(
+    await answer(
       app.container,
       Conversation(
         id: 'local:socket',
@@ -169,10 +180,8 @@ void main() {
         createdAt: DateTime.utc(2026),
         updatedAt: DateTime.utc(2026),
       ),
-      _model(app.container, 'first'),
     );
-    await pumpEventQueue();
-    check(await noted(app)).isEmpty();
+    check(await noted(app.container, 'local:socket')).isNull();
     check(await db.select(db.appCache).get()).isEmpty();
   });
 
@@ -202,31 +211,32 @@ void main() {
     final chat = await app.container.read(
       loadConversationProvider(_local).future,
     );
-    noteChatConnection(
-      scopes.first.container,
-      chat,
-      _model(app.container, 'first'),
-    );
-    await pumpEventQueue();
-    final seen = await scopes.last.container.read(
-      chatConnectionNotesProvider.future,
-    );
-    check(seen[_local]?.profileId).equals('first');
+    await answer(scopes.first.container, chat);
+    check(await noted(scopes.last.container, _local)).equals('first');
   });
 
-  test('a copy goes on where its chat was', () async {
-    await storedHere('shared');
+  test('a message and a comparison that the account answers say so, once '
+      'stored', () async {
+    await storedHere('model-1');
     final app = start(online: false);
-    noteChatConnection(
-      app.container,
-      await open(app, _local),
-      _model(app.container, 'first'),
-    );
+    await open(app, _local);
     final notes = app.container.read(chatConnectionNotesProvider.notifier);
-    await notes.copy(_local, 'copy');
-    await notes.copy('unnoted', 'other');
-    check(await noted(app)).deepEquals({_local: 'first', 'copy': 'first'});
-    check(await noted(start(online: true)))
-        .deepEquals({_local: 'first', 'copy': 'first'});
+    await app.container.read(chatConnectionNotesProvider.future);
+    await durableSend(app.container, 'More?', null);
+    check(notes.allOf(_local).values)
+        .deepEquals([const ChatConnectionNote.account('model-1')]);
+    // One its server has not made yet takes no comparison.
+    final id = await made(app);
+    await open(app, id);
+    await app.container.read(modelsProvider.future);
+    await durableCompareSend(
+      app.container,
+      'And now?',
+      null,
+      models: const [model2, model3],
+    );
+    await pumpEventQueue();
+    check(notes.allOf(id).keys)
+        .unorderedEquals(['model-1', 'model-2', 'model-3']);
   });
 }

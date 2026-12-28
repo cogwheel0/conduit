@@ -239,14 +239,19 @@ Future<void> regenerateHistoricalMessageById(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     assistantMessageId,
   );
-  if (asked != null &&
-      agreed == null &&
-      comparisonColumnModelId(
-            question: asked.userMessage,
-            answer: asked.assistantMessage,
-            answerId: columnAnswerId,
-          ) ==
-          null) {
+  final columnModel = asked == null
+      ? null
+      : comparisonColumnModelId(
+          question: asked.userMessage,
+          answer: asked.assistantMessage,
+          picked: turn.pick,
+          answerId: columnAnswerId,
+        );
+  if (waitForAnswerer(ref, openChat, columnModel) case final waiting?) {
+    await waiting;
+    if (ref.read(isChatAnswerOwedProvider)) return;
+  }
+  if (asked != null && agreed == null && columnModel == null) {
     final model = turn.find(
       ref,
       askedAs: captureChatMutationOwner(ref, openChat),

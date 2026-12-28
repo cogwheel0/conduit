@@ -191,6 +191,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
 
     final Model? selectedModel = model ?? ref.read(selectedModelProvider);
     final direct = directBindingOf(selectedModel);
+    final noteAnswerer = answererToNote(ref, [selectedModel]);
     Future<Conversation> create() => api.createConversation(
       title: temporaryChatTitle(messages),
       messages: messages,
@@ -267,7 +268,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
-    noteChatConnection(ref, created, selectedModel);
+    noteAnswerer(created, account.database);
     (ref.read(draftBoxesProvider) as DraftBoxes).moved(
       sourceId,
       conversationScopedId(created),

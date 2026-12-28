@@ -78,10 +78,12 @@ Model? _knownIn(ChatModelRead read, Conversation? chat) {
   if (savedId.isEmpty || directBindingOf(shown)?.openWebUiModelId != savedId) {
     return null;
   }
-  if (chatStorageKindOf(chat) != ChatStorageKind.openWebUi) return shown;
-  if (read(chatConnectionNotesProvider).isLoading) return null;
-  final noted = _notedService(read, chat!, savedId);
-  return noted == null || noted == ModelService.of(shown) ? shown : null;
+  return switch (savedModelOwner(read, chat, savedId)) {
+    null => null,
+    (:final service, noted: true) when service != ModelService.of(shown) =>
+      null,
+    _ => shown,
+  };
 }
 
 /// Whether [model] is the one the open chat was saved with or that was picked
@@ -144,19 +146,12 @@ ChatModel chatModelOf(
   final savedId = _savedModelId(chat);
   if (known == null && savedId.isEmpty) return UsesModel(selected);
   final id = known?.id ?? savedId;
-  final noted =
-      known == null && chatStorageKindOf(chat) == ChatStorageKind.openWebUi;
-  if (noted && read(chatConnectionNotesProvider).isLoading) {
-    return FindingModel(
-      () async => await read(chatConnectionNotesProvider.future),
-      shown: selected?.id == id ? selected : null,
-      loading: true,
-    );
-  }
-  final service = known != null
-      ? ModelService.of(known)
-      : (noted ? _notedService(read, chat!, savedId) : null) ??
-            ModelService.saved(savedId, chat);
+  final owner = known != null
+      ? (service: ModelService.of(known), noted: false)
+      : savedModelOwner(read, chat, savedId);
+  // None shown takes its place: it may be another's of the same id.
+  if (owner == null) return FindingModel(() => readChatConnectionNotes(read));
+  final service = owner.service;
   final offered = offeredNow(
     read,
     id,
@@ -164,6 +159,7 @@ ChatModel chatModelOf(
     chat: chat,
     known: known,
     shown: selected?.id == id ? selected : null,
+    byWireId: !owner.noted || service.isDirect,
   );
   return offered ??
       _inPlaceOf(read, chat, id, service, selected: selected, standIn: standIn);
@@ -202,19 +198,40 @@ ChatModel _inPlaceOf(
       : const NoModel();
 }
 
-/// The Direct connection noted for [chat], while it is still saved with the
-/// model the note is about.
-ModelService? _notedService(
+/// Whose model [id] is that [chat] names, the one it is saved with or an
+/// answer's: the one answer for all that turn such an id into a model. An Open
+/// WebUI chat stores one of a connection kept there by its provider's id,
+/// which the server or another connection may offer too: this device's note
+/// says whose it was ([noted]). Without one, as in a chat from before or from
+/// another device, the id says it. Null while the notes are not read:
+/// [readChatConnectionNotes].
+({ModelService service, bool noted})? savedModelOwner(
   ChatModelRead read,
-  Conversation chat,
-  String savedId,
+  Conversation? chat,
+  String id,
 ) {
-  final note = read(chatConnectionNotesProvider).value?[chat.id];
-  if (note == null || note.modelId != savedId) return null;
+  final byId = (service: ModelService.saved(id, chat), noted: false);
+  if (chat == null ||
+      id.isEmpty ||
+      chatStorageKindOf(chat) != ChatStorageKind.openWebUi) {
+    return byId;
+  }
+  read(chatConnectionNotesProvider);
+  final told = read(chatConnectionNotesProvider.notifier).of(chat.id, id);
+  if (told == null) return byId.service.isOpenWebUi ? null : byId;
+  final note = told.note;
+  return note == null
+      ? byId
+      : (service: _serviceOfNote(read, note), noted: true);
+}
+
+ModelService _serviceOfNote(ChatModelRead read, ChatConnectionNote note) {
+  final profileId = note.profileId;
+  if (profileId == null) return ModelService.openWebUi;
   final records =
       read(openWebUiDirectConnectionsProvider).value?.records ?? const [];
-  if (records.any((record) => record.profile.id == note.profileId)) {
-    return ModelService.direct(note.profileId);
+  if (records.any((record) => record.profile.id == profileId)) {
+    return ModelService.direct(profileId);
   }
   // Its key was edited, which gives it another id. Two at that address: none
   // is known to be it.
@@ -224,7 +241,7 @@ ModelService? _notedService(
           note.address)
         record.profile.id,
   ];
-  return ModelService.direct(there.length == 1 ? there.single : note.profileId);
+  return ModelService.direct(there.length == 1 ? there.single : profileId);
 }
 
 /// Whether [service] offers model [id] now; null when it is gone. [known] is
@@ -277,7 +294,9 @@ ChatModel? offeredNow(
   // Its connection says whether a Direct model is offered, never a list: a
   // list may be older than the model, or hold a server's of the same id.
   if (known ?? shown case final model?
-      when service.isDirect && registry.resolve(model) != null) {
+      when service.isDirect &&
+          ModelService.of(model) == service &&
+          registry.resolve(model) != null) {
     return UsesModel(model);
   }
   final list = read(modelsProvider);
@@ -293,10 +312,14 @@ ChatModel? offeredNow(
   if (wire != null) return UsesModel(wire);
   if (service.isDirect) {
     final discovery = read(directModelDiscoveryProvider);
-    final model = [
-      ...?discovery.value?.models,
-      ...listed,
-    ].where((m) => m.id == id && registry.resolve(m) != null).firstOrNull;
+    final model = [...?discovery.value?.models, ...listed]
+        .where(
+          (m) =>
+              m.id == id &&
+              ModelService.of(m) == service &&
+              registry.resolve(m) != null,
+        )
+        .firstOrNull;
     if (model != null) return UsesModel(model);
     if (discovery.isLoading || (discovery.value?.isRefreshing ?? false)) {
       return FindingModel(read(_directConnectionsReadProvider), loading: true);
@@ -657,6 +680,48 @@ final class TurnModel {
   }
 }
 
+/// Waits until it is read who answered with model [id] in [chat], the open one,
+/// which [_listedModel] asks for; it says so where that can't be read. Null
+/// when it is known already. Throws [ChatSendNotSent] once [chat] was left.
+Future<void>? waitForAnswerer(dynamic ref, Conversation? chat, String? id) {
+  final ChatModelRead read = ref.read;
+  if (id == null || savedModelOwner(read, chat, id) != null) return null;
+  final owner = captureChatMutationOwner(ref, chat);
+  return readChatConnectionNotes(read)
+      .catchError((Object _) {})
+      .then((_) => _requireChatStillOpen(ref, owner));
+}
+
+/// The listed model of [id], else [turn]'s when it is that
+/// one, else one known by its id alone: a comparison's column model the list
+/// no longer holds is still asked by its id. Never a direct model by its id
+/// alone, which the server would be asked for as its own: null then. One that a
+/// connection answered in the open chat is that connection's
+/// ([savedModelOwner]).
+Model? _listedModel(dynamic ref, String id, TurnModel turn) {
+  final ChatModelRead read = ref.read;
+  final chat = read(activeConversationProvider);
+  switch (savedModelOwner(read, chat, id)) {
+    case null:
+      throw const ChatBackendNotReadyException(
+        ChatBackendNotReady.modelsUnread,
+      );
+    case (:final service, noted: true) when service.isDirect:
+      return switch (offeredNow(read, id, service, chat: chat)) {
+        UsesModel(:final model) => model,
+        _ => null,
+      };
+    case _:
+  }
+  final listed =
+      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
+      const <Model>[];
+  final selected = turn.now(ref);
+  return listed.where((model) => model.id == id).firstOrNull ??
+      (selected?.id == id ? selected : null) ??
+      (DirectModelId.decode(id) == null ? Model(id: id, name: id) : null);
+}
+
 /// Refuses to go on once [owner]'s chat is no longer the open one.
 void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   if (chatMutationTokenStillActive(ref, owner)) return;
@@ -821,7 +886,9 @@ FutureOr<Model?> _askChatModel(
         throw ChatBackendNotReadyException(
           none is FindingModel &&
                   reason == ChatBackendNotReady.modelUnavailable &&
-                  isLibreChatConversation(chat)
+                  (isLibreChatConversation(chat) ||
+                      savedModelOwner(ref.read, chat, _savedModelId(chat)) ==
+                          null)
               ? ChatBackendNotReady.modelsUnread
               : reason,
         );
@@ -843,44 +910,51 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
         : null) ??
     whyModelIsGone(ref, _savedModelId(chat));
 
-/// Notes which connection kept in Open WebUI answers [chat] from now on:
-/// [model]'s, at [address] where the caller knows it; none for any other model.
-/// A temporary chat leaves nothing here.
-void noteChatConnection(
+/// Notes that chat [chat], of the account whose store is [database], is
+/// answered as [answererToNote] was told.
+typedef NoteAnswerer = void Function(Conversation chat, AppDatabase? database);
+
+/// Notes who answers a chat once a turn of [models] in it was taken: a refused
+/// one leaves what was noted. Each is its connection's kept in Open WebUI, at
+/// [address] where the caller knows it, or the account's own; one whose id
+/// says whose it is needs no note. Asked for before anything is waited for: an
+/// edited connection has another id after it, and [ref] may be gone. A
+/// temporary chat leaves nothing here.
+NoteAnswerer answererToNote(
   dynamic ref,
-  Conversation chat,
-  Model? model, {
+  Iterable<Model?> models, {
   String? address,
 }) {
-  if (isUnstoredChat(chat)) return;
-  final binding = directBindingOf(model);
-  final wireId = binding?.openWebUiModelId;
-  final records =
-      (ref.read(openWebUiDirectConnectionsProvider)
-              as AsyncValue<OpenWebUiDirectConnectionsSnapshot?>)
-          .value
-          ?.records ??
-      const [];
-  address ??= records
-      .where((record) => record.profile.id == binding?.profileId)
-      .firstOrNull
-      ?.profile
-      .baseUrl;
-  final notes =
-      ref.read(chatConnectionNotesProvider.notifier) as ChatConnectionNotes;
-  unawaited(
-    notes.put(
-      chat.id,
-      binding == null || wireId == null
-          ? null
-          : ChatConnectionNote(
-              modelId: wireId,
-              profileId: binding.profileId,
-              address: ChatConnectionNote.hashAddress(address ?? ''),
+  final ChatModelRead read = ref.read;
+  final notes = [
+    for (final model in models)
+      ?switch (directBindingOf(model)) {
+        null when model != null && ModelService.of(model).isOpenWebUi =>
+          ChatConnectionNote.account(model.id),
+        final binding? when binding.openWebUiModelId != null =>
+          ChatConnectionNote(
+            modelId: binding.openWebUiModelId!,
+            profileId: binding.profileId,
+            address: ChatConnectionNote.hashAddress(
+              address ?? _addressOf(read, binding.profileId) ?? '',
             ),
-    ),
-  );
+          ),
+        _ => null,
+      },
+  ];
+  final notifier = read(chatConnectionNotesProvider.notifier);
+  return (chat, database) {
+    if (isUnstoredChat(chat)) return;
+    unawaited(notifier.put(database, chat.id, notes));
+  };
 }
+
+String? _addressOf(ChatModelRead read, String profileId) =>
+    read(openWebUiDirectConnectionsProvider).value?.records
+        .where((record) => record.profile.id == profileId)
+        .firstOrNull
+        ?.profile
+        .baseUrl;
 
 /// Has the selection show what the open chat uses. A gone model keeps its
 /// name while it is shown; none takes its place. [relisted] says the lists

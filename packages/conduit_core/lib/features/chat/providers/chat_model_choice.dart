@@ -23,8 +23,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSendOwnerIsCurrent,
         isChatStreamingProvider,
         maxModelQuestions,
-        offeredNow;
-import 'package:conduit_core/features/chat/services/chat_model_service.dart';
+        offeredNow,
+        savedModelOwner;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -71,15 +71,19 @@ Future<Model?> _offeredModel(
   bool Function()? isCurrent,
 }) async {
   if (isTerminalAgentModelId(modelId)) return null;
-  final service = ModelService.saved(modelId, chat);
   for (var left = maxModelQuestions; left > 0; left--) {
     if (!(isCurrent?.call() ?? true)) return null;
+    final owner = savedModelOwner(read, chat, modelId);
+    if (owner == null) {
+      await readChatConnectionNotes(read);
+      continue;
+    }
     switch (offeredNow(
       read,
       modelId,
-      service,
+      owner.service,
       chat: chat,
-      byWireId: byWireId,
+      byWireId: byWireId && (!owner.noted || owner.service.isDirect),
     )) {
       case UsesModel(:final model):
         return model;
@@ -305,7 +309,13 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
       );
 
   // The account's own now, though a Direct one of the same id answered before.
-  unawaited(ref.read(chatConnectionNotesProvider.notifier).put(chatId, null));
+  unawaited(
+    ref.read(chatConnectionNotesProvider.notifier).put(
+      ref.read(appDatabaseProvider),
+      chatId,
+      [ChatConnectionNote.account(model.id)],
+    ),
+  );
 
   // The queue outlives [ref], which may belong to a sheet closing now.
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);

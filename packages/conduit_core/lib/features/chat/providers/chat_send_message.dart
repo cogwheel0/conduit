@@ -1380,15 +1380,6 @@ Future<void> _sendMessageInternal(
 
   final isTemporary = isTemporaryChat(activeConversation?.id);
 
-  if (openWebUiDirectRoute != null && activeConversation != null) {
-    noteChatConnection(
-      ref,
-      activeConversation,
-      openWebUiDirectRoute.model,
-      address: openWebUiDirectRoute.profile.baseUrl,
-    );
-  }
-
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
   final history = <(ChatMessage, Map<String, dynamic>)>[];
@@ -1476,6 +1467,19 @@ Future<void> _sendMessageInternal(
             chatId: submittedConversation.id,
             api: api,
           );
+    final noteAnswerer = answererToNote(
+      ref,
+      [selectedModel],
+      address: openWebUiDirectRoute?.profile.baseUrl,
+    );
+    void taken() {
+      sendHandle.accepted = true;
+      if (submittedConversation == null || submittedOwner == null) return;
+      noteAnswerer(
+        submittedConversation.copyWith(id: submittedOwner.chatId),
+        submittedOwner.database,
+      );
+    }
 
     bool ownsOpenWebUiPreflight() => submittedOwner == null
         ? chatMutationTokenStillActive(ref, sendMutationOwner)
@@ -1700,9 +1704,9 @@ Future<void> _sendMessageInternal(
           viaTether: answerViaTether(placeholder),
           authSnapshot: submittedOwner?.authSnapshot,
         );
-        sendHandle.accepted = true;
+        taken();
       } on ChatCompletionHeld {
-        sendHandle.accepted = true;
+        taken();
         // Only a saved chat is held, so it has an owner.
         await settleHeldOpenWebUiCompletion(
           ref,

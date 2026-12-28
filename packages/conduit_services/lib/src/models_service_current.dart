@@ -153,7 +153,9 @@ extension on ModelsService {
     }
     final reason =
         _backendOff(pick, read.chat) ??
-        (_serviceOf(pick, read.chat).isLibreChat
+        (_serviceOf(pick, read.chat).isLibreChat ||
+                pick == null &&
+                    savedModelOwner(_container.read, read.chat, id) == null
             ? ChatBackendNotReady.modelsUnread
             : null);
     return (

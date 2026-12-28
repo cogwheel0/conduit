@@ -5,8 +5,8 @@ import '../tables/app_cache.dart';
 
 part 'app_cache_dao.g.dart';
 
-/// Before a chat's id: the note of which Direct connection answers it
-/// (`ChatConnectionNote`), kept on this device only.
+/// Before a chat's id: the notes of who answered it (`ChatConnectionNote`),
+/// kept on this device only.
 const String kChatConnectionKeyPrefix = 'chat.connection.v1:';
 
 /// Accessor for the per-server [AppCache] key-value table (offline-fallback
@@ -86,6 +86,31 @@ class AppCacheDao extends DatabaseAccessor<AppDatabase>
             (t) => OrderingTerm.asc(t.key),
           ]))
         .get();
+  }
+
+  /// The notes of who answered each chat ([kChatConnectionKeyPrefix]). One of a
+  /// chat no longer here goes after a month: it was written as its chat was
+  /// deleted. A new chat may take a while to be stored after its note.
+  Future<List<AppCacheData>> readChatConnections() async {
+    final chat = attachedDatabase.chats;
+    await (delete(appCache)..where(
+          (t) =>
+              _startsWith(kChatConnectionKeyPrefix) &
+              t.updatedAt.isSmallerThanValue(
+                DateTime.now()
+                    .subtract(const Duration(days: 30))
+                    .millisecondsSinceEpoch,
+              ) &
+              notExistsQuery(
+                attachedDatabase.select(chat)..where(
+                  (c) => c.id.equalsExp(
+                    t.key.substr(kChatConnectionKeyPrefix.length + 1),
+                  ),
+                ),
+              ),
+        ))
+        .go();
+    return entriesWithPrefix(kChatConnectionKeyPrefix);
   }
 
   // An exact, case-sensitive prefix match; LIKE would treat `_` and `%` in
