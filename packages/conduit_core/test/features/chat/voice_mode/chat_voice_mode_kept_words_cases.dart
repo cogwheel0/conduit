@@ -89,6 +89,8 @@ void _keptWordsCases() {
     Conversation? chat,
     bool plain = false,
     Future<void> Function()? sends,
+    _CallKind kind = _CallKind.realtime,
+    bool begun = true,
   }) async {
     final store = AppDatabase(NativeDatabase(file));
     addTearDown(store.close);
@@ -107,13 +109,15 @@ void _keptWordsCases() {
           .save('chat', 'reeds', plain ? typed : draft(typed));
     }
     final call = _AccountCall(
-      _CallKind.realtime,
+      kind,
       store: store,
       plainDrafts: plain,
       sends: sends ?? () => Completer<void>().future,
     );
     call.container.listen(appDatabaseProvider, (_, _) {});
-    await call.start(chat: chat ?? _chatIn(ChatStorageKind.openWebUi));
+    await call.start(
+      chat: begun ? chat ?? _chatIn(ChatStorageKind.openWebUi) : null,
+    );
     return call;
   }
 
@@ -152,6 +156,74 @@ void _keptWordsCases() {
       check(await box()).equals('How deep is the pond?');
     });
   }
+
+  for (final (moment, asked) in [
+    ('that nobody has answered', false),
+    ('that the voice hands to the chat\'s model', true),
+  ]) {
+    test('words said to GPT Live $moment are kept, too', () async {
+      final call = await talking(kind: _CallKind.gptLive);
+      void live(Map<String, Object?> event) =>
+          call.voice.inbox.add(jsonEncode(event));
+      live({
+        'type': 'session.input_transcript.delta',
+        'delta': 'How deep is the pond?',
+      });
+      if (asked) {
+        live({
+          'type': 'session.delegation.created',
+          'delegation': {'id': 'del-1'},
+        });
+      }
+      await pumpEventQueue();
+      call.publish(signedOut);
+      await call.checkEnded();
+      check(call.person.told).deepEquals([kept]);
+      check(await box()).equals('How deep is the pond?');
+    });
+  }
+
+  test('they go to the chat that the call has begun meanwhile', () async {
+    final call = await talking(begun: false);
+    call.shows = (ref) => chatSendPlaceholderHandleForTest(
+      ref: ref,
+      userMessageId: 'question',
+      assistantMessageId: 'answer',
+      owner: null,
+    );
+    await say(call, 'one', 'How deep is the pond?');
+    await reply(call, 'one');
+    await say(call, 'two', 'And how wide?');
+    call.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          _chatIn(ChatStorageKind.openWebUi).copyWith(
+            messages: [
+              ChatMessage(
+                id: 'question',
+                role: 'user',
+                content: 'How deep is the pond?',
+                timestamp: DateTime(2026),
+              ),
+            ],
+          ),
+        );
+    await pumpEventQueue();
+    check(call.listens).isTrue();
+    call.publish(signedOut);
+    await pumpEventQueue();
+    check(await box()).equals('How deep is the pond?\nAnd how wide?');
+  });
+
+  test('signing out of everything keeps and says nothing, from its first '
+      'moment on', () async {
+    final call = await talking();
+    await say(call, 'one', 'How deep is the pond?');
+    call.container.read(endVoiceCallsProvider)(over: Completer<void>().future);
+    await call.checkEnded();
+    check(call.person.told).isEmpty();
+    check(await row()).isEmpty();
+  });
 
   test('what fails of the call after that says nothing against it', () async {
     final sending = Completer<void>();

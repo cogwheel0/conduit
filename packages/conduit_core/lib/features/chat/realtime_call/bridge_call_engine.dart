@@ -1184,8 +1184,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       }),
       _quietly('close', _transport.close),
     ]);
+    // What waits to be written is the host's to know until it is, however long
+    // that takes: the call's end waits no longer than this.
+    unawaited(
+      _writes.then((_) => _quietly('words-over', () async => _host.over())),
+    );
     await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
-    await _quietly('words-over', () async => _host.over());
     await _states.close();
   }
 

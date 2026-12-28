@@ -1176,7 +1176,7 @@ void main() {
     test('a call ends whatever its chat throws at its last words'
         '${gesture ? ', left to be answered by a gesture' : ''}', () async {
       say('item-1', 'Hello there');
-      await _settle();
+      await pumpEventQueue();
       replyStarts('r1', {'input_item_id': 'item-1'});
       if (gesture) {
         transport.receive({
@@ -1195,7 +1195,7 @@ void main() {
       } else {
         speaks('r1', 'said-1', 'Hello to you');
       }
-      await _settle();
+      await pumpEventQueue();
       host.fails = StateError('The chat is gone.');
       final told = engine.states.drain<void>();
       await engine.end();
@@ -1210,7 +1210,7 @@ void main() {
     test('words from their transcript on, until a reply has nothing to save',
         () async {
       say('item-1', 'Hello there');
-      await _settle();
+      await pumpEventQueue();
       check(host.words).deepEquals({'item-1': 'Hello there'});
       replyStarts('r1', {'input_item_id': 'item-1'});
       await replyEnds('r1');
@@ -1218,6 +1218,45 @@ void main() {
       check(host.isOver).isFalse();
       await engine.end();
       check(host.isOver).isTrue();
+    });
+
+    test('words still to be written, however long that takes', () {
+      final setUps = (transport, audio, host, engine);
+      fakeAsync((time) {
+        // One of its own: the setup's runs in real time.
+        transport = FakeBridgeTransport();
+        audio = FakeCallAudio();
+        host = FakeCallHost();
+        engine = BridgeCallEngine(
+          transport: transport,
+          audio: audio,
+          host: host,
+        );
+        unawaited(engine.connect(engine.openAudio()));
+        time.elapse(const Duration(milliseconds: 1));
+        final writing = host.recording = Completer<void>();
+        for (final n in ['1', '2']) {
+          say('item-$n', 'Hello $n');
+          time.flushMicrotasks();
+          replyStarts('r$n', {'input_item_id': 'item-$n'});
+          speaks('r$n', 'said-$n', 'Hello to you');
+          replyIs('completed', 'r$n');
+          time.flushMicrotasks();
+          audio.idle();
+          time.flushMicrotasks();
+        }
+        var ended = false;
+        unawaited(engine.end().then((_) => ended = true));
+        time.elapse(const Duration(seconds: 11));
+        check(ended).isTrue();
+        check(host.isOver).isFalse();
+        check(host.words).containsKey('item-2');
+        writing.complete();
+        time.flushMicrotasks();
+        check(host.exchanges).length.equals(2);
+        check(host.isOver).isTrue();
+      });
+      (transport, audio, host, engine) = setUps;
     });
 
     test('words said in two goes as one', () async {
@@ -1233,7 +1272,7 @@ void main() {
         'transcript': 'How deep',
       });
       ends('item-2', 'is the pond?');
-      await _settle();
+      await pumpEventQueue();
       check(host.words).deepEquals({'item-2': 'How deep is the pond?'});
     });
   });

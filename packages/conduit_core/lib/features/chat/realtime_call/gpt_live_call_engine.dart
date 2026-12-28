@@ -329,6 +329,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
 
   /// Follows whether the voice answers by itself, which it says in no event.
   void _follow({required bool user, required bool begins}) {
+    if (user && begins && _fragments.isNotEmpty && !_fragments.last.user) {
+      // The voice has answered what came before, or said something else.
+      _wentToNobody ? _letGoUnasked() : _unaskedTurn++;
+    }
     if (!user) {
       // What it was already saying goes on first.
       if (begins) _resultWaits = false;
@@ -340,8 +344,17 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _awaitQuiet();
   }
 
-  /// The user's latest words, for the host, while no request has them.
-  static const _unasked = 'unasked';
+  /// The user's words that no request has and the voice has not answered, for
+  /// the host: a turn of theirs each, by [_unasked] as it was.
+  final _unaskedTurns = <String>{};
+  var _unaskedTurn = 0;
+  String get _unasked => 'unasked-$_unaskedTurn';
+
+  void _letGoUnasked() {
+    _unaskedTurns
+      ..forEach(_host.letGo)
+      ..clear();
+  }
 
   /// What the latest request took of them.
   var _asked = '';
@@ -351,7 +364,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     final rest = words.startsWith(_asked)
         ? words.substring(_asked.length).trim()
         : words;
-    if (rest.isNotEmpty) _host.heard(_unasked, rest);
+    if (rest.isEmpty) return;
+    _unaskedTurns.add(_unasked);
+    _host.heard(_unasked, rest);
   }
 
   void _awaitQuiet() {
@@ -360,8 +375,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (_ended) return;
       // Also when the voice said nothing to them: nobody else heard them.
       _answered = _spoken;
-      _host.letGo(_unasked);
       final own = _wentToNobody && !_fragments.last.user;
+      if (own) _letGoUnasked();
       _update(_state.copyWith(ownReply: own ? true : null));
     });
   }
@@ -416,7 +431,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _wentToNobody = false;
     final request = _latestRequest();
     _asked = request;
-    _host.letGo(_unasked);
+    if (_unaskedTurns.remove(_unasked)) _host.letGo(_unasked);
     if (request.isNotEmpty) _host.heard(delegationId, request);
     final previous = _running;
     final delegation = _running = _Delegation(delegationId, _spoken);

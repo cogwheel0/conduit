@@ -233,6 +233,9 @@ final class FakeCallHost implements BridgeCallHost {
   final words = <String, String>{};
   var isOver = false;
 
+  /// Holds each exchange being stored until it completes.
+  Completer<void>? recording;
+
   /// What the chat throws at whoever asks it for anything, as once its app
   /// closes.
   Object? fails;
@@ -256,7 +259,7 @@ final class FakeCallHost implements BridgeCallHost {
   Future<void> recordExchange(RealtimeVoiceExchange exchange) {
     if (fails case final error?) throw error;
     exchanges.add(exchange);
-    return Future.value();
+    return recording?.future ?? Future.value();
   }
 
   @override

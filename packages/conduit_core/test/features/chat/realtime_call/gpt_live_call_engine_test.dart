@@ -350,27 +350,82 @@ void main() {
     },
   );
 
-  test('the host knows the user\'s words from hearing them, each once, until a '
-      'request or the voice is done with them', () {
-    fakeAsync((time) {
+  group('the host knows the user\'s words from hearing them, each once,', () {
+    void live(void Function(FakeAsync time) body) => fakeAsync((time) {
       unawaited(start());
       time.elapse(const Duration(milliseconds: 1));
-      says('Plan my ');
-      says('day');
-      time.flushMicrotasks();
-      check(host.words).deepEquals({'unasked': 'Plan my day'});
-      delegates('del-1');
-      time.flushMicrotasks();
-      check(host.words).deepEquals({'del-1': 'Plan my day'});
-      says(' and the evening');
-      time.flushMicrotasks();
-      check(host.words)
-          .deepEquals({'del-1': 'Plan my day', 'unasked': 'and the evening'});
-      time.elapse(const Duration(seconds: 4));
-      check(host.words.keys).deepEquals(['del-1']);
+      body(time);
       unawaited(engine.end());
       check(host.isOver).isTrue();
       time.elapse(const Duration(seconds: 20));
+    });
+    const quiet = Duration(seconds: 4);
+    Iterable<String> words() => host.words.values;
+
+    test('until a request has them, and later ones beside it', () {
+      live((time) {
+        says('Plan my ');
+        says('day');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Plan my day']);
+        delegates('del-1');
+        time.flushMicrotasks();
+        check(host.words).deepEquals({'del-1': 'Plan my day'});
+        says(' and the evening');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Plan my day', 'and the evening']);
+      });
+    });
+
+    test('however quiet it is, while nothing has answered them', () {
+      live((time) {
+        says('Plan my day');
+        time.elapse(quiet);
+        check(words()).deepEquals(['Plan my day']);
+        says('Please');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Plan my day Please']);
+      });
+    });
+
+    test('until the voice has answered them itself', () {
+      live((time) {
+        says('Hello');
+        voiceSays('Hello to you.');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Hello']);
+        time.elapse(quiet);
+        check(words()).isEmpty();
+      });
+    });
+
+    test('until the user speaks on after that answer', () {
+      live((time) {
+        says('Hello');
+        voiceSays('Hello to you.');
+        says('Plan my day');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Plan my day']);
+      });
+    });
+
+    test('though the voice says a result meanwhile, which answers others',
+        () async {
+      await start();
+      says('Plan my day');
+      delegates('del-1');
+      await pumpEventQueue();
+      says('And the evening');
+      await pumpEventQueue();
+      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym.');
+      await pumpEventQueue();
+      voiceSays('Gym at seven.');
+      says('Thanks');
+      await pumpEventQueue();
+      check(words())
+        ..contains('And the evening')
+        ..contains('Thanks');
+      await engine.end();
     });
   });
 

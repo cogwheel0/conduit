@@ -302,15 +302,17 @@ final class VoiceCallAccount {
     if (_gone) return;
     _gone = true;
     if (_closed) return;
-    onGone();
     final left = _ref.read(_departuresProvider);
     final owner = _open.owner;
     final deleted =
+        _ref.read(_signingOutOfAllProvider) > 0 ||
         left[owner]?.times != _leftBefore[owner]?.times &&
-        (left[owner]?.deletes ?? false);
+            (left[owner]?.deletes ?? false);
+    // First, as the end of the call lets go of what it still had.
     for (final told in _atGone) {
       told(deleted: deleted);
     }
+    onGone();
   }
 
   /// [told] is called as an account of the call goes, before its storage

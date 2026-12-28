@@ -138,6 +138,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   void heard(String itemId, String words) {
     if (!_inCallChat) return;
     _words.heard(itemId, words);
+    _noteBox();
+  }
+
+  void _noteBox() {
     try {
       _box = (
         draft: resolveComposerDraftContext(
@@ -219,7 +223,11 @@ final class ChatBridgeCallHost implements BridgeCallHost {
 
   /// Follows the call's chat to [chat]: the one its send created, or the
   /// same chat under its server id.
-  void followChat(Conversation? chat) => _chat = chat;
+  void followChat(Conversation? chat) {
+    _chat = chat;
+    // Words heard before the call's first send made it are for it.
+    if (chat != null && _box != null && _inCallChat) _noteBox();
+  }
 
   /// Stops following the delegated turns still running; the chat goes on
   /// answering them.
