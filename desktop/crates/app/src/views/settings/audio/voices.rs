@@ -1,6 +1,7 @@
 //! Settings › Voice's voices: a list with a play button at the end of each
 //! row, which says a sentence in that voice without choosing it.
 
+use conduit_components::announce::Says as _;
 use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, radio_option_id,
 };
@@ -20,7 +21,8 @@ pub struct VoiceList {
 
 impl AudioPane {
     /// The voices of the engine chosen, the default (an empty value) first,
-    /// and the one chosen.
+    /// and the one chosen, which is listed also when the engine doesn't name it
+    /// (now, or in this language).
     fn voice_choices(&self, s: &AppSettingsDto, l10n: &L10n) -> (Vec<Choice>, String) {
         let mut voices = vec![Choice::new("", l10n.tts_system_default())];
         let chosen = if s.tts_engine != "server" {
@@ -38,7 +40,14 @@ impl AudioPane {
             }));
             &s.tts_server_voice_id
         };
-        (voices, chosen.clone().unwrap_or_default())
+        let chosen = chosen.clone().unwrap_or_default();
+        if !voices.iter().any(|v| v.value == chosen) {
+            let known = self.device_voices.iter().find(|v| v.id == chosen);
+            let label = known.map(|v| format!("{} ({})", v.name, v.language));
+            let label = label.unwrap_or_else(|| chosen.clone());
+            voices.insert(1, Choice::new(chosen.clone(), label));
+        }
+        (voices, chosen)
     }
 
     /// Says a sentence in `voice` (empty: the engine's default), or stops it.
@@ -169,7 +178,8 @@ impl AudioPane {
         let speech = self.stores.speech.read(cx);
         let playing = speech.sampling().map(str::to_string);
         let failed = speech.sample_failed();
-        // A call has the speech; the core plays no sample then either.
+        // A call has the speech. Only this keeps a sample out of it: the core's
+        // rule for samples doesn't see a call of a window's chat.
         let in_call = self.stores.call.read(cx).is_active();
         let count = voices.len();
         let values: Vec<String> = voices.iter().map(|v| v.value.clone()).collect();
@@ -272,7 +282,7 @@ impl AudioPane {
                         .py(px(6.))
                         .text_size(px(12.))
                         .text_color(r.danger)
-                        .child(SharedString::from(l10n.tts_sample_failed())),
+                        .says(l10n.tts_sample_failed()),
                 )
             })
             .into_any_element()
@@ -314,6 +324,7 @@ mod tests {
         });
         daemon.returns::<methods::SettingsGet>(AppSettingsDto {
             tts_engine: "server".into(),
+            tts_server_voice_id: Some("swan".into()),
             ..crate::stores::app_settings::desktop_defaults()
         });
         let reading = std::sync::atomic::AtomicI64::new(0);
@@ -361,6 +372,17 @@ mod tests {
         let sampling = |vcx: &mut gpui_kit::VisualTestContext| {
             speech.read_with(vcx, |s, _| s.sampling().map(str::to_string))
         };
+
+        // The voice saved is one the server no longer has: it stays the one
+        // chosen, with a row that the keyboard finds.
+        let listed = pane.read_with(vcx, |p, cx| {
+            let settings = p.store().read(cx).settings().clone();
+            let (voices, chosen) = p.voice_choices(&settings, cx.l10n());
+            let values: Vec<_> = voices.into_iter().map(|v| v.value).collect();
+            (values, chosen)
+        });
+        let all = ["", "swan", "heron", "gull"].map(String::from).to_vec();
+        assert_eq!(listed, (all, "swan".into()));
 
         pane.update(vcx, |p, cx| p.toggle_voices(cx));
         pane.update(vcx, |p, cx| p.sample("heron", cx));
