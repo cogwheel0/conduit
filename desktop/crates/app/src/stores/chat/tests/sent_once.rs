@@ -197,6 +197,42 @@ fn older_messages_show_above_the_first_question_edited(cx: &mut TestAppContext) 
     assert_eq!(keys(&store, cx), ["u1", "a1", "u3", "a3"]);
 }
 
+/// The last question of the page above is an older one where its words are not
+/// the new one's: also where they begin with them, and where the new one has
+/// none but its files.
+#[gpui_kit::test]
+fn an_older_question_with_more_words_shows_above_the_one_edited(cx: &mut TestAppContext) {
+    for (edited, above) in [("Why?", "Why? The gate was shut."), ("", "Which gate?")] {
+        let daemon = FakeDaemon::new();
+        let mut last = chat("c1", stored(3).chat.unwrap().messages[2..4].to_vec());
+        last.chat.as_mut().unwrap().has_older = true;
+        daemon.returns::<methods::ChatsGet>(last);
+        daemon.returns::<methods::TurnsEdit>(accepted(3));
+        daemon.returns::<methods::ChatsLoadOlder>(conduit_protocol::ChatOlderResult {
+            messages: vec![
+                message("u1", "user", above),
+                message("a1", "assistant", "At six."),
+            ],
+            has_older: false,
+            reset: false,
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let _answer = daemon.hold::<methods::TurnsEdit>();
+        store.update(cx, |s, cx| {
+            s.edit("u2", "Low water?".into(), cx);
+            s.pending.as_mut().unwrap().text = edited.into();
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.load_older(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            keys(&store, cx),
+            ["u1", "a1", "pending", "waiting"],
+            "{edited:?}"
+        );
+    }
+}
+
 /// Older messages read meanwhile are no news of the send, and what a chat has
 /// is all shown while nothing says which of it was there.
 #[gpui_kit::test]

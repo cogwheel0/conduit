@@ -133,7 +133,7 @@ impl ChatStore {
         let new = page
             .iter()
             .rposition(|m| m.role == "user" && !held.contains(m.id.as_str()))
-            .filter(|last| page[*last].content.contains(sent))
+            .filter(|last| page[*last].content.trim() == sent)
             .unwrap_or(page.len());
         let older: Vec<String> = page[..new]
             .iter()
