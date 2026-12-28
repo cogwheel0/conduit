@@ -26,6 +26,8 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/ports/log_sink.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart'
+    show InMemorySecureKeyValueStore;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
@@ -98,6 +100,38 @@ final class _Log implements LogSink {
   }) => onLine(message);
 }
 
+/// A keychain that can hold a sign-in being stored where the app shows it
+/// already: at the write after its token's.
+final class _Keychain extends InMemorySecureKeyValueStore {
+  Completer<void> _reached = Completer<void>();
+  Completer<void>? _goesOn;
+  bool _tokenWritten = false;
+
+  /// Holds the next sign-in until [letGo]. [held] completes there.
+  void holdNext() {
+    _tokenWritten = false;
+    _goesOn = Completer<void>();
+    _reached = Completer<void>();
+  }
+
+  Future<void> get held => _reached.future;
+
+  void letGo() {
+    _goesOn?.complete();
+    _goesOn = null;
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (_goesOn case final goesOn? when _tokenWritten) {
+      if (!_reached.isCompleted) _reached.complete();
+      await goesOn.future;
+    }
+    if (key == 'auth_token_v2') _tokenWritten = true;
+    await super.write(key: key, value: value);
+  }
+}
+
 /// Counts the pulls asked for, and can fail to make due what waits.
 final class _Engine extends SyncEngine {
   final pulls = <String>[];
@@ -127,6 +161,7 @@ void main() {
   late StepClock clock;
   late _Locks locks;
   late _Engine engine;
+  late _Keychain keychain;
   late EventBus events;
   late String account;
 
@@ -147,6 +182,7 @@ void main() {
     endWaits = holdOutbox = null;
     runtime = await startTestCore(
       temporary,
+      secureStore: keychain = _Keychain(),
       outboxDrainGate: () => holdOutbox?.future ?? Future.value(),
       overrides: [
         chatLocksProvider.overrideWithValue(locks),
@@ -742,6 +778,98 @@ void main() {
       ).isNotNull()['password'].equals('pw-ada');
     });
   }
+
+  /// Has the next sign-in, given [token], held as it is stored: shown, and not
+  /// kept yet.
+  Future<void> holdSignInWith(String token) async {
+    owui.changePassword('ada@example.com', 'pw-ada');
+    owui.nextToken = token;
+    // Taking this back is the last thing a sign-in writes.
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .notePastedTokenSignInCleared(account);
+    addTearDown(keychain.letGo);
+    keychain.holdNext();
+  }
+
+  /// Ada is signed in, as before, with [token].
+  Future<void> staysSignedIn(String token) async {
+    await pumpEventQueue();
+    final container = runtime.container;
+    final storage = container.read(optimizedStorageServiceProvider);
+    check((await auth.status()).isAuthenticated).isTrue();
+    check(container.read(authStateManagerProvider).value?.token).equals(token);
+    check(await storage.getAuthToken()).equals(token);
+    check(await storage.getSavedCredentialsStrict())
+        .isNotNull()['password']
+        .equals('pw-ada');
+  }
+
+  // The proxy's renewal files its cookies between the two.
+  for (final beingStored in [false, true]) {
+    test('a session refused through its proxy does not end once it is signed '
+        'in to again${beingStored ? ', though that is not stored yet' : ''}', () async {
+      await signIn('ada');
+      await openedFor('user-ada');
+      final container = runtime.container;
+      final manager = container.read(authStateManagerProvider.notifier);
+      final server = await container.read(activeServerProvider.future);
+      final token = owui.lastIssued!;
+      owui.revokeSessions();
+      owui.changePassword('ada@example.com', 'pw-ada-new');
+      final over = await manager.renewRefusedSession(
+        token,
+        from: server!,
+        through: server,
+        userId: 'user-ada',
+        mayBegin: () => true,
+      );
+      check(over).isA<RefusedSessionEnded>();
+
+      await holdSignInWith(token);
+      manager.onAuthIssue(AuthFailureKind.sessionRejected);
+      await keychain.held;
+      if (!beingStored) {
+        keychain.letGo();
+        await pumpEventQueue();
+      }
+      final ending = manager.endRefusedSession(over as RefusedSessionEnded);
+      await pumpEventQueue();
+      keychain.letGo();
+      check(await ending).isFalse();
+      await staysSignedIn(token);
+    });
+  }
+
+  test('a silent sign-in being stored as the wait is over comes first, its '
+      'token the refused one', () async {
+    await signIn('ada');
+    await openedFor('user-ada');
+    final container = runtime.container;
+    final manager = container.read(authStateManagerProvider.notifier);
+    final token = owui.lastIssued!;
+    final message = Completer<void>();
+    final going = container
+        .read(messagesOnTheirWayProvider)
+        .during(() => message.future);
+    final waits = endWaits = Completer<void>();
+    owui.revokeSessions();
+    owui.changePassword('ada@example.com', 'pw-ada-new');
+    manager.onAuthIssue(AuthFailureKind.sessionRejected);
+    await waits.future;
+
+    // Read again, the keychain has no token: what is saved signs in.
+    await container.read(optimizedStorageServiceProvider).deleteAuthToken();
+    await holdSignInWith(token);
+    await manager.refresh();
+    await keychain.held;
+    check(container.read(authStateManagerProvider).value?.token).equals(token);
+    message.complete();
+    await going;
+    await pumpEventQueue();
+    keychain.letGo();
+    await staysSignedIn(token);
+  });
 
   test('so does an edit', () async {
     await refusedMeanwhile(

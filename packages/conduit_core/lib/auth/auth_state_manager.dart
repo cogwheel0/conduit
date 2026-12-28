@@ -391,6 +391,17 @@ class AuthStateManager extends _$AuthStateManager {
   /// can give each the same one.
   int _signInsCommitted = 0;
 
+  /// How many sign-ins are being stored, silent ones among them: shown by the
+  /// end of it, and not counted in [_signInsCommitted] yet.
+  int _signInsBeingStored = 0;
+
+  /// Whether a sign-in is under way that the end of the session in use waits
+  /// for.
+  bool get _signInComesFirst =>
+      _browserSignInsUnderWay > 0 ||
+      _replacingAttempt == _authAttemptRevision ||
+      _signInsBeingStored > 0;
+
   /// The session that is over and ends once the messages on their way are
   /// sent: refused meanwhile, it is not asked about again.
   _OwedEnd? _endOwed;
@@ -713,6 +724,7 @@ class AuthStateManager extends _$AuthStateManager {
         : _current;
     final publicationSafetyEpoch = _sessionSafetyEpoch;
     var publicationAttempted = false;
+    _signInsBeingStored++;
     try {
       final committed = await storage.commitExistingServerSession(
         ownership: ownership,
@@ -789,6 +801,9 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
@@ -4362,6 +4377,7 @@ class AuthStateManager extends _$AuthStateManager {
       );
     }
 
+    _signInsBeingStored++;
     try {
       if (commitPersistenceAndPublish != null) {
         final committed = await commitPersistenceAndPublish(
@@ -4419,6 +4435,9 @@ class AuthStateManager extends _$AuthStateManager {
         );
       }
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _signInsBeingStored--;
+      _signalAuthChange();
     }
   }
 
