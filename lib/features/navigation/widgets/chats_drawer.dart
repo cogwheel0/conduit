@@ -49,6 +49,8 @@ import '../providers/sidebar_tab_scroll_registry.dart';
 
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
+import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show archivedChatsScreen, nativeScreenChosenProvider;
 
@@ -797,11 +799,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
           if (list.isEmpty &&
               !hasVisibleFolders &&
               providerArchivedCount == 0) {
+            final l10n = AppLocalizations.of(context)!;
+            final failed = ref.watch(chatListFailedProvider);
             return sidebarHistoryStateBelowHeader(
               context,
-              _buildEmptyState(
-                AppLocalizations.of(context)!.noConversationsYet,
-              ),
+              ref.watch(emptyChatListIsKnownProvider)
+                  ? _buildEmptyState(l10n.noConversationsYet)
+                  : failed
+                  ? _buildEmptyState(l10n.failedToLoadChats)
+                  : const SizedBox.shrink(),
             );
           }
 

@@ -545,6 +545,8 @@ final class CallsService {
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
+    // Only a phone's call is held to talk.
+    ChatVoiceModeNotice.nothingHeard || ChatVoiceModeNotice.holdTooLong => null,
   };
 
   static CallStandardReason? _reasonOf(
@@ -701,6 +703,10 @@ final class CallInputBridge implements VoiceModeInput {
     );
     return words.stream;
   }
+
+  /// The Mac has no Hold to Talk.
+  @override
+  set listensThroughPauses(bool value) {}
 
   @override
   Future<bool> prepareResponseWaitHandoff() async {

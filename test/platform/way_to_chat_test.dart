@@ -368,6 +368,7 @@ final class _Calls extends ChatVoiceModeController {
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
+    bool holdToTalk = false,
   }) async {
     onStart?.call();
     if (shouldStart?.call() == false) {
