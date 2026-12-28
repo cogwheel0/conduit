@@ -222,6 +222,9 @@ String Function(AppLocalizations) _labelFor(String key) {
     'themePaletteTangerineLabel' => (l10n) => l10n.themePaletteTangerineLabel,
     'themePaletteTangerineDescription' => (l10n) =>
       l10n.themePaletteTangerineDescription,
+    'themePaletteDeviceLabel' => (l10n) => l10n.themePaletteDeviceLabel,
+    'themePaletteDeviceDescription' => (l10n) =>
+      l10n.themePaletteDeviceDescription,
     _ => throw ArgumentError.value(
       key,
       'key',
