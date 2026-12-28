@@ -240,6 +240,23 @@ void main() {
       final stored = owui.chats.stored[sent.chatId]!;
       expect(stored['folder_id'], goesTo, reason: folder);
 
+      // The app's own new chat, whose page can still show that folder.
+      for (final named in [folder, null]) {
+        app.read(activeConversationProvider.notifier).clear();
+        app.read(pendingFolderIdProvider.notifier).set(folder);
+        final shown = await turns.send(
+          SendTurn(
+            text: 'Herons?',
+            model: 'gpt-5',
+            openChat: true,
+            shownTray: const [],
+            folderId: named,
+          ),
+        );
+        final stored = owui.chats.stored[shown.chatId]!;
+        expect(stored['folder_id'], goesTo, reason: '$folder, named: $named');
+      }
+
       final hold = await turns.holdForCall(model: 'gpt-5', folderId: folder);
       addTearDown(hold.release);
       final scope = hold.scope.container;

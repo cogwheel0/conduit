@@ -1420,11 +1420,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     await _requireBackendFor(model, request.chatId);
     if (request.chatId == null) {
       await _accountStoreFor(request, model, account, appAsked);
-      if (_folderOf(request) case final folderId?) {
-        request = request.copyWith(
-          folderId: await folderForNewChat(_container, folderId),
-        );
-      }
+      // Where the request names none, the send takes the one the app showed.
+      final named = _folderOf(request);
+      final folderId = await folderForNewChat(
+        _container,
+        named ?? appAsked?.folderId,
+      );
+      if (named != null) request = request.copyWith(folderId: folderId);
+      if (appAsked != null) appAsked = askedInFolder(appAsked, folderId);
     }
     account.require('the backend was ready');
     // Another blank draft has no chat id either: it is not the one asked for.

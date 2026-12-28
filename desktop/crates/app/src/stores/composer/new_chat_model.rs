@@ -1,6 +1,11 @@
 //! Which model a new chat starts on, and where that comes from: one of its own,
 //! else its folder's default, else the account's. Each is kept apart, so that
 //! none is taken for another.
+//!
+//! Only what somebody chose is remembered: by hand, or a handoff. The rest is
+//! worked out anew once new chats go to another folder, or another chat was
+//! shown in between. Until then the model shown goes along when the chat turns
+//! temporary or back, or is taken out of its folder.
 
 use conduit_protocol::methods;
 
@@ -49,6 +54,19 @@ enum FolderModel {
         _task: Task<()>,
     },
     Is(String),
+}
+
+impl OwnModel {
+    /// It, if somebody chose it.
+    pub(super) fn if_chosen(self) -> Self {
+        match self {
+            Self::Kept {
+                from: ModelFrom::Account | ModelFrom::Folder,
+                ..
+            } => Self::None,
+            chosen => chosen,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -102,7 +120,19 @@ impl ComposerStore {
             && matches!(self.new_chat_model.folder, FolderModel::Asked { .. })
     }
 
-    /// The new chat keeps the model it shows, whatever its folder says later.
+    /// What is remembered of the new chat's model wherever it goes: the one that
+    /// somebody chose, by its id, as the list may name a later pick by then.
+    pub(super) fn chosen_model(&self) -> OwnModel {
+        match (&self.new_chat_model.own, self.selected_model()) {
+            (OwnModel::Picked, Some(model)) => OwnModel::Kept {
+                id: model.id.clone(),
+                from: ModelFrom::Hand,
+            },
+            (own, _) => own.clone().if_chosen(),
+        }
+    }
+
+    /// The new chat keeps the model it shows, and where that came from.
     pub(super) fn keep_model(&mut self) {
         if let Some(model) = self.selected_model() {
             let (id, from) = (model.id.clone(), self.model_from());
@@ -123,20 +153,23 @@ impl ComposerStore {
             return;
         }
         self.filed_in = folder.clone();
-        let outside = self.from_outside();
-        if outside || !usually && self.model_from() == ModelFrom::Folder {
-            self.keep_model();
+        if usually {
+            let own = std::mem::take(&mut self.new_chat_model.own);
+            self.new_chat_model.own = own.if_chosen();
+            self.aside_keeps_what_was_chosen();
+        } else if let FolderModel::Is(id) = &self.new_chat_model.folder {
+            let kept = OwnModel::Kept {
+                id: id.clone(),
+                from: ModelFrom::Folder,
+            };
+            self.aside_keeps(&kept);
+            if self.new_chat_model.own == OwnModel::None {
+                self.new_chat_model.own = kept;
+            }
         }
         self.new_chat_model.folder = FolderModel::None;
-        if usually {
-            if outside {
-                self.aside_follows_its_folder();
-            } else if !self.new_chat_model.is_by_hand() {
-                self.new_chat_model.own = OwnModel::None;
-            }
-            if let Some(folder) = folder {
-                self.resolve_folder_model(folder, cx);
-            }
+        if usually && let Some(folder) = folder {
+            self.resolve_folder_model(folder, cx);
         }
         self.refresh_options(cx);
         cx.notify();

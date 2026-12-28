@@ -133,7 +133,11 @@ impl ComposerStore {
             self.start_over(cx);
             self.no_settings();
             // A handoff's model went with its message.
-            if matches!(self.new_chat_model.own, OwnModel::Kept { .. }) {
+            if let OwnModel::Kept {
+                from: ModelFrom::Handoff,
+                ..
+            } = self.new_chat_model.own
+            {
                 let aside = self.aside.as_ref();
                 self.new_chat_model.own = aside.map_or(OwnModel::None, |a| a.model.clone());
                 self.ask_shown_models_options(cx);
@@ -149,10 +153,14 @@ impl ComposerStore {
                 self.save_now(&key, text, cx);
                 self.draft_saved = text.to_string();
             }
-            let empty = text.is_empty() && self.beside_the_words().is_empty();
+            // As it is: the same new chat is shown, until another one is.
+            let model = match &self.new_chat_model.own {
+                OwnModel::Picked => self.chosen_model(),
+                own => own.clone(),
+            };
             self.aside = Some(Aside {
                 text: read.then(|| text.to_string()),
-                model: self.own_model(empty),
+                model,
                 settings: self.no_settings(),
                 shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
@@ -285,27 +293,19 @@ impl ComposerStore {
         }
     }
 
-    /// The model the draft shown is put aside with. An empty one takes what New
-    /// Chat has when it is back, but for a pick, which goes on.
-    fn own_model(&self, empty: bool) -> OwnModel {
-        match (&self.new_chat_model.own, self.selected_model()) {
-            (OwnModel::Picked, _) if empty => OwnModel::Picked,
-            (_, Some(model)) if !empty => OwnModel::Kept {
-                id: model.id.clone(),
-                from: self.model_from(),
-            },
-            _ => OwnModel::None,
+    /// The draft put aside is worked out anew but for what somebody chose for it.
+    pub(super) fn aside_keeps_what_was_chosen(&mut self) {
+        if let Some(aside) = &mut self.aside {
+            aside.model = std::mem::take(&mut aside.model).if_chosen();
         }
     }
 
-    /// New chats usually go to another folder: the draft put aside is on that
-    /// one's model, unless its own was picked.
-    pub(super) fn aside_follows_its_folder(&mut self) {
+    /// The draft put aside goes on with `model`, unless it has one of its own.
+    pub(super) fn aside_keeps(&mut self, model: &OwnModel) {
         if let Some(aside) = &mut self.aside
-            && let OwnModel::Kept { from, .. } = aside.model
-            && from != ModelFrom::Hand
+            && aside.model == OwnModel::None
         {
-            aside.model = OwnModel::None;
+            aside.model = model.clone();
         }
     }
 
@@ -405,6 +405,7 @@ impl ComposerStore {
 
     /// Another chat is shown instead: what is left of it stays, for New Chat.
     pub(super) fn leave_outside(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.aside_keeps_what_was_chosen();
         if !self.from_outside() {
             return;
         }
@@ -414,7 +415,7 @@ impl ComposerStore {
         } else {
             let settings = self.no_settings();
             let shown = self.selected_model().map(|m| m.id.clone());
-            let model = self.new_chat_model.own.clone();
+            let model = self.chosen_model();
             let temporary = self.temporary;
             if let Some(outside) = &mut self.outside {
                 outside.temporary = temporary;

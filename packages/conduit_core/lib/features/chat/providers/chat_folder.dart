@@ -25,27 +25,31 @@ bool _draftIsInFolder(dynamic ref, String? draftFolderId) =>
 /// temporary chat can outlast its folder, and one on a device's own model the
 /// account it was started under. Not [known] when the account's folders cannot
 /// be read: then nobody can say whose the folder is, or that it is gone.
-Future<({String? id, bool known})> folderOfAccount(
+Future<({String? id, bool known, bool canWrite})> folderOfAccount(
   dynamic ref,
   String? folderId,
 ) async {
   folderId = _folderIdNow(ref, folderId);
-  if (folderId == null || folderId.isEmpty) return (id: null, known: true);
+  const gone = (id: null, known: true, canWrite: false);
+  const unknown = (id: null, known: false, canWrite: false);
+  if (folderId == null || folderId.isEmpty) return gone;
   try {
     final folders = await ref.read(foldersProvider.future) as List<Folder>;
-    if (folders.any((folder) => folder.id == folderId)) {
-      return (id: folderId, known: true);
+    final listed = folders.where((folder) => folder.id == folderId).firstOrNull;
+    if (listed != null) {
+      return (id: folderId, known: true, canWrite: listed.canWrite);
     }
     // The list is empty after a failed read too, and without the account's
     // store. The store itself says whether the folder is gone.
     final store = _readAppDatabaseOrNull(ref);
-    if (store == null) return (id: null, known: false);
+    if (store == null) return unknown;
     // One deleted here is still in it until the server has deleted it too.
     final stored = await store.foldersDao.getFolder(folderId);
-    final there = stored != null && !stored.deleted;
-    return (id: there ? folderId : null, known: true);
+    if (stored == null || stored.deleted) return gone;
+    final canWrite = folderFromRow(stored).canWrite;
+    return (id: folderId, known: true, canWrite: canWrite);
   } catch (_) {
-    return (id: null, known: false);
+    return unknown;
   }
 }
 
@@ -53,10 +57,7 @@ Future<({String? id, bool known})> folderOfAccount(
 /// in charge has it no more, or may not add to it. What asks for it can have
 /// known it before that. It stays where the folders can't be read.
 Future<String?> folderForNewChat(dynamic ref, String? folderId) async {
-  final (:id, :known) = await folderOfAccount(ref, folderId);
-  if (!known) return folderId;
-  if (id == null) return null;
-  final folders = await ref.read(foldersProvider.future) as List<Folder>;
-  final readOnly = folders.any((folder) => folder.id == id && !folder.canWrite);
-  return readOnly ? null : id;
+  final folder = await folderOfAccount(ref, folderId);
+  if (!folder.known) return folderId;
+  return folder.canWrite ? folder.id : null;
 }

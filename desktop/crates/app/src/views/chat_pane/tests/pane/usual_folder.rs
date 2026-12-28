@@ -201,3 +201,132 @@ fn another_account_has_no_folder_of_the_last_one(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(next(&pane, vcx).1, None);
 }
+
+fn visit_another_chat(stores: &Stores, vcx: &mut VisualTestContext) {
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+}
+
+/// The model of a text from outside, and of the draft it lies over, is
+/// remembered where somebody picked it. Else it is that of the folder new
+/// chats go to by now.
+#[gpui_kit::test]
+fn a_text_from_outside_keeps_only_a_model_picked_for_it(cx: &mut TestAppContext) {
+    for picked in [false, true] {
+        let (_daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        outside_text::share("Shared note", false, &pane, vcx);
+        assert_eq!(next(&pane, vcx), goes("o", "boats"));
+        if picked {
+            store_of(&pane, vcx).update(vcx, |c, cx| c.select_model("k", cx));
+            vcx.run_until_parked();
+        }
+        let or_picked = |model| if picked { "k" } else { model };
+        for (folder, model) in [("kites", "k"), ("boats", "o"), ("", "k"), ("boats", "o")] {
+            usually(folder, &stores, vcx);
+            assert_eq!(next(&pane, vcx), goes(or_picked(model), folder));
+        }
+        visit_another_chat(&stores, vcx);
+        assert_eq!(composer_text(&pane, vcx), "Shared note");
+        assert_eq!(next(&pane, vcx), goes(or_picked("o"), "boats"));
+        // Another folder while it is not shown.
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        usually("kites", &stores, vcx);
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        assert_eq!(next(&pane, vcx), goes("k", "kites"));
+        // The draft below had none picked.
+        usually("boats", &stores, vcx);
+        outside_text::empty_by_hand(&pane, vcx);
+        assert_eq!(composer_text(&pane, vcx), "");
+        assert_eq!(next(&pane, vcx), goes("o", "boats"));
+    }
+}
+
+/// Temporary changes the kind of the chat alone: a pick is a pick after it,
+/// also once a text from outside has come and gone.
+#[gpui_kit::test]
+fn a_pick_outlives_temporary_and_a_text_from_outside(cx: &mut TestAppContext) {
+    for switched in [false, true] {
+        let (_daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        store_of(&pane, vcx).update(vcx, |c, cx| c.select_model("k", cx));
+        vcx.run_until_parked();
+        if switched {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+        }
+        outside_text::share("Shared note", false, &pane, vcx);
+        outside_text::empty_by_hand(&pane, vcx);
+        assert_eq!(next(&pane, vcx), goes("k", "boats"), "switched {switched}");
+        usually("kites", &stores, vcx);
+        usually("boats", &stores, vcx);
+        assert_eq!(next(&pane, vcx), goes("k", "boats"), "switched {switched}");
+    }
+}
+
+/// Taken out of its folder, the chat keeps the folder's model through
+/// Temporary and a text from outside, until another chat was shown.
+#[gpui_kit::test]
+fn a_chat_taken_out_keeps_its_model_until_another_is_shown(cx: &mut TestAppContext) {
+    for shared_first in [false, true] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        usually("boats", &stores, vcx);
+        if shared_first {
+            outside_text::share("Shared note", false, &pane, vcx);
+        }
+        pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+        vcx.run_until_parked();
+        for _ in 0..2 {
+            pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+            vcx.run_until_parked();
+            assert_eq!(next(&pane, vcx), goes("o", ""));
+        }
+        if !shared_first {
+            outside_text::share("Shared note", false, &pane, vcx);
+        }
+        assert_eq!(next(&pane, vcx), goes("o", ""));
+        outside_text::empty_by_hand(&pane, vcx);
+        assert_eq!(next(&pane, vcx), goes("o", ""), "first {shared_first}");
+        assert!(daemon.calls::<methods::ModelsSelect>().is_empty());
+
+        usually("", &stores, vcx);
+        visit_another_chat(&stores, vcx);
+        assert_eq!(next(&pane, vcx), goes("k", ""));
+    }
+}
+
+/// The draft below a text from outside: a model picked for the draft is back
+/// with it, whatever was picked above. One it only kept from its folder is not,
+/// once another chat was shown.
+#[gpui_kit::test]
+fn a_draft_put_aside_has_its_own_pick_back(cx: &mut TestAppContext) {
+    for visited in [false, true] {
+        let (_daemon, stores, pane, vcx) = folders_bench(cx);
+        let pick = |model: &str, vcx: &mut VisualTestContext| {
+            store_of(&pane, vcx).update(vcx, |c, cx| c.select_model(model, cx));
+            vcx.run_until_parked();
+        };
+        pick("k", vcx);
+        outside_text::share("Shared note", false, &pane, vcx);
+        pick("o", vcx);
+        if visited {
+            visit_another_chat(&stores, vcx);
+        }
+        assert_eq!(next(&pane, vcx), goes("o", ""));
+        outside_text::empty_by_hand(&pane, vcx);
+        assert_eq!(next(&pane, vcx), goes("k", ""), "visited {visited}");
+    }
+
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    usually("boats", &stores, vcx);
+    outside_text::share("Shared note", false, &pane, vcx);
+    pane.update(vcx, |p, cx| p.file_new_chat_in(None, cx));
+    vcx.run_until_parked();
+    usually("", &stores, vcx);
+    visit_another_chat(&stores, vcx);
+    outside_text::empty_by_hand(&pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("k", ""));
+}
