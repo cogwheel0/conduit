@@ -260,7 +260,7 @@ void main() {
         async.elapse(const Duration(seconds: 30));
         page(container);
         async.elapse(const Duration(seconds: 1));
-        readModelsAgain(container);
+        readOffersAgain(container);
         async.elapse(const Duration(seconds: 1));
         container.read(_online.notifier).set(false);
         async.elapse(const Duration(minutes: 1));
