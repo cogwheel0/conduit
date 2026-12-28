@@ -2056,7 +2056,9 @@ final class ChatsService {
     messages = [for (final message in messages) withShownText(message, chatId)];
     for (final message in messages) {
       if (message.id == messageId) {
-        final whole = wholeAnswerText(messages, parts);
+        final whole = wholeAnswerText({
+          for (final m in messages) m.id: m,
+        }, parts);
         return (content: whole ?? message.content, owner: owner(writerOf(message)));
       }
       for (final version in message.versions) {
@@ -3452,6 +3454,10 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    // An answer of a page may begin in another part of the window.
+    final rowById = within == null
+        ? byId
+        : {for (final row in within) row.id: row, ...byId};
     final ranOut = await _container
         .read(openWebUiRanOutQuestionsProvider.notifier)
         .known(chatId);
@@ -3474,10 +3480,7 @@ final class ChatsService {
           written: written,
           ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
-          wholeText: wholeAnswerText(
-            within ?? messages,
-            places.parts[messages[i].id],
-          ),
+          wholeText: wholeAnswerText(rowById, places.parts[messages[i].id]),
           regenerateFrom: places.from[messages[i].id],
           timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],

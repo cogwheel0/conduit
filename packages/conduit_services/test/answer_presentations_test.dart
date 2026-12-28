@@ -234,7 +234,7 @@ void main() {
       final row = presentations.at(
         2,
         messages.last,
-        wholeText: wholeAnswerText(messages, parts),
+        wholeText: wholeAnswerText({for (final m in messages) m.id: m}, parts),
         queued: false,
         retryWithoutEffort: false,
         mergeable: false,

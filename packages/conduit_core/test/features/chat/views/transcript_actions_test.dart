@@ -231,6 +231,29 @@ void main() {
       const shown = 'Write `<think>` first.';
       check(messageCopyTextWithThinking([shown])).equals(shown);
     });
+    test('what a tool or code gave stays out, in the thinking too', () {
+      const ran =
+          '<details done="true" type="code_interpreter">\n'
+          '<summary>Analyzed</summary>\nprint(4)\n</details>';
+      for (final (answer, copied) in [
+        (
+          '<think>Hm.</think>\nMeasure it.\n\n$ran\n\nIt is 4 m.',
+          '> **Thinking**\n>\n> Hm.\n\nMeasure it.\n\nIt is 4 m.',
+        ),
+        // A server told not to look for a model's own tags leaves the tool
+        // where the model called it.
+        (
+          '<think>How deep?\n\n$toolCall\n\n$ran\n\n'
+              'See `<details type="tool_calls">`.</think>\nIt is 4 m.',
+          '> **Thinking**\n>\n> How deep?\n>\n'
+              '> See `<details type="tool_calls">`.\n\nIt is 4 m.',
+        ),
+        ('<think>\n$toolCall\n</think>\nIt is 4 m.', 'It is 4 m.'),
+      ]) {
+        check(messageCopyTextWithThinking([answer])).equals(copied);
+      }
+      check(hasThinking('<think>\n$toolCall\n</think>\nIt is 4 m.')).isFalse();
+    });
     test('a link takes its address along from past the thinking', () {
       for (final (answer, copied) in [
         (

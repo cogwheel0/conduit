@@ -2885,6 +2885,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? CupertinoIcons.stop_fill
         : Icons.stop;
 
+    final textToCopy = _rawResponseTextForShare;
     final states = assistantFooterActions(
       (
         responseCompleted: _responseCompleted,
@@ -2913,9 +2914,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         hermesBranch: hermesHistory.branch,
         hermesUndo: hermesHistory.undo,
         previewingVersion: previewingVersion,
-        hasShareableText: _toCopy.holdsWords(_rawResponseTextForShare),
-        hasThinking:
-            _responseCompleted && _toCopy.holdsThinking(_rawResponseTextForShare),
+        hasShareableText: _toCopy.holdsWords(textToCopy),
+        hasThinking: _responseCompleted && _toCopy.holdsThinking(textToCopy),
       ),
       rejectsReasoningEffort: () => _isReasoningEffortRejection(
         '${activeError ?? ''}\n$_displayedContent',

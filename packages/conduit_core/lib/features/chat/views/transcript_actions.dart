@@ -71,11 +71,13 @@ String messageCopyTextWithThinking(List<String?> rowTexts) {
   final words = StringBuffer();
   final thinking = <String>[];
   for (final part in answerParts(text)) {
-    if (part.kind == AnswerPartKind.thinking) {
-      words.write('\n\n$place\n\n');
-      thinking.add(quotedThinking(part));
-    } else if (part.kind != AnswerPartKind.tool) {
-      words.write(part.source);
+    switch (part.kind) {
+      case AnswerPartKind.text:
+        words.write(part.source);
+      case AnswerPartKind.thinking:
+        words.write('\n\n$place\n\n');
+        thinking.add(quotedThinking(part));
+      case AnswerPartKind.tool || AnswerPartKind.code:
     }
   }
   final stretches = ConduitMarkdownPreprocessor.sanitizeForClipboard(
