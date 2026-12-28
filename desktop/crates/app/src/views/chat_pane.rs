@@ -248,6 +248,7 @@ pub struct ChatPane {
 }
 
 mod daemon_files;
+mod draft_copies;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
@@ -366,6 +367,7 @@ impl ChatPane {
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
         // Dictation into the composer (the mic, ⇧⌘L, saved recordings).
@@ -3397,13 +3399,12 @@ impl ChatPane {
     }
 
     /// The ticket a Continuity Camera photo asked for now would carry: this
-    /// account scope, this composer's draft and its composition.
+    /// account scope and this composer's composition.
     #[cfg(target_os = "macos")]
     pub fn import_target(&self, cx: &App) -> crate::shell::continuity_camera::ImportTarget {
         let composer = self.composer_store.read(cx);
         crate::shell::continuity_camera::ImportTarget {
             scope: self.stores.accounts.read(cx).scope_key(),
-            draft: composer.draft_key().cloned(),
             round: composer.draft_round(),
         }
     }
@@ -6678,8 +6679,15 @@ mod tests {
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(toasts(vcx), 1);
 
-            // Asked in this composition: attached.
+            // Asked in this composition: attached, though it goes to a
+            // temporary chat by now.
             let asked = pane.read_with(vcx, |p, cx| p.import_target(cx));
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    s.ask_temporary(true);
+                    s.set_temporary(true, cx);
+                })
+            });
             assert!(attach(asked, vcx));
             vcx.run_until_parked();
             assert_eq!(attachment_names(&pane, vcx), vec!["Photo.jpeg".to_string()]);

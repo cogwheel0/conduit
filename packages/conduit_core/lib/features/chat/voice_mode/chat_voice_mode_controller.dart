@@ -19,7 +19,7 @@ import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show shownAnswerText;
+    show answerWordsAlone;
 import 'package:conduit_core/voice/hold_to_talk.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
@@ -218,6 +218,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// not given it back. Another chat's call, or read aloud, may hold it
   /// otherwise: a controller that never had it leaves it alone.
   bool get _holdsSharedAudio => _sharedAudio?.owns(this) ?? false;
+
+  /// Whether a call is still to be taken down. The microphone counts also once
+  /// the panel is closed: a clean-up that End Call overtook leaves it held.
+  bool get _callIsLeft =>
+      state.isActive ||
+      state.phase == ChatVoiceModePhase.error ||
+      _holdsSharedAudio;
 
   void _releaseSharedAudio() {
     _sharedAudio?.release(this);
@@ -1115,6 +1122,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _facts.hangUp();
     _inBackground(_microphone?.close(), 'microphone-close');
     _inBackground(_speech?.end(), 'speech');
+    // What a start waits for can fail to answer, and the clean-up waits its
+    // turn behind it: the panel closes now.
+    if (state.closesAtOnce) state = state.over;
   }
 
   /// Stops a start under way before it goes further. A realtime call ends now:
@@ -2166,7 +2176,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   String? _visibleAssistantText([List<ChatMessage>? messages]) {
     final message = _activeAssistantMessage(messages);
     if (message == null) return null;
-    String shown(String text) => shownAnswerText(
+    String shown(String text) => answerWordsAlone(
       text,
       chatId: ref.read(activeConversationProvider)?.id,
       model: message.model,
@@ -2255,31 +2265,23 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _stopInternal({required bool endCallKit}) async {
-    if (!state.isActive && state.phase != ChatVoiceModePhase.error) {
-      return;
-    }
+    if (!_callIsLeft) return;
 
-    ++_token;
-    final stopToken = _token;
-    state = state.copyWith(phase: ChatVoiceModePhase.ending);
-    await _disposeResources(
-      endCallKit: endCallKit && !_stoppingFromCallKit,
-      ownershipToken: stopToken,
-    );
-    if (!_isCurrent(stopToken)) return;
-    _stoppingFromCallKit = false;
-    state = state.copyWith(
-      phase: ChatVoiceModePhase.ended,
-      transcript: '',
-      assistantPreview: '',
-      clearSpokenResponse: true,
-      intensity: 0,
-      elapsed: Duration.zero,
-      clearStartedAt: true,
-      clearActiveCallId: true,
-      isMuted: false,
-      isSpeakerphoneEnabled: false,
-    );
+    final stopToken = ++_token;
+    if (state.phase != ChatVoiceModePhase.ended) {
+      state = state.copyWith(phase: ChatVoiceModePhase.ending);
+    }
+    try {
+      await _disposeResources(
+        endCallKit: endCallKit && !_stoppingFromCallKit,
+        ownershipToken: stopToken,
+      );
+    } finally {
+      if (_isCurrent(stopToken)) {
+        _stoppingFromCallKit = false;
+        state = state.over;
+      }
+    }
   }
 
   Future<void> _disposeResources({

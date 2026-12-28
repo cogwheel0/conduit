@@ -58,6 +58,10 @@ void main() {
       'link targets': '[a](' * (megabyte ~/ 4),
       'nested targets': '[a](x(' * (megabyte ~/ 6),
       'details': '<details>' * (megabyte ~/ 9),
+      'details never closed': '<details ' * (megabyte ~/ 9),
+      'sections': '<details>a</details>' * (megabyte ~/ 20),
+      'thinking in details': '<details>${'<think>' * (megabyte ~/ 7)}</details>',
+      'almost closed': '<think>${'</think ' * (megabyte ~/ 8)}',
       'tags': '<a ' * (megabyte ~/ 3),
       'fences': '\n```' * (megabyte ~/ 4),
       'whitespace': ' ' * megabyte,
@@ -99,14 +103,26 @@ void main() {
     // Counted in code points, as the server counts.
     check(cleanNotificationText('🦊' * (notificationCleanInputLimit + 1)))
         .equals('${'🦊' * notificationCleanInputLimit}…');
-    // A reasoning block the limit cuts open is dropped, never shown.
+    // A section is no part of what counts, also one with a `>` in it.
     for (final tag in ['details', 'think', 'THINKING']) {
-      final cutOpen =
-          'Answer first. <$tag>${'secret reasoning ' * 400}</$tag> More.';
-      check(because: tag, cleanNotificationText(cutOpen))
-          .equals('Answer first.…');
+      final section = '<$tag>${'secret reasoning > ' * 400}</$tag >';
+      check(because: tag, cleanNotificationText('First. $section More.'))
+          .equals('First. More.');
+      check(because: tag, cleanNotificationText('$section$section' * 3))
+          .equals('');
+      check(
+        because: tag,
+        cleanNotificationText('$section${'word ' * 2000}$section'),
+      ).equals('${('word ' * 800).trim()}…');
+      // One that never ends is dropped, never shown.
+      check(
+        because: tag,
+        cleanNotificationText('First. <$tag>${'secret ' * 1000}'),
+      ).equals('First.…');
     }
     check(cleanNotificationText('<think>${'secret ' * 1000}')).equals('');
+    check(cleanNotificationText('${'word ' * 799}<details${' a' * 1000}'))
+        .equals('${('word ' * 799).trim()}…');
     // Below the limit an unclosed tag is just markup, as before.
     check(cleanNotificationText('Use the <details> element.'))
         .equals('Use the element.');

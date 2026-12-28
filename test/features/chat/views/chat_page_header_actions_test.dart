@@ -193,7 +193,7 @@ Future<ProviderContainer> _pumpChatPage(
       apiServiceProvider.overrideWithValue(_Api()),
       conversationSelectionProvider.overrideWith(_Opening.new),
       activeConversationProvider.overrideWith(_Active.new),
-      openWebUiChatImportAllowedProvider.overrideWith((_) async => true),
+      openWebUiChatImportOfferedProvider.overrideWithValue(true),
       openWebUiChatSettingsMenuEntryProvider.overrideWith(
         (ref) => OpenWebUiChatSettingsMenuEntry.none,
       ),

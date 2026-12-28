@@ -1,0 +1,21 @@
+{
+  "text": "Half a thought",
+  "stored": true,
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 0,
+        "fileId": "file-2",
+        "failed": false
+      }
+    },
+    {
+      "context": {
+        "id": "note-1",
+        "kind": "note",
+        "name": "Harbour"
+      }
+    }
+  ]
+}
