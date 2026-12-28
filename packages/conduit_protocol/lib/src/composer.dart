@@ -205,6 +205,11 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     @Default(false) bool voiceCall,
 
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason ([voiceCall]) leaves this true:
+    /// a composer that says why keeps its button.
+    @Default(true) bool voiceCallAllowed,
+
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     @Default(true) bool dictation,

@@ -120,6 +120,8 @@ void main() {
             ? ''
             : rejected
             ? 'Error'
+            : row['thinking'] == true
+            ? '<think>What was sown?</think>A small seedling.'
             : 'A small seedling.',
         model: row['model'] as String? ?? 'm',
         isStreaming: row['streaming'] == true,
@@ -198,6 +200,49 @@ void main() {
       }
     });
   }
+
+  test('the row of an answer of several messages copies with the thinking of '
+      'any of them', () {
+    ChatMessage message(String id, String content) => ChatMessage(
+      id: id,
+      role: id == 'q' ? 'user' : 'assistant',
+      content: content,
+      timestamp: DateTime.utc(2026),
+    );
+    final messages = [
+      message('q', 'What grew?'),
+      message('a1', '<think>What was sown?</think>I will look.'),
+      message('a2', 'A small seedling.'),
+    ];
+    final presentations = AnswerPresentations(
+      messages: messages,
+      models: const [],
+      lookup: null,
+      abilities: const ChatAbilities(),
+      readOnly: false,
+      temporary: false,
+      botTitle: null,
+      mergeTarget: null,
+      chatModel: null,
+      answering: false,
+      includesLatest: true,
+    );
+    for (final (parts, offered) in [
+      (['a1', 'a2'], true),
+      (null, false),
+    ]) {
+      final row = presentations.at(
+        2,
+        messages.last,
+        wholeText: wholeAnswerText({for (final m in messages) m.id: m}, parts),
+        queued: false,
+        retryWithoutEffort: false,
+        mergeable: false,
+      )!;
+      check(row.footerActions.map((a) => a.id).contains('copy-with-thinking'))
+          .equals(offered);
+    }
+  });
 
   group('the parts an answer row acts on', () {
     ChatMessage message(

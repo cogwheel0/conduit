@@ -35,13 +35,15 @@ Future<bool> openTappedChatLink(
 /// what becomes of the link is the caller's.
 ///
 /// Another page opened meanwhile stays: the chat neither opens nor says
-/// anything over it.
+/// anything over it. [onOpened] runs as soon as the chat is open.
 Future<bool> openLinkedChat(
   BuildContext context,
   ChatLink link, {
   required String scope,
+  VoidCallback? onOpened,
 }) async {
   final opening = await _open(context, (chats) => chats.selectLink(link));
+  if (opening == SharedLinkOpening.opened) onOpened?.call();
   if (opening == SharedLinkOpening.noAccount) return false;
   // The row the link was tapped in can be gone by now.
   final page = context.mounted ? context : NavigationService.context;

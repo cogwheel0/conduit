@@ -1,6 +1,6 @@
 #!/bin/bash
 # Generates THIRD_PARTY_NOTICES.md for Conduit Desktop: the components bundled
-# directly (vendored gpui-pre, Sparkle or WinSparkle, whisper.cpp, SQLite,
+# directly (the vendored crates, Sparkle or WinSparkle, whisper.cpp, SQLite,
 # the Dart runtime, mermaid, Chart.js, noVNC, Lucide, KaTeX fonts), the Rust crates in
 # the conduit-desktop binary (cargo-about) and the Dart packages in conduitd.
 #
@@ -22,7 +22,7 @@
 # Either way it fails unless the licence set is complete:
 # * every crate cargo builds into the app for the target (its normal
 #   dependencies, as `cargo tree` resolves them) is listed with its licence,
-#   except the workspace's own crates and the vendored gpui-pre (listed
+#   except the workspace's own crates and the vendored ones (listed
 #   with the bundled components);
 # * every licence is one about.toml accepts (cargo-about refuses others);
 # * every Dart package compiled into conduitd has a licence file;

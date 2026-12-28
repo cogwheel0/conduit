@@ -3577,6 +3577,10 @@ pub enum StatusPhrase {
     /// not be sent again.
     #[serde(rename = "hermesSavedMessage")]
     HermesSavedMessage,
+    /// "Failed write_file", with `MessageStatusDto.tool`. The description goes on
+    /// with ": " and the error, for a window that doesn't draw the details.
+    #[serde(rename = "hermesToolFailed")]
+    HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -3595,6 +3599,9 @@ pub struct MessageStatusDto {
     /// which, for the window to word in its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
+    /// The tool `hermesToolFailed` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
@@ -7760,17 +7767,15 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason (`voiceCall`) leaves this true:
+    /// a composer that says why keeps its button.
+    #[serde(default = "default_composer_options_voice_call_allowed")]
+    pub voice_call_allowed: bool,
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     #[serde(default = "default_composer_options_dictation")]
     pub dictation: bool,
-    /// Whose Auto-Send sends a finished dictation here (the core's
-    /// `accountAutoSendCounts`): the Open WebUI account's
-    /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
-    /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
-    /// sent then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account_auto_send: Option<bool>,
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
     /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -7817,13 +7822,17 @@ impl Default for ComposerOptions {
             compare_models: Default::default(),
             quick_pills: Default::default(),
             voice_call: Default::default(),
+            voice_call_allowed: default_composer_options_voice_call_allowed(),
             dictation: default_composer_options_dictation(),
-            account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
             folder_terminal: None,
         }
     }
+}
+
+fn default_composer_options_voice_call_allowed() -> bool {
+    true
 }
 
 fn default_composer_options_dictation() -> bool {
@@ -11405,6 +11414,9 @@ fn default_hermes_mcp_catalog_entry_dto_can_add() -> bool {
 pub struct HermesMcpCatalog {
     #[serde(default)]
     pub entries: Vec<HermesMcpCatalogEntryDto>,
+    /// This Hermes has no catalog (1.0 removed it): offer none.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// Params for `hermes.mcp.add`: a server of the user's own, at an HTTP
@@ -17648,10 +17660,6 @@ pub struct AppSettingsDto {
     pub voice_silence_duration: i64,
     #[serde(default)]
     pub voice_barge_in_enabled: bool,
-    /// Auto-Send in the chats that are not an Open WebUI account's
-    /// (`ComposerOptions.accountAutoSend`).
-    #[serde(default)]
-    pub voice_auto_send_final: bool,
     #[serde(default = "default_app_settings_dto_tts_engine")]
     pub tts_engine: String,
     /// The device voice, by identifier and name.
@@ -17704,7 +17712,6 @@ impl Default for AppSettingsDto {
             stt_language_code: None,
             voice_silence_duration: default_app_settings_dto_voice_silence_duration(),
             voice_barge_in_enabled: Default::default(),
-            voice_auto_send_final: Default::default(),
             tts_engine: default_app_settings_dto_tts_engine(),
             tts_voice: None,
             tts_voice_name: None,
@@ -17805,8 +17812,6 @@ pub struct AppSettingsPatch {
     pub voice_silence_duration: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_barge_in_enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub voice_auto_send_final: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tts_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34501,8 +34506,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0xce39f7e59429, // dto AppSettingsDto
-    0x699436733881, // dto AppSettingsPatch
+    0x1a65073bd89d, // dto AppSettingsDto
+    0xf730bcef2f24, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34666,7 +34671,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0xa54817080691, // dto ComposerOptions
+    0xfa0307b2f64c, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -34824,7 +34829,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9a22152471d4, // dto HermesMarkedAllRead
     0xea020759169d, // dto HermesMcpAdd
     0x0b76cb154b80, // dto HermesMcpApiKey
-    0x51253d6451c6, // dto HermesMcpCatalog
+    0x4e617d3851ee, // dto HermesMcpCatalog
     0x0f36e7006f11, // dto HermesMcpCatalogAdd
     0x38e207ce2846, // dto HermesMcpCatalogAdded
     0x026b82a07cad, // dto HermesMcpCatalogCredentialDto
@@ -34980,7 +34985,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
-    0x78476b972057, // dto MessageStatusDto
+    0xb33bfeb4a4c0, // dto MessageStatusDto
     0xd8795b8c4dc1, // dto MessagesDeleted
     0x0398210f1c51, // dto ModelControlDto
     0xaa6b02eb6b77, // dto ModelControlList
@@ -35426,7 +35431,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x7cc18b4bf8cf, // enum StatusPhrase
+    0xc77ca7a6fdd3, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

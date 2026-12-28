@@ -210,6 +210,41 @@ final terminalTabVisibleProvider = Provider<bool>((ref) {
   );
 });
 
+/// The failure of [terminalAvailableServersProvider] that Retry was asked for,
+/// by its stack trace. It stands beside the new try until that has ended.
+final terminalServersRetriedProvider =
+    NotifierProvider<TerminalServersRetried, StackTrace?>(
+      TerminalServersRetried.new,
+    );
+
+class TerminalServersRetried extends Notifier<StackTrace?> {
+  @override
+  StackTrace? build() => null;
+
+  void set(StackTrace? failure) => state = failure;
+}
+
+/// Whether it is known which terminal is [selected], out of [servers]. Only
+/// where it is does no terminal mean that none is. [retried] is
+/// [terminalServersRetriedProvider]'s.
+TerminalListState terminalServersState(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  AsyncValue<TerminalServerInfo?> selected,
+  StackTrace? retried,
+) {
+  if (servers.asData == null) {
+    // Tried again by itself for a while, which nobody should have to wait for,
+    // unless they asked for it.
+    final asked = retried != null && identical(servers.stackTrace, retried);
+    return servers.isLoading && (!servers.retrying || asked)
+        ? TerminalListState.loading
+        : TerminalListState.failed;
+  }
+  return selected.asData == null
+      ? TerminalListState.loading
+      : TerminalListState.read;
+}
+
 final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
   _terminalSelectedServer,
 );
@@ -394,14 +429,14 @@ final terminalCurrentPathProvider =
     );
 
 final terminalEntriesProvider =
-    NotifierProvider<TerminalEntriesNotifier, List<TerminalFileEntry>>(
+    NotifierProvider<TerminalEntriesNotifier, TerminalList<TerminalFileEntry>>(
       TerminalEntriesNotifier.new,
     );
 
 final terminalListeningPortsProvider =
     NotifierProvider<
       TerminalListeningPortsNotifier,
-      List<TerminalListeningPort>
+      TerminalList<TerminalListeningPort>
     >(TerminalListeningPortsNotifier.new);
 
 final terminalConnectionStateProvider =
@@ -510,16 +545,28 @@ class TerminalSelectionController {
     ref.invalidate(terminalSelectedServerProvider);
   }
 
+  /// Retry, for a list that could not be read. One read since stays: reading
+  /// it again would take a running terminal's connection.
+  void retryAvailableServers() {
+    final servers = ref.read(terminalAvailableServersProvider);
+    final state = terminalServersState(
+      servers,
+      ref.read(terminalSelectedServerProvider),
+      ref.read(terminalServersRetriedProvider),
+    );
+    if (state != TerminalListState.failed) return;
+    ref.read(terminalServersRetriedProvider.notifier).set(servers.stackTrace);
+    refreshAvailableServers();
+  }
+
   void requestTerminalRefresh() {
     ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
   }
 
   void _resetTerminalState() {
     ref.read(terminalCurrentPathProvider.notifier).set('/');
-    ref.read(terminalEntriesProvider.notifier).set(const <TerminalFileEntry>[]);
-    ref
-        .read(terminalListeningPortsProvider.notifier)
-        .set(const <TerminalListeningPort>[]);
+    ref.read(terminalEntriesProvider.notifier).set(const TerminalList());
+    ref.read(terminalListeningPortsProvider.notifier).set(const TerminalList());
     ref.read(terminalActiveSessionProvider.notifier).clear();
     ref
         .read(terminalConnectionStateProvider.notifier)
@@ -533,22 +580,30 @@ class TerminalCurrentPathNotifier extends Notifier<String> {
   @override
   String build() => '/';
 
-  void set(String path) => state = path;
+  /// Whether the user or a chat went to the directory. Otherwise it is only
+  /// where the terminal began.
+  bool chosen = false;
+
+  void set(String path, {bool chosen = false}) {
+    this.chosen = chosen;
+    state = path;
+  }
 }
 
-class TerminalEntriesNotifier extends Notifier<List<TerminalFileEntry>> {
+class TerminalEntriesNotifier
+    extends Notifier<TerminalList<TerminalFileEntry>> {
   @override
-  List<TerminalFileEntry> build() => const <TerminalFileEntry>[];
+  TerminalList<TerminalFileEntry> build() => const TerminalList();
 
-  void set(List<TerminalFileEntry> entries) => state = entries;
+  void set(TerminalList<TerminalFileEntry> entries) => state = entries;
 }
 
 class TerminalListeningPortsNotifier
-    extends Notifier<List<TerminalListeningPort>> {
+    extends Notifier<TerminalList<TerminalListeningPort>> {
   @override
-  List<TerminalListeningPort> build() => const <TerminalListeningPort>[];
+  TerminalList<TerminalListeningPort> build() => const TerminalList();
 
-  void set(List<TerminalListeningPort> ports) => state = ports;
+  void set(TerminalList<TerminalListeningPort> ports) => state = ports;
 }
 
 class TerminalConnectionStateNotifier
@@ -632,7 +687,10 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
       if (type != 'terminal:run_command' && path.isEmpty) return;
       ref
           .read(terminalCurrentPathProvider.notifier)
-          .set(type == 'terminal:run_command' ? '/' : parentTerminalPath(path));
+          .set(
+            type == 'terminal:run_command' ? '/' : parentTerminalPath(path),
+            chosen: type != 'terminal:run_command',
+          );
       ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
     }
   }

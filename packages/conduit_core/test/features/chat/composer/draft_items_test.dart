@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
@@ -31,6 +33,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../support/chat_app.dart';
+import '../../../support/draft_input.dart';
 
 final class _Storage extends NoNativeShareStaging {
   _Storage(this.kept);
@@ -764,6 +767,46 @@ void main() {
     check(notes()).deepEquals(['new']);
   });
 
+  test('messages that could not be stored are not in the open box, and are in it '
+      'once when they are', () async {
+    await start();
+    await stored('pier');
+    await open('pier');
+    final input = DraftInput();
+    final box = ComposerDraftBinding(
+      input,
+      boxes: app.container.read(messageBoxesProvider),
+      onFailure: (_, _) {},
+    );
+    addTearDown(box.dispose);
+    await box.bind(app.container.read(composerDraftContextProvider));
+    String text(String draft) => (jsonDecode(draft) as Map)['text'] as String;
+    Future<void> append() => items().append(
+      const ChatStorageIdentity(
+        rawId: 'pier',
+        storage: ChatStorageKind.openWebUi,
+      ).scopedId,
+      texts: ['Read this'],
+      files: [],
+      beside: [],
+    );
+    input.replacePlainText('{"v":1,"text":"Half a thought","mentions":[]}');
+    await pumpEventQueue();
+
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON composer_drafts '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    await check(append()).throws<Object>();
+    check(text(input.text)).equals('Half a thought');
+
+    await db.customStatement('DROP TRIGGER full');
+    await append();
+    check(text(input.text)).equals('Half a thought\n\nRead this');
+    final row = await ComposerDraftStore(db).read('chat', 'pier');
+    check(text(row!)).equals('Half a thought\n\nRead this');
+  });
+
   group('with the uploads of the app', () {
     late MediaUploadCoordinator media;
 
@@ -808,6 +851,70 @@ void main() {
       await app.web.fileSent.future;
       check(app.web.filesSent).length.equals(2);
       check(files().single.status).equals(FileUploadStatus.uploading);
+    });
+
+    test('a file that waited with its message is its draft\'s once the message '
+        'can\'t wait any more', () async {
+      await stored('pier');
+      final file = await sending();
+      final queued = app.container.read(queuedDraftAttachmentsProvider.notifier);
+      final upload = files().single;
+      queued.adopt([
+        QueuedDraftAttachment(id: 'f', queueId: 'q', upload: upload),
+      ]);
+      box().releaseIdentical([upload]);
+      await open('pier');
+      await attach('harbour.txt');
+      note('there');
+      final there = app.container.read(contextAttachmentsProvider).single;
+      Future<List<FileUploadState>> append() => items().append(
+        const ChatStorageIdentity(
+          rawId: 'pier',
+          storage: ChatStorageKind.openWebUi,
+        ).scopedId,
+        texts: ['Read this'],
+        files: [upload],
+        // The same note was in the box when the message was queued.
+        beside: [there],
+      );
+
+      // The full disk: all stays as it is.
+      await items().settled;
+      await db.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      await check(append()).throws<Object>();
+      check(shown()).deepEquals(['harbour.txt']);
+      await db.customStatement('DROP TRIGGER full');
+
+      // Another chat is open by now.
+      await stored('quay');
+      await open('quay');
+      check(await append()).isEmpty();
+      await open('pier');
+      check(notes()).deepEquals(['there']);
+      // Between the two, a cleanup leaves it alone.
+      await items().sweep();
+      queued.release('q', ['f']);
+      await items().sweep();
+      await items().settled;
+      await pumpEventQueue();
+      check(file.existsSync()).isTrue();
+      check(shown()).unorderedEquals(['harbour.txt', 'tides.txt']);
+
+      // Its account is left, and it goes on nowhere.
+      await leave();
+      await open('quay');
+      app.container.dispose();
+      await run();
+      await open('pier');
+      check(shown()).unorderedEquals(['harbour.txt', 'tides.txt']);
+      check(notes()).deepEquals(['there']);
+      check(file.existsSync()).isTrue();
+      check(app.web.filesSent).isEmpty();
+      final back = files().singleWhere((held) => held.fileName == 'tides.txt');
+      check(back.status).equals(FileUploadStatus.failed);
     });
 
     test('the app ended during an upload: nothing is sent unasked', () async {

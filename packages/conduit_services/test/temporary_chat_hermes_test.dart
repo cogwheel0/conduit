@@ -155,14 +155,49 @@ void main() {
       hermes.setShown('w/main', chatId);
     }
 
+    /// What Hermes is told of [act]: a row on screen is said to be read before
+    /// Hermes has heard of it.
+    Future<(String, bool)> told(Future<void> Function() act) async {
+      final marked = Completer<(String, bool)>();
+      heron.onReadState = (id, unread) => marked.complete((id, unread));
+      await act();
+      final mark = await marked.future;
+      heron.onReadState = null;
+      return mark;
+    }
+
     kept['last_read_at'] = 0.0;
     check(await unread()).equals(true);
-    show(chat);
+    check(await told(() async => show(chat))).equals((session, false));
     check(await unread()).equals(false);
     show(null);
+    // Its scope closed, the chat is read from what the services keep of it.
+    turns.forgetIdle(chat);
     kept['last_read_at'] = 0.0;
     check(await unread()).equals(true);
-    show(chat);
+    check(await told(() async => show(chat))).equals((session, false));
+
+    // Another Hermes has a session of the same id, which is not this chat's.
+    final connection = (await admin.connections()).connections.single.id;
+    final egret = await FakeHermesServer.start();
+    addTearDown(egret.close);
+    egret.sessions[session] = {...kept, 'last_read_at': 0.0};
+    var marks = 0;
+    egret.onReadState = (_, _) => marks++;
+    await admin.activate(
+      (await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Egret',
+          baseUrl: egret.baseUrl,
+          apiKey: egret.key,
+        ),
+      )).savedId!,
+    );
+    check(await unread()).equals(true);
+    await pumpEventQueue();
+    check(marks).equals(0);
+    await admin.activate(connection);
+    show(null);
     // Its session closed and the chat read from what the services keep of it.
     turns.forgetIdle(chat);
     await say('And owls?', agent, chatId: chat);
@@ -170,8 +205,6 @@ void main() {
     // Both in the session the chat began, until Hermes has it no more.
     check(heron.runRequests.map((run) => run['session_id']).toSet())
         .deepEquals({session});
-    check(await unread()).equals(false);
-    show(null);
 
     heron.sessions.remove(session);
     await say('And terns?', agent, chatId: chat);

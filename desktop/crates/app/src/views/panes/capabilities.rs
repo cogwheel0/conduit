@@ -25,6 +25,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::Loaded;
+use crate::stores::hermes_admin::mcp_catalog::McpCatalogOffer;
 use crate::views::settings::hermes as settings_hermes;
 
 /// A tab of the page.
@@ -472,26 +473,31 @@ impl Render for CapabilitiesPane {
         }
         if self.tab == CapTab::Mcp && ready_mcp.is_some() {
             let (add, catalog_add) = (self.stores.clone(), self.stores.clone());
+            let offers_catalog =
+                self.stores.hermes_admin.read(cx).mcp_catalog_offer != McpCatalogOffer::Removed;
             rows.push(tagged(
                 "capabilities-add-mcp",
                 CardRow::new("capabilities-add-mcp", l.desktop_hermes_mcp_add_ellipsis())
                     .icon(IconName::Plus)
+                    .last(!offers_catalog)
                     .on_click(Rc::new(move |_, window, cx| {
                         crate::views::hermes_mcp::open_add(&add, window, cx)
                     })),
             ));
-            rows.push(tagged(
-                "capabilities-mcp-catalog",
-                CardRow::new(
+            if offers_catalog {
+                rows.push(tagged(
                     "capabilities-mcp-catalog",
-                    l.desktop_hermes_mcp_add_from_catalog(),
-                )
-                .icon(IconName::LibraryBig)
-                .last(true)
-                .on_click(Rc::new(move |_, window, cx| {
-                    settings_hermes::show_catalog(&catalog_add, window, cx)
-                })),
-            ));
+                    CardRow::new(
+                        "capabilities-mcp-catalog",
+                        l.desktop_hermes_mcp_add_from_catalog(),
+                    )
+                    .icon(IconName::LibraryBig)
+                    .last(true)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        settings_hermes::show_catalog(&catalog_add, window, cx)
+                    })),
+                ));
+            }
         }
         let mut list_column = div()
             .flex()

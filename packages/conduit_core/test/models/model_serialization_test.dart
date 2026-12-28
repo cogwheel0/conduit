@@ -785,8 +785,12 @@ void main() {
         isConnected: true,
         transport: 'websocket',
         reconnectCount: 0,
+        tried: false,
       );
       final json = health.toJson();
+      check(SocketHealth.fromJson(json)).equals(health);
+      check(health.copyWith()).equals(health);
+      check(health.copyWith(tried: true)).not((it) => it.equals(health));
 
       check(json['latencyMs']).equals(100);
       check(json['isConnected']).equals(true);
@@ -860,6 +864,7 @@ void main() {
       check(health.transport).equals('unknown');
       check(health.reconnectCount).equals(0);
       check(health.lastHeartbeat).isNull();
+      check(health.tried).isTrue();
     });
   });
 

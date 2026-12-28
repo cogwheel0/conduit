@@ -114,6 +114,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "まだ開いているものがあります。先に閉じてください。",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "モデルを検索...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1142,6 +1146,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "思考を含めてコピー",
   "ttsSkipBackward": "15秒戻る",
   "ttsSkipForward": "15秒進む",
   "ttsListen": "聞く",
@@ -5530,6 +5535,12 @@
   "markdownShowMoreLines": "あと{count}行を表示",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "表示を減らす",
+  "voiceHoldToTalkDescription": "話している間、マイクボタンを押し続けます。「標準」の通話はミュートで始まります。短くタップすると、これまでどおりマイクのオンとオフが切り替わります。",
+  "voiceCallHoldRelease": "離すと送信",
+  "voiceHoldRelease": "離すと終了",
+  "voiceHoldBeside": "離すと破棄",
+  "voiceCallNoticeNothingHeard": "言葉が聞き取れなかったため、何も送信されませんでした。",
+  "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
   "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",
@@ -5852,6 +5863,7 @@
   "resourceSharingLoadFailed": "アクセス権を持つユーザーを読み込めませんでした。",
   "resourceSharingSaveFailed": "アクセス権を保存できませんでした。もう一度お試しください。",
   "resourceSharingNotConfirmed": "サーバーが変更を確認しなかったため、保存されたかどうかは不明です。もう一度試す前に、アクセス権を持つユーザーを確認してください。",
+  "resourceSharingSessionChangedUnconfirmed": "サインイン中のアカウントが変更されました。変更が保存されたかどうかは不明です。この画面を閉じて、もう一度開いてください。",
   "resourceAudiencePrivateHint": "下に表示されたユーザーとグループのみが開けます。",
   "resourceAudienceOpenHint": "リンクを知っている人なら誰でも閲覧できます。",
   "channelMembersSearchHint": "メンバーを検索",
@@ -6533,6 +6545,10 @@
   "accountsReplyInProgressTitle": "まだ返信を生成中です",
   "accountsSwitchStopsReply": "アカウントを切り替えると停止します。",
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
+  "accountsSwitchKeepsQueued": "キューのメッセージは、このアカウントに戻ると各チャットの入力欄に表示されます。",
+  "accountsSwitchLosesQueued": "一時チャットのキューにあるメッセージは失われます。",
+  "accountsQueuedLostTitle": "キューのメッセージは失われます",
+  "accountsSignOutLosesQueued": "キューのメッセージは失われます。",
   "accountsSwitchAnyway": "それでも切り替える",
   "accountsAddressChangeStopsReply": "使用中のアドレスを変更すると停止します。",
   "libreChatConnectionChangeStopsReply": "Conduit がこのサーバーに接続する方法を変更すると停止します。",

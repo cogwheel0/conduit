@@ -62,6 +62,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
   bool get isListening => listening;
 
   @override
+  bool listensThroughPauses = false;
+
+  @override
   Stream<Object> get responseCaptureFailures {
     final stream = _cancelledInZone(_responseCaptureFailures.stream);
     if (!throwOnResponseCaptureFailureCancel) return stream;

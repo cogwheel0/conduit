@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -80,6 +81,69 @@ void main() {
     await check(late).throws<StateError>();
     check(await db.composerItemsDao.everyPayload()).isEmpty();
     await db.composerItemsDao.replace('chat', 'server', const []);
+  });
+
+  test('messages that were not sent go behind the draft, words and '
+      'items', () async {
+    await chat('pier');
+    final store = ComposerDraftStore(db);
+    Future<void> put(List<String> texts, List<String> items) => store.whileOpen(
+      () => store.putWithWords(
+        'chat',
+        'pier',
+        items,
+        (row) => draftWithMessages(row, texts),
+      ),
+    );
+    Map<String, dynamic> draft(String row) =>
+        jsonDecode(row) as Map<String, dynamic>;
+
+    await put([r'Ask <@M:tide|Tide 2> and <$log|Log>', '', '1 < 2'], ['"a"']);
+    await put(['Then rest'], ['"a"', '"b"']);
+    final row = (await store.read('chat', 'pier'))!;
+    check(draft(row)['text'])
+        .equals('Ask @Tide 2 and \$Log\n\n1 < 2\n\nThen rest');
+    check(draft(row)['mentions'] as List).deepEquals([
+      {
+        'start': 4, 'end': 11, 'idType': 'M', //
+        'id': 'tide', 'label': 'Tide 2', 'kind': 'entity',
+      },
+      {
+        'start': 16, 'end': 20, 'idType': 'M', //
+        'id': 'log', 'label': 'Log', 'kind': 'skill',
+      },
+    ]);
+    check(await held('pier')).deepEquals(['"a"', '"b"']);
+
+    // Under a text that the app put in lies the person's own draft.
+    final since = DateTime.utc(2026);
+    await store.save(
+      'chat',
+      'pier',
+      coverDraft('{"v":1,"text":"Put in"}', (draft: row, since: since)),
+    );
+    await put(['Last'], ['"c"']);
+    final covered = uncoverDraft((await store.read('chat', 'pier'))!);
+    check(draft(covered.shown)['text']).equals('Put in\n\nLast');
+    check(draft(covered.covered!.draft!)).deepEquals(draft(row));
+
+    check(draftWithMessages('Plain', ['One', '<@M:tide|Tide 2>'], plain: true))
+        .equals('Plain\n\nOne\n\n<@M:tide|Tide 2>');
+  });
+
+  test('words and items are stored together or not at all', () async {
+    await chat('quay');
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON composer_items '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final store = ComposerDraftStore(db);
+    await check(
+      store.whileOpen(
+        () => store.putWithWords('chat', 'quay', ['"a"'], (_) => 'One'),
+      ),
+    ).throws<Object>();
+    check(await store.read('chat', 'quay')).isNull();
   });
 
   test('those of new chats move with their drafts', () async {
