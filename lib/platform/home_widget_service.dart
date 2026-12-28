@@ -206,11 +206,12 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     final pending = _pending;
     _pending = null;
     if (pending == null || gaveWay(ref.read, pending.asked)) return;
-    await open(pending.uri);
+    await open(pending.uri, asked: pending.asked);
   }
 
-  /// Does what [uri], the widget's, asks for.
-  Future<void> open(Uri? uri) async {
+  /// Does what [uri], the widget's, asks for. [asked] is the request it comes
+  /// with, when it waited.
+  Future<void> open(Uri? uri, {FrontRequest? asked}) async {
     if (uri == null) return;
 
     // If router isn't ready yet, store for later
@@ -224,27 +225,29 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
 
     final action = homeWidgetActionOf(uri);
+    // Kept through what is waited for below: the clipboard, say.
+    final request = asked ?? askForFront(ref.read);
     if (action == null || action.isEmpty) {
       // Default action: open new chat
-      await _handleNewChat();
+      await _handleNewChat(request);
       return;
     }
 
     switch (action) {
       case WidgetActions.newChat:
-        await _handleNewChat();
+        await _handleNewChat(request);
         break;
       case WidgetActions.mic:
-        await _handleMic();
+        await _handleMic(request);
         break;
       case WidgetActions.camera:
-        await _handleCamera();
+        await _handleCamera(request);
         break;
       case WidgetActions.photos:
-        await _handlePhotos();
+        await _handlePhotos(request);
         break;
       case WidgetActions.clipboard:
-        await _handleClipboard();
+        await _handleClipboard(request);
         break;
       default:
         // A link that names the widget as its sender, or nothing this app
@@ -253,17 +256,22 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
   }
 
-  Future<void> _handleNewChat() async {
+  Future<void> _handleNewChat(FrontRequest asked) async {
     DebugLogger.log('Widget: Starting new chat', scope: 'widget');
     await _waitForNavigation();
     await ref
         .read(appIntentCoordinatorProvider.notifier)
-        .openChatFromExternal(focusComposer: true, resetChat: true);
+        .openChatFromExternal(
+          asked: asked,
+          focusComposer: true,
+          resetChat: true,
+        );
   }
 
-  Future<void> _handleMic() async {
+  Future<void> _handleMic(FrontRequest asked) async {
     DebugLogger.log('Widget: Starting voice call', scope: 'widget');
     await _waitForNavigation();
+    if (gaveWay(ref.read, asked)) return;
     try {
       await ref
           .read(appIntentCoordinatorProvider.notifier)
@@ -286,14 +294,18 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
   }
 
-  Future<void> _handleCamera() async {
+  Future<void> _handleCamera(FrontRequest asked) async {
     DebugLogger.log('Widget: Opening camera', scope: 'widget');
     await _waitForNavigation();
 
     // Navigate to chat first
     final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
-        .openChatFromExternal(focusComposer: false, resetChat: true);
+        .openChatFromExternal(
+          asked: asked,
+          focusComposer: false,
+          resetChat: true,
+        );
     if (request == null) return;
 
     // Wait for navigation to settle
@@ -328,14 +340,18 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
   }
 
-  Future<void> _handlePhotos() async {
+  Future<void> _handlePhotos(FrontRequest asked) async {
     DebugLogger.log('Widget: Opening photo picker', scope: 'widget');
     await _waitForNavigation();
 
     // Navigate to chat first
     final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
-        .openChatFromExternal(focusComposer: false, resetChat: true);
+        .openChatFromExternal(
+          asked: asked,
+          focusComposer: false,
+          resetChat: true,
+        );
     if (request == null) return;
 
     // Wait for navigation to settle
@@ -373,7 +389,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
   }
 
-  Future<void> _handleClipboard() async {
+  Future<void> _handleClipboard(FrontRequest asked) async {
     DebugLogger.log('Widget: Pasting from clipboard', scope: 'widget');
     await _waitForNavigation();
 
@@ -386,13 +402,18 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         // Still open chat even if clipboard is empty
         await ref
             .read(appIntentCoordinatorProvider.notifier)
-            .openChatFromExternal(focusComposer: true, resetChat: true);
+            .openChatFromExternal(
+              asked: asked,
+              focusComposer: true,
+              resetChat: true,
+            );
         return;
       }
 
       await ref
           .read(appIntentCoordinatorProvider.notifier)
           .openChatFromExternal(
+            asked: asked,
             prompt: text,
             focusComposer: true,
             resetChat: true,
@@ -407,7 +428,11 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       // Fall back to just opening chat
       await ref
           .read(appIntentCoordinatorProvider.notifier)
-          .openChatFromExternal(focusComposer: true, resetChat: true);
+          .openChatFromExternal(
+            asked: asked,
+            focusComposer: true,
+            resetChat: true,
+          );
     }
   }
 

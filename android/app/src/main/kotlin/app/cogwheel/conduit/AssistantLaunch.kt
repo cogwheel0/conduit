@@ -48,9 +48,8 @@ internal data class AssistantLaunchAction(
             return action
         }
 
-        /** Whether [intent] holds a request of the assistant's. */
-        fun isIn(intent: Intent): Boolean =
-            extras.any { it != EXTRA_FOCUS_COMPOSER && intent.hasExtra(it) }
+        /** Whether [take] would answer [intent] with a request. */
+        fun isIn(intent: Intent, cacheDir: File): Boolean = read(intent, cacheDir) != null
 
         private fun read(intent: Intent, cacheDir: File): AssistantLaunchAction? {
             val screenContext = intent.getStringExtra(EXTRA_SCREEN_CONTEXT)

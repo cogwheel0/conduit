@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -19,6 +21,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -241,6 +244,38 @@ void main() {
     check(selection.asked).deepEquals(['c1']);
     // A new chat of the widget's asks for the keyboard.
     check(container.read(inputFocusTriggerProvider)).equals(0);
+  });
+
+  testWidgets('opens its chat, and not what the widget pastes, when it came '
+      'while the clipboard was read', (tester) async {
+    for (final waited in [false, true]) {
+      await start(tester, signedIn: !waited);
+      final clipboard = Completer<Object?>();
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async =>
+              call.method == 'Clipboard.getData' ? await clipboard.future : null,
+        );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final widget = container.read(homeWidgetCoordinatorProvider.notifier);
+      final paste = Uri.parse('conduit://clipboard?homeWidget');
+      unawaited(waited ? widget.openOnceReady(paste) : widget.open(paste));
+      if (waited) container.read(ready.notifier).now();
+      await settle(tester);
+      links.open('conduit://chat/c1');
+      await settle(tester);
+      clipboard.complete({'text': 'Pasted words'});
+      await settle(tester);
+      check(because: '$waited', selection.asked).deepEquals(['c1']);
+      check(
+        because: '$waited',
+        container.read(prefilledInputTextProvider),
+      ).isNull();
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('says why its chat does not open, and leaves the page', (

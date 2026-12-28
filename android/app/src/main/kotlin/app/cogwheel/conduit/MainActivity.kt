@@ -545,7 +545,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sanitizeLaunchIntent(intent: Intent?, isRecreated: Boolean): Intent? {
-        if (!isRecreated) dropWaitingRequests(intent, assistantLaunches, conduitLinks)
+        if (!isRecreated) dropWaitingRequests(this, intent, assistantLaunches, conduitLinks)
         val launch = conduitLinks.keep(intent, isRecreated)
         return sanitizeShareIntent(sanitizeHistoryHomeWidgetIntent(launch))
     }
