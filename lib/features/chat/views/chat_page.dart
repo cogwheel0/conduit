@@ -2866,6 +2866,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
+      if (error is VoiceCallStartException && error.chatCovered) return;
       final text = voiceCallFailure(AppLocalizations.of(context)!, error).text;
       // Started from the native page, which stays: said there.
       if (_nativePage?.composerNotice(text) ?? false) return;

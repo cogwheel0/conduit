@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
+import 'package:conduit/features/chat/voice_call/presentation/voice_call_not_started.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit/features/chat/widgets/enhanced_image_attachment.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -223,6 +224,14 @@ void main() {
         .has((e) => e.refusal, 'refusal')
         .equals(VoiceCallRefusal.chatCovered);
     check(find.text(_line).evaluate()).length.equals(1);
+
+    // Whoever asked for the call does not say it a second time.
+    sayVoiceCallNotStarted(_contextOf(true), refused!);
+    await tester.pump(const Duration(milliseconds: 500));
+    check(find.text(_line).evaluate()).length.equals(1);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    check(find.text(_line).evaluate()).isEmpty();
   });
 
   test('a share that comes while one waits is kept behind it, and one handed '
