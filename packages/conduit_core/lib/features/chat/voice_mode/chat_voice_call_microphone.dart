@@ -66,18 +66,27 @@ final class _MicrophoneCall implements MicrophoneCall {
   }
 }
 
-/// Words said before a mute, still being recognized or waiting for others that
-/// are.
+/// Words said before a mute, from the mute on: the microphone still closes, or
+/// they are being recognized, or wait for others that are.
 final class _Unsent {
-  _Unsent(this.held, this.pauses, this.turn);
+  _Unsent(this.held, MicrophoneFacts facts)
+    : period = facts.period,
+      pauses = facts.pauses,
+      turn = facts.turn;
 
   /// The hold they end, when it was one.
   final _Talk? held;
+  final Object period;
   final int pauses;
   final int turn;
 
-  /// Null until they are recognized.
+  /// Whether the microphone has closed: its last words are on their way, or it
+  /// had none.
+  bool coming = false;
+
+  /// Null until they are recognized, or can't be ([failure]).
   String? words;
+  (Object, StackTrace)? failure;
 }
 
 extension _LastWords on ChatVoiceModeController {
@@ -98,13 +107,26 @@ extension _LastWords on ChatVoiceModeController {
     return null;
   }
 
+  _Unsent _addUnsent(_Talk? held) {
+    final said = _Unsent(held, _facts);
+    _unsent.add(said);
+    return said;
+  }
+
+  /// The microphone closed for a mute, with words [coming]: they end the hold
+  /// that this mute ended, when it was one.
+  Future<void> _sendLastWords(Future<String> coming, int token) {
+    final held = _unsent.where(
+      (it) => !it.coming && it.period == _facts.period,
+    );
+    return _sendOnce(held.firstOrNull ?? _addUnsent(null), coming, token);
+  }
+
   /// Sends what was said before a mute, once it is recognized. The call stays
   /// muted. What was said before it and is recognized only later goes first, in
   /// the same message.
-  Future<void> _sendLastWords(Future<String> coming, int token) async {
-    final said = _Unsent(_said, _facts.pauses, _facts.turn);
-    _said = null;
-    _unsent.add(said);
+  Future<void> _sendOnce(_Unsent said, Future<String> coming, int token) async {
+    said.coming = true;
     final language = _transcriptLanguage;
     // A pause throws it away, and so does anything said or asked for since,
     // also once its reply is over.
@@ -112,22 +134,21 @@ extension _LastWords on ChatVoiceModeController {
         it.pauses != _facts.pauses || it.turn != _facts.turn || _replying;
 
     var words = '';
-    (Object, StackTrace)? failure;
     try {
       words = await coming;
     } catch (error, stackTrace) {
-      failure = (error, stackTrace);
+      said.failure = (error, stackTrace);
     }
     if (!_isCurrent(token)) return;
     _unsent.removeWhere(stale);
     if (!_unsent.contains(said)) return;
     if (isOnlyFillerSounds(words, language: language)) words = '';
     said.words = [?said.held?.words, words].join(' ').trim();
-    if (failure == null && _unsent.any((it) => it.words == null)) return;
+    if (_unsent.any((it) => it.words == null)) return;
 
-    // After a failure the call ends: what is known by then still goes.
     final all = List.of(_unsent);
     _unsent.clear();
+    final failure = all.map((it) => it.failure).nonNulls.firstOrNull;
     words = [
       for (final it in all)
         if (it.words case final text? when text.isNotEmpty) text,
@@ -144,6 +165,7 @@ extension _LastWords on ChatVoiceModeController {
         beforeMute: true,
       ), token);
     }
+    // The call ends with it, whatever the others brought.
     if (failure case (final error, final stackTrace)?) {
       return _failWith('last-words-failed', error, stackTrace, token);
     }

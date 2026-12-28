@@ -6,6 +6,9 @@ final class _DictationHold {
 
   /// Whether the finger is still on the dictation it began.
   bool down = false;
+
+  /// The one under way as the finger came down, which the press didn't begin.
+  ComposerDictation? found;
   OverlayEntry? hint;
   final _top = LayerLink();
 
@@ -134,7 +137,10 @@ extension _HoldToDictate on _ModernChatInputState {
   }
 
   void _beginHeldDictation() {
-    if (_isRecording || _startingVoice) return;
+    if (_isRecording || _startingVoice) {
+      _hold.found = _dictation;
+      return;
+    }
     ConduitHaptics.selectionClick();
     _hold.down = true;
     _voiceInputService.listensThroughPauses = true;
@@ -146,8 +152,14 @@ extension _HoldToDictate on _ModernChatInputState {
   void _endHeldDictation(HoldToTalkEnd end, {required bool takenAway}) {
     if (!mounted) return;
     if (!_hold.down) {
-      // Another dictation was under way: the press is the button's own.
-      if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send) _toggleVoice();
+      // Another dictation was under way: the press is the button's own, and
+      // stops that one, unless it has ended by itself.
+      final found = _hold.found;
+      _hold.found = null;
+      if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send
+          when _isRecording && identical(found, _dictation)) {
+        unawaited(_stopVoice());
+      }
       return;
     }
     _hold.down = false;

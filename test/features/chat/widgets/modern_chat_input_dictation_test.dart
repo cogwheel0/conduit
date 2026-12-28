@@ -380,6 +380,25 @@ void main() {
     expect(composerText(tester), 'Add a blue pot.');
   });
 
+  testWidgets('a press on the microphone lets go after the dictation it found '
+      'has ended by itself, and begins none', (tester) async {
+    await pump(tester, holds: true);
+    container.read(composerKeysProvider).shown!.dictate();
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await tester.pumpAndSettle();
+    expect(voice.listening, isTrue);
+    voice
+      ..say('Add a blue pot.')
+      ..end();
+    await tester.pumpAndSettle();
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(voice.listening, isFalse);
+    expect(composerText(tester), 'Add a blue pot.');
+  });
+
   testWidgets('a message box that goes while its microphone is held lets the '
       'next dictation end at a pause', (tester) async {
     await pump(tester, holds: true);

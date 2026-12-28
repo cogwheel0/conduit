@@ -104,7 +104,6 @@ extension _HoldToTalk on ChatVoiceModeController {
   /// The call is over: neither a hold nor what one has still to send is left.
   void _forgetTalks() {
     _leaveTalk();
-    _said = null;
     _unsent.clear();
   }
 
@@ -112,14 +111,13 @@ extension _HoldToTalk on ChatVoiceModeController {
   /// microphone has as it closes, or alone when it has none.
   void _sendHeld() {
     final talk = _leaveTalk();
-    if (talk == null) return;
-    _said = talk;
+    final microphone = _microphone;
+    if (talk == null || microphone == null) return;
+    final said = _addUnsent(talk);
     final token = _token;
     _inBackground(
-      _microphone?.look().then<void>((_) async {
-        if (_isCurrent(token) && identical(talk, _said)) {
-          await _sendLastWords(Future.value(''), token);
-        }
+      microphone.look().then<void>((_) async {
+        if (!said.coming) await _sendOnce(said, Future.value(''), token);
       }),
       'held-words',
     );

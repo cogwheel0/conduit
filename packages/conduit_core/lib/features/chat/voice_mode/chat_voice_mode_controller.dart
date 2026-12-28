@@ -247,10 +247,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   String? _transcriptLanguage;
   bool _heardWords = false;
 
-  /// The hold of the microphone button under way, the one let go of whose last
-  /// words are to come, and whether what closes the microphone keeps none.
+  /// The hold of the microphone button under way, what those let go of have
+  /// still to send, and whether what closes the microphone keeps none.
   _Talk? _talk;
-  _Talk? _said;
   final _unsent = <_Unsent>[];
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;

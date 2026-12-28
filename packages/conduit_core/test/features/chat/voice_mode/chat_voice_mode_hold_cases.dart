@@ -114,6 +114,35 @@ void _holdToTalkTests() {
     }),
   );
 
+  for (final end in [HoldToTalkEnd.send, HoldToTalkEnd.discard]) {
+    test(
+      'a second hold, over (${end.name}) while the microphone still closes '
+      'after the first, leaves the first one\'s words',
+      () => onFakeTime(() async {
+        final call = await _startHeldCall();
+        await call.controller.beginTalking();
+        await call.input.completeCurrent('Is the pier open');
+        call.input.nextBeginListeningGate = Completer<void>();
+        await call.input.closeCurrent();
+        final closing = Completer<void>();
+        call.input.nextStopListeningGate = closing;
+        // Each waits for the microphone, which is held here.
+        final done = [
+          call.controller.endTalking(HoldToTalkEnd.send),
+          call.controller.beginTalking(),
+          call.controller.endTalking(end),
+        ];
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        closing.complete();
+        await done.wait;
+        await _settled();
+        check(call.sent).deepEquals(['Is the pier open']);
+        check(call.state.notice).isNull();
+        await _stopsAtOnce(call.controller);
+      }),
+    );
+  }
+
   test(
     'a tap opens the microphone until the next, and then each utterance goes '
     'as it ends',
@@ -284,38 +313,55 @@ void _holdToTalkTests() {
     );
   }
 
-  for (final (what, order, fails, sent) in const [
-    ('the first first', [0, 1], false, 'Is the pier open on Sunday'),
-    ('the second first', [1, 0], false, 'Is the pier open on Sunday'),
-    ('the second not at all', [0, 1], true, 'Is the pier open'),
+  for (final (first, second) in [
+    (true, true),
+    (true, false),
+    (false, true),
+    (false, false),
   ]) {
-    test(
-      'words of two holds, both let go of before either is recognized, '
-      '$what, go in the order they were said',
-      () => onFakeTime(() async {
-        final call = await _startHeldCall();
-        final recognized = [Completer<String>(), Completer<String>()];
-        for (final words in recognized) {
-          call.input.lastWords = words.future;
-          await call.controller.beginTalking();
-          await call.controller.endTalking(HoldToTalkEnd.send);
-        }
-        for (final hold in order) {
-          if (hold == 1 && fails) {
-            recognized[1].completeError(StateError('noise'));
-          } else {
-            recognized[hold].complete(['Is the pier open', 'on Sunday'][hold]);
+    for (final (what, order, together) in const [
+      ('the first over first', [0, 1], false),
+      ('the second over first', [1, 0], false),
+      ('both over at once', [0, 1], true),
+      ('both over at once, the second first', [1, 0], true),
+    ]) {
+      final known = [first, second];
+      const words = ['Is the pier open', 'on Sunday'];
+      final sent = [
+        for (final (hold, isKnown) in known.indexed)
+          if (isKnown) words[hold],
+      ].join(' ');
+      test(
+        'two holds let go of before either is recognized, the first '
+        '${first ? 'known' : 'failing'}, the second '
+        '${second ? 'known' : 'failing'}, $what: sends "$sent"',
+        () => onFakeTime(() async {
+          final call = await _startHeldCall();
+          final recognized = [Completer<String>(), Completer<String>()];
+          for (final words in recognized) {
+            call.input.lastWords = words.future;
+            await call.controller.beginTalking();
+            await call.controller.endTalking(HoldToTalkEnd.send);
           }
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        await _settled();
-        check(call.sent).deepEquals([sent]);
-        check(
-          call.state.phase,
-        ).equals(fails ? ChatVoiceModePhase.error : ChatVoiceModePhase.muted);
-        await _stopsAtOnce(call.controller);
-      }),
-    );
+          for (final hold in order) {
+            known[hold]
+                ? recognized[hold].complete(words[hold])
+                : recognized[hold].completeError(StateError('noise'));
+            if (!together) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+          }
+          await _settled();
+          check(call.sent).deepEquals([if (sent.isNotEmpty) sent]);
+          check(call.state.phase).equals(
+            first && second
+                ? ChatVoiceModePhase.muted
+                : ChatVoiceModePhase.error,
+          );
+          await _stopsAtOnce(call.controller);
+        }),
+      );
+    }
   }
 
   for (final disposed in [true, false]) {
