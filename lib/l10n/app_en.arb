@@ -197,9 +197,17 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
+  "signOutOptionsDescription": "Signing out clears app preferences, accounts, and Direct and Hermes connections from this device. Chats and data on your servers aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
+  },
+  "signOutDeletesChatsHere": "Chats kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsHere": {
+    "description": "First sentences of the question before signing out, of one account or of all: chats that no server has are deleted with it. Shown only when there are such chats."
+  },
+  "signOutDeletesChatsAndNotesHere": "Chats and notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsAndNotesHere": {
+    "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {

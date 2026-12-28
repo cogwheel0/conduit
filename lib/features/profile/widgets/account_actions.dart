@@ -10,6 +10,8 @@ import 'package:conduit_core/navigation/route_redirect.dart'
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
+import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
@@ -393,13 +395,18 @@ Future<bool> confirmSwitchStopsReply(BuildContext context) {
   );
 }
 
-/// What signing out takes along, the messages that wait in the chats of an
-/// account [inCharge] too.
-String _signOutMessage(BuildContext context, {required bool inCharge}) {
+/// What signing out takes along: first what of the account is [onlyHere], and
+/// the messages that wait in the chats of an account [inCharge].
+String _signOutMessage(
+  BuildContext context, {
+  required bool inCharge,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
+}) {
   final l10n = AppLocalizations.of(context)!;
   final container = ProviderScope.containerOf(context, listen: false);
   final waiting = container.read(waitingMessagesProvider)();
   return [
+    ?signOutDeletesMessage(l10n, onlyHere),
     l10n.accountsSignOutConfirmMessage,
     if (inCharge && (waiting.kept || waiting.lost))
       l10n.accountsSignOutLosesQueued,
@@ -434,10 +441,18 @@ Future<void> signOutOfSavedAccount(
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final name = accountDisplayName(entry, l10n);
+  final onlyHere = await ref
+      .read(keptOnlyHereProvider.notifier)
+      .ofAccount(entry.id);
+  if (!context.mounted) return;
   final confirmed = await ThemedDialogs.confirm(
     context,
     title: l10n.accountsSignOutConfirmTitle(name),
-    message: _signOutMessage(context, inCharge: entry.isActive),
+    message: _signOutMessage(
+      context,
+      inCharge: entry.isActive,
+      onlyHere: onlyHere,
+    ),
     confirmText: l10n.signOut,
     isDestructive: true,
     anchorContext: anchorContext,
