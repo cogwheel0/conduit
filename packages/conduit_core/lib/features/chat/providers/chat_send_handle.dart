@@ -67,6 +67,7 @@ final class ChatSendPlaceholderHandle {
   /// Takes the message back, for a host that tells it as not sent: it is not
   /// stored or handed to a run after this. False once either has begun.
   bool withdraw() => !taken && !_storing && (_withdrawn = true);
+  bool get withdrawn => _withdrawn;
 
   void _refuseIfWithdrawn() {
     if (_withdrawn) throw ChatSendNotSent('Not sent: it was taken back.');
