@@ -110,9 +110,10 @@ void main() {
     await settings().setSttPreference(SttPreference.serverOnly);
     status = await dictation.status(DictationTarget(modelId: modelId));
     expect(status.engine, 'server');
-    // A Direct model with no Voice Provider never goes to another backend.
+    // A Direct model with no Voice Provider never goes to another backend: its
+    // own is what is missing.
     expect(status.serverAvailable, isFalse);
-    expect(status.serverSource, isNull);
+    expect(status.serverSource, 'direct');
   });
 
   test('whisper with an English-only model listens in English, whatever '
