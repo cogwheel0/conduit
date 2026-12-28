@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -11,6 +14,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -29,8 +33,10 @@ final class _DefaultOn extends WebSearchEnabledNotifier {
 
 final class _FailingStore extends InMemoryKeyValueStore {
   String? blocked;
+  void Function()? onRemove;
   @override
   Future<bool> remove(String key) async {
+    onRemove?.call();
     if (key == blocked) throw StateError('Removal failed');
     return super.remove(key);
   }
@@ -120,6 +126,8 @@ void main() {
   );
 
   test('switching models restores each explicit choice', () async {
+    final store = _FailingStore();
+    PreferencesStore.debugOverride(store);
     final registry = DirectModelRegistry();
     final models = registry.replaceProfileModels(
       DirectConnectionProfile(
@@ -172,6 +180,15 @@ void main() {
     check(container.read(composerWebSearchProvider)).isFalse();
     selection.choose(models.first);
     check(container.read(search)).isTrue();
+
+    // Disk still says on, but the failed off pick belongs to this chat.
+    store.blocked = '${PreferenceKeys.directWebSearchPrefix}${models.first.id}';
+    check(await container.read(search.notifier).setFromComposer(false)).isFalse();
+    selection.choose(models.last);
+    await container.read(search.notifier).setFromComposer(true);
+    selection.choose(models.first);
+    check(container.read(search)).isFalse();
+    check(PreferencesStore.getBool(store.blocked!)).equals(true);
   });
 
   test('endpoint replacement and deletion clear only the affected choices', () async {
@@ -199,9 +216,31 @@ void main() {
     await PreferencesStore.put(key('one2', 'a'), true);
     await profiles.upsert(profile.copyWith(name: 'Renamed'));
     check(PreferencesStore.getBool(key('one', 'a'))).equals(true);
+    final registry = container.read(directRunRegistryProvider);
+    final cancel = CancelToken();
+    final done = Completer<void>();
+    registry.register(
+      registry.reserve((
+        ownerConversationId: 'chat',
+        assistantMessageId: 'answer',
+      ), profile.id),
+      DirectCompletionRun(
+        id: 'run',
+        profileId: profile.id,
+        remoteModelId: 'model',
+        events: const Stream<DirectStreamEvent>.empty(),
+        cancelToken: cancel,
+        done: done.future,
+      ),
+    );
+
+    bool? cancelledAtCleanup;
+    store.onRemove = () => cancelledAtCleanup ??= cancel.isCancelled;
     await profiles.upsert(
       profile.copyWith(baseUrl: 'https://replacement.test'),
     );
+    done.complete();
+    check(cancelledAtCleanup).equals(true);
     check(PreferencesStore.getBool(key('one', 'a'))).isNull();
     check(PreferencesStore.getBool(key('one', 'b'))).isNull();
     await PreferencesStore.put(key('one', 'a'), true);

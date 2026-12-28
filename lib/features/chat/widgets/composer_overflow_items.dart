@@ -779,12 +779,20 @@ List<ComposerOverflowItem> buildComposerOverflowFilterItems({
   ];
 }
 
-Future<void> _setWebSearch(WidgetRef ref, bool selected) async {
+Future<void> _setWebSearch(
+  WidgetRef ref,
+  bool selected,
+  VoidCallback? onSaveFailed,
+) async {
   final context = ref.context;
   final saved = await ref
       .read(webSearchEnabledProvider.notifier)
       .setFromComposer(selected);
   if (!saved && context.mounted) {
+    if (onSaveFailed != null) {
+      onSaveFailed();
+      return;
+    }
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
@@ -797,10 +805,11 @@ void setComposerOverflowSelection(
   WidgetRef ref, {
   required String actionId,
   required bool selected,
+  VoidCallback? onWebSearchSaveFailed,
 }) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      unawaited(_setWebSearch(ref, selected));
+      unawaited(_setWebSearch(ref, selected, onWebSearchSaveFailed));
       return;
     case ComposerOverflowActionIds.imageGeneration:
       ref.read(imageGenerationEnabledProvider.notifier).set(selected);
@@ -861,7 +870,11 @@ void setComposerOverflowSelection(
   ref.read(selectedToolIdsProvider.notifier).set(current);
 }
 
-void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
+void toggleComposerOverflowSelection(
+  WidgetRef ref,
+  String actionId, {
+  VoidCallback? onWebSearchSaveFailed,
+}) {
   final currentSelection = composerOverflowSelectionState(ref, actionId);
   if (currentSelection == null) {
     return;
@@ -871,6 +884,7 @@ void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
     ref,
     actionId: actionId,
     selected: !currentSelection,
+    onWebSearchSaveFailed: onWebSearchSaveFailed,
   );
 }
 

@@ -1197,7 +1197,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           unawaited(_toggleNativeConnection(id));
           return;
         }
-        toggleComposerOverflowSelection(ref, id);
+        toggleComposerOverflowSelection(
+          ref,
+          id,
+          onWebSearchSaveFailed: _showWebSearchSaveFailure,
+        );
         return;
     }
   }
@@ -4255,6 +4259,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               ref,
               actionId: ComposerOverflowActionIds.webSearch,
               selected: !webSearchEnabled,
+              onWebSearchSaveFailed: _showWebSearchSaveFailure,
             );
           }
 
@@ -6483,6 +6488,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!mounted) return;
     if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
+  }
+
+  void _showWebSearchSaveFailure() {
+    if (!mounted || _isDeactivated) return;
+    _showComposerNotice(
+      AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   void _showRecordingSaveFailure(ComposerRecordingSession recording) {

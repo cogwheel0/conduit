@@ -425,10 +425,12 @@ class AvailableToolsNotifier extends Notifier<List<String>> {
 class WebSearchEnabledNotifier extends Notifier<bool> {
   /// The user's choice in this chat, or null while it follows the default.
   /// The notifier outlives a model switch, which rebuilds it.
-  bool? _directPick;
+  // The registry reuses a binding across model switches but replaces it
+  // when the endpoint changes, even if the model ID stays the same.
+  final _directPicks = Map<DirectModelBinding, bool>.identity();
   bool? _serverPick;
   bool _pausedChoice = false;
-  String? _directKey;
+  DirectModelBinding? _binding;
   bool _blockedByMcp = false;
   Object? _session;
 
@@ -436,16 +438,15 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   bool build() {
     // Another chat or account starts from the default again.
     final session = ref.watch(chatPicksSessionProvider);
-    final key = _directWebSearchKey(ref);
+    final binding = _directWebSearchBinding(ref);
+    _binding = binding;
     if (!identical(session, _session)) {
       _session = session;
       _serverPick = null;
-      _directPick = null;
+      _directPicks.clear();
     }
-    if (key != _directKey) {
-      _directKey = key;
-      _directPick = null;
-    }
+    final directPick = _directPicks[binding];
+    final key = _directKey;
     // Watched even while the user's choice holds, so a later reset follows
     // the model again.
     final fallback = webSearchDefault;
@@ -462,12 +463,18 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
             .any((id) => id.startsWith(kDirectMcpToolIdPrefix));
     final choice = key == null
         ? _serverPick ?? fallback
-        : _directPick ?? saved ?? fallback;
+        : directPick ?? saved ?? fallback;
     _pausedChoice = _blockedByMcp && choice;
     if (_blockedByMcp) return false;
-    if (saved != true || _directPick != null) return choice;
+    if (saved != true || directPick != null) return choice;
     return mode == DirectWebSearchMode.onDevice ||
         mode == DirectWebSearchMode.providerHosted;
+  }
+
+  String? get _directKey {
+    final binding = _binding;
+    if (binding == null) return null;
+    return '${PreferenceKeys.directWebSearchPrefix}${binding.stableId}';
   }
 
   // A paused On and an explicit Off both send false. Let the composer
@@ -502,10 +509,11 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   }
 
   void set(bool value) {
-    if (_directKey == null) {
+    final binding = _binding;
+    if (binding == null) {
       _serverPick = value;
     } else {
-      _directPick = value;
+      _directPicks[binding] = value;
     }
     _pausedChoice = _blockedByMcp && value;
     state = value && !_blockedByMcp;

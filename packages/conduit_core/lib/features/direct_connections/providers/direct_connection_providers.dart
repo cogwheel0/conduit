@@ -649,6 +649,7 @@ class DirectConnectionProfilesController
         profile.id,
       );
       _removeProfileModelsBestEffort(resources.modelRegistry, profile.id);
+      _cancelProfileRunsBestEffort(resources.runRegistry, profile.id);
     }
     if (previous != null &&
         (previous.baseUrl != persistedProfile.baseUrl ||
@@ -656,9 +657,6 @@ class DirectConnectionProfilesController
       await _forgetWebSearch(profile.id);
     }
     if (ref.mounted) state = AsyncValue.data(persisted);
-    if (transportChanged) {
-      _cancelProfileRunsBestEffort(resources.runRegistry, profile.id);
-    }
   }
 
   void _publishConflictWinner({

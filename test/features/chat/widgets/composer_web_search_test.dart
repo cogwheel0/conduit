@@ -10,6 +10,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+final class _RejectWrites extends InMemoryKeyValueStore {
+  @override
+  Future<bool> setBool(String key, bool value) async => false;
+}
+
 void main() {
   testWidgets('enabling Web Search on a server keeps local MCP picks', (
     tester,
@@ -96,5 +101,16 @@ void main() {
     expect(PreferencesStore.getBool(PreferencesStore.keys().single), isFalse);
     setComposerOverflowSelection(ref, actionId: action, selected: false);
     expect(ref.read(webSearchEnabledProvider), isFalse);
+
+    PreferencesStore.debugOverride(_RejectWrites());
+    var notices = 0;
+    toggleComposerOverflowSelection(
+      ref,
+      ComposerOverflowActionIds.webSearch,
+      onWebSearchSaveFailed: () => notices++,
+    );
+    await tester.pump();
+    expect(notices, 1);
+    expect(ref.read(webSearchEnabledProvider), isTrue);
   });
 }

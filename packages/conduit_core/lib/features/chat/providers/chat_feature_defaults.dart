@@ -117,12 +117,12 @@ resolveChatFeatureDefaultsForTest({
   );
 }
 
-String? _directWebSearchKey(Ref ref) {
+DirectModelBinding? _directWebSearchBinding(Ref ref) {
   final model = ref.watch(selectedModelProvider);
   if (model == null) return null;
   final binding = ref.watch(directModelRegistryProvider).resolve(model);
   if (binding == null || binding.source != DirectModelSource.device) return null;
-  return '${PreferenceKeys.directWebSearchPrefix}${binding.stableId}';
+  return binding;
 }
 
 final _chatFeatureDefaultsProvider = Provider<_ChatFeatureDefaults>(
