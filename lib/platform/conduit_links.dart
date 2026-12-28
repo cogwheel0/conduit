@@ -4,6 +4,7 @@ import 'package:conduit/features/chat/services/shared_link_opener.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/uncover_app.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -154,6 +155,7 @@ class ConduitLinks {
               resetChat: true,
             );
       case ConduitChatLink(:final chatId):
+        if (!await lastOnWayToChat()) return;
         await uncoverApp();
         if (!_ref.mounted) return;
         _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/platform/app_intents_service.dart';
@@ -37,11 +39,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
     NativeSheetBridge.instance.debugIsIOSOverride = true;
+    messenger.setMockDecodedMessageHandler<Object?>(
+      dismissal,
+      (_) async => <Object?>[true],
+    );
     final router = GoRouter(
       initialLocation: Routes.chat,
-      routes: [
-        GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox()),
-      ],
+      routes: [GoRoute(path: Routes.chat, builder: (_, _) => const SizedBox())],
     );
     addTearDown(router.dispose);
     attachRouterForTest(router);
@@ -67,25 +71,84 @@ void main() {
         order.add('closed');
         return <Object?>[true];
       });
-      final container = ProviderContainer(
-        overrides: [
-          apiServiceProvider.overrideWithValue(null),
-          appDatabaseProvider.overrideWithValue(null),
-          reviewerModeProvider.overrideWithValue(false),
-          currentUserProvider2.overrideWithValue(null),
-          chatEntryReadyProvider.overrideWithValue(true),
-          defaultModelProvider.overrideWith((_) async => _model),
-          modelsProvider.overrideWith(_NoModels.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(prefilledInputTextProvider, (_, words) {
-        if (words != null) order.add('shown');
-      });
+      final container = _app((_) => order.add('shown'));
       await ask(container.read(appIntentCoordinatorProvider.notifier));
       check(order).deepEquals(['closed', 'shown']);
     });
   }
+
+  test('with something half written open, Shortcuts is told why at once, and '
+      'asked again later the chat comes up once', () async {
+    var held = true;
+    bool holds() => held;
+    NavigationService.unsavedHolders.add(holds);
+    addTearDown(() => NavigationService.unsavedHolders.remove(holds));
+    final shown = <String>[];
+    final app = _app((words) => shown.add(words))
+        .read(appIntentCoordinatorProvider.notifier);
+    for (final (id, ask) in [
+      ('ask', () => app.askChat('held-ask', 'Any herons?')),
+      ('text', () => app.sendText('held-text', 'Any herons?')),
+      ('link', () => app.sendUrl('held-link', 'https://tides.example/week')),
+      ('call', () => app.startVoiceCall('held-call')),
+    ]) {
+      final answers = <PlatformAppIntentResponse>[];
+      unawaited(ask().then(answers.add));
+      await pumpEventQueue();
+      check(because: id, answers).length.equals(1);
+      check(because: id, answers.single.success).isFalse();
+      check(
+        because: id,
+        answers.single.error,
+      ).equals('Something is still open. Close it first.');
+    }
+    held = false;
+    await pumpEventQueue();
+    check(shown).isEmpty();
+
+    check((await app.sendText('again', 'Any herons?')).success).isTrue();
+    check(shown).deepEquals(['Any herons?']);
+  });
+
+  testWidgets('of what cannot be told, only the last one asked for comes up', (
+    tester,
+  ) async {
+    var held = true;
+    bool holds() => held;
+    NavigationService.unsavedHolders.add(holds);
+    addTearDown(() => NavigationService.unsavedHolders.remove(holds));
+    final shown = <String>[];
+    final container = _app((words) => shown.add(words));
+    final app = container.read(appIntentCoordinatorProvider.notifier);
+    final opened = <bool>[];
+    for (final words in ['Any herons?', 'Any owls?']) {
+      unawaited(app.openChatFromExternal(prompt: words).then(opened.add));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    held = false;
+    await tester.pump(const Duration(seconds: 1));
+    check(shown).deepEquals(['Any owls?']);
+    check(opened).unorderedEquals([true, false]);
+  });
+}
+
+ProviderContainer _app(void Function(String words) onShown) {
+  final container = ProviderContainer(
+    overrides: [
+      apiServiceProvider.overrideWithValue(null),
+      appDatabaseProvider.overrideWithValue(null),
+      reviewerModeProvider.overrideWithValue(false),
+      currentUserProvider2.overrideWithValue(null),
+      chatEntryReadyProvider.overrideWithValue(true),
+      defaultModelProvider.overrideWith((_) async => _model),
+      modelsProvider.overrideWith(_NoModels.new),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.listen(prefilledInputTextProvider, (_, words) {
+    if (words != null) onShown(words);
+  });
+  return container;
 }
 
 final class _NoModels extends Models {

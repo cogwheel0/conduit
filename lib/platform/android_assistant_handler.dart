@@ -159,10 +159,12 @@ class AndroidAssistantHandler {
   /// under a pushed one as current, so Settings pushed over chat still reads
   /// as chat; going to chat closes it either way. The sidebar is not a route,
   /// so it is asked to close as well.
-  Future<void> _showChat() async {
-    await untilWayToChat();
+  /// Returns false when something asked for later takes its place.
+  Future<bool> _showChat() async {
+    if (!await lastOnWayToChat()) return false;
     await NavigationService.navigateToChat();
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
+    return true;
   }
 
   /// Name prefix of the screenshots the Android assistant session caches.
@@ -211,7 +213,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
+      if (!await _showChat()) return;
       if (NavigationService.currentRoute != Routes.chat) return;
 
       // Start a fresh chat context
@@ -303,7 +305,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
+      if (!await _showChat()) return;
       _resetChat(_ref);
       if (focusComposer) {
         // Opening the sidebar turns composer autofocus off, and the composer

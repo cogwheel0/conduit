@@ -55,3 +55,14 @@ Future<void> _untilWayToChat() async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
   }
 }
+
+int _asked = 0;
+
+/// Waits as [untilWayToChat] does, for what is asked for from outside and
+/// cannot be told that it waits, such as a widget. Returns whether to go on:
+/// only the last one asked for comes up.
+Future<bool> lastOnWayToChat() async {
+  final asked = ++_asked;
+  if (untilWayToChat() case final wait?) await wait;
+  return asked == _asked;
+}

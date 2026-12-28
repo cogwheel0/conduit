@@ -293,9 +293,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    await ref
+    final opened = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
+    if (!opened) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -330,9 +331,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    await ref
+    final opened = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
+    if (!opened) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));

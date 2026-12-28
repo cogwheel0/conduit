@@ -766,6 +766,14 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ownedFilePathOnSuccess: ownedFilePathOnSuccess,
         execute: () async {
           try {
+            // Told now, not made to wait: iOS gives up on an answer after a
+            // few seconds and says it failed, and it would come up later.
+            if (!await clearWayToChat()) {
+              return PlatformAppIntentResponse(
+                success: false,
+                error: phoneLocalizations().closeWhatIsOpenFirst,
+              );
+            }
             return _responseFromMap(await handler());
           } catch (error, stackTrace) {
             DebugLogger.error(
@@ -1048,16 +1056,20 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     );
   }
 
-  Future<void> openChatFromExternal({
+  /// Returns whether the chat came up: not when something asked for later
+  /// takes its place.
+  Future<bool> openChatFromExternal({
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
-  }) {
-    return _prepareChatWithOptions(
+  }) async {
+    if (!await lastOnWayToChat()) return false;
+    await _prepareChatWithOptions(
       prompt: prompt,
       focusComposer: focusComposer,
       resetChat: resetChat,
     );
+    return true;
   }
 
   Future<void> startVoiceCallFromExternal() => _startVoiceCall();
@@ -1068,7 +1080,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     bool resetChat = false,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
-    await untilWayToChat();
+    if (!await clearWayToChat()) throw StateError('Something is open');
     await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
 
