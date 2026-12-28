@@ -2382,7 +2382,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .read(composerTextInsertionProvider.notifier)
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
-      onTurnAccepted: markPromptAccepted,
+      onTurnAccepted: () {
+        if (place != null && place.cutBefore != null) {
+          _noteTemporaryHermesCut(ref, place, answerId: assistantMessageId);
+        }
+        markPromptAccepted();
+      },
       onMayHaveTurn: () => _markToldToHermes(
         ref,
         owner._conversationSnapshot,

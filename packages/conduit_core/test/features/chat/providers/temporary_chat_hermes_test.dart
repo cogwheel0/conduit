@@ -187,6 +187,9 @@ final class _Desktop extends HermesApiService
   /// Whether the gateway took the prompt; where not, the turn ends without it.
   bool takesPrompts = true;
 
+  /// Whether an edit cut the session, though the answer to that was lost.
+  bool losesCuts = false;
+
   /// What the start of a turn waits for.
   Future<void>? hold;
 
@@ -220,6 +223,10 @@ final class _Desktop extends HermesApiService
         sessionId,
         (input as HermesTextChatInput).text,
         before: truncateBeforeRowId,
+      );
+    } else if (losesCuts && truncateBeforeRowId != null) {
+      kept[sessionId]!.removeWhere(
+        (row) => row['id'] as int >= truncateBeforeRowId,
       );
     }
     return HermesResponseStream(

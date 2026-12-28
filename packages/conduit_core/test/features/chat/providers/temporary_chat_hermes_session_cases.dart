@@ -126,6 +126,45 @@ void _sessionCases({
     check(service.asked('session-2')).deepEquals(['High tide?']);
   });
 
+  for (final how in ['is refused', 'is stopped', 'gets no answer']) {
+    test('an edit whose cut $how leaves the session of Hermes Desktop to what '
+        'the chat showed before', () async {
+      final service = _Desktop();
+      final container = await opened(service);
+      pick(container, heron);
+      for (final text in ['Low tide?', 'And neap?', 'And spring?']) {
+        await say(container, text);
+      }
+      final held = Completer<void>();
+      service
+        ..takesPrompts = false
+        ..losesCuts = how == 'gets no answer'
+        ..hold = how == 'is stopped' ? held.future : null;
+      final edited = edit(container, 'And neap?', 'And ebb?');
+      if (how == 'is stopped') {
+        while (service.models.length < 4) {
+          await pumpEventQueue();
+        }
+        container.read(stopGenerationProvider)();
+        held.complete();
+      }
+      await edited;
+      final left = service.asked('session-1');
+      check(left).not((it) => it.contains('And ebb?'));
+      service
+        ..takesPrompts = true
+        ..hold = null;
+
+      await say(container, 'And flood?');
+      await say(container, 'And slack?');
+      check(service.wentTo.reversed.take(2))
+          .deepEquals(['session-2', 'session-2']);
+      check(service.asked('session-1')).deepEquals(left);
+      check(service.asked('session-2'))
+          .deepEquals(['And flood?', 'And slack?']);
+    });
+  }
+
   test('an edit begins a session anew where the one of Hermes Desktop holds '
       'more than the chat asked', () async {
     final service = _Desktop();
@@ -203,6 +242,35 @@ void _sessionCases({
       check(service.wentTo).deepEquals(['session-1', 'session-1']);
     },
   );
+
+  test('of many temporary chats, those last asked in keep their session',
+      () async {
+    final service = _Desktop();
+    final container = await opened(service);
+    pick(container, heron);
+    final open = container.read(activeConversationProvider.notifier);
+    final chats = [
+      for (var i = 0; i <= TemporaryHermesSessions.kept; i++)
+        container.read(activeConversationProvider)!.copyWith(id: 'local:$i'),
+    ];
+    for (var chat in chats) {
+      open.set(chat);
+      await say(container, 'Low tide?');
+      chats[chats.indexOf(chat)] = container
+          .read(activeConversationProvider)!
+          .copyWith(messages: container.read(chatMessagesProvider));
+    }
+    service.wentTo.clear();
+    for (final chat in [chats.last, chats[1], chats.first]) {
+      open.set(chat);
+      await say(container, 'And neap?');
+    }
+    check(service.wentTo).deepEquals([
+      'session-${chats.length}',
+      'session-2',
+      'session-${chats.length + 1}',
+    ]);
+  });
 
   test('a stopped turn leaves the chat in its session', () async {
     final taken = Completer<void>();

@@ -18,22 +18,34 @@ typedef _TemporaryHermesSession = ({
 });
 
 /// Where a temporary chat goes on in its session: at its end, or before the row
-/// [cutBefore], as its last one was [seenThrough].
+/// [cutBefore], as its last one was [seenThrough], with [turns] left of it.
 typedef _TemporaryHermesPlace = ({
   String sessionId,
+  List<_TemporaryHermesTurn> turns,
   int? cutBefore,
   int? seenThrough,
 });
 
 /// The Hermes session each temporary chat began, by the chat. An answer's own
 /// metadata is no proof of one: it can be copied into another chat, or come from
-/// a server. Kept in memory alone.
+/// a server. Kept in memory alone, for the [kept] chats last asked in: one asked
+/// in again after that begins a session.
 final class TemporaryHermesSessions {
+  @visibleForTesting
+  static const kept = 20;
+
   final _of = <String, _TemporaryHermesSession>{};
+
+  void _put(String chat, _TemporaryHermesSession session) {
+    _of
+      ..remove(chat)
+      ..[chat] = session;
+    if (_of.length > kept) _of.remove(_of.keys.first);
+  }
 
   /// Chat [from] goes on as [to].
   void moved(String from, String to) {
-    if (_of.remove(from) case final session?) _of[to] = session;
+    if (_of.remove(from) case final session?) _put(to, session);
   }
 }
 
@@ -70,7 +82,7 @@ void _noteTemporaryHermesTurn(
       before?.sessionId == sessionId &&
       before?.connection == connection &&
       before?.principal == principal;
-  sessions._of[chat.id] = (
+  sessions._put(chat.id, (
     sessionId: sessionId,
     connection: connection,
     principal: principal,
@@ -80,7 +92,7 @@ void _noteTemporaryHermesTurn(
           if (turn.answerId != answerId) turn,
       (questionId: question.id, question: question.content, answerId: answerId),
     ],
-  );
+  ));
 }
 
 /// Where the next turn of temporary chat [chat], which shows [messages], goes on
@@ -118,7 +130,12 @@ Future<_TemporaryHermesPlace?> _temporaryHermesPlace(
     } catch (_) {
       // Not reached now. The turn itself says so.
     }
-    return (sessionId: session.sessionId, cutBefore: null, seenThrough: null);
+    return (
+      sessionId: session.sessionId,
+      turns: shown,
+      cutBefore: null,
+      seenThrough: null,
+    );
   }
   // The API server is told the chat with each turn, and cuts no session.
   if (shown.isEmpty || service is! HermesDesktopTurnService) return null;
@@ -143,16 +160,39 @@ Future<_TemporaryHermesPlace?> _temporaryHermesPlace(
       : null;
   final last = rows.reversed.map(hermesTranscriptRowId).nonNulls.firstOrNull;
   if (cutBefore == null || last == null) return null;
-  sessions._of[chat.id] = (
-    sessionId: session.sessionId,
-    connection: session.connection,
-    principal: session.principal,
-    turns: shown,
-  );
   return (
     sessionId: session.sessionId,
+    turns: shown,
     cutBefore: cutBefore,
     seenThrough: last,
+  );
+}
+
+/// Hermes took [answerId]'s turn at [place], and so cut the session there first.
+/// Told only then: a cut that was refused, or whose answer was lost, leaves the
+/// turns the chat shows no more on record, and with them no next turn goes on in
+/// the session as it is.
+void _noteTemporaryHermesCut(
+  dynamic ref,
+  _TemporaryHermesPlace place, {
+  required String answerId,
+}) {
+  final of = (ref.read(temporaryHermesSessionsProvider)
+          as TemporaryHermesSessions)
+      ._of;
+  of.updateAll(
+    (_, session) => session.sessionId != place.sessionId
+        ? session
+        : (
+            sessionId: session.sessionId,
+            connection: session.connection,
+            principal: session.principal,
+            turns: [
+              for (final turn in session.turns)
+                if (place.turns.contains(turn) || turn.answerId == answerId)
+                  turn,
+            ],
+          ),
   );
 }
 
