@@ -123,6 +123,23 @@ void main() {
     });
   }
 
+  test("a thread's answer says nothing against the channel's own", () {
+    final container = signedIn();
+    final refusals = container.read(refusedChannelsProvider.notifier);
+    bool? threadOnly() =>
+        container.read(refusedChannelsProvider)['c1']?.threadOnly;
+    refusals.readEnded('c1', _refusal(404), true);
+    check(threadOnly()).equals(true);
+    refusals.readEnded('c1', _refusal(403));
+    check(threadOnly()).equals(false);
+    refusals
+      ..readEnded('c1', _refusal(404), true)
+      ..readEnded('c1', null, true);
+    check(threadOnly()).equals(false);
+    refusals.readEnded('c1');
+    check(threadOnly()).isNull();
+  });
+
   test('a 401 counts once the permissions say why, and the open channel is '
       'nobody\'s after another sign-in', () async {
     channelsAllowed = true;

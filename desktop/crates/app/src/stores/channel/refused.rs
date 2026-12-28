@@ -69,7 +69,6 @@ fn what_was_known_of_a_refused_channel_goes(cx: &mut TestAppContext) {
                 s.list.is_empty() && s.details.is_none() && s.loaded,
                 "read {read}"
             );
-            assert_eq!(s.refused_as, Some(details("c1").channel), "its name stays");
         });
         assert_eq!(said.take(), [true], "read {read}");
 
@@ -78,4 +77,74 @@ fn what_was_known_of_a_refused_channel_goes(cx: &mut TestAppContext) {
         assert_eq!(held(cx), 1);
         assert_eq!(said.take(), [false], "read {read}");
     }
+}
+
+fn opened(daemon: &FakeDaemon, cx: &mut TestAppContext) -> gpui_kit::Entity<ChannelStore> {
+    daemon.returns::<methods::ChannelsOpen>(details("c1"));
+    daemon.returns::<methods::ChannelsMessages>(page(vec![message("m1", 10, "Two ropes")], true));
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+    cx.run_until_parked();
+    store
+}
+
+/// A page asked for before the refusal is of a channel the user could read.
+#[gpui_kit::test]
+fn a_page_asked_for_before_the_refusal_is_not_taken(cx: &mut TestAppContext) {
+    for older in [true, false] {
+        let daemon = FakeDaemon::new();
+        let store = opened(&daemon, cx);
+        let late = daemon.hold::<methods::ChannelsMessages>();
+        store.update(cx, |s, cx| match older {
+            true => s.load_older(cx),
+            false => s.fetch(cx),
+        });
+        daemon.once::<methods::ChannelsOpen>(Err(RpcError::new(ErrorCode::NotFound)));
+        store.update(cx, |s, cx| s.open(cx));
+        cx.run_until_parked();
+        late.release();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.list.is_empty() && s.unavailable, "older: {older}");
+            assert!(!s.fetching && !s.loading_older, "older: {older}");
+        });
+    }
+}
+
+/// Told that all of it changed, only its messages are asked for: its details,
+/// which went with the refusal, are asked for as they are there again.
+#[gpui_kit::test]
+fn a_channel_that_is_back_has_its_details(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = opened(&daemon, cx);
+    daemon.once::<methods::ChannelsMessages>(Err(RpcError::new(ErrorCode::NotFound)));
+    store.update(cx, |s, cx| s.on_event(&all_again(), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.details.is_none()));
+    store.update(cx, |s, cx| s.on_event(&all_again(), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!((s.list.len(), &s.details), (1, &Some(details("c1"))));
+    });
+}
+
+/// A server that fails refuses nothing, also as the channel is first opened: its
+/// page says that something went wrong, not that nobody wrote.
+#[gpui_kit::test]
+fn a_first_read_that_failed_is_no_refusal(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let l = L10n::new("en");
+    daemon.returns::<methods::ChannelsOpen>(details("c1"));
+    daemon.returns::<methods::ChannelsMessages>(page(vec![], false));
+    daemon.once::<methods::ChannelsOpen>(Err(RpcError::new(ErrorCode::ServerError)));
+    daemon.once::<methods::ChannelsMessages>(Err(RpcError::new(ErrorCode::ServerError)));
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+    cx.run_until_parked();
+    let says =
+        |cx: &mut TestAppContext| store.read_with(cx, |s, _| (s.unavailable, s.nothing_here(&l)));
+    assert_eq!(says(cx), (false, l.error_message()));
+    store.update(cx, |s, cx| s.on_reconnected(cx));
+    cx.run_until_parked();
+    assert_eq!(says(cx), (false, l.channel_no_messages()));
 }

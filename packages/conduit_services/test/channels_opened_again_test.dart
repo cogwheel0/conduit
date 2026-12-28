@@ -8,6 +8,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -50,8 +51,14 @@ final class _Posts extends ApiService {
   /// The status the pages are refused with.
   int? refused;
 
+  /// The threads' pages alone, as [refused].
+  int? refusedThreads;
+
   /// Whether the channel's details are refused, too.
   bool refusedDetails = false;
+
+  /// Holds the channel's details until completed.
+  Completer<void>? heldDetails;
 
   /// Holds a message read by its id until completed.
   Completer<void>? heldMessage;
@@ -82,7 +89,8 @@ final class _Posts extends ApiService {
     asked.add(key);
     final page = [...?posts[key]?.skip(skip).take(limit)];
     await held?.future;
-    if (refused case final status?) throw _refusal(key, status);
+    final status = refused ?? (key.contains('/') ? refusedThreads : null);
+    if (status != null) throw _refusal(key, status);
     return page;
   }
 
@@ -91,6 +99,8 @@ final class _Posts extends ApiService {
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    asked.add('$channelId as such');
+    await heldDetails?.future;
     if (refusedDetails) throw _refusal(channelId, 403);
     return <String, dynamic>{'id': channelId, 'name': channelId};
   }
@@ -451,14 +461,54 @@ void main() {
             await notFound(channels.messages(query));
             api.refusedDetails = true;
             await notFound(channels.open('c1'));
-            // Let in again.
+            check(lists.refreshes - read).equals(1);
+            // Let in again: its details end it, and the list has it back.
             api
               ..refused = null
               ..refusedDetails = false;
+            await channels.open('c1');
+            await pumpEventQueue();
+            check(lists.refreshes - read).equals(2);
             check(await open('c1')).deepEquals(['m1']);
-            check(lists.refreshes - read).equals(1);
+            await pumpEventQueue();
+            check(lists.refreshes - read).equals(2);
+            // And it can be refused once more.
+            heard.clear();
+            api.refusedDetails = true;
+            await notFound(channels.open('c1'));
+            await pumpEventQueue();
+            check([for (final change in changes()) change.full])
+                .deepEquals([true]);
+            check(lists.refreshes - read).equals(3);
           });
         }
+
+        test('a refusal is of the account that asked', () async {
+          authenticated = true;
+          signIn();
+          await open('c1');
+          final lists = container.read(channelsListProvider.notifier);
+          final read = (lists as ListedChannels).refreshes;
+          heard.clear();
+          final held = api.heldDetails = Completer<void>();
+          api.refusedDetails = true;
+          final before = check(channels.open('c1')).throws<RpcError>(
+            (error) => error
+                .has((it) => it.code, 'code')
+                .equals(ConduitErrorCodes.sessionExpired),
+          );
+          await pumpEventQueue();
+          api = _Posts()..post('c1', 'theirs');
+          signIn();
+          held.complete();
+          await before;
+          await pumpEventQueue();
+          check(container.read(channelRefusedProvider('c1'))).isFalse();
+          // Their own messages are announced, which say if there are more.
+          check(changes().where((change) => change.hasOlder == null)).isEmpty();
+          final now = container.read(channelsListProvider.notifier);
+          check((now as ListedChannels).refreshes - read).equals(0);
+        });
       }
 
       test('gives out nothing kept once the server has refused it', () async {
@@ -487,6 +537,50 @@ void main() {
       );
 
       if (thread != null) {
+        test('refused alone, it asks the channel once and says nothing of it',
+            () async {
+          authenticated = true;
+          signIn();
+          await open('c1');
+          await open('c2');
+          final lists = container.read(channelsListProvider.notifier);
+          final read = (lists as ListedChannels).refreshes;
+          heard.clear();
+          api
+            ..refusedThreads = 404
+            ..asked.clear();
+          List<Object?> told() => [
+            for (final event in heard)
+              if (event.event == ConduitEvents.channelsMessage)
+                (event.payload['parentId'], event.payload['full']),
+          ];
+          // As the window does: told of all of it, it reads both again.
+          var rounds = 0;
+          do {
+            heard.clear();
+            rounds += 1;
+            await open('c1').then<void>((_) {}, onError: (_) {});
+            await pumpEventQueue();
+          } while (told().isNotEmpty && rounds < 5);
+          check(rounds).equals(1);
+          check(lists.refreshes - read).equals(0);
+          check(container.read(channelRefusedProvider('c1'))).isFalse();
+          check(api.asked.where((key) => key == 'c1/m1')).length.equals(1);
+          // As it was opened, and for the refusal.
+          check(api.asked.where((key) => key == 'c1 as such')).length.equals(2);
+
+          // With its channel, it is the channel that is refused.
+          api.refusedDetails = true;
+          await channels
+              .messages(
+                const ChannelMessagesQuery(channelId: 'c1', parentId: 'm1'),
+              )
+              .then<void>((_) {}, onError: (_) {});
+          await pumpEventQueue();
+          check(told()).deepEquals([(null, true)]);
+          check(lists.refreshes - read).equals(1);
+        });
+
         test(
           'is answered before what was missed follows, however long its first '
           'message takes',

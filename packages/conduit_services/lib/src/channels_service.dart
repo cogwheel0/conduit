@@ -197,8 +197,8 @@ final class ChannelsService {
       <String, ProviderSubscription<Object?>>{};
 
   /// Whether the server refuses each channel that was opened ([_watchRefusal]).
-  final Map<String, ProviderSubscription<bool>> _refusals =
-      <String, ProviderSubscription<bool>>{};
+  final Map<String, ProviderSubscription<_Refusal>> _refusals =
+      <String, ProviderSubscription<_Refusal>>{};
 
   /// What each watched list held when last announced.
   final Map<String, List<ChannelMessage>> _snapshots =
@@ -366,10 +366,7 @@ final class ChannelsService {
     final api = _api();
     final session = _session();
     _watchRefusal(id);
-    final channel = Channel.fromJson(
-      await _ofChannel(id, () => api.getChannel(id)),
-    );
-    _sameAccount(session);
+    final channel = await _ownDetails(session, api, id);
     _container.read(activeChannelProvider.notifier).set(channel);
     _subscribe(id);
     _read(id);
