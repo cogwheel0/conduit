@@ -879,6 +879,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   bool _isSavingTemporary = false;
 
+  /// Whether Save Chat can be pressed: not while an answer is on its way, which
+  /// is not all there yet. Asked as the page builds.
+  bool get _temporarySavable =>
+      !_isSavingTemporary &&
+      !_messageSendAdmission.isHeld &&
+      !ref.watch(isChatStreamingProvider);
+
   /// Persists a temporary chat to the server, transitioning it
   /// into a permanent conversation (conduit_core's saveTemporaryChat).
   Future<void> _saveTemporaryChat() async {
@@ -5422,7 +5429,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       },
       temporaryActionEnabled:
           _nativeBar?.actions.temporary == ChatBarTemporaryAction.save
-          ? !_isSavingTemporary
+          ? _temporarySavable
           : _nativeBar?.temporaryEnabled ?? false,
       computer: _nativeBar?.actions.computer ?? false,
       showsNewChat: _nativeBar?.actions.newChat ?? true,
@@ -6186,7 +6193,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         icon: Platform.isIOS ? CupertinoIcons.arrow_down_doc : Icons.save_alt,
         accessibilityLabel: AppLocalizations.of(context)!.saveChat,
         tintColor: tintColor,
-        onPressed: _isSavingTemporary ? null : _saveTemporaryChat,
+        onPressed: _temporarySavable ? _saveTemporaryChat : null,
       );
     }
 
