@@ -2685,14 +2685,18 @@ class _ChartJsDocumentComposer {
 $fallbackShim
     const userScript = $encodedScript;
     // An element of the page, as it was written: its policy lets no text run.
-    let failed;
-    const seen = (event) => { failed ??= event.error ?? event.message; };
+    // It hands over itself what it throws: WebKit tells a page without an
+    // origin nothing of it, and nothing of why a script can't be read.
+    let unread;
+    const seen = (event) => { unread ??= [event.error]; };
     window.addEventListener('error', seen);
     const element = document.createElement('script');
-    element.textContent = userScript;
+    element.textContent = 'try {\\n' + userScript +
+      '\\n} catch (e) { document.currentScript.failed = [e]; }';
     document.body.append(element);
     window.removeEventListener('error', seen);
-    if (failed) throw failed;
+    const failed = element.failed ?? unread;
+    if (failed) throw failed[0];
   } catch (e) {
     console.error('Error creating chart:', e);
     const container = document.getElementById('chart-container') || document.body;
@@ -2700,7 +2704,11 @@ $fallbackShim
     const p = document.createElement('p');
     p.style.color = 'red';
     p.style.padding = '16px';
-    p.textContent = $encodedFailure.split('{error}').join(e && e.message ? e.message : String(e));
+    p.style.fontFamily = 'system-ui, sans-serif';
+    const reason = e == null ? '' : e.message || String(e);
+    const [before, after = ''] = $encodedFailure.split('{error}');
+    p.textContent = reason
+      ? before + reason + after : before.replace(/[\\s:：]+\$/, '') + after;
     container.appendChild(p);
   }
 })();

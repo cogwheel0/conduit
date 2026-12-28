@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/held_web_view.dart';
@@ -101,44 +102,115 @@ void main() {
       ..contains("document.createElement('script')");
   });
 
-  testWidgets('a chart opens with the Chart.js it is drawn with, and all it asks '
-      'for', (tester) async {
-    const chart =
-        '<script src="https://harbour.example/plugin.js"></script>'
-        '<canvas id="tide"></canvas><script>new Chart(tide, {});</script>';
-    await tester.runAsync(ChartJsDiagram.debugReady);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: Builder(
-              builder: (context) =>
-                  ConduitMarkdown.buildChartJsBlock(context, chart),
+  test('a chart that fails says why where that can be known, and nothing else '
+      'where it cannot', () {
+    // As the web view runs an element's text: what the script itself throws, and
+    // why one can't be read, reach the page only outside WebKit.
+    const browser = r'''
+const said = (runtime, webkit) => {
+  const shown = [], hears = [];
+  const window = {addEventListener: (_, run) => hears.push(run), removeEventListener() {}};
+  const tell = (error) => hears.forEach((run) => run(webkit
+    ? {error: null, message: 'Script error.'} : {error, message: `Uncaught ${error}`}));
+  const document = {getElementById: () => null,
+    createElement: () => ({style: {}}),
+    body: {append(element) {
+      document.currentScript = element;
+      try { new Function('document', element.textContent)(document); }
+      catch (error) { tell(error); }
+      document.currentScript = null;
+    }, appendChild: (p) => shown.push(p.textContent)}};
+  new Function('window', 'document', 'console', runtime)(window, document, {error() {}});
+  return shown;
+};
+''';
+    List<Object?>? said(String chart, String failure) {
+      final page = ChartJsDiagram.buildPreviewHtmlForTesting(
+        htmlContent: '<canvas></canvas><script>$chart</script>',
+        failure: failure,
+      );
+      final runtime = page.substring(
+        page.lastIndexOf('<script>') + '<script>'.length,
+        page.lastIndexOf('</script>'),
+      );
+      final ProcessResult run;
+      try {
+        run = Process.runSync('node', [
+          '-e',
+          '$browser\nconst runtime = ${jsonEncode(runtime)};'
+              'console.log(JSON.stringify('
+              '[said(runtime, true), said(runtime, false)]));',
+        ], stdoutEncoding: utf8);
+      } on ProcessException {
+        // CI has node: missing there, the test must not go quiet.
+        if (Platform.environment['CI'] == 'true') rethrow;
+        markTestSkipped('node, which runs the page, is not on the PATH');
+        return null;
+      }
+      check(because: '${run.stderr}', run.exitCode).equals(0);
+      return (jsonDecode('${run.stdout}') as List).cast<List<Object?>>();
+    }
+
+    const english = "Couldn't draw this chart: {error}";
+    const why = "Couldn't draw this chart: lampCounts is not defined";
+    final thrown = said('lampCounts.map(String); // ours', english);
+    if (thrown == null) return;
+    check(thrown).deepEquals([
+      [why],
+      [why],
+    ]);
+    check(said('const lamps = 3;', english)!)
+        .deepEquals([<Object?>[], <Object?>[]]);
+    final unread = said('new Chart(', english)!;
+    check(unread.first as List).deepEquals(["Couldn't draw this chart"]);
+    check((unread.last as List).single as String)
+      ..startsWith("Couldn't draw this chart: ")
+      ..not((it) => it.contains('Script error'));
+    check(said('new Chart(', '无法绘制此图表：{error}')!.first as List)
+        .deepEquals(['无法绘制此图表']);
+  });
+
+  testWidgets(
+    'a chart opens with the Chart.js it is drawn with, and all it asks '
+    'for',
+    (tester) async {
+      const chart =
+          '<script src="https://harbour.example/plugin.js"></script>'
+          '<canvas id="tide"></canvas><script>new Chart(tide, {});</script>';
+      await tester.runAsync(ChartJsDiagram.debugReady);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) =>
+                    ConduitMarkdown.buildChartJsBlock(context, chart),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.tap(find.text('Preview'));
-    for (var frame = 0; frame < 6; frame++) {
-      await tester.runAsync(pumpEventQueue);
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    final page = tester
-        .widget<WebContentEmbed>(find.byType(WebContentEmbed))
-        .source;
-    final library = await tester.runAsync(
-      () => rootBundle.loadString('assets/chartjs.min.js'),
-    );
-    final own = page.indexOf(library!);
-    check(own).isGreaterOrEqual(0);
-    check(page.indexOf('plugin.js')).isGreaterThan(own);
-    check(page.lastIndexOf('new Chart(tide, {});')).isGreaterThan(own);
-  });
+      );
+      await tester.pump();
+      await tester.tap(find.text('Preview'));
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.runAsync(pumpEventQueue);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final page = tester
+          .widget<WebContentEmbed>(find.byType(WebContentEmbed))
+          .source;
+      final library = await tester.runAsync(
+        () => rootBundle.loadString('assets/chartjs.min.js'),
+      );
+      final own = page.indexOf(library!);
+      check(own).isGreaterOrEqual(0);
+      check(page.indexOf('plugin.js')).isGreaterThan(own);
+      check(page.lastIndexOf('new Chart(tide, {});')).isGreaterThan(own);
+    },
+  );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a chart is drawn without a network (${platform.name})', (
