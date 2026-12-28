@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/auth/token_validator.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -106,12 +105,10 @@ final class AppPushBackendFactory implements PushBackendFactory {
   }) async {
     // The active account's write queues behind the app's other settings
     // writes on its live client: each replaces the whole document, so one
-    // from a client of its own could undo them.
+    // from a client of its own could undo them. It renews its session itself
+    // when the server refuses the token, whatever this device's clock says.
     final live = _liveOpenWebUi(accountId);
     if (live != null) {
-      if (TokenValidator.validateTokenFormat(live.authToken!).isExpired) {
-        throw _signInNeeded;
-      }
       await _writeNotificationsEnabled(live, enabled, onlyIfUnset);
       return;
     }

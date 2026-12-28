@@ -66,7 +66,14 @@ class _FakeNotifications implements CalendarReminderPort {
   int _nextId = 100;
   /// Holds the next schedule or post call until completed.
   Completer<void>? holdSchedule;
+
+  /// Completed as a call reaches [holdSchedule].
+  Completer<void>? held;
   final enteredSchedule = Completer<void>();
+
+  /// Holds the answer that a reminder is scheduled until completed.
+  Completer<void>? holdScheduled;
+  final enteredScheduled = Completer<void>();
   bool exactAllowed = false;
   final exactByKey = <String, bool>{};
   final soundByKey = <String, bool>{};
@@ -92,6 +99,7 @@ class _FakeNotifications implements CalendarReminderPort {
     required bool exact,
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
+    if (held case final held? when !held.isCompleted) held.complete();
     await holdSchedule?.future;
     if (refuse) return false;
     if (!reminder.fireAt.isAfter(clock.now())) {
@@ -118,6 +126,10 @@ class _FakeNotifications implements CalendarReminderPort {
     scheduledAt[reminder.key] = reminder.fireAt;
     exactByKey[reminder.key] = exact;
     soundByKey[reminder.key] = playSound;
+    if (holdScheduled case final hold?) {
+      enteredScheduled.complete();
+      await hold.future;
+    }
     return true;
   }
 
@@ -131,6 +143,7 @@ class _FakeNotifications implements CalendarReminderPort {
     required bool playSound,
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
+    if (held case final held? when !held.isCompleted) held.complete();
     await holdSchedule?.future;
     if (refuse) return false;
     delivered.add(reminder.key);
@@ -143,12 +156,51 @@ class _FakeNotifications implements CalendarReminderPort {
     onScreen.removeWhere((posted) => posted.scope == scope);
   }
 
+  /// The system took the reminder of [item] under [id], though the app that
+  /// handed it over never heard so.
+  void takeAsScheduled(CalendarAgendaItem item, {required int id}) {
+    final reminder = planCalendarReminders(
+      items: [item],
+      userId: _me,
+      now: _now,
+    ).single;
+    scheduled.add(
+      ScheduledCalendarReminder(
+        id: id,
+        key: reminder.key,
+        scope: _scope,
+        eventId: reminder.eventId,
+        startAtNs: reminder.startAtNs,
+        fireAt: reminder.fireAt,
+        fingerprint: calendarReminderFingerprint(
+          reminder,
+          title: reminder.title,
+          body: 'body',
+          exact: exactAllowed,
+          playSound: true,
+        ),
+      ),
+    );
+    scheduledAt[reminder.key] = reminder.fireAt;
+  }
+
+  @override
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  }) async {
+    await cancelScheduled(id);
+    onScreen.remove((scope: scope, key: key));
+  }
+
   /// What the OS does once a scheduled reminder is due at [now]: posts it and
   /// drops it from the pending list.
   void fireDue(DateTime now) {
     scheduled.removeWhere((r) {
       if (scheduledAt[r.key]!.isAfter(now)) return false;
       delivered.add(r.key);
+      onScreen.add((scope: r.scope, key: r.key));
       return true;
     });
   }
@@ -182,11 +234,13 @@ class _SlowPreferences extends InMemoryKeyValueStore {
   }
 }
 
-/// The push ledger as the device keeps it: the app's claim for a reminder is
-/// pending until the reminder alerts. A push before then takes it over and
-/// alerts; one after it is only listed.
+/// The push ledger as the device keeps it: the app's first claim for a
+/// reminder says it is planned, the next under the same id that the system has
+/// it. A push takes over a planned one, and one that has not alerted yet, and
+/// alerts; after that it is only listed.
 class _FakeLedger {
-  final _entries = <String, ({int? id, DateTime? alertsAt, bool pushed})>{};
+  final _entries =
+      <String, ({int? id, DateTime? alertsAt, bool pushed, bool planned})>{};
 
   /// Alert keys the app claimed, in order.
   final claims = <String>[];
@@ -197,10 +251,17 @@ class _FakeLedger {
     if (held != null &&
         (held.id == null ||
             held.pushed ||
-            (held.id != id && !held.alertsAt!.isAfter(now)))) {
+            (held.id != id &&
+                !held.planned &&
+                !held.alertsAt!.isAfter(now)))) {
       return false;
     }
-    _entries[key] = (id: id, alertsAt: alertsAt, pushed: false);
+    _entries[key] = (
+      id: id,
+      alertsAt: alertsAt,
+      pushed: false,
+      planned: held?.id != id,
+    );
     return true;
   }
 
@@ -213,17 +274,23 @@ class _FakeLedger {
   bool push(String key, DateTime now) {
     final held = _entries[key];
     if (held == null) {
-      _entries[key] = (id: null, alertsAt: null, pushed: true);
+      _entries[key] = (id: null, alertsAt: null, pushed: true, planned: false);
       return true;
     }
     if (held.id == null || held.pushed) return false;
     // Due within the take-over lead: the reminder keeps its claim and alerts.
-    if (held.alertsAt!.isAfter(now) &&
+    if (!held.planned &&
+        held.alertsAt!.isAfter(now) &&
         !held.alertsAt!.isAfter(now.add(const Duration(seconds: 5)))) {
       return false;
     }
-    _entries[key] = (id: held.id, alertsAt: held.alertsAt, pushed: true);
-    return held.alertsAt!.isAfter(now);
+    _entries[key] = (
+      id: held.id,
+      alertsAt: held.alertsAt,
+      pushed: true,
+      planned: false,
+    );
+    return held.planned || held.alertsAt!.isAfter(now);
   }
 
   /// The reminder id a key is claimed under, if the app holds it.
@@ -262,6 +329,7 @@ class _Harness {
       releaseAlert: claiming
           ? (key, id) async => ledger.release(key, id)
           : null,
+      onPlanned: () => planned++,
     );
   }
 
@@ -284,6 +352,9 @@ class _Harness {
         ),
     ];
   }
+
+  /// How often a sync found a reminder to come.
+  int planned = 0;
 
   Future<void> sync() => withClock(Clock(() => now), scheduler.sync);
 
@@ -392,6 +463,22 @@ void main() {
       check(h.notifications.delivered).deepEquals(['kept|']);
     });
 
+    test('one kept from before alerts were claimed alerts alone, too, when its '
+        'push comes after it and before the next sync', () async {
+      final h = _Harness()
+        ..claiming = false
+        ..agenda = [_event('kept', startInMinutes: 120)];
+      h.restart();
+      await h.sync();
+      h
+        ..claiming = true
+        ..restart();
+      await h.sync();
+      h.now = _now.add(const Duration(minutes: 110));
+      h.notifications.fireDue(h.now);
+      check(h.ledger.push(_key('kept', 120), h.now)).isFalse();
+    });
+
     test('a push that comes while its reminder is being handed over alerts '
         'alone: the reminder is taken back once scheduled', () async {
       final h = _Harness()..agenda = [_event('a')];
@@ -424,7 +511,76 @@ void main() {
       check(soon.ledger.push(_key('b', 60), soon.now)).isFalse();
       posting.complete();
       await posted;
+      await soon.sync();
       check(soon.notifications.delivered).deepEquals(['b|']);
+    });
+
+    /// The app stopped as it was handing the reminder of `later` over, which
+    /// the system took, or never got.
+    Future<_Harness> stoppedHandingOver({required bool taken}) async {
+      final h = _Harness()..agenda = [_event('later', startInMinutes: 120)];
+      // The stopped app never hears back.
+      h.notifications.holdSchedule = Completer<void>();
+      unawaited(h.sync());
+      await h.notifications.enteredSchedule.future;
+      h.notifications.holdSchedule = null;
+      if (taken) {
+        h.notifications.takeAsScheduled(
+          _event('later', startInMinutes: 120),
+          id: h.ledger.idOf(_key('later', 120))!,
+        );
+      }
+      return h..restart();
+    }
+
+    test('stopped before the system had its reminder: the push at the alert '
+        'time alerts, and an app opened after it reminds until the event '
+        'starts', () async {
+      final pushed = await stoppedHandingOver(taken: false);
+      final alertTime = _now.add(const Duration(minutes: 110));
+      check(pushed.ledger.push(_key('later', 120), alertTime)).isTrue();
+      pushed.now = alertTime.add(const Duration(minutes: 1));
+      await pushed.sync();
+      check(pushed.notifications.delivered).isEmpty();
+
+      final reopened = await stoppedHandingOver(taken: false);
+      reopened.now = alertTime.add(const Duration(minutes: 2));
+      await reopened.sync();
+      await reopened.sync();
+      check(reopened.notifications.delivered).deepEquals(['later|']);
+      check(reopened.ledger.push(_key('later', 120), reopened.now)).isFalse();
+
+      final late = await stoppedHandingOver(taken: false);
+      late.now = _now.add(const Duration(minutes: 121));
+      await late.sync();
+      check(late.notifications.delivered).isEmpty();
+    });
+
+    test('stopped once the system had it: the next sync finds it there, and '
+        'it alerts once', () async {
+      final h = await stoppedHandingOver(taken: true);
+      await h.sync();
+      check(h.notifications.scheduled).length.equals(1);
+
+      h.now = _now.add(const Duration(minutes: 110));
+      h.notifications.fireDue(h.now);
+      check(h.ledger.push(_key('later', 120), h.now)).isFalse();
+      h.now = h.now.add(const Duration(minutes: 1));
+      await h.sync();
+      check(h.notifications.delivered).deepEquals(['later|']);
+    });
+
+    test('without a ledger, one the next sync finds with the system is not '
+        'posted again once it alerted', () async {
+      final h = await stoppedHandingOver(taken: true);
+      h
+        ..claiming = false
+        ..restart();
+      await h.sync();
+      h.now = _now.add(const Duration(minutes: 111));
+      h.notifications.fireDue(h.now);
+      await h.sync();
+      check(h.notifications.delivered).deepEquals(['later|']);
     });
 
     test('a push in the last seconds before its reminder leaves it the '
@@ -502,6 +658,10 @@ void main() {
 
       check(h.notifications.scheduled.single.id).equals(id);
       check(h.notifications.cancelled).isEmpty();
+      check(h.planned).equals(2);
+      h.agenda = [];
+      await h.sync();
+      check(h.planned).equals(2);
     });
 
     test('posts an alert that is already due at once, and once only', () async {
@@ -932,6 +1092,80 @@ void main() {
       await withClock(Clock(() => h.now), () => h.scheduler.signedOut(_scope));
       check(h.notifications.keysIn(_scope)).isEmpty();
       check(h.ledger.idOf(_key('later', 60))).isNull();
+    });
+
+    test('a sign-out leaves none behind though nothing can be written '
+        'meanwhile', () async {
+      for (final minutes in [5, 60]) {
+        final h = _Harness()
+          ..agenda = [
+            _event('first', startInMinutes: minutes),
+            _event('second', startInMinutes: 90),
+          ];
+        // Handed over by a sync before, and once more as the sign-out runs.
+        await h.sync();
+        h.agenda = [
+          ...h.agenda,
+          _event('third', startInMinutes: minutes, title: 'Tide'),
+        ];
+        final hold = Completer<void>();
+        final held = Completer<void>();
+        h.notifications
+          ..holdSchedule = hold
+          ..held = held;
+        final syncing = h.sync();
+        await held.future;
+        final signingOut = PreferencesStore.blockWritesForAppDataClear();
+        try {
+          h.signedIn = [];
+          await h.scheduler.signedOut(null).then((_) {}, onError: (_) {});
+          hold.complete();
+          await syncing.then((_) {}, onError: (_) {});
+        } finally {
+          await signingOut;
+          PreferencesStore.resumeWritesAfterAppDataClear();
+        }
+        check(because: '$minutes', h.notifications.scheduled).isEmpty();
+        check(because: '$minutes', h.notifications.onScreen).isEmpty();
+      }
+    });
+
+    test('a reminder the system refused as its account signed out can alert '
+        'once it is signed in again', () async {
+      final h = _Harness()..agenda = [_event('due', startInMinutes: 5)];
+      final hold = Completer<void>();
+      h.notifications
+        ..refuse = true
+        ..holdSchedule = hold;
+      final syncing = h.sync();
+      await h.notifications.enteredSchedule.future;
+      h.signedIn = [];
+      await h.scheduler.signedOut(_scope);
+      hold.complete();
+      await syncing;
+
+      h.notifications.refuse = false;
+      h.signedIn = [(scope: _scope, userId: _me)];
+      await h.sync();
+      check(h.notifications.delivered).deepEquals(['due|']);
+    });
+
+    test('a reminder that alerted before the system\'s word came, with a push '
+        'in between, leaves the push alone on screen', () async {
+      final h = _Harness()..agenda = [_event('later')];
+      var claims = 0;
+      h.onClaim = () => claims++;
+      final hold = Completer<void>();
+      h.notifications.holdScheduled = hold;
+      final syncing = h.sync();
+      await h.notifications.enteredScheduled.future;
+      check(claims).equals(1);
+      final due = h.notifications.scheduled.single.fireAt!;
+      h.notifications.fireDue(due);
+      check(h.ledger.push(_key('later', 60), due)).isTrue();
+      hold.complete();
+      await syncing;
+      check(h.notifications.onScreen).isEmpty();
     });
 
     test('another account signing in during a sync keeps this one\'s '

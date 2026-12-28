@@ -5,6 +5,7 @@
 //! ended, and closes the sheet. ↑ and ↓ move, Return chooses.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
@@ -12,13 +13,15 @@ use conduit_components::views::kit::Button;
 use conduit_protocol::{ChatTree, ChatTreeNode, ServerWrittenRowDto};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, ElementId, FocusHandle, Focusable, FontWeight, Role, ScrollHandle, SharedString,
-    WeakEntity, Window, div, px,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight, Role, ScrollHandle,
+    SharedString, Task, WeakEntity, Window, div, px,
 };
 
 use super::popovers::one_line;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::ChatStore;
+use crate::stores::chat_list::ChatListStore;
+use crate::views::not_loaded;
 
 /// The sheet's size: wide enough for a long line, tall enough for a dozen.
 pub const WIDTH: f32 = 560.;
@@ -110,8 +113,10 @@ pub fn outline(tree: &ChatTree) -> Vec<Line> {
 
 pub struct BranchesSheet {
     store: WeakEntity<ChatStore>,
+    list: Entity<ChatListStore>,
     lines: Option<Vec<Line>>,
     failed: bool,
+    _load: Option<Task<()>>,
     /// The line ↑ and ↓ are on.
     cursor: usize,
     focus: FocusHandle,
@@ -122,14 +127,35 @@ pub struct BranchesSheet {
 impl BranchesSheet {
     pub fn new(
         store: WeakEntity<ChatStore>,
-        tree: gpui_kit::Task<Result<ChatTree, conduit_daemon::RpcError>>,
+        list: Entity<ChatListStore>,
         names: HashMap<String, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        cx.spawn(async move |this, cx| {
+        let mut sheet = Self {
+            store,
+            list,
+            lines: None,
+            failed: false,
+            _load: None,
+            cursor: 0,
+            focus,
+            scroll: ScrollHandle::new(),
+            names,
+        };
+        sheet.load(cx);
+        sheet
+    }
+
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.store.upgrade() else {
+            return;
+        };
+        self.failed = false;
+        let tree = self.list.read(cx).tree(store.read(cx).chat_id(), cx);
+        self._load = Some(cx.spawn(async move |this, cx| {
             let result = tree.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
                 match result {
@@ -145,17 +171,8 @@ impl BranchesSheet {
                 }
                 cx.notify();
             });
-        })
-        .detach();
-        Self {
-            store,
-            lines: None,
-            failed: false,
-            cursor: 0,
-            focus,
-            scroll: ScrollHandle::new(),
-            names,
-        }
+        }));
+        cx.notify();
     }
 
     /// The outline once loaded (the E2E pass reads it).
@@ -201,11 +218,11 @@ impl Render for BranchesSheet {
         let (r, m) = (t.roles, t.metrics);
         let weak = cx.entity().downgrade();
         let body = match &self.lines {
-            None if self.failed => div()
-                .text_size(px(m.control))
-                .text_color(r.text_subtle)
-                .child(SharedString::from(l10n.desktop_branches_failed()))
-                .into_any_element(),
+            None if self.failed => {
+                let retry = Rc::new(cx.listener(|s, _, _, cx| s.load(cx)));
+                let text = l10n.desktop_branches_failed();
+                not_loaded::line("branches-retry", text, retry, cx).into_any_element()
+            }
             None => div()
                 .text_size(px(m.control))
                 .text_color(r.text_subtle)

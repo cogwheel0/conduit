@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -60,6 +61,73 @@ void main() {
     await tester.pumpAndSettle();
     check(find.text('Draft not saved').evaluate()).isEmpty();
   });
+
+  for (final (platform, sheet) in [
+    (TargetPlatform.android, false),
+    (TargetPlatform.android, true),
+    (TargetPlatform.iOS, false),
+  ]) {
+    testWidgets('a notice held to three lines says no more than it shows '
+        '(${platform.name}${sheet ? ', over a sheet' : ''})', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 568);
+      addTearDown(tester.view.reset);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      if (sheet) {
+        showModalBottomSheet<void>(
+          context: page,
+          builder: (_) => const SizedBox(height: 300),
+        ).ignore();
+        await tester.pumpAndSettle();
+      }
+      final long =
+          'Herons on the shore: ${'they wade slowly at dusk ' * 12}end';
+      for (final message in [long, 'Short']) {
+        AdaptiveSnackBar.show(
+          page,
+          message: message,
+          action: 'View',
+          maxLines: 3,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        final start = message.substring(0, 5);
+        final shown = find.textContaining(start);
+        final text = tester.widget<Text>(shown).data!;
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: shown, matching: find.byType(RichText)),
+        );
+        check(paragraph.didExceedMaxLines).isFalse();
+        check(find.semantics.byLabel(RegExp('^${RegExp.escape(text)}')))
+            .has((f) => f.evaluate().length, 'spoken')
+            .equals(1);
+        if (message == long) {
+          check(text).endsWith('…');
+          check(text.length).isLessThan(long.length);
+          final oneLine = paragraph.getFullHeightForCaret(
+            const TextPosition(offset: 0),
+          );
+          check(paragraph.size.height).isGreaterThan(oneLine * 2);
+          check(paragraph.size.height).isLessThan(oneLine * 3.5);
+          check(find.semantics.byLabel(RegExp('end')))
+              .has((f) => f.evaluate().length, 'the rest')
+              .equals(0);
+        } else {
+          check(text).equals('Short');
+        }
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      semantics.dispose();
+    });
+  }
 
   group('on Android, over what lies on the page,', () {
     late BuildContext page;

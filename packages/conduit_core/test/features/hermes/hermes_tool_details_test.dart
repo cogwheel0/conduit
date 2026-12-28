@@ -32,7 +32,11 @@ void main() {
         ], sensitiveValues: sent);
         for (final item in [
           hermesToolArgumentsItem(value, sensitiveValues: sent)!,
-          hermesToolResultItem('Result', value, sensitiveValues: sent)!,
+          hermesToolResultItem(
+            HermesToolDetail.result,
+            value,
+            sensitiveValues: sent,
+          )!,
           ...stored.single.statusHistory.single.items,
         ]) {
           check(because: item.title, item.snippet!)

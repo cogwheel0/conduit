@@ -33,12 +33,18 @@ void _unclaimed() {
     return file;
   }
 
-  Future<File> left(String name, {String? status, String? shareKey}) async {
+  Future<File> left(
+    String name, {
+    String? status,
+    String? shareKey,
+    String? source,
+  }) async {
     final file = staged(name);
     await database.attachmentQueueDao.upsert(
       AttachmentQueueCompanion.insert(
         id: name,
         filePath: file.path,
+        sourcePath: Value(source),
         fileName: name,
         fileSize: file.lengthSync(),
         checksum: Value('${sha256.convert(file.readAsBytesSync())}'),
@@ -51,7 +57,7 @@ void _unclaimed() {
     return file;
   }
 
-  Future<void> start({String? held}) async {
+  Future<void> start({String? held, Set<String> drafts = const {}}) async {
     queue = AttachmentUploadQueue();
     addTearDown(queue.dispose);
     await queue.initialize(
@@ -61,6 +67,7 @@ void _unclaimed() {
       },
       database: () => database,
       isHeld: (path) => path == held,
+      inDrafts: () async => drafts,
     );
     await pumpEventQueue();
   }
@@ -91,6 +98,59 @@ void _unclaimed() {
     await start(held: shown.path);
     expect(shown.existsSync(), isTrue);
     expect(await rows(), ['shown.png']);
+  });
+
+  test('that of a converted picture is known by the picture which the message '
+      'box holds', () async {
+    const pasted = '/synthetic/pasted.jpg';
+    final waiting = await left('waiting.jpg', source: pasted);
+    final sending = await left(
+      'sending.jpg',
+      status: 'uploading',
+      source: pasted,
+    );
+    await start(held: pasted);
+    expect(sent, ['waiting.jpg']);
+    expect(await rows(), ['waiting.jpg', 'sending.jpg']);
+    expect([waiting, sending].every((copy) => copy.existsSync()), isTrue);
+  });
+
+  test('one whose end can\'t be stored keeps its file until it can', () async {
+    final file = await left('waiting.txt');
+    await database.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON attachment_queue '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await start();
+    expect(sent, isEmpty);
+    expect(file.existsSync(), isTrue);
+    expect(await rows(), ['waiting.txt']);
+
+    await database.customStatement('DROP TRIGGER full');
+    await start();
+    expect(sent, isEmpty);
+    expect(file.existsSync(), isFalse);
+    expect(await rows(), isEmpty);
+  });
+
+  test('one that ended, but whose clean-up failed, goes at a later start',
+      () async {
+    final file = await left('cancelled.txt', status: 'cancelled');
+    await start();
+    expect(file.existsSync(), isFalse);
+    expect(await rows(), isEmpty);
+  });
+
+  test('that of a file which a stored draft names waits for the draft', () async {
+    final file = await left('draft.txt');
+    final done = await left('done.png', status: 'completed');
+    await start(
+      drafts: {file.uri.pathSegments.last, done.uri.pathSegments.last},
+    );
+    expect(sent, isEmpty);
+    expect(await rows(), ['draft.txt', 'done.png']);
+    expect(done.existsSync(), isTrue);
+    expect(file.existsSync(), isTrue);
   });
 
   test('that of a share waits until the share comes again', () async {

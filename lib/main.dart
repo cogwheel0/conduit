@@ -11,6 +11,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
 import 'package:conduit_core/providers/unanswered_reads.dart';
 import 'package:path_provider/path_provider.dart';
+import 'platform/phone_notification_permission.dart';
 import 'platform/phone_share_staging.dart';
 import 'platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -442,6 +443,11 @@ void main() {
             createNoteAudioUploadStore(),
           ),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
+          notificationPermissionPortProvider.overrideWith(
+            (ref) => PhoneNotificationPermission(
+              ask: ref.read(localNotificationServiceProvider).requestPermissions,
+            ),
+          ),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
           proxySignInShownInPlaceProvider.overrideWith(proxySignInShownByFlutter),
           flushSchedulerProvider.overrideWithValue(

@@ -319,18 +319,25 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
-    let selected = stores.areas.read(cx).terminal_selected.clone();
+    let areas = stores.areas.read(cx);
+    let selected = areas.terminal_selected.clone();
+    let name = (areas.terminals.iter().flatten())
+        .find(|t| t.id == id && !t.name.trim().is_empty())
+        .map_or_else(|| id.clone(), |t| t.name.clone());
     let next = (selected.as_deref() != Some(id.as_str())).then_some(id);
     let rpc = stores.connection.read(cx).rpc();
     let asked = select_server(&rpc, next, chat, cx);
     cx.spawn(async move |cx| {
-        if let Some(servers) = asked.await {
-            cx.update(|cx| {
-                stores
-                    .areas
-                    .update(cx, |a, cx| a.set_terminals(servers, cx))
-            });
-        }
+        let answer = asked.await;
+        cx.update(|cx| match answer {
+            Some(servers) => stores
+                .areas
+                .update(cx, |a, cx| a.set_terminals(servers, cx)),
+            None => {
+                let text = cx.l10n().desktop_hermes_setting_save_failed(&name);
+                crate::stores::files::say_failed(text, cx)
+            }
+        });
     })
     .detach();
 }
@@ -732,5 +739,29 @@ mod tests {
             vcx.run_until_parked();
             assert_eq!(opened(vcx).as_deref(), Some(opens), "left: {left}");
         }
+    }
+
+    /// The terminal chats use can't be changed: a notice names it.
+    #[gpui_kit::test]
+    fn a_refused_terminal_switch_says_so(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.once::<methods::TerminalSelect>(Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "no",
+        )));
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        stores.areas.update(vcx, |a, _| {
+            a.terminals = Some(vec![terminal("box", "Boat shed", false)]);
+        });
+        vcx.update(|_, cx| toggle_terminal("box".into(), None, cx));
+        vcx.run_until_parked();
+        let said = stores.toasts.read_with(vcx, |t, _| {
+            t.toasts
+                .iter()
+                .map(|t| t.message.clone())
+                .collect::<Vec<_>>()
+        });
+        let l10n = crate::l10n::L10n::new("en");
+        assert_eq!(said, [l10n.desktop_hermes_setting_save_failed("Boat shed")]);
     }
 }

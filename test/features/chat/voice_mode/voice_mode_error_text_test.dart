@@ -38,6 +38,9 @@ void main() {
       check(text(ChatVoiceModeError.onDeviceSttPowerSaveUseServer, 'raw'))
           .equals(en.voiceCallPowerSaveBlocked);
 
+      check(text(ChatVoiceModeError.onDeviceSttLanguageMissing, 'raw'))
+          .equals(en.onDeviceSpeechLanguageMissing);
+
       check(text(ChatVoiceModeError.microphoneDenied, 'raw', german: true))
           .equals(de.microphonePermissionDenied);
       check(text(ChatVoiceModeError.timeout, 'raw', german: true))

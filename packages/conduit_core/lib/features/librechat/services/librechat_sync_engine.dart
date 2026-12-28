@@ -469,7 +469,8 @@ final class LibreChatSyncEngine {
   /// Runs the outbox: queued renames, pins, archives, deletes and sends.
   ///
   /// Completes once the work queued when it was called has run: a call made
-  /// while a drain runs joins it, and one more pass follows.
+  /// while a drain runs joins it: what can go beside it starts at once, and
+  /// one more pass follows.
   Future<void> drain() => _drainFor(retries: true);
 
   Future<void> _drainFor({required bool retries}) {
@@ -478,6 +479,11 @@ final class LibreChatSyncEngine {
     _drainRetries = retries || (running != null && _drainRetries);
     if (running != null) {
       _drainAgain = true;
+      // It may start at once beside what is under way. Not while another
+      // engine's drain on [db] is waited for: nothing goes beside that one.
+      if (_drainer.isDraining) {
+        _holdingDatabase(() => _drainer.drain(retries: retries)).ignore();
+      }
       return running;
     }
     // Set before the run starts, as a pull's.

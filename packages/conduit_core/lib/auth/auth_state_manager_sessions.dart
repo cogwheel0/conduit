@@ -1133,7 +1133,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // that token meanwhile.
     if (_replacingAttempt == _authAttemptRevision ||
         _browserSignInsUnderWay > 0 ||
-        _endOwedFor == token) {
+        _endIsOwed) {
       return false;
     }
     if (_renewingRejectedToken == token) {
@@ -1365,7 +1365,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// Ends the mark of [revision] ([AuthStateManager._replacingAttempt]) as
   /// the operation that began it finishes, unless another has replaced it.
   void _endReplacing(int revision) {
-    if (_replacingAttempt == revision) _replacingAttempt = null;
+    if (_replacingAttempt != revision) return;
+    _replacingAttempt = null;
+    _signalAuthChange();
   }
 
   /// [running], a sign-out or wipe that marked its attempt before it first

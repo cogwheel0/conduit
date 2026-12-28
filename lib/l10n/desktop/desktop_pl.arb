@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Ulepszanie…",
   "desktopNoteGeneratingTitle": "Generowanie tytułu…",
   "desktopNoteLoadFailed": "Nie udało się otworzyć tej notatki.",
-  "desktopNoteMissingMessage": "Mogła zostać usunięta na innym urządzeniu.",
   "desktopNoteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
   "desktopNoteOpenCopy": "Otwórz kopię",
   "desktopNoteUnsavedTitle": "Zachować zmiany w „{title}”?",
@@ -1942,6 +1941,8 @@
   "desktopPreviewSave": "Zapisz…",
   "desktopPreviewOpenInBrowser": "Otwórz w przeglądarce",
   "desktopPreviewSaveFailed": "Nie udało się zapisać pliku.",
+  "desktopCopyImageFailed": "Nie udało się skopiować obrazu.",
+  "desktopNotesSearchFailed": "Nie udało się przeszukać notatek.",
   "desktopShortcutFixedNote": "Przygaszone skróty należą do paska menu i nie można ich zmienić.",
   "desktopAboutVersionLine": "Wersja {version}",
   "desktopTryAgain": "Spróbuj ponownie",
@@ -2727,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "Kontynuowanie tutaj kończy ten czat w drugiej aplikacji, która przy następnej wiadomości zacznie nowy. Kopia pozostawia ten czat bez zmian, ale wcześniejsze wiadomości zapisuje tylko na tym Macu. Przechowuje do 1000 najnowszych wiadomości (1 MB), dla 32 ostatnio otwieranych kopii.",
   "desktopHermesContinueChoiceExplanationPc": "Kontynuowanie tutaj kończy ten czat w drugiej aplikacji, która przy następnej wiadomości zacznie nowy. Kopia pozostawia ten czat bez zmian, ale wcześniejsze wiadomości zapisuje tylko na tym komputerze. Przechowuje do 1000 najnowszych wiadomości (1 MB), dla 32 ostatnio otwieranych kopii.",
   "desktopTailscalePrivacyNote": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci Maca.",
-  "desktopTailscalePrivacyNotePc": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci komputera."
+  "desktopTailscalePrivacyNotePc": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci komputera.",
+  "desktopSettingsNotLoaded": "Nie udało się wczytać tych ustawień.",
+  "desktopVoicesNotLoaded": "Nie udało się wczytać głosów serwera."
 }

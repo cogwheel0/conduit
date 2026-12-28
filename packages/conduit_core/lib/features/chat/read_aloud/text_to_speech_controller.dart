@@ -76,16 +76,18 @@ String readAloudTextOfMessages(
   );
 }
 
-/// The model that wrote what is shown of answer [messageId] in [messages]: its
+/// Who wrote what is shown of answer [messageId] in [messages]: its
 /// [version] (an index into its versions), or itself. A version can share the
 /// answer's id and still have a model of its own.
-String? shownAnswerModel(
+AnswerWriter shownAnswerWriter(
   List<ChatMessage> messages,
   String messageId,
   int? version,
 ) {
   final answer = messages.firstWhere((m) => m.id == messageId);
-  return version == null ? answer.model : answer.versions[version].model;
+  return version == null
+      ? writerOf(answer)
+      : writerOfVersion(answer.versions[version]);
 }
 
 enum TtsPlaybackStatus { idle, initializing, loading, speaking, paused, error }
@@ -493,6 +495,20 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     bool anothers() => owner != null && !owner.isCurrent(ref.read);
     ServerSpeechProvider? speech;
     if (!failed && _service.mayUseServer && !anothers()) {
+      // This can take a while: the reading before it, its words and its time
+      // don't stand for this one meanwhile.
+      if (!await _stopPlayback(epoch)) return;
+      state = state.copyWith(
+        elapsed: Duration.zero,
+        duration: Duration.zero,
+        canSeek: false,
+        canSeekSentences: false,
+        seeking: false,
+        sentences: const [],
+        sentenceOffsets: const [],
+        activeSentenceIndex: -1,
+        clearWord: true,
+      );
       try {
         speech = await _speakerOf(messageId, sample, owner);
         if (!ref.mounted || epoch != _requestEpoch) return;

@@ -4,6 +4,7 @@ import 'package:conduit_core/features/librechat/services/librechat_answer_errors
     show libreChatNotReached;
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart'
     show ResourceAccessException, ResourceAccessFailure;
+import 'package:conduit_core/models/chat_message.dart' show ChatMessage;
 import 'package:conduit_core/network/unanswered.dart' show gotNoAnswer;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
@@ -16,6 +17,24 @@ String failedOrNotReachedCode(Object error) =>
         libreChatNotReached(error)
     ? ConduitErrorCodes.connectionFailed
     : ConduitErrorCodes.serverError;
+
+/// The failures the answers of [messages] show.
+Set<Object> answerFailures(List<ChatMessage> messages) =>
+    Set.identity()..addAll([for (final message in messages) ?message.error]);
+
+/// [error], marked `inAnswer` where an answer of [messages] shows a failure
+/// it did not [before] the turn: a window needs no word of its own beside it.
+RpcError toldInAnswer(
+  RpcError error,
+  Set<Object> before,
+  List<ChatMessage>? messages,
+) => messages == null || before.containsAll(answerFailures(messages))
+    ? error
+    : RpcError(
+        code: error.code,
+        args: {...error.args, 'inAnswer': 'true'},
+        debugMessage: error.debugMessage,
+      );
 
 /// The reason a sharing sheet knows a save by that was not confirmed; none for
 /// any other [error].

@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart'
     show Uint8List, debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderEditable, RenderObject;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -269,6 +270,7 @@ void main() {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
     PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
 
+    final chosen = <int>[];
     await tester.pumpWidget(
       CupertinoApp(
         home: CupertinoPageScaffold(
@@ -276,8 +278,9 @@ void main() {
             label: 'Menu',
             items: const [
               AdaptivePopupMenuItem<int>(label: 'Disabled', enabled: false),
+              AdaptivePopupMenuItem<int>(label: 'Enabled'),
             ],
-            onSelected: (_, _) {},
+            onSelected: (index, _) => chosen.add(index),
           ),
         ),
       ),
@@ -285,15 +288,21 @@ void main() {
     await tester.tap(find.text('Menu'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.widgetWithText(CupertinoActionSheetAction, 'Disabled'),
-      findsNothing,
-    );
+    await tester.tap(find.text('Disabled'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.text('Disabled'), findsOneWidget);
+    expect(chosen, isEmpty);
     final semantics = tester.widget<Semantics>(
       find.byKey(const ValueKey<String>('disabled-cupertino-popup-item-0')),
     );
     expect(semantics.properties.enabled, isFalse);
     expect(semantics.properties.onTap, isNull);
+
+    // The keyboard goes past it, to the first row that can be chosen.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(chosen, [1]);
   });
 
   testWidgets('Flutter popup fallbacks map SF Symbol item icons', (

@@ -26,7 +26,7 @@ extension type const ModelService._(String _name) {
         final profile? => ModelService._('direct:$profile'),
         null when isHermesModel(model) => _hermes,
         null when isLibreChatModel(model) => _libreChat,
-        null => _openWebUi,
+        null => openWebUi,
       };
 
   /// The service of the model [chat] was saved with as [id], for one no
@@ -52,14 +52,34 @@ extension type const ModelService._(String _name) {
     return id.startsWith(kLibreChatModelIdPrefix) ||
             chatStorageKindOf(chat) == ChatStorageKind.libreChat
         ? _libreChat
-        : _openWebUi;
+        : openWebUi;
   }
+
+  /// The Direct connection [profileId].
+  const ModelService.direct(String profileId) : this._('direct:$profileId');
+
+  /// The service of an answer written by model [id] in [chat], which was asked
+  /// for by [transport]: the answer itself says that it came over a Direct
+  /// connection, also where [chat] is from before it, or it is an earlier
+  /// version of the one shown.
+  factory ModelService.ofAnswer(
+    String id,
+    Conversation? chat, {
+    required Object? transport,
+  }) => switch (DirectModelId.decode(id)) {
+    final direct? when transport == kDirectTransport => ModelService.direct(
+      direct.profileId,
+    ),
+    _ => ModelService.saved(id, chat),
+  };
 
   static const _hermes = ModelService._('hermes');
   static const _libreChat = ModelService._('libreChat');
-  static const _openWebUi = ModelService._('openWebUi');
 
-  bool get isOpenWebUi => this == _openWebUi;
+  /// The Open WebUI account's own.
+  static const openWebUi = ModelService._('openWebUi');
+
+  bool get isOpenWebUi => this == openWebUi;
   bool get isHermes => this == _hermes;
   bool get isLibreChat => this == _libreChat;
   bool get isDirect => _name.startsWith('direct:');

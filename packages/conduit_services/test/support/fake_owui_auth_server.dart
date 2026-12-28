@@ -100,6 +100,10 @@ final class FakeOwuiAuthServer {
   /// The session the last password sign-in was given.
   String? lastIssued;
 
+  /// The token the next password sign-in is given, once: an older server can
+  /// give the same one again.
+  String? nextToken;
+
   /// The email of every user whose session was ended through sign-out.
   final List<String> signedOut = <String>[];
   final _signOuts = StreamController<void>.broadcast(sync: true);
@@ -452,7 +456,8 @@ final class FakeOwuiAuthServer {
       }
       final token = sessionRoutes.enabled
           ? sessionRoutes._signIn(this, email)
-          : _issue('fake-token');
+          : nextToken ?? _issue('fake-token');
+      nextToken = null;
       _tokens[token] = email;
       lastIssued = token;
       return json(<String, dynamic>{
@@ -511,9 +516,14 @@ final class FakeOwuiAuthServer {
     }
     if (email == null) {
       await request.drain<void>();
+      final refusal = request.method == 'GET'
+          ? chats._shareRefusedToNobody(path)
+          : null;
       // `utils/auth.py`: no token, or one it no longer takes.
       return json(<String, dynamic>{
-        'detail': token == null ? 'Not authenticated' : '401 Unauthorized',
+        'detail':
+            refusal ??
+            (token == null ? 'Not authenticated' : '401 Unauthorized'),
       }, 401);
     }
     // Open WebUI's `routers/utils.py`: 403 while code execution is off,

@@ -55,6 +55,8 @@ pub enum Plan {
     },
     /// The server refused it: deleted, or not shared with this account.
     Unavailable,
+    /// The server refused the account's session: it says nothing of the chat.
+    SignedOut,
     /// Anything else went wrong (offline, the server failed).
     Failed,
     /// Straight to the browser, as any link clicked in a chat goes.
@@ -82,7 +84,14 @@ pub fn clicked_plan(plan: Plan, clicked: bool) -> Plan {
 pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n) -> Plan {
     let opened = match result {
         Ok(opened) => opened,
-        Err(e) if e.code == ErrorCode::NotFound => return Plan::Unavailable,
+        Err(e) if e.code == ErrorCode::NotFound => {
+            let signed_out = e.args.get("reason").is_some_and(|r| r == "signedOut");
+            return if signed_out {
+                Plan::SignedOut
+            } else {
+                Plan::Unavailable
+            };
+        }
         Err(_) => return Plan::Failed,
     };
     let server = opened.server.clone().unwrap_or_default();
@@ -151,6 +160,14 @@ pub fn apply(plan: Plan, url: String, cx: &mut App) {
             crate::with_main_view(cx, move |_, window, cx| {
                 present_sheet(window, spec, cx).detach();
             });
+        }
+        Plan::SignedOut => {
+            let server = url::Url::parse(&url).ok();
+            let server = server.as_ref().and_then(|u| u.host_str());
+            if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
+                let text = l.answer_error_signed_out(server.unwrap_or_default());
+                toast(&stores, text, cx);
+            }
         }
         Plan::Failed => {
             if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
@@ -338,6 +355,9 @@ mod tests {
         ));
         let gone = conduit_daemon::RpcError::new(ErrorCode::NotFound);
         assert_eq!(plan(Err(gone), &l), Plan::Unavailable);
+        let mut ended = conduit_daemon::RpcError::new(ErrorCode::NotFound);
+        ended.args.insert("reason".into(), "signedOut".into());
+        assert_eq!(plan(Err(ended), &l), Plan::SignedOut);
         let offline = conduit_daemon::RpcError::new(ErrorCode::Offline);
         assert_eq!(plan(Err(offline), &l), Plan::Failed);
     }
@@ -471,5 +491,6 @@ mod tests {
         assert_eq!(clicked_plan(no_account.clone(), false), no_account);
         assert_eq!(clicked_plan(other.clone(), true), other);
         assert_eq!(clicked_plan(Plan::Unavailable, true), Plan::Unavailable);
+        assert_eq!(clicked_plan(Plan::SignedOut, true), Plan::SignedOut);
     }
 }

@@ -75,6 +75,11 @@ void main() {
 
     await db.chatsDao.hardDelete('server');
     check(await held('server')).isEmpty();
+    // Nor does it take any more.
+    final late = db.composerItemsDao.replace('chat', 'server', ['"late"']);
+    await check(late).throws<StateError>();
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+    await db.composerItemsDao.replace('chat', 'server', const []);
   });
 
   test('those of new chats move with their drafts', () async {

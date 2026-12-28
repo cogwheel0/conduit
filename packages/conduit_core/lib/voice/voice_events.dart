@@ -74,6 +74,17 @@ final class VoiceInputDeviceFailedException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when this device's recognizer knows the language but does not have
+/// it: it was not downloaded.
+final class VoiceInputLanguageMissingException implements Exception {
+  const VoiceInputLanguageMissingException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Thrown when the system refused this device's recognizer speech
 /// recognition.
 final class VoiceInputSpeechRefusedException implements Exception {

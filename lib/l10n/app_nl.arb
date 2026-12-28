@@ -948,6 +948,7 @@
   "voiceInputUnavailable": "Spraakinvoer niet beschikbaar",
   "failedToStartDictation": "Dicteren starten mislukt",
   "noteNotFound": "Notitie niet gevonden",
+  "noteMissingMessage": "Hij is mogelijk op een ander apparaat verwijderd.",
   "noteNotOnDevice": "Deze notitie staat nog niet op dit apparaat. Maak verbinding om deze te openen.",
   "noteRecovered": "Deze notitie is op een ander apparaat verwijderd. Je wijzigingen zijn bewaard als nieuwe notitie.",
   "madeItemCanvas": "Canvas",
@@ -4804,6 +4805,8 @@
   "chatStatusSearching": "Zoeken",
   "chatStatusQuerying": "Bevragen",
   "chatStatusSources": "{count, plural, =0{Geen bronnen gevonden} one{{count} bron opgehaald} other{{count} bronnen opgehaald}}",
+  "chatStatusArguments": "Argumenten",
+  "chatStatusResult": "Resultaat",
   "chatStatusProcessing": "Bezig met verwerken",
   "accountsSavedServers": "Opgeslagen servers",
   "computerEnabledDescription": "Bekijk en bedien desktop- en browsersessies in chats.",
@@ -4857,6 +4860,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bèta",
   "libreChatChooserSubtitle": "Log in op je LibreChat-server voor gesynchroniseerde chats, agents en meer.",
+  "libreChatAccountUnread": "Dit account kan niet worden gelezen",
   "libreChatAddAccount": "LibreChat-account toevoegen",
   "libreChatFileSearch": "Bestanden zoeken",
   "libreChatFileSearchDescription": "Zoekt antwoorden in geüploade bestanden.",
@@ -5967,6 +5971,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "Spraakherkenning op het apparaat werkt niet op dit apparaat. Zet Spraak naar tekst op Server in Instellingen → Stem.",
+  "onDeviceSpeechLanguageMissing": "Spraakherkenning voor deze taal staat niet op dit apparaat. Download deze in de instellingen van Android of kies een andere herkenningstaal.",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },

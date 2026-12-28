@@ -30,6 +30,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
@@ -83,15 +84,20 @@ class AnswerOwner {
     required this.chat,
     required this.model,
     required this.accounts,
+    this.transport,
   });
 
-  /// Of an answer [model] wrote in the chat open now.
-  factory AnswerOwner.open(ServerSpeechRead read, {required String? model}) {
+  /// Of an answer [writer] wrote in the chat open now.
+  factory AnswerOwner.open(
+    ServerSpeechRead read, {
+    required AnswerWriter writer,
+  }) {
     final chat = read(activeConversationProvider);
     return AnswerOwner(
       chatId: chat?.id ?? '',
       chat: chat,
-      model: model,
+      model: writer.model,
+      transport: writer.transport,
       accounts: speechAccounts(read),
     );
   }
@@ -99,7 +105,16 @@ class AnswerOwner {
   final String chatId;
   final Conversation? chat;
   final String? model;
+
+  /// How the answer was asked for ([AnswerWriter]).
+  final Object? transport;
   final SpeechAccounts accounts;
+
+  ModelService get _service => ModelService.ofAnswer(
+    model?.trim() ?? '',
+    chat,
+    transport: transport,
+  );
 
   /// Whether the accounts its chat and its model belong to are still the ones
   /// in charge. Otherwise its words are given to nobody.
@@ -107,7 +122,7 @@ class AnswerOwner {
     final keeper = chatStorageKindOf(chat);
     if (keeper == ChatStorageKind.directLocal) return true;
     final now = speechAccounts(read);
-    final service = ModelService.saved(model?.trim() ?? '', chat);
+    final service = _service;
     final session = chatId.startsWith(kHermesSessionConversationIdPrefix);
     if ((session || service.isHermes) && now.hermes != accounts.hermes) {
       return false;
@@ -132,9 +147,22 @@ class AnswerOwner {
     if (isSharedLinkChatId(chatId) && (model?.trim() ?? '').isEmpty) {
       return accountSpeech(container.read);
     }
-    return speechOfSavedModel(container, model, chat);
+    return _whileInCharge(
+      container,
+      () => _speechOfSavedModel(container, model, chat, _service),
+    );
   }
 }
+
+/// What an answer, or a version of one, says of who wrote it: its model, and
+/// how this device asked for it (`metadata['transport']`), if it did.
+typedef AnswerWriter = ({String? model, Object? transport});
+
+AnswerWriter writerOf(ChatMessage answer) =>
+    (model: answer.model, transport: answer.metadata?['transport']);
+
+AnswerWriter writerOfVersion(ChatMessageVersion version) =>
+    (model: version.model, transport: version.transport);
 
 /// The Open WebUI server's speech: its own chats', a note's, a channel's.
 ServerSpeechProvider? accountSpeech(ServerSpeechRead read) =>
@@ -347,19 +375,24 @@ Future<ServerSpeechProvider?> speechOfSavedModel(
   Conversation? chat,
 ) => _whileInCharge(
   container,
-  () => _speechOfSavedModel(container, id, chat),
+  () => _speechOfSavedModel(
+    container,
+    id,
+    chat,
+    ModelService.saved(id?.trim() ?? '', chat),
+  ),
 );
 
 Future<ServerSpeechProvider?> _speechOfSavedModel(
   ProviderContainer container,
   String? id,
   Conversation? chat,
+  ModelService service,
 ) async {
   if (isHermesSessionConversation(chat)) {
     return _hermesSpeech(container.read, chat);
   }
   final named = id?.trim() ?? '';
-  final service = ModelService.saved(named, chat);
   if (_isLibreChats(service, chat)) return _libreChatSpeech(container);
   if (service.isOpenWebUi && !_isOpenWebUis(service, named, chat)) return null;
   if (named.isEmpty) {
@@ -367,6 +400,12 @@ Future<ServerSpeechProvider?> _speechOfSavedModel(
   }
   if (service.isHermes && hermesChatIsElsewhere(container.read, chat)) {
     return null;
+  }
+  // Whichever of its models it was, the server speaks: no list is waited for,
+  // which can take long. Only one named like a Direct one may be a
+  // connection's, and only a server not known yet may be by then.
+  if (service.isOpenWebUi && DirectModelId.decode(named) == null) {
+    if (accountSpeech(container.read) case final speech?) return speech;
   }
   final model = await _model(container, named, of: service);
   return model != null && ModelService.of(model) == service
@@ -444,11 +483,28 @@ Model? _unlisted(String wanted, [ModelService? of]) =>
     ? null
     : Model(id: wanted, name: wanted);
 
+/// The model [id] of a Direct connection. Only the connections say what they
+/// offer: the servers' list is not waited for.
+Future<Model?> _connectionsModel(ProviderContainer container, String id) async {
+  Model? among(DirectModelDiscoveryState? found) =>
+      found?.models.where((model) => model.id == id).firstOrNull;
+  final known = among(container.read(directModelDiscoveryProvider).value);
+  if (known != null) return known;
+  try {
+    return among(
+      await readSettled(container, directModelDiscoveryProvider.future),
+    );
+  } on Object {
+    return null;
+  }
+}
+
 Future<Model?> _lookUpModel(
   ProviderContainer container,
   String wanted,
   ModelService? of,
 ) async {
+  if (of?.isDirect ?? false) return _connectionsModel(container, wanted);
   final session = container.read(openWebUiAuthSessionEpochProvider);
   List<Model> models;
   try {

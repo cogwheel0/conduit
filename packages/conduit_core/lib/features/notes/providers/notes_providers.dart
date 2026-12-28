@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:riverpod/riverpod.dart' show StreamProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -82,6 +83,7 @@ Note _noteFromListEntry(NoteListEntry entry) {
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     isPinned: entry.isPinned,
+    writeAccess: entry.writeAccess,
   );
 }
 
@@ -873,6 +875,15 @@ Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
     ? Duration(milliseconds: 200 * (retryCount + 1))
     : null;
 
+/// The notes that hold words the server refused ([NotesDao.heldNotes]).
+final heldNotesProvider = StreamProvider<List<String>>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final account = ref.watch(currentUserProvider2)?.id;
+  return db == null || account == null
+      ? Stream.value(const [])
+      : db.notesDao.heldNotes(account).watch();
+});
+
 /// Provider for a single note by ID.
 @Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)
 Future<Note?> noteById(Ref ref, String asked) async {
@@ -939,7 +950,12 @@ Future<Note?> noteById(Ref ref, String asked) async {
     // projection is the one the server just sent.
     final stored = await db.notesDao.getNoteForUser(id, userId: userId);
     if (!isOpeningAccount()) return null;
-    return stored == null || stored.deleted ? note : _noteFromRow(stored);
+    if (stored == null || stored.deleted) return note;
+    // The merge may have queued a refused edit anew, the right being back.
+    if (note.writeAccess == true && (stored.dirtyTitle || stored.dirtyData)) {
+      unawaited(_drainNotes(ref, rests: true));
+    }
+    return _noteFromRow(stored);
   } catch (error) {
     await _retireRefusedRead(
       ref,

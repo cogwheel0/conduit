@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "正在增強…",
   "desktopNoteGeneratingTitle": "正在產生標題…",
   "desktopNoteLoadFailed": "無法打開此筆記。",
-  "desktopNoteMissingMessage": "它可能已在其他裝置上刪除。",
   "desktopNoteCopyKept": "此筆記在兩處遭到更動。另一個版本保留在衝突副本中。",
   "desktopNoteOpenCopy": "打開副本",
   "desktopNoteUnsavedTitle": "要保留對「{title}」的更動嗎？",
@@ -1942,6 +1941,8 @@
   "desktopPreviewSave": "儲存…",
   "desktopPreviewOpenInBrowser": "在瀏覽器中打開",
   "desktopPreviewSaveFailed": "無法儲存檔案。",
+  "desktopCopyImageFailed": "無法複製影像。",
+  "desktopNotesSearchFailed": "無法搜尋你的筆記。",
   "desktopShortcutFixedNote": "淡化顯示的快速鍵屬於選單列，無法更改。",
   "desktopAboutVersionLine": "版本 {version}",
   "desktopTryAgain": "再試一次",
@@ -2727,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "在此繼續會結束另一個應用程式中的這個聊天，該應用程式會在下一則訊息時開始新聊天。副本會保持那個聊天不變，但先前的訊息只儲存在這台 Mac 上。最多保留最新的 1,000 則訊息（1 MB），且僅限最近開啟的 32 個副本。",
   "desktopHermesContinueChoiceExplanationPc": "在此繼續會結束另一個應用程式中的這個聊天，該應用程式會在下一則訊息時開始新聊天。副本會保持那個聊天不變，但先前的訊息只儲存在這台電腦上。最多保留最新的 1,000 則訊息（1 MB），且僅限最近開啟的 32 個副本。",
   "desktopTailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在這台 Mac 的安全儲存空間中。",
-  "desktopTailscalePrivacyNotePc": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在這台電腦的安全儲存空間中。"
+  "desktopTailscalePrivacyNotePc": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在這台電腦的安全儲存空間中。",
+  "desktopSettingsNotLoaded": "無法載入這些設定。",
+  "desktopVoicesNotLoaded": "無法載入伺服器的語音。"
 }

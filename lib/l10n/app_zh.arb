@@ -948,6 +948,7 @@
   "voiceInputUnavailable": "语音输入不可用",
   "failedToStartDictation": "启动听写失败",
   "noteNotFound": "未找到笔记",
+  "noteMissingMessage": "它可能已在其他设备上删除。",
   "noteNotOnDevice": "此笔记尚未保存到此设备。请连接后打开。",
   "noteRecovered": "此笔记已在其他设备上删除。你的更改已保留为一条新笔记。",
   "madeItemCanvas": "画布",
@@ -4805,6 +4806,8 @@
   "chatStatusSearching": "正在搜索",
   "chatStatusQuerying": "正在查询",
   "chatStatusSources": "{count, plural, =0{未找到来源} other{已获取 {count} 个来源}}",
+  "chatStatusArguments": "参数",
+  "chatStatusResult": "结果",
   "chatStatusProcessing": "正在处理",
   "accountsSavedServers": "已保存的服务器",
   "computerEnabledDescription": "在聊天中查看和控制桌面与浏览器会话。",
@@ -4858,6 +4861,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "测试版",
   "libreChatChooserSubtitle": "登录你的 LibreChat 服务器，同步聊天、智能体等。",
+  "libreChatAccountUnread": "无法读取此账户",
   "libreChatAddAccount": "添加 LibreChat 账户",
   "libreChatFileSearch": "文件搜索",
   "libreChatFileSearchDescription": "在已上传的文件中查找答案。",
@@ -5968,6 +5972,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "本机语音识别在此设备上无法使用。请在“设置 → 语音”中将“语音转文字”切换为“服务器”。",
+  "onDeviceSpeechLanguageMissing": "此设备上没有该语言的语音识别。请在 Android 设置中下载，或选择其他识别语言。",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },

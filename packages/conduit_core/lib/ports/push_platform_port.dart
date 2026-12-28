@@ -272,9 +272,10 @@ abstract interface class PushPlatformPort {
 
   /// Records [dedupKey] as shown. False when a push or a local notification
   /// already claimed it. With [alertsAt], it is claimed for a reminder
-  /// scheduled under [localNotificationId] that alerts then: a push before
-  /// that alerts instead and takes the reminder back, and the next claim
-  /// answers false. The reminder's own claim may be asked for again.
+  /// under [localNotificationId] that alerts then: planned at first, and with
+  /// the system once claimed again under that id. A push before it alerts, or
+  /// at any time while it is only planned, alerts instead and takes it back,
+  /// and the next claim answers false.
   Future<bool> claimNotification(
     String dedupKey, {
     String? localNotificationId,

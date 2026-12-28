@@ -202,13 +202,10 @@ class ConduitThemeExtension extends ThemeExtension<ConduitThemeExtension> {
   /// Placeholders, hints and the quietest metadata.
   Color get textTertiary => tokens.textTertiaryTone;
   Color get textInverse => tokens.neutralTone00;
-  Color get textDisabled =>
-      isDark ? tokens.neutralTone40 : tokens.neutralTone60;
 
   Color get iconPrimary => tokens.neutralOnSurface;
   Color get iconSecondary => tokens.textSecondaryTone;
-  Color get iconDisabled =>
-      isDark ? tokens.neutralTone40 : tokens.neutralTone60;
+  Color get iconDisabled => textPrimary.withValues(alpha: Alpha.disabled);
   Color get iconInverse => tokens.neutralTone00;
 
   double get radiusSm => shapes.radiusSm;

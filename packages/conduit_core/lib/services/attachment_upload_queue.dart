@@ -341,7 +341,8 @@ class AttachmentUploadQueue {
   /// share's waits until it is known whether that comes again.
   final Set<String> _unclaimedIds = <String>{};
 
-  /// Rows whose file a message still being written holds: it stays.
+  /// Rows whose file a message still being written, or its stored draft, holds:
+  /// it stays.
   final Set<String> _heldIds = <String>{};
 
   // Dependencies
@@ -367,28 +368,36 @@ class AttachmentUploadQueue {
 
   /// [isHeld] tells whether a message still being written holds the file at a
   /// path. A stored upload that none holds never goes out, and goes: it would
-  /// reach the server without a message, after its file is gone from the app. Without
-  /// [isHeld] all stored ones go on.
+  /// reach the server without a message, after its file is gone from the app.
+  /// Without [isHeld] all stored ones go on. One whose file a stored draft
+  /// names, by [inDrafts], waits until that draft is shown (`DraftItems`).
   Future<void> initialize({
     required UploadCallback onUpload,
     required AppDatabase? Function() database,
     bool Function(String filePath)? isHeld,
+    Future<Set<String>> Function()? inDrafts,
     AttachmentsEventCallback? onQueueChanged,
   }) {
     _onUpload = onUpload;
     _onQueueChanged = onQueueChanged;
     _databaseResolver = database;
-    final future = _initInternal(isHeld);
+    final future = _initInternal(isHeld, inDrafts);
     _readyFuture = future;
     return future;
   }
 
-  Future<void> _initInternal(bool Function(String filePath)? isHeld) async {
+  Future<void> _initInternal(
+    bool Function(String filePath)? isHeld,
+    Future<Set<String>> Function()? inDrafts,
+  ) async {
     try {
       await _initialLoadBarrier?.call();
       await _load();
       if (_disposed) return;
-      if (isHeld != null) await _holdBackUnclaimed(isHeld);
+      if (isHeld != null) {
+        await _holdBackUnclaimed(isHeld, await inDrafts?.call() ?? const {});
+        if (_disposed) return;
+      }
       // Replay durable terminal outcomes before any restore-time cleanup. A
       // consumer may need the completed file ID or failure state to settle its
       // own UI. Cleanup may release the staging bytes, but the row itself stays
@@ -1142,11 +1151,16 @@ class AttachmentUploadQueue {
 
   Future<void> _holdBackUnclaimed(
     bool Function(String filePath) isHeld,
+    Set<String> inDrafts,
   ) async {
     final unclaimed = <QueuedAttachment>[];
     for (final item in _queue) {
-      if (isHeld(item.sourcePath ?? item.filePath)) {
+      final source = item.sourcePath ?? item.filePath;
+      if (isHeld(source)) {
         _heldIds.add(item.id);
+      } else if (inDrafts.contains(path.basename(source))) {
+        _heldIds.add(item.id);
+        _ownerHeldIds.add(item.id);
       } else if (item.status != QueuedAttachmentStatus.cancelled) {
         unclaimed.add(item);
         _ownerHeldIds.add(item.id);
@@ -1158,6 +1172,32 @@ class AttachmentUploadQueue {
     }
   }
 
+  /// Stops the upload [id] where it is, until its draft is shown again.
+  void holdBack(String id) {
+    _ownerHeldIds.add(id);
+    final sending = _queue
+        .where(
+          (item) =>
+              item.id == id && item.status == QueuedAttachmentStatus.uploading,
+        )
+        .firstOrNull;
+    if (sending != null) {
+      // Stopped on its way: the server may have it.
+      final left = sending.copyWith(
+        status: QueuedAttachmentStatus.failed,
+        lastError: kUploadOutcomeUnknownError,
+      );
+      _update(id, left);
+      unawaited(
+        _persistTransitionAndNotify(
+          left,
+          failureEvent: 'attachment-failed-persistence-failed',
+        ),
+      );
+    }
+    _cancelTokens.remove(id)?.cancel('Its draft was left');
+  }
+
   /// Ends the unclaimed upload [item], and deletes its copy.
   Future<void> _giveUp(QueuedAttachment item) async {
     final given = item.copyWith(status: QueuedAttachmentStatus.cancelled);
@@ -1166,11 +1206,27 @@ class AttachmentUploadQueue {
       given,
       failureEvent: 'unclaimed-attachment-persistence-failed',
     )) {
+      // Its row still needs the file: held back, it is tried again at a later
+      // start.
+      _update(item.id, item);
       return;
     }
-    if (await _cleanupRestoredTerminalEntry(given)) {
-      _unclaimedIds.remove(item.id);
+    await _cleanupCancelled(given);
+  }
+
+  /// Deletes the copy of the cancelled upload [item], and then its row, which
+  /// nobody waits for any more. What fails is tried again at a later start.
+  Future<void> _cleanupCancelled(QueuedAttachment item) async {
+    if (!await _cleanupRestoredTerminalEntry(item)) return;
+    _unclaimedIds.remove(item.id);
+    try {
       await acknowledgeTerminal(item.id);
+    } catch (error) {
+      DebugLogger.warning(
+        'cancelled-attachment-row-not-deleted',
+        scope: 'attachments/queue',
+        data: {'id': item.id, 'errorType': error.runtimeType.toString()},
+      );
     }
   }
 
@@ -1310,7 +1366,11 @@ class AttachmentUploadQueue {
         // consumer acknowledgement, and never unlink the replacement bytes.
         continue;
       }
-      await _cleanupRestoredTerminalEntry(item);
+      if (item.status == QueuedAttachmentStatus.cancelled) {
+        await _cleanupCancelled(item);
+      } else if (!_unclaimedIds.contains(item.id)) {
+        await _cleanupRestoredTerminalEntry(item);
+      }
     }
   }
 

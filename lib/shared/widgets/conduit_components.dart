@@ -495,17 +495,22 @@ class ConduitButton extends StatelessWidget {
     final textColor = nativeGlass && isDestructive
         ? backgroundColor
         : variant.foreground;
+    final unfilled =
+        nativeGlass || variant.adaptiveStyle == AdaptiveButtonStyle.bordered;
     final displayedBackgroundColor = isEnabled
         ? backgroundColor
         : context.conduitTheme.buttonDisabled;
     final displayedTextColor = isEnabled
         ? textColor
+        // Without a fill, only its label says that the button is off.
+        : unfilled && !isLoading
+        ? context.conduitTheme.iconDisabled
         : context.conduitTheme.buttonDisabledText;
     final height = isCompact ? TouchTarget.minimum : TouchTarget.comfortable;
     final horizontalPadding = isCompact ? Spacing.md : Spacing.buttonPadding;
     final textStyle = AppTypography.standard.copyWith(
       fontWeight: FontWeight.w600,
-      color: textColor,
+      color: displayedTextColor,
     );
     final minWidth = width ?? _contentMinWidth(context, textStyle);
     final nativeSymbol = icon == null ? null : conduitSfSymbolForIcon(icon!);
@@ -565,7 +570,7 @@ class ConduitButton extends StatelessWidget {
                       enabled: isEnabled,
                       color: displayedBackgroundColor,
                       textColor: displayedTextColor,
-                      labelStyle: textStyle.copyWith(color: displayedTextColor),
+                      labelStyle: textStyle,
                       style: useNative && PlatformUiCapabilities.usesNativeIOS26
                           ? isSecondary
                                 ? AdaptiveButtonStyle.glass
@@ -585,7 +590,7 @@ class ConduitButton extends StatelessWidget {
                   : AdaptiveButton.child(
                       onPressed: onPressed,
                       enabled: !isLoading && onPressed != null,
-                      color: backgroundColor,
+                      color: displayedBackgroundColor,
                       style: useNative && PlatformUiCapabilities.usesNativeIOS26
                           ? isSecondary
                                 ? AdaptiveButtonStyle.glass
@@ -613,7 +618,7 @@ class ConduitButton extends StatelessWidget {
                                 height: IconSize.small,
                                 child: AdaptiveProgressIndicator(
                                   strokeWidth: 2,
-                                  color: textColor,
+                                  color: displayedTextColor,
                                 ),
                               ),
                             )
@@ -625,7 +630,7 @@ class ConduitButton extends StatelessWidget {
                                   Icon(
                                     icon,
                                     size: IconSize.small,
-                                    color: textColor,
+                                    color: displayedTextColor,
                                   ),
                                   SizedBox(width: Spacing.iconSpacing),
                                 ],
@@ -1018,11 +1023,12 @@ class ConduitIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = context.conduitButtonStyles;
     final variant = isActive ? styles.primary() : styles.ghost();
-    final effectiveIconColor =
-        iconColor ??
-        (isActive
-            ? context.conduitTheme.accentTextOnTint
-            : context.conduitTheme.iconSecondary);
+    final effectiveIconColor = onPressed == null
+        ? context.conduitTheme.iconDisabled
+        : iconColor ??
+              (isActive
+                  ? context.conduitTheme.accentTextOnTint
+                  : context.conduitTheme.iconSecondary);
     final effectiveBackgroundColor =
         backgroundColor ??
         (isActive
@@ -1143,7 +1149,9 @@ class ConduitTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = context.conduitButtonStyles;
     final Color textColor;
-    if (isDestructive) {
+    if (onPressed == null) {
+      textColor = context.conduitTheme.iconDisabled;
+    } else if (isDestructive) {
       textColor = styles.destructive().background;
     } else if (isPrimary) {
       textColor = context.conduitTheme.accentText;

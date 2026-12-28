@@ -28,6 +28,9 @@ class AdaptiveSnackBar {
 
   /// Shows [message]. What it returns takes the message away again: nothing
   /// happens once it has gone by itself, and nothing for iOS's own toast.
+  ///
+  /// [maxLines] is for a message with words that are not the app's, which can
+  /// be any length: what does not fit is neither shown nor read out.
   static VoidCallback show(
     BuildContext context, {
     required String message,
@@ -35,6 +38,7 @@ class AdaptiveSnackBar {
     Duration duration = const Duration(seconds: 4),
     String? action,
     VoidCallback? onActionPressed,
+    int? maxLines,
   }) {
     // A navigator's own context (kept by callers whose page may be gone by
     // the time they report) sits above that navigator's overlay.
@@ -43,6 +47,7 @@ class AdaptiveSnackBar {
     if (PlatformUiCapabilities.usesNativeIOS26 &&
         contextOverlay != null &&
         action == null &&
+        maxLines == null &&
         nativeDuration != null) {
       final style = switch (type) {
         AdaptiveSnackBarType.info => CNToastStyle.info,
@@ -100,9 +105,10 @@ class AdaptiveSnackBar {
           visible = true;
           if (unwanted) close();
         },
-        content: Text(
+        content: _NoticeText(
           message,
           style: status == null ? null : TextStyle(color: status.onBase),
+          maxLines: maxLines,
         ),
         duration: duration,
         persist: persist,
@@ -155,6 +161,7 @@ class AdaptiveSnackBar {
         duration: duration,
         action: action,
         onActionPressed: onActionPressed,
+        maxLines: maxLines,
         onDismiss: dismiss,
       ),
     );
@@ -260,6 +267,61 @@ class _QueuedNotice {
   VoidCallback? dismiss;
 }
 
+/// [message], cut where [maxLines] end. An ellipsis of the text's own would
+/// leave a screen reader the whole of it.
+class _NoticeText extends StatelessWidget {
+  const _NoticeText(this.message, {this.style, this.maxLines});
+
+  final String message;
+  final TextStyle? style;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) => maxLines == null
+      ? Text(message, style: style)
+      : LayoutBuilder(
+          builder: (context, constraints) => Text(
+            _shown(context, constraints.maxWidth),
+            style: style,
+            maxLines: maxLines,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+
+  String _shown(BuildContext context, double width) {
+    var measured = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      measured = measured.copyWith(fontWeight: FontWeight.bold);
+    }
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: maxLines,
+    );
+    bool fits(String text) {
+      painter
+        ..text = TextSpan(text: text, style: measured)
+        ..layout(maxWidth: width);
+      return !painter.didExceedMaxLines;
+    }
+
+    try {
+      if (fits(message)) return message;
+      final characters = message.characters;
+      String cut(int count) => '${characters.take(count).string.trimRight()}…';
+      var (fitting, tooMany) = (0, characters.length);
+      while (tooMany - fitting > 1) {
+        final count = (fitting + tooMany) ~/ 2;
+        fits(cut(count)) ? fitting = count : tooMany = count;
+      }
+      return cut(fitting);
+    } finally {
+      painter.dispose();
+    }
+  }
+}
+
 /// Material's own [bar], shown without a scaffold.
 class _SnackBarOverPopup extends StatefulWidget {
   const _SnackBarOverPopup({required this.bar, required this.onDismiss});
@@ -326,6 +388,7 @@ class _IOSBanner extends StatefulWidget {
     required this.onDismiss,
     this.action,
     this.onActionPressed,
+    this.maxLines,
   });
 
   final String message;
@@ -333,6 +396,7 @@ class _IOSBanner extends StatefulWidget {
   final Duration duration;
   final String? action;
   final VoidCallback? onActionPressed;
+  final int? maxLines;
   final VoidCallback onDismiss;
 
   @override
@@ -464,7 +528,13 @@ class _IOSBannerState extends State<_IOSBanner> {
                         children: [
                           Icon(icon, color: tint, size: _iconSize),
                           const SizedBox(width: _gap),
-                          Expanded(child: Text(widget.message, style: style)),
+                          Expanded(
+                            child: _NoticeText(
+                              widget.message,
+                              style: style,
+                              maxLines: widget.maxLines,
+                            ),
+                          ),
                         ],
                       );
                       final action = widget.action;

@@ -150,6 +150,46 @@ impl ComposerStore {
         .detach();
     }
 
+    /// The box holds `text`, and may be gone before typing has stopped long
+    /// enough ([`Self::draft_changed`]): it is saved now.
+    pub fn save_typed(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.from_outside() {
+            self.save_outside(text, cx);
+            return;
+        }
+        let Some(key) = self.draft.clone().filter(|_| self.may_store(text)) else {
+            return;
+        };
+        let known = self.draft_reading.is_none() && !self.draft_unknown;
+        if known && text != self.draft_saved {
+            self._draft = None;
+            self.save_now(&key, text, cx);
+            self.draft_saved = text.to_string();
+        }
+    }
+
+    /// The app quits with `text` in the box: the saves the daemon has not
+    /// confirmed, to wait for before it stops. Asked here once more, as
+    /// [`Self::save_now`]'s own tasks no longer run by then.
+    pub fn save_on_quit(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<futures::future::BoxFuture<'static, Result<(), RpcError>>> {
+        use futures::FutureExt as _;
+        self.save_typed(text, cx);
+        let owed = self.owed.drafts.iter();
+        owed.map(|(key, (_, text))| {
+            let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
+                chat_id: key.chat_id.clone(),
+                folder_id: key.folder_id.clone(),
+                text: text.clone(),
+            });
+            async move { call.await.map(|_| ()) }.boxed()
+        })
+        .collect()
+    }
+
     /// The message `used` went with was not sent: the stored draft it took is
     /// stored again, unless a newer one is by now, and shown where it is open.
     pub(crate) fn put_draft_back(&mut self, used: &OneShot, cx: &mut Context<Self>) {

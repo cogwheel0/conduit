@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -62,6 +63,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'media_upload_queue.dart';
+part 'media_upload_recheck.dart';
 part 'media_upload_native_share.dart';
 part 'media_upload_preparation.dart';
 
@@ -271,6 +273,13 @@ class MediaUploadCoordinator {
       _retireReleasedQueuedAttachments,
     );
     _ref.read(attachedFilesProvider.notifier).onForgotten = _forget;
+    // Through the container: Riverpod pauses the listeners of a provider
+    // nothing listens to.
+    final chosen = _ref.container.listen<Model?>(
+      selectedModelProvider,
+      (_, _) => _recheckSoon(),
+    );
+    _ref.onDispose(chosen.close);
   }
 
   final Ref _ref;
@@ -293,6 +302,10 @@ class MediaUploadCoordinator {
   /// mutating or deleting the replacement attachment.
   final Map<String, int> _pathGenerations = <String, int>{};
   int _nextGeneration = 0;
+
+  /// The model that refused each failed file that another may take.
+  final Expando<String> _refusedBy = Expando<String>();
+  bool _recheckScheduled = false;
 
   /// The finished row of each file the tray holds, by path. It goes once the
   /// file leaves the tray and is deleted.
@@ -377,6 +390,51 @@ class MediaUploadCoordinator {
     }
     return Future.wait<void>(cleanups).then<void>((_) {});
   }
+
+  /// The account is left, or its session ended: every box is emptied. The files
+  /// that a draft keeps stay for it, their uploads stopped; the others are the
+  /// answer's, to be retired.
+  MediaAttachmentOwnershipSnapshot leaveDrafts() {
+    final boxes = _ref.read(draftBoxesProvider);
+    final keeps = boxes.watcher?.keeps ?? (_) => false;
+    final (left, rest) = (<FileUploadState>[], <FileUploadState>[]);
+    for (final file in _everywhere) {
+      (!_sentHolds(file.file.path) && keeps(file.file.path) ? left : rest).add(file);
+    }
+    final snapshot = _captureOwnership(rest);
+    for (final file in left) {
+      final path = file.file.path;
+      _pathGenerations.remove(path);
+      _inflight.remove(path)?.leave();
+    }
+    boxes.leave();
+    // Out of their boxes, they wait to be retired.
+    _removedWhileSent.addAll([
+      for (final file in rest)
+        if (!file.isRemote) file.file.path,
+    ]);
+    return snapshot;
+  }
+
+  /// Goes on with [file], which came back with its draft: to where it was
+  /// attached for, or nowhere.
+  void resumeAttachment(FileUploadState file) {
+    file.attachedFor = file.attachedFor?.settledBy(
+      attachedAtNow(_ref.read, file.attachedFor!.destination),
+    );
+    _startUpload(
+      filePath: file.file.path,
+      fileName: file.fileName,
+      fileSize: file.fileSize,
+      mimeType: null,
+      checksum: null,
+      attachment: file,
+    ).inflight.terminalFuture.ignore();
+  }
+
+  /// Whether an upload, or a send not done yet, reads the file at [filePath].
+  bool uses(String filePath) =>
+      _inflight.containsKey(filePath) || _sentHolds(filePath);
 
   /// Retires only owners captured by [captureAttachmentOwnership].
   Future<void> retireAttachmentOwnership(
@@ -787,24 +845,24 @@ class MediaUploadCoordinator {
       );
       final existing = _ownedAttachment(filePath, inflight);
       if (existing != null && existing.status != FileUploadStatus.completed) {
-        _updateAttachmentIfOwned(
-          filePath,
-          inflight,
-          FileUploadState(
-            file: existing.file,
-            fileName: existing.fileName,
-            fileSize: existing.fileSize,
-            progress: existing.progress,
-            status: FileUploadStatus.failed,
-            fileId: existing.fileId,
-            error: _errorKept(error),
-            refusal: fileRefusalOf(error),
-            refusedForGood: refusedForGood(error),
-            serverReason: uploadServerReason(error),
-            isImage: existing.isImage,
-            base64DataUrl: existing.base64DataUrl,
-          ),
+        final failed = FileUploadState(
+          file: existing.file,
+          fileName: existing.fileName,
+          fileSize: existing.fileSize,
+          progress: existing.progress,
+          status: FileUploadStatus.failed,
+          fileId: existing.fileId,
+          error: _errorKept(error),
+          refusal: fileRefusalOf(error),
+          refusedForGood: refusedForGood(error),
+          serverReason: uploadServerReason(error),
+          isImage: existing.isImage,
+          base64DataUrl: existing.base64DataUrl,
         );
+        if (_isAboutModel(error)) _refusedBy[failed] = inflight.askedOf;
+        _updateAttachmentIfOwned(filePath, inflight, failed);
+        // Another may have been chosen while this one was asked.
+        _recheckSoon();
       }
       // Do not delete an app-owned source when preparation failed before a
       // durable queue/local owner accepted it. The composer already references
@@ -1074,16 +1132,18 @@ class MediaUploadCoordinator {
   /// the server may have the file already.
   Future<void> retryTrayAttachment(FileUploadState file) {
     if (!_inTray(file) || !file.retriesUpload) return Future<void>.value();
-    return _retryUpload(
-      file,
-      replaceWith: (restarted) {
-        _ref
-            .read(attachedFilesProvider.notifier)
-            .updateFileState(file.file.path, restarted, of: file);
-        return _inTray(restarted);
-      },
-    );
+    return _retryInTray(file);
   }
+
+  Future<void> _retryInTray(FileUploadState file) => _retryUpload(
+    file,
+    replaceWith: (restarted) {
+      _ref
+          .read(attachedFilesProvider.notifier)
+          .updateFileState(file.file.path, restarted, of: file);
+      return _inTray(restarted);
+    },
+  );
 
   /// Starts the upload of [failed] anew, for the state [replaceWith] puts in
   /// its place; it doesn't where that file is gone.
@@ -1210,6 +1270,9 @@ final class UploadAttempt {
 
   /// Where the file goes, once that is known: a retry begins with it.
   AttachedFor? attachedFor;
+
+  /// The id of the model that is to read it, once that is known.
+  String? askedOf;
   AttachmentUploadQueue? _queueOwner;
   String? _queueItemId;
   String? _nativeReceiptKey;
@@ -1337,6 +1400,14 @@ final class UploadAttempt {
   /// Stops network work in flight for this upload. Unlike the cancel
   /// handler, it owns no cleanup.
   void Function()? abortRequest;
+
+  /// Its draft is left: nothing more is sent or told, and its file and stored
+  /// upload stay as they are.
+  void leave() {
+    _cancelled = true;
+    abortRequest?.call();
+    if (_queueItemId case final id?) _queueOwner?.holdBack(id);
+  }
 
   Future<bool> cancel() async {
     _cancelled = true;

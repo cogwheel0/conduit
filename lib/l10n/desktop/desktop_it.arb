@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Miglioramento in corso…",
   "desktopNoteGeneratingTitle": "Generazione del titolo…",
   "desktopNoteLoadFailed": "Impossibile aprire questa nota.",
-  "desktopNoteMissingMessage": "Potrebbe essere stata eliminata su un altro dispositivo.",
   "desktopNoteCopyKept": "Questa nota è stata modificata in due posti. L’altra versione è in una copia in conflitto.",
   "desktopNoteOpenCopy": "Apri copia",
   "desktopNoteUnsavedTitle": "Conservare le modifiche a «{title}»?",
@@ -1942,6 +1941,8 @@
   "desktopPreviewSave": "Salva…",
   "desktopPreviewOpenInBrowser": "Apri nel browser",
   "desktopPreviewSaveFailed": "Impossibile salvare il file.",
+  "desktopCopyImageFailed": "Impossibile copiare l’immagine.",
+  "desktopNotesSearchFailed": "Impossibile cercare nelle note.",
   "desktopShortcutFixedNote": "Le abbreviazioni attenuate appartengono alla barra dei menu e non si possono modificare.",
   "desktopAboutVersionLine": "Versione {version}",
   "desktopTryAgain": "Riprova",
@@ -2727,5 +2728,7 @@
   "desktopHermesContinueChoiceExplanation": "Se continui qui, questa chat termina nell'altra app, che ne inizierà una nuova al prossimo messaggio. Una copia lascia intatta quella chat, ma salva i messaggi precedenti solo su questo Mac. Conserva fino ai 1.000 messaggi più recenti (1 MB), per le 32 copie aperte più di recente.",
   "desktopHermesContinueChoiceExplanationPc": "Se continui qui, questa chat termina nell'altra app, che ne inizierà una nuova al prossimo messaggio. Una copia lascia intatta quella chat, ma salva i messaggi precedenti solo su questo computer. Conserva fino ai 1.000 messaggi più recenti (1 MB), per le 32 copie aperte più di recente.",
   "desktopTailscalePrivacyNote": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del Mac.",
-  "desktopTailscalePrivacyNotePc": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del computer."
+  "desktopTailscalePrivacyNotePc": "Se attivato, Conduit si connette al piano di controllo e ai relay DERP di Tailscale (o al tuo server Headscale personalizzato). La registrazione della telemetria di Tailscale è disabilitata e le chiavi del nodo restano nell'archiviazione sicura del computer.",
+  "desktopSettingsNotLoaded": "Impossibile caricare queste impostazioni.",
+  "desktopVoicesNotLoaded": "Impossibile caricare le voci del server."
 }

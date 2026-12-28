@@ -45,8 +45,12 @@ Future<({ServerConfig config, String token})?> openWebUiAccountSession(
 /// A short-lived client of its own for the Open WebUI account [accountId],
 /// active or not, so an account switch meanwhile never sends one account's
 /// token to another's server: the token and the server it was issued for are
-/// read together. Null when the account has no session, or its token has
-/// expired. The caller disposes it.
+/// read together. Null when the account has no session, or one that can't be
+/// renewed now. The caller disposes it.
+///
+/// A token that names no session to renew is left for its server to judge,
+/// whatever the device's clock says of it. A renewal that failed is no such
+/// answer: the account's removal may have ended it.
 ///
 /// A token of an Open WebUI 0.14.2 session this app keeps is renewed when
 /// the device's clock says it ran out, and when the server refuses it: the
@@ -55,7 +59,8 @@ Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
   final session = await openWebUiAccountSession(ref, accountId);
   if (session == null) return null;
   var token = session.token;
-  if (TokenValidator.validateTokenFormat(token).isExpired) {
+  if (TokenValidator.validateTokenFormat(token).isExpired &&
+      openWebUiSessionKey(token) != token) {
     final renewed = await _renewedOpenWebUiToken(
       ref,
       accountId,

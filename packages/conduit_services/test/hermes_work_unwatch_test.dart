@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_background_work.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -100,4 +102,51 @@ void main() {
       check(cards.unwatch('page', _chat).ok).isFalse();
     },
   );
+
+  test(
+    'output that could not be read is read anew when asked for again',
+    () async {
+      const output = HermesWorkWatch(chatId: _chat, subagentId: 'sa-1');
+      final reads = <bool>[];
+      container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => null),
+          hermesOpenSessionIdProvider.overrideWith((ref) => 'stored-1'),
+          hermesSubagentTailProvider.overrideWith2(
+            (subagent) => _Tail(subagent, reads),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      opening.complete(container);
+
+      check((await cards.watch('page', output)).output!.failed).isTrue();
+      final again = (await cards.watch('page', output)).output!;
+      check(again.failed).isFalse();
+      check(again.text).equals('Reading tide tables');
+
+      await cards.watch('page', output);
+      check(because: 'output there is not read anew', reads.length).equals(2);
+    },
+  );
+}
+
+/// Output whose first read fails.
+class _Tail extends HermesSubagentTailController {
+  _Tail(super.subagent, this.reads);
+
+  final List<bool> reads;
+
+  @override
+  HermesSubagentTailView build() {
+    reads.add(true);
+    return reads.length == 1
+        ? const HermesSubagentTailView(failed: true)
+        : const HermesSubagentTailView(
+            tail: HermesSubagentTail(
+              available: true,
+              text: 'Reading tide tables',
+            ),
+          );
+  }
 }

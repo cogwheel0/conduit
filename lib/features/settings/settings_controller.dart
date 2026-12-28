@@ -7,7 +7,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
 import 'package:conduit_core/features/push/models/push_status.dart'
     show PushAndroidTransport;
@@ -28,6 +28,7 @@ import '../../core/services/native_sheet_bridge.dart';
 import '../../core/services/native_sheet_hydration_service.dart';
 import '../../core/utils/current_localizations.dart';
 import '../../core/utils/native_sheet_utils.dart';
+import '../../core/utils/native_unread_account_section.dart';
 import '../../core/utils/tts_voice_utils.dart';
 import '../../shared/services/navigation_service.dart';
 import '../../shared/theme/theme_providers.dart';
@@ -301,11 +302,12 @@ class SettingsController {
         return true;
       case nativeLibreChatSignOutActionId:
         if (context == null || value is! String) return true;
-        final registry = await ref.read(libreChatRegistryProvider.future);
-        final account = registry.byId(value);
-        if (account == null || !context.mounted) return true;
-        await signOutOfLibreChatAccount(context, account);
+        await signOutOfLibreChatAccountOf(context, value);
         await _refreshSignOutPage();
+        return true;
+      case nativeLibreChatRemoveUnreadActionId:
+        if (context == null || value is! String) return true;
+        await removeUnreadLibreChatAccount(context, value);
         return true;
       case nativeAccountSignOutOfActionId:
         if (context == null || value is! String) return true;
@@ -720,10 +722,10 @@ class SettingsController {
             );
             if (value) {
               // Best-effort OS permission on opt-in; OS governs delivery.
-              final granted = await ref
-                  .read(localNotificationServiceProvider)
-                  .requestPermissions();
-              if (!granted) {
+              final answer = await ref
+                  .read(notificationPermissionProvider.notifier)
+                  .request();
+              if (answer != NotificationPermission.allowed) {
                 _showMessage((l10n) => l10n.notificationsPermissionDenied);
               }
             }

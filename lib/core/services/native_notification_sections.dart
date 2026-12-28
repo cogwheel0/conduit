@@ -7,6 +7,10 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
     AppLocalizations l10n,
   ) {
     final s = _ref.read(appSettingsProvider);
+    final refused =
+        s.notificationsEnabled &&
+        _ref.read(notificationPermissionProvider) ==
+            NotificationPermission.refused;
     final masterItem = NativeSheetItemConfig(
       id: 'notifications-enabled',
       title: l10n.notificationsEnabledTitle,
@@ -19,13 +23,16 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
       items: [
         masterItem,
         // Android lets each kind of notification be turned off in its own
-        // settings; iOS keeps one switch per app there, so it has no row.
-        if (defaultTargetPlatform == TargetPlatform.android)
+        // settings; iOS keeps one switch per app there, so it has a row only
+        // where that is off.
+        if (refused || defaultTargetPlatform == TargetPlatform.android)
           NativeSheetItemConfig(
             id: nativeNotificationSystemSettingsId,
             title: l10n.notificationSystemSettingsTitle,
-            subtitle: l10n.notificationSystemSettingsDescription,
-            sfSymbol: 'gearshape.2',
+            subtitle: refused
+                ? l10n.notificationsPermissionDenied
+                : l10n.notificationSystemSettingsDescription,
+            sfSymbol: refused ? 'bell.slash' : 'gearshape.2',
             showsDisclosure: true,
           ),
       ],
@@ -34,6 +41,7 @@ extension _NativeNotificationSections on NativeSheetHydrationService {
     final pushSections = buildNativePushSections(
       l10n,
       _ref.read(pushStateIfUsedProvider),
+      blockedSaid: refused,
       localAlerts: drawLocalAlerts(_ref),
       android: defaultTargetPlatform == TargetPlatform.android,
       advanced: s.advancedFeaturesEnabled,

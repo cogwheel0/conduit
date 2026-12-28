@@ -2026,7 +2026,7 @@ void _handleEvent(
       final details = <ChatStatusItem>[
         ?hermesToolArgumentsItem(arguments, sensitiveValues: sensitiveValues),
         ?hermesToolResultItem(
-          failed ? 'Error' : 'Result',
+          failed ? HermesToolDetail.error : HermesToolDetail.result,
           result,
           sensitiveValues: sensitiveValues,
         ),

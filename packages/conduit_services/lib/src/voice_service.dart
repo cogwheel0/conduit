@@ -244,7 +244,15 @@ final class VoiceService {
 
   Future<VoiceVoices> voices() async {
     final config = await _config();
-    if (config == null) return const VoiceVoices();
+    if (config == null) {
+      if (_container.read(apiServiceProvider) == null) {
+        return const VoiceVoices();
+      }
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: 'the server did not say which voices it has',
+      );
+    }
     return VoiceVoices(
       voices: <VoiceOption>[
         for (final voice in config.ttsVoices)

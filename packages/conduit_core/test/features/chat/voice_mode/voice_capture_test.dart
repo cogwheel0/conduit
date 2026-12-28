@@ -595,6 +595,7 @@ void main() {
 
   const failed = 'VoiceInputDeviceFailedException';
   const powerSaving = 'VoiceInputPowerSaveException';
+  const noLanguage = 'VoiceInputLanguageMissingException';
   const general = 'NativeSttException';
   for (final (code, meaning, named) in const [
     ('ANDROID_SPEECH_1', 'network timeout', general),
@@ -608,8 +609,9 @@ void main() {
     ('ANDROID_SPEECH_9', 'permission', general),
     ('ANDROID_SPEECH_10', 'too many requests', general),
     ('ANDROID_SPEECH_11', 'recognizer disconnected', failed),
+    // Android says of this one only that the recognizer cannot use it.
     ('ANDROID_SPEECH_12', 'language not supported', general),
-    ('ANDROID_SPEECH_13', 'language not downloaded', general),
+    ('ANDROID_SPEECH_13', 'language not downloaded', noLanguage),
     ('ANDROID_SPEECH_14', 'support check', general),
     ('ANDROID_SPEECH_15', 'download events', general),
     ('ANDROID_SPEECH_99', 'not known yet', general),

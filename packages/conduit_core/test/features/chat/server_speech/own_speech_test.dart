@@ -8,7 +8,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
-    show shownAnswerModel;
+    show shownAnswerWriter;
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
@@ -127,6 +127,7 @@ void main() {
     List<ChatMessage> messages = const [],
     bool defaults = false,
     Future<List<Model>>? listed,
+    Future<List<Model>>? discovered,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -143,7 +144,9 @@ void main() {
         apiServiceProvider.overrideWithValue(openWebUi),
         openWebUiDictationSwitchedOnProvider.overrideWithValue(true),
         directModelRegistryProvider.overrideWithValue(registry),
-        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        directModelDiscoveryProvider.overrideWith(
+          () => _Discovery(discovered ?? Future.value([offered['direct']!])),
+        ),
         directHttpClientPoolProvider.overrideWithValue(pool),
         directVoiceProviderProvider.overrideWithValue((
           profile: voice,
@@ -195,11 +198,16 @@ void main() {
     };
   }
 
-  /// Who reads an answer [model] wrote in the open chat.
+  Future<ServerSpeechProvider?> readFor(
+    ProviderContainer container,
+    AnswerWriter writer,
+  ) => AnswerOwner.open(container.read, writer: writer).speech(container);
+
+  /// Who reads an answer [model] wrote in the open chat, which says no more.
   Future<ServerSpeechProvider?> readBy(
     ProviderContainer container,
     String? model,
-  ) => AnswerOwner.open(container.read, model: model).speech(container);
+  ) => readFor(container, (model: model, transport: null));
 
   /// What a call names for its replies, once the LibreChat server has said how
   /// it speaks.
@@ -354,6 +362,73 @@ void main() {
     });
   }
 
+  // Its chat kept by Open WebUI, one was asked of the server and the other of a
+  // connection saved here.
+  for (final order in [
+    ['direct', 'openWebUi'],
+    ['openWebUi', 'direct'],
+  ]) {
+    for (final seen in ['stored', 'live', 'a version', 'a window']) {
+      test('in a chat answered by $order each answer is read aloud by the one '
+          'that wrote it: $seen', () async {
+        ChatMessage by(String service, String id) => ChatMessage(
+          id: id,
+          role: 'assistant',
+          content: 'Two herons.',
+          timestamp: DateTime.utc(2026),
+          model: offered[service]!.id,
+          metadata: {if (service == 'direct') 'transport': 'direct'},
+        );
+        final answers = [for (final service in order) by(service, service)];
+        final shown = seen != 'a version'
+            ? answers
+            : [
+                answers.last.copyWith(
+                  versions: [
+                    ChatMessageVersion(
+                      id: 'older',
+                      content: 'One heron.',
+                      timestamp: DateTime.utc(2026),
+                      model: offered[order.first]!.id,
+                      transport: order.first == 'direct' ? 'direct' : null,
+                    ),
+                  ],
+                ),
+              ];
+        final container = app(
+          chat: chat(
+            'a',
+            model: offered[order.last]!.id,
+            kept: ChatStorageKind.openWebUi,
+            messages: switch (seen) {
+              'live' => const [],
+              'a window' => [answers.last],
+              _ => shown,
+            },
+          ),
+          messages: seen == 'a window' ? answers : shown,
+        );
+        await container.read(modelsProvider.future);
+        for (final (index, service) in order.indexed) {
+          final model = offered[service]!.id;
+          final writer = seen != 'a version'
+              ? writerOf(answers[index])
+              : shownAnswerWriter(
+                  shown,
+                  shown.single.id,
+                  index == 0 ? 0 : null,
+                );
+          expect(await heardBy(await readFor(container, writer)), {
+            service,
+          }, reason: 'read aloud');
+          expect(await heardBy(speechOfReply(container.read, model)), {
+            service,
+          }, reason: 'in a call');
+        }
+      });
+    }
+  }
+
   test('an older version is read aloud by the service that wrote it, not by '
       'that of the answer in its place', () async {
     final answer = ChatMessage(
@@ -377,8 +452,8 @@ void main() {
     );
     // Written again, an answer keeps its id.
     for (final (version, service) in [(null, 'openWebUi'), (0, 'direct')]) {
-      final model = shownAnswerModel([answer], 'answer', version);
-      expect(await heardBy(await readBy(container, model)), {service});
+      final writer = shownAnswerWriter([answer], 'answer', version);
+      expect(await heardBy(await readFor(container, writer)), {service});
     }
   });
 
@@ -407,7 +482,10 @@ void main() {
         final container = app(
           chat: chat(what == 'a Hermes' ? 'local:hermes_d' : 'a', kept: kept),
         );
-        final owner = AnswerOwner.open(container.read, model: model);
+        final owner = AnswerOwner.open(
+          container.read,
+          writer: (model: model, transport: null),
+        );
         expect(owner.isCurrent(container.read), isTrue);
         switch (changed) {
           case 'openWebUi':
@@ -474,22 +552,71 @@ void main() {
     expect(await heardBy(speech), {'direct'});
   });
 
-  test('a list of models that never comes keeps nobody waiting for long', () {
-    fakeAsync((time) {
-      final container = app(
-        chat: chats['an Open WebUI chat a Direct connection answered in']!.$1,
-        listed: Completer<List<Model>>().future,
-      );
-      final found = <ServerSpeechSource?>[];
-      for (final model in ['harbor', goneDirect]) {
-        unawaited(
-          readBy(container, model).then((speech) => found.add(speech?.source)),
+  // Whose words they are is mostly known without any list. Where it is not,
+  // nobody waits for long.
+  final account = chat('a', kept: ChatStorageKind.openWebUi);
+  final (onDirect, _) =
+      chats['an Open WebUI chat a Direct connection answered in']!;
+  for (final (what, open, model, direct, speaks, waits) in [
+    ('the server\'s model', account, 'harbor', true, 'openWebUi', false),
+    // As one of a connection kept in the account is stored.
+    ('a model no list has', account, 'tide', true, 'openWebUi', false),
+    ('a new chat\'s', null, 'harbor', true, 'openWebUi', false),
+    ('a connection\'s model', account, 'direct', true, 'direct', false),
+    ('a gone connection\'s', onDirect, goneDirect, true, null, false),
+    // It may be a connection's.
+    (
+      'the server\'s model named like a connection\'s',
+      account,
+      goneDirect,
+      true,
+      'openWebUi',
+      true,
+    ),
+    ('a connection not read yet', account, 'direct', false, null, true),
+    (
+      'a Hermes session\'s',
+      chat('local:hermes_d'),
+      null,
+      true,
+      'hermes',
+      false,
+    ),
+    ('a Hermes model\'s in another chat', account, 'hermes', true, null, true),
+    (
+      'a LibreChat chat\'s',
+      chat('c', kept: ChatStorageKind.libreChat),
+      'heron',
+      true,
+      'libreChat',
+      false,
+    ),
+  ]) {
+    test('with a list of models that never comes, an answer is read aloud '
+        '${waits ? 'after ten seconds' : 'at once'}: $what', () {
+      fakeAsync((time) {
+        final never = Completer<List<Model>>().future;
+        final container = app(
+          chat: open,
+          listed: never,
+          discovered: direct ? null : never,
         );
-      }
-      time.elapse(const Duration(seconds: 10));
-      expect(found, unorderedEquals([ServerSpeechSource.openWebUi, null]));
+        ServerSpeechProvider? speech;
+        Duration? after;
+        final id = offered[model]?.id ?? model;
+        final transport = model == 'direct' ? 'direct' : null;
+        unawaited(
+          readFor(container, (model: id, transport: transport)).then((found) {
+            speech = found;
+            after = time.elapsed;
+          }),
+        );
+        time.elapse(const Duration(seconds: 10));
+        expect(after, waits ? const Duration(seconds: 10) : Duration.zero);
+        expect(speech?.source.name, speaks);
+      });
     });
-  });
+  }
 
   test('with no model in a new chat, nobody hears it', () async {
     expect(await heardBy(await callSpeech(app())), isEmpty);
@@ -630,7 +757,9 @@ class _Models extends Models {
 }
 
 class _Discovery extends DirectModelDiscoveryController {
+  _Discovery(this._models);
+  final Future<List<Model>> _models;
   @override
   Future<DirectModelDiscoveryState> build() async =>
-      DirectModelDiscoveryState();
+      DirectModelDiscoveryState(models: await _models);
 }

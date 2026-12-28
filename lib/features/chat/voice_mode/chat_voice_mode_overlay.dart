@@ -385,7 +385,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
           ChatVoiceModeError.onDeviceSttPowerSave ||
           ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
           ChatVoiceModeError.onDeviceSttFailed ||
-          ChatVoiceModeError.onDeviceSttFailedUseServer => true,
+          ChatVoiceModeError.onDeviceSttFailedUseServer ||
+          ChatVoiceModeError.onDeviceSttLanguageMissing => true,
           _ => false,
         };
     final message =

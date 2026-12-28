@@ -662,22 +662,24 @@ void main() {
     expect(await told.future, now);
   });
 
-  /// A chat made here whose create waits behind another chat's save, which
-  /// the running drain is held on: the chat, and what lets that save go.
-  Future<(String, Completer<void>)> createBehindHeldSave() async {
-    final (_, other) = await movedChat();
+  /// A chat made here whose create waits behind two other chats' saves, as many
+  /// as the running drain sends at once: the chat, and what lets them go.
+  Future<(String, Completer<void>)> createBehindHeldSaves() async {
+    final first = await localChat(), second = await localChat();
+    final moved = remapOf(second);
+    final others = [await move(first), await moved];
     final held = owui.chats.holdChatSaves = Completer<void>();
     addTearDown(() {
       if (!held.isCompleted) held.complete();
     });
-    owui.chats
-      ..holdChatSavesOf = other
-      ..chatSaveAsked = Completer<void>();
-    final next = await turns.send(
-      SendTurn(model: model, text: 'And the drawer?', chatId: other),
-    );
-    await finished(other, messageId: next.assistantMessageId);
-    await owui.chats.chatSaveAsked.future;
+    for (final other in others) {
+      owui.chats.chatSaveAsked = Completer<void>();
+      final next = await turns.send(
+        SendTurn(model: model, text: 'And the drawer?', chatId: other),
+      );
+      await finished(other, messageId: next.assistantMessageId);
+      await owui.chats.chatSaveAsked.future;
+    }
     final made = owui.chats.stored.length;
     final old = await localChat();
     expect(owui.chats.stored, hasLength(made));
@@ -685,9 +687,9 @@ void main() {
   }
 
   step('a second message in a chat made here, whose create waits behind '
-      "another chat's held save, starts at once", () async {
+      "other chats' held saves, starts at once", () async {
     await signIn('ada@example.com', 'pw-ada');
-    final (old, held) = await createBehindHeldSave();
+    final (old, held) = await createBehindHeldSaves();
     final made = owui.chats.stored.length;
 
     final next = await turns.send(
@@ -700,10 +702,10 @@ void main() {
     held.complete();
   });
 
-  step("a version choice in a chat made here, behind another chat's held "
-      'save, is answered once its wait is capped', () async {
+  step("a version choice in a chat made here, behind other chats' held "
+      'saves, is answered once its wait is capped', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final (old, held) = await createBehindHeldSave();
+    final (old, held) = await createBehindHeldSaves();
     final answer = (await chats.get(old))!.messages.last;
     final capped = capAsked = Completer<void>();
 
@@ -730,7 +732,7 @@ void main() {
   step('a version choice whose chat was stored while it waited is refused '
       'when an answer started there meanwhile', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final (old, held) = await createBehindHeldSave();
+    final (old, held) = await createBehindHeldSaves();
     final answer = (await chats.get(old))!.messages.last;
     final moved = remapOf(old);
     final capped = capAsked = Completer<void>();
@@ -746,7 +748,7 @@ void main() {
       SendTurn(model: model, text: 'hold:lid And the lid?', chatId: old),
     );
     expect(turns.isRunning(next.chatId), isTrue);
-    // The other chat's save goes, and the drain stores this chat.
+    // The other chats' saves go, and the drain stores this chat.
     held.complete();
     await moved;
 
@@ -769,7 +771,7 @@ void main() {
     'refused, and reads or tells the account now in charge nothing',
     () async {
       await signIn('ada@example.com', 'pw-ada');
-      final (old, held) = await createBehindHeldSave();
+      final (old, held) = await createBehindHeldSaves();
       final answer = (await chats.get(old))!.messages.last;
       final told = toldChanged();
       final capped = capAsked = Completer<void>();

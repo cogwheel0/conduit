@@ -11,6 +11,8 @@ import '../database/daos/outbox_sent_creates.dart';
 import '../database/mappers/chat_blob_mapper.dart';
 import '../database/mappers/conversation_assembler.dart';
 
+import 'package:conduit_core/database/daos/app_cache_dao.dart'
+    show kChatConnectionKeyPrefix;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 const _outboxStatusesRewrittenOnChatRemap = <String>[
@@ -290,6 +292,10 @@ class IdRemapper {
       // SAME transaction as the row/outbox rewrite. Recovery must never infer
       // ownership from a globally colliding message id.
       await _db.composerDraftsDao.remapDraft('chat', localId, serverId);
+      await _db.appCacheDao.moveKey(
+        '$kChatConnectionKeyPrefix$localId',
+        '$kChatConnectionKeyPrefix$serverId',
+      );
       await _db.syncMetaDao.setChatRemapTarget(localId, serverId);
       await _db.syncMetaDao.remapRanOutQuestions(localId, serverId);
       return ChatRemapResult.rewritten;

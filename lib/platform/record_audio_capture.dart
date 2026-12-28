@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:meta/meta.dart';
 import 'package:record/record.dart';
 
@@ -27,6 +28,9 @@ class RecordAudioCapture implements AudioCapturePort {
   /// Counts the stops, which can come while a start waits for the route.
   var _stops = 0;
 
+  /// Whether the recorder has a handler, which outlives it unless taken away.
+  var _hearsAdjustments = false;
+
   /// Asks for the microphone where it is not granted yet; the answer is
   /// noted for dictation to say why it could not listen.
   @override
@@ -47,17 +51,37 @@ class RecordAudioCapture implements AudioCapturePort {
     final stops = _stops;
     final dictation = config.profile == AudioCaptureProfile.dictation;
     final bluetooth = dictation && await _dictationRoute.take();
+    var given = config.channels;
     try {
+      // Android records as many channels as the microphone lists, whatever was
+      // asked for: a headset's can list two only. It says so before its first
+      // sound.
+      if (stops == _stops) {
+        _hearsAdjustments = true;
+        await _recorder.setOnConfigChanged((adjusted) {
+          given = adjusted.numChannels;
+          DebugLogger.log(
+            'capture-adjusted',
+            scope: 'voice/capture',
+            data: {'channels': given, 'sampleRate': adjusted.sampleRate},
+          );
+        });
+      }
       // A call may have the microphone by now.
       if (stops != _stops) {
         throw StateError('Dictation was stopped as it started');
       }
-      return await _recorder.startStream(
+      final sound = await _recorder.startStream(
         recordConfigFor(
           config,
           bluetoothRoute: bluetooth,
           bluetoothFailed: dictation && _dictationRoute.linkFailed,
         ),
+      );
+      final mono = _MonoMix();
+      return sound.map(
+        (bytes) =>
+            config.channels == 1 && given == 2 ? mono.convert(bytes) : bytes,
       );
     } catch (_) {
       // A stop gives the route back itself; by now it may be the next start's.
@@ -79,6 +103,15 @@ class RecordAudioCapture implements AudioCapturePort {
   @override
   Future<void> dispose() async {
     _stops++;
+    try {
+      if (_hearsAdjustments) await _recorder.setOnConfigChanged(null);
+    } catch (error) {
+      DebugLogger.warning(
+        'capture-handler-kept',
+        scope: 'voice/capture',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
     try {
       await _recorder.dispose();
     } finally {
@@ -153,4 +186,30 @@ class RecordAudioCapture implements AudioCapturePort {
         IosAudioCategoryOption.defaultToSpeaker,
         IosAudioCategoryOption.allowBluetooth,
       ];
+}
+
+/// Two channels of 16-bit samples as one, the mean of both. A chunk may end
+/// between the two samples of a moment: what is left goes before the next.
+class _MonoMix {
+  Uint8List _left = Uint8List(0);
+
+  Uint8List convert(Uint8List chunk) {
+    final bytes = _left.isEmpty
+        ? chunk
+        : (BytesBuilder(copy: false)
+                ..add(_left)
+                ..add(chunk))
+              .takeBytes();
+    final moments = bytes.length ~/ 4;
+    final stereo = ByteData.sublistView(bytes);
+    final mono = ByteData(moments * 2);
+    for (var i = 0; i < moments; i++) {
+      final sum =
+          stereo.getInt16(i * 4, Endian.little) +
+          stereo.getInt16(i * 4 + 2, Endian.little);
+      mono.setInt16(i * 2, sum ~/ 2, Endian.little);
+    }
+    _left = Uint8List.fromList(Uint8List.sublistView(bytes, moments * 4));
+    return Uint8List.sublistView(mono);
+  }
 }

@@ -1235,7 +1235,7 @@ impl Render for NotePane {
                 .child(
                     div()
                         .text_color(r.text_subtle)
-                        .child(l.desktop_note_missing_message()),
+                        .child(l.note_missing_message()),
                 )
                 .into_any_element(),
             Load::NotHere | Load::Failed(_) => {

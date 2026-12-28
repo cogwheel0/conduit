@@ -623,6 +623,8 @@ pub enum ChatStoreEvent {
     Failed {
         action: ChatAction,
         error: String,
+        /// The daemon's code, None where the failure is no call's.
+        code: Option<conduit_protocol::ErrorCode>,
         reason: Option<String>,
         /// The rest of the daemon's refusal (a refused comparison's
         /// `models`, a Hermes file refusal's `refusal`).
@@ -883,6 +885,8 @@ pub struct ChatStore {
     pub detail: Option<ChatDetail>,
     pub loading: bool,
     pub missing: bool,
+    /// Why the chat couldn't be read, while the page has nothing of it to show.
+    pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
@@ -1091,6 +1095,7 @@ impl ChatStore {
             detail: None,
             loading: true,
             missing: false,
+            load_failed: None,
             live: None,
             pending: None,
             awaiting: false,
@@ -1589,6 +1594,7 @@ impl ChatStore {
         }
         self.read_answered();
         self.loading = false;
+        self.load_failed = None;
         match result {
             Ok(result) => match result.chat {
                 Some(detail) => {
@@ -1628,10 +1634,14 @@ impl ChatStore {
                 {
                     detail.messages.clear();
                 }
+                if self.detail.as_ref().is_none_or(|d| d.messages.is_empty()) {
+                    self.load_failed = Some(e.clone());
+                }
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),
-                    reason: None,
+                    code: Some(e.code.clone()),
+                    reason: e.args.get("reason").cloned(),
                     args: Default::default(),
                 });
             }
@@ -2056,6 +2066,7 @@ impl ChatStore {
                     cx.emit(ChatStoreEvent::Failed {
                         action: ChatAction::Merge,
                         error: error.clone(),
+                        code: None,
                         reason: Some(error.clone()),
                         args: Default::default(),
                     });
@@ -2730,6 +2741,7 @@ impl ChatStore {
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),
+                    code: Some(e.code.clone()),
                     reason: None,
                     args: Default::default(),
                 });
@@ -3498,6 +3510,7 @@ impl ChatStore {
         cx.emit(ChatStoreEvent::Failed {
             action,
             error: e.to_string(),
+            code: Some(e.code.clone()),
             reason: e.args.get("reason").cloned(),
             args: e.args.clone(),
         });
@@ -3661,7 +3674,12 @@ impl ChatStore {
                     if s.live.as_ref().is_some_and(|l| l.message_id == old) {
                         s.live = None;
                     }
-                    s.failed(ChatAction::Regenerate, &e, cx);
+                    // The answer says so itself, where it is kept.
+                    if e.args.contains_key("inAnswer") {
+                        s.fetch(cx);
+                    } else {
+                        s.failed(ChatAction::Regenerate, &e, cx);
+                    }
                     s.rebuild(cx);
                 }
             });
@@ -3827,6 +3845,7 @@ impl ChatStore {
                     Ok(AnswerText { text: None }) => cx.emit(ChatStoreEvent::Failed {
                         action: ChatAction::Branch,
                         error: "the answer's words are split around tool calls".into(),
+                        code: None,
                         reason: Some("unavailable".into()),
                         args: Default::default(),
                     }),

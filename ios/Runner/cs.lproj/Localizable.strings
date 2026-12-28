@@ -67,6 +67,7 @@
 "native.selectDateTitle" = "Vybrat datum";
 "native.send" = "Odeslat";
 "native.sheet.code.tab" = "Tab";
+"native.sheet.noResults" = "Žádné výsledky";
 "native.sheet.searches" = "Hledání";
 "native.sheet.sources" = "Zdroje";
 "native.unablePresentDropdown" = "Nativní rozbalovací nabídku nelze zobrazit";

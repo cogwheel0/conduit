@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
+import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
@@ -57,8 +58,8 @@ const _stored = <String, dynamic>{
 final class _Server implements HttpClientAdapter {
   final edits = <Object?>[];
 
-  /// The end of the path of the requests that fail, and what happens as one
-  /// does.
+  /// The end of the path of the requests that fail, and what happens while
+  /// one is out, two seconds before it does.
   String? failing;
   void Function()? onFailure;
   late void Function() endSession;
@@ -71,6 +72,7 @@ final class _Server implements HttpClientAdapter {
   ) async {
     if (failing case final path? when options.path.endsWith(path)) {
       onFailure?.call();
+      await Future<void>.delayed(const Duration(seconds: 2));
       return ResponseBody.fromString('{"detail": "no"}', 500);
     }
     final Object answer;
@@ -121,6 +123,22 @@ final _forms = <String, (Widget, Future<void> Function(WidgetTester))>{
           .singleWhere((action) => action.label == 'Edit Channel')
           .onSelected(),
     ),
+  ),
+};
+
+/// Picks Mentions Only for the channel, in the same two places.
+final _muteOn = <String, Future<void> Function(WidgetTester)>{
+  'page': (tester) async {
+    await tester.tap(find.byIcon(Icons.more_vert).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mentions Only'));
+  },
+  'list': (tester) async => unawaited(
+    tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Mentions Only')
+        .onSelected(),
   ),
 };
 
@@ -222,6 +240,13 @@ Future<void> _rename(
     'rock-pools',
   );
   await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+  await _answered(tester);
+}
+
+/// Lets the request just made be answered, a failing one included.
+Future<void> _answered(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(seconds: 2));
   await tester.pumpAndSettle();
 }
 
@@ -275,17 +300,69 @@ void main() {
     });
   }
 
-  testWidgets('a rename on the channel page that fails once another page is '
-      'shown says nothing there', (tester) async {
-    final (home, openForm) = _forms['page']!;
-    final (server, _) = await _open(tester, home);
-    server
-      ..failing = '/c1/update'
-      ..onFailure = () => NavigationService.router.go(Routes.notes);
+  for (final leaves in [false, true]) {
+    for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
+      if (leaves) {
+        testWidgets('a rename on the channel $name that fails once another '
+            'page is shown says nothing there', (tester) async {
+          final (server, _) = await _open(tester, home);
+          server
+            ..failing = '/c1/update'
+            ..onFailure = () => NavigationService.router.go(Routes.notes);
 
-    await _rename(tester, openForm);
+          await _rename(tester, openForm);
 
-    expect(find.text('All notes'), findsOneWidget);
-    expect(find.text(_failure), findsNothing);
-  });
+          expect(find.text('All notes'), findsOneWidget);
+          expect(find.text(_failure), findsNothing);
+        });
+      }
+
+      testWidgets(
+        'notifying for mentions only on the channel $name that fails '
+        '${leaves ? 'once another page is shown says nothing there' : 'says so'}',
+        (tester) async {
+          final (server, _) = await _open(tester, home);
+          server.failing = '/c1/members/mute';
+          if (leaves) {
+            server.onFailure = () => NavigationService.router.go(Routes.notes);
+          }
+
+          await _muteOn[name]!(tester);
+          await _answered(tester);
+
+          expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+          await tester.pumpAndSettle(const Duration(seconds: 10));
+        },
+      );
+    }
+
+    testWidgets('a rename in the sidebar that fails '
+        '${leaves ? 'once it is closed says nothing' : 'says so'}', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      final (server, _) = await _open(
+        tester,
+        const ResponsiveDrawerLayout(
+          drawer: Material(child: ChannelListTab()),
+          child: Scaffold(body: Text('A chat')),
+        ),
+      );
+      final sidebar = tester.state<ResponsiveDrawerLayoutState>(
+        find.byType(ResponsiveDrawerLayout),
+      )..open();
+      await tester.pumpAndSettle();
+      server.failing = '/c1/update';
+      if (leaves) server.onFailure = sidebar.close;
+
+      await _rename(tester, _forms['list']!.$2);
+
+      check(sidebar.isOpen).equals(!leaves);
+      expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+  }
 }

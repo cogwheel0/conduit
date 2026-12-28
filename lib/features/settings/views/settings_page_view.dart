@@ -129,6 +129,11 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
   /// The language around the page, whose rows hold finished text.
   Locale? _language;
 
+  /// The pages as Accounts was last drawn from them. It lists every account
+  /// on the device, not the one in charge, so it stays up while an account
+  /// change has it forgotten and described again.
+  SettingsPagesState? _accountsDrawn;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -282,9 +287,19 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
         if (next != null && next > (previous ?? 0) && mounted) _close();
       },
     );
-    final detail = ref.watch(
+    var detail = ref.watch(
       settingsPagesProvider.select((pages) => pages[widget.detailId]),
     );
+    final isAccounts = widget.detailId == nativeAccountsDetailId;
+    SettingsPagesState? held;
+    if (isAccounts) {
+      if (detail != null && !isNativeLoadingDetail(detail)) {
+        _accountsDrawn = ref.read(settingsPagesProvider);
+      } else if (_accountsDrawn case final drawn?) {
+        held = drawn;
+        detail = drawn[widget.detailId];
+      }
+    }
     if (detail == null) {
       return UtilityPageScaffold.settings(
         title: '',
@@ -298,8 +313,9 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
       settingsPagesProvider.select((pages) => pages.generation),
     );
     return SettingsPageView(
-      key: ValueKey(generation),
+      key: isAccounts ? null : ValueKey(generation),
       detail: detail,
+      heldFrom: held,
       onReturned: _returned,
     );
   }
@@ -316,6 +332,7 @@ class SettingsPageView extends ConsumerStatefulWidget {
   const SettingsPageView({
     super.key,
     required this.detail,
+    this.heldFrom,
     this.onReturned,
     this.leading = const [],
     this.leadingFor,
@@ -324,6 +341,10 @@ class SettingsPageView extends ConsumerStatefulWidget {
   });
 
   final NativeSheetDetailConfig detail;
+
+  /// The pages [detail] was drawn from, while it stays up though forgotten:
+  /// its rows keep their chevrons.
+  final SettingsPagesState? heldFrom;
 
   /// The row whose page shows beside this list, kept selected: the root
   /// list in two columns.
@@ -508,6 +529,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       _sections.expand((section) => section.items);
 
   bool _navigable(NativeSheetItemConfig item) =>
+      widget.heldFrom?.contains(item.id) ??
       ref.read(settingsPagesProvider).contains(item.id);
 
   void _send(String id, Object? value) {
@@ -631,11 +653,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       if (!confirmed || !mounted) return;
     }
 
+    final actionId = item.actionId?.isNotEmpty == true
+        ? item.actionId!
+        : item.id;
+    final actionValue = item.actionValue ?? item.value ?? true;
     if (item.dismissOnSelect) {
-      final actionId = item.actionId?.isNotEmpty == true
-          ? item.actionId!
-          : item.id;
-      _send(actionId, item.actionValue ?? item.value ?? true);
+      _send(actionId, actionValue);
       return;
     }
 
@@ -689,7 +712,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       return;
     }
 
-    _send(item.id, item.value ?? true);
+    _send(actionId, actionValue);
   }
 
   Widget? _barAction(BuildContext context) {

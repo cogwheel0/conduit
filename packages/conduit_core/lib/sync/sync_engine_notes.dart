@@ -36,6 +36,27 @@ extension _NoteSync on SyncEngine {
     if (waited) await _drainOutbox();
   });
 
+  /// Asks for each held note whether the right to edit it is back, and sends
+  /// its words where it is. Beside the sync cycle: nothing waits for the reads.
+  Future<void> _askForHeldNotes(Ref ref) {
+    final account = ref.read(currentUserProvider2)?.id;
+    return _heldNotesAsked[account] ??= _askForThem(
+      ref,
+      account,
+    ).whenComplete(() => _heldNotesAsked.remove(account)?.ignore());
+  }
+
+  Future<void> _askForThem(Ref ref, String? account) => _whileOpen(() async {
+    if (!_refreshBoundDependencies() || _inert || !ref.read(isOnlineProvider)) {
+      return;
+    }
+    final db = _boundDb;
+    if (db == null || account == null) return;
+    if ((await db.notesDao.heldNotes(account).get()).isEmpty) return;
+    await _buildNotePullSync()?.readHeld(serverAnswers: ref._serverAnswers);
+    await _drainOutbox();
+  });
+
   /// Engine-internal: a [NoteAdapter] for the generic note PULL driver
   /// (`runPullFor`). A fresh instance per cycle is fine — the adapter is
   /// stateless over its injected pull/push/locks; the locks + remapper that

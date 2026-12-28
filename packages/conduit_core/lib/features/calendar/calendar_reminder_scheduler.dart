@@ -223,6 +223,14 @@ abstract interface class CalendarReminderPort {
   /// Unschedules the reminder scheduled under [id].
   Future<void> cancelScheduled(int id);
 
+  /// Takes back the reminder [key] of [scope] under [id], scheduled or posted
+  /// by now.
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  });
+
   /// Removes the notifications posted for [scope].
   Future<void> cancelScope(String scope);
 }
@@ -265,6 +273,7 @@ class CalendarReminderScheduler {
     )?
     claimAlert,
     Future<void> Function(String alertKey, int notificationId)? releaseAlert,
+    void Function()? onPlanned,
   }) : _notifications = notifications,
        _enabled = enabled,
        _accounts = accounts,
@@ -272,14 +281,17 @@ class CalendarReminderScheduler {
        _fetchAgenda = fetchAgenda,
        _text = text,
        _claimAlert = claimAlert,
-       _releaseAlert = releaseAlert;
+       _releaseAlert = releaseAlert,
+       _onPlanned = onPlanned;
 
   /// Claims an occurrence's alert (`<scope>|<calendarAlertDedupKey>`) in the
   /// ledger a push checks, for the reminder under a notification id that
-  /// alerts at a time: false when a push already alerted it. Until that time
-  /// the claim is pending: a push then alerts and takes the reminder back.
-  /// After it, a push is only listed, even once the reminder was dismissed.
-  /// Null where there is no ledger.
+  /// alerts at a time: false when a push already alerted it. The first claim
+  /// under an id says the reminder is planned, the next that the system has
+  /// it: a push alerts in place of a planned one, whatever the time, and of
+  /// one that has not alerted yet, and takes it back. After that time a push
+  /// is only listed, even once the reminder was dismissed. Null where there
+  /// is no ledger.
   final Future<bool> Function(
     String alertKey,
     int notificationId,
@@ -291,6 +303,9 @@ class CalendarReminderScheduler {
   /// handed over, or was taken back before it alerted.
   final Future<void> Function(String alertKey, int notificationId)?
   _releaseAlert;
+
+  /// Told by each sync that finds a reminder to come.
+  final void Function()? _onPlanned;
 
   final CalendarReminderPort _notifications;
 
@@ -424,10 +439,11 @@ class CalendarReminderScheduler {
     // The last check before each handover, with no await after it, so nothing
     // reaches the OS under settings the user has changed since; the sync that
     // change starts applies the new ones.
+    bool signedOut() =>
+        _signedOut.contains(null) || _signedOut.contains(account.scope);
     bool stale() =>
         _disposed ||
-        _signedOut.contains(null) ||
-        _signedOut.contains(account.scope) ||
+        signedOut() ||
         !_enabled() ||
         !(_accounts()?.contains(account) ?? false);
 
@@ -445,6 +461,7 @@ class CalendarReminderScheduler {
       userId: account.userId,
       now: clock.now(),
     );
+    if (plan.isNotEmpty) _onPlanned?.call();
     // Checked on every sync, so reminders move onto exact alarms once the
     // user allows them (and Settings knows whether to offer it).
     final exact = await _notifications.canScheduleExactReminders();
@@ -499,6 +516,9 @@ class CalendarReminderScheduler {
     }
 
     final planned = {for (final reminder in plan) reminder.key};
+    // With the system already, whether or not the app that handed them over
+    // lived to record it.
+    final held = <String, int>{};
     for (final existing in scheduled) {
       if (existing.scope != account.scope) continue;
       final match = wanted[existing.key];
@@ -514,7 +534,7 @@ class CalendarReminderScheduler {
         if (eventId != null &&
             startAtNs != null &&
             fireAt != null &&
-            !await _claim(
+            !await _claimHeld(
               account.scope,
               eventId,
               startAtNs,
@@ -522,7 +542,13 @@ class CalendarReminderScheduler {
               fireAt,
             )) {
           planned.remove(existing.key);
-          await _notifications.cancelScheduled(existing.id);
+          await _notifications.cancelReminder(
+            existing.id,
+            scope: account.scope,
+            key: existing.key,
+          );
+        } else if (fireAt != null) {
+          held[existing.key] = fireAt.millisecondsSinceEpoch;
         }
         if (stale()) break;
       } else {
@@ -532,11 +558,12 @@ class CalendarReminderScheduler {
         if (stale()) break;
       }
     }
-    await _updateDelivered(
-      (delivered) => delivered[account.scope]?.removeWhere(
+    await _updateDelivered((delivered) {
+      delivered[account.scope]?.removeWhere(
         (key, _) => !planned.contains(key),
-      ),
-    );
+      );
+      if (!stale()) (delivered[account.scope] ??= {}).addAll(held);
+    });
     if (stale()) return;
 
     for (final (reminder, title, body, _) in wanted.values) {
@@ -552,30 +579,22 @@ class CalendarReminderScheduler {
       if (due && _readDelivered()[account.scope]?[reminder.key] == alertAt) {
         continue;
       }
-      // Recorded before it is handed over, so a sync cut short in between
-      // cannot post it twice.
-      await _updateDelivered(
-        (delivered) =>
-            (delivered[account.scope] ??= {})[reminder.key] = alertAt,
-      );
-      if (stale()) {
-        await _forgetDelivered(account.scope, reminder.key);
-        return;
-      }
       final id = _notifications.nextNotificationId();
-      // A push for this start alerted already: a reminder would be a second
-      // alert. Each sync asks again; the push's claim outlives the reminder.
-      // One posted at once alerts now, so a push meanwhile stays quiet.
-      if (!await _claim(
+      Future<bool> claim() => _claim(
         account.scope,
         reminder.eventId,
         reminder.startAtNs,
         id,
         due ? now : reminder.fireAt,
-      )) {
-        await _forgetDelivered(account.scope, reminder.key);
-        continue;
-      }
+      );
+      // Planned. A push for this start alerted already: a reminder would be a
+      // second alert. Each sync asks again; the push's claim outlives the
+      // reminder.
+      if (!await claim()) continue;
+      // One posted at once is claimed as with the system before it is: a push
+      // comes for that very moment, and would alert beside it. An app stopped
+      // in between loses it, which is rarer.
+      if (due && !await claim()) continue;
       // Nothing alerted under this claim: given back, so a push alerts.
       Future<void> giveBack() async {
         await _forgetDelivered(account.scope, reminder.key);
@@ -601,25 +620,36 @@ class CalendarReminderScheduler {
               playSound: account.playSound,
               exact: exact,
             );
+      // One for later counts only now: an app stopped before this leaves the
+      // start to a push or to its next sync. One alert too many is better than
+      // none.
+      final counts = handedOver && (due || signedOut() || await claim());
+      if (signedOut()) {
+        // The sign-out's own cleanup may have run before this landed. Asked
+        // before anything is written, which a sign-out may refuse.
+        await _unschedule(account.scope, posted: true);
+        if (!handedOver) {
+          await _release(account.scope, reminder.eventId, reminder.startAtNs, id);
+        }
+        await _updateDelivered((delivered) => delivered.remove(account.scope));
+        return;
+      }
       if (!handedOver) {
         await giveBack();
-      } else if (!due &&
-          !await _claim(
-            account.scope,
-            reminder.eventId,
-            reminder.startAtNs,
-            id,
-            reminder.fireAt,
-          )) {
-        // A push took the pending claim over while this was handed over, and
-        // alerted; it had no reminder to take back yet.
-        await _notifications.cancelScheduled(id);
-        await _forgetDelivered(account.scope, reminder.key);
-      }
-      if (_signedOut.contains(null) || _signedOut.contains(account.scope)) {
-        // The sign-out's own cleanup may have run before this landed.
-        await _takeBack(account.scope);
-        return;
+      } else if (counts) {
+        await _updateDelivered(
+          (delivered) =>
+              (delivered[account.scope] ??= {})[reminder.key] = alertAt,
+        );
+      } else {
+        // A push took the planned one over while it was handed over, and
+        // alerted; it had no reminder to take back yet. Its time may have come
+        // since, and posted it.
+        await _notifications.cancelReminder(
+          id,
+          scope: account.scope,
+          key: reminder.key,
+        );
       }
     }
   }
@@ -639,6 +669,18 @@ class CalendarReminderScheduler {
         alertsAt,
       ) ??
       Future.value(true);
+
+  /// Claims a reminder the system has: planned, should it have no claim yet,
+  /// and with the system at once.
+  Future<bool> _claimHeld(
+    String scope,
+    String eventId,
+    int startAtNs,
+    int id,
+    DateTime alertsAt,
+  ) async =>
+      await _claim(scope, eventId, startAtNs, id, alertsAt) &&
+      await _claim(scope, eventId, startAtNs, id, alertsAt);
 
   /// Gives back the claim of a reminder under [id] that never alerted.
   Future<void> _release(
@@ -686,7 +728,7 @@ class CalendarReminderScheduler {
   /// it handed over meanwhile.
   Future<void> signedOut(String? scope) async {
     _signedOut.add(scope);
-    await _cancelScheduled(scope);
+    await _unschedule(scope);
     await _updateDelivered((delivered) {
       if (scope == null) {
         delivered.clear();
@@ -696,22 +738,42 @@ class CalendarReminderScheduler {
     });
   }
 
-  Future<void> _takeBack(String scope) async {
-    await _cancelScheduled(scope);
-    await _notifications.cancelScope(scope);
-    await _updateDelivered((delivered) => delivered.remove(scope));
-  }
-
   /// Unschedules the reminders of [scope], or of every account when null, and
   /// forgets them, so ones that come due later can still be posted.
   Future<void> _cancelScheduled([String? scope]) async {
-    for (final reminder in await _notifications.scheduledCalendarReminders()) {
-      if (scope != null && reminder.scope != scope) continue;
-      await _takeBackScheduled(reminder);
-    }
+    final gone = await _unschedule(scope);
+    await _updateDelivered((delivered) {
+      for (final reminder in gone) {
+        delivered[reminder.scope]?.remove(reminder.key);
+      }
+    });
   }
 
-  /// The reminders handed to the OS, scheduled or posted: for each account,
+  /// Unschedules the reminders of [scope], or of every account when null, with
+  /// [posted] removes those shown for it too, and gives back the claims. All
+  /// are gone before the first claim is, which can fail, and nothing else is
+  /// written here: a sign-out may refuse it.
+  Future<List<ScheduledCalendarReminder>> _unschedule(
+    String? scope, {
+    bool posted = false,
+  }) async {
+    final gone = [
+      for (final reminder in await _notifications.scheduledCalendarReminders())
+        if (scope == null || reminder.scope == scope) reminder,
+    ];
+    final cancelledAt = <DateTime>[];
+    for (final reminder in gone) {
+      await _notifications.cancelScheduled(reminder.id);
+      cancelledAt.add(clock.now());
+    }
+    if (posted && scope != null) await _notifications.cancelScope(scope);
+    for (final (index, reminder) in gone.indexed) {
+      await _releaseCancelled(reminder, cancelledAt[index]);
+    }
+    return gone;
+  }
+
+  /// The reminders the OS took, scheduled or posted: for each account,
   /// each occurrence's key with the alert time it was handed over for.
   static Map<String, Map<String, int>> _readDelivered() {
     final raw = PreferencesStore.getString(

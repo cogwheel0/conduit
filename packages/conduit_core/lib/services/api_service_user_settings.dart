@@ -72,25 +72,13 @@ mixin _UserSettingsApi on _ApiServiceBase {
       await _dio.get(
         '/api/v1/users/user/settings',
         options: _withAuthSnapshot(
-          Options(responseDecoder: _notingItsBody),
+          Options(responseDecoder: notingItsBody),
           authSnapshot,
         ),
       ),
     );
     read?.call(settings);
     return settings;
-  }
-
-  static const _hadBody = 'userSettingsHadBody';
-
-  /// Decodes as Dio does, which gives null for an empty body as for `null`.
-  static String _notingItsBody(
-    List<int> bytes,
-    RequestOptions options,
-    ResponseBody body,
-  ) {
-    options.extra[_hadBody] = bytes.isNotEmpty;
-    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// The account's settings in [response], which must be the server's own
@@ -102,9 +90,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
       // Its document has `ui` always; a gateway's error in JSON does not.
       if (data is Map<String, dynamic> && data.containsKey('ui')) return data;
       // Open WebUI answers null for an account that has saved nothing yet.
-      if (data == null && response.requestOptions.extra[_hadBody] == true) {
-        return <String, dynamic>{};
-      }
+      if (answeredNull(response)) return <String, dynamic>{};
     }
     // Anything else, such as a proxy's page, is not the account's settings,
     // and read as none it would pass for the account's choices.
@@ -130,7 +116,7 @@ mixin _UserSettingsApi on _ApiServiceBase {
         '/api/v1/users/user/settings',
         queryParameters: const <String, dynamic>{'raw': 'true'},
         options: _withAuthSnapshot(
-          Options(responseDecoder: _notingItsBody),
+          Options(responseDecoder: notingItsBody),
           authSnapshot,
         ),
       ),

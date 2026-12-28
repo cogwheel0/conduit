@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use conduit_protocol::{MessageBlockDto, ModelList, QueueState};
+use conduit_protocol::{ErrorCode, MessageBlockDto, ModelList, QueueState};
 
 use crate::l10n::L10n;
 use crate::stores::chat::{ChatAction, EarlierMessages};
@@ -61,6 +61,33 @@ pub fn send_failure_text(
         None if args.contains_key("model") => l10n.chat_backend_model_unavailable(),
         _ if let Some(text) = not_ready_text(reason, l10n) => text,
         _ => super::failure_text(ChatAction::Send, reason, l10n),
+    }
+}
+
+/// `said`, or where that is no more than that it failed, what the daemon's
+/// `code` tells: the server wasn't reached, or the session there ended. That
+/// code with the `reason` "account" is no ended session: another account was
+/// signed in meanwhile, or was about to be.
+pub fn or_by_code(
+    said: String,
+    code: Option<&ErrorCode>,
+    reason: Option<&str>,
+    l10n: &L10n,
+) -> String {
+    if said != l10n.desktop_action_failed() && said != l10n.desktop_chat_load_failed() {
+        return said;
+    }
+    match code {
+        Some(ErrorCode::ConnectionFailed | ErrorCode::Offline) => {
+            l10n.desktop_couldnt_reach_server()
+        }
+        Some(ErrorCode::SessionExpired) if reason == Some("account") => {
+            l10n.chat_data_controls_owner_changed()
+        }
+        Some(ErrorCode::Unauthenticated | ErrorCode::SessionExpired) => {
+            l10n.desktop_sign_in_again_body()
+        }
+        _ => said,
     }
 }
 
@@ -243,6 +270,34 @@ mod tests {
         };
         assert_eq!(said("settingsUnread"), l10n.settings_unread());
         assert_eq!(said("laterOn"), l10n.desktop_action_failed());
+    }
+
+    /// A failure with no reason of its own says what the code tells; words
+    /// that say more than that it failed stay.
+    #[test]
+    fn a_plain_failure_says_what_its_code_tells() {
+        let l10n = L10n::new("en");
+        let plain = l10n.desktop_action_failed();
+        let away = l10n.desktop_couldnt_reach_server();
+        let changed = l10n.chat_data_controls_owner_changed();
+        for (code, reason, want) in [
+            (ErrorCode::ConnectionFailed, None, away.clone()),
+            (ErrorCode::Offline, None, away.clone()),
+            (
+                ErrorCode::SessionExpired,
+                None,
+                l10n.desktop_sign_in_again_body(),
+            ),
+            (ErrorCode::SessionExpired, Some("account"), changed),
+            (ErrorCode::ConnectionFailed, Some("account"), away),
+            (ErrorCode::ServerError, None, plain.clone()),
+        ] {
+            let by_code = |said: String| or_by_code(said, Some(&code), reason, &l10n);
+            assert_eq!(by_code(plain.clone()), want);
+            let said = l10n.settings_unread();
+            assert_eq!(by_code(said.clone()), said);
+        }
+        assert_eq!(or_by_code(plain.clone(), None, None, &l10n), plain);
     }
 
     /// A chat kept on this computer, asked to go on with a server's model.

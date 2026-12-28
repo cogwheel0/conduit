@@ -131,6 +131,10 @@ final class PreferenceKeys {
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';
+
+  /// Android only: this device was asked whether the app may notify.
+  static const String notificationPermissionAsked =
+      'notification_permission_asked';
   static const String notificationSound = 'notification_sound';
   static const String notificationSoundAlways = 'notification_sound_always';
   static const String notificationInAppBanner = 'notification_in_app_banner';
@@ -298,6 +302,10 @@ final class PreferenceKeys {
 
   /// Rooms section visibility in the sidebar Hermes tab.
   static const String hermesShowRooms = 'hermes_show_rooms';
+
+  /// Named for the desktop, where it began: kept, so nobody's rooms read as
+  /// new.
+  static const String hermesRoomSeen = 'desktop_hermes_room_seen_v1';
 
   static const String sidebarActiveTab = 'sidebar_active_tab';
   static const String sidebarTabletWidth = 'sidebar_tablet_width_v1';
