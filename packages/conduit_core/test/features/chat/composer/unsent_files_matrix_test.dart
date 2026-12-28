@@ -74,13 +74,31 @@ final class _Account extends Notifier<String> {
 
 final _account = NotifierProvider<_Account, String>(_Account.new);
 
+/// How the message is left, and come back to.
+enum _Way {
+  restart('a restart'),
+  account('another account'),
+  storageAway('a start that did not find the app\'s own storage');
+
+  const _Way(this.words);
+
+  final String words;
+}
+
 final class _KeptIn extends NoNativeShareStaging {
-  const _KeptIn(this.root);
+  _KeptIn(this.root);
 
   final Directory root;
+  bool away = false;
+
+  /// While set, whoever asks for it waits.
+  Completer<void>? slow;
 
   @override
-  Future<Directory?> keptRoot() async => root;
+  Future<Directory?> keptRoot() async {
+    await slow?.future;
+    return away ? null : root;
+  }
 }
 
 final _coordinator = Provider(
@@ -95,9 +113,10 @@ final _coordinator = Provider(
 
 /// The app over what is on the device, as often as it is started.
 final class _Rig {
-  _Rig._(this.root, this.databases);
+  _Rig._(this.storage, this.databases);
 
-  final Directory root;
+  final _KeptIn storage;
+  Directory get root => storage.root;
 
   /// Each account's.
   final Map<String, AppDatabase> databases;
@@ -125,12 +144,12 @@ final class _Rig {
   static Future<_Rig> open() async {
     final root = await Directory.systemTemp.createTemp('conduit_matrix_');
     final before = ShareStagingPort.hostDefault;
-    ShareStagingPort.hostDefault = _KeptIn(root);
+    final storage = ShareStagingPort.hostDefault = _KeptIn(root);
     addTearDown(() async {
       ShareStagingPort.hostDefault = before;
       await root.delete(recursive: true);
     });
-    final rig = _Rig._(root, {
+    final rig = _Rig._(storage, {
       for (final account in ['first', 'second'])
         account: AppDatabase(NativeDatabase.memory()),
     });
@@ -414,8 +433,7 @@ void main() {
   const ready = _Back.ready;
   const retry = _Back.retry;
   const takeOut = _Back.takeOut;
-  // waiting, uploading, done, failed, copyGone. A file kept on this device has
-  // no upload that could be cut short: it is prepared again.
+  // waiting, uploading, done, failed, copyGone.
   const table = {
     _For.openWebUi: [ready, retry, ready, retry, takeOut],
     // One that waits was on no server yet, as no model was chosen. An unsent
@@ -430,17 +448,33 @@ void main() {
   for (final MapEntry(key: to, value: row) in table.entries) {
     for (final state in _State.values) {
       final expected = row[state.index];
-      for (final byAccount in [false, true]) {
+      // One kept on this device has no upload that could be cut short.
+      if (state == _State.uploading &&
+          to != _For.openWebUi &&
+          to != _For.libreChat) {
+        continue;
+      }
+      for (final way in _Way.values) {
         test('${to.name}, ${state.name}: ${expected.name} after '
-            '${byAccount ? 'another account' : 'a restart'}', () async {
+            '${way.words}', () async {
           final rig = await _Rig.open();
           addTearDown(() => rig.container.dispose());
           await rig.attach(to, state);
 
           Future<void> away() async {
-            if (!byAccount) {
+            if (way != _Way.account) {
               await rig.end();
               if (state == _State.copyGone) rig.loseCopies();
+              if (way == _Way.storageAway) {
+                rig.storage.away = true;
+                rig.start();
+                await rig.choose(to);
+                await rig.decided();
+                // Shown, whatever can be done with it.
+                check(rig.files).length.equals(1);
+                await rig.end();
+                rig.storage.away = false;
+              }
               rig.start();
               return;
             }
@@ -483,6 +517,36 @@ void main() {
         });
       }
     }
+
+    test('${to.name}: an account left while the file is staged', () async {
+      final rig = await _Rig.open();
+      addTearDown(() => rig.container.dispose());
+      await rig.choose(to);
+      final outside = File('${rig.root.path}/tides.txt')
+        ..writeAsStringSync('High at noon.');
+      rig.storage.slow = Completer();
+      rig.container.read(attachedFilesProvider.notifier).addFiles([
+        LocalAttachment(file: outside, displayName: 'tides.txt'),
+      ]);
+      final uploads = rig.container.read(_coordinator);
+      final left = uploads.leaveDrafts();
+      rig.container.read(_account.notifier).now = 'second';
+      final retired = uploads.retireAttachmentOwnership(left);
+      rig.storage.slow!.complete();
+      rig.storage.slow = null;
+      await retired;
+      await rig.settle();
+      check(rig.files).isEmpty();
+      check(await rig.databases['second']!.composerItemsDao.everyPayload())
+          .isEmpty();
+
+      uploads.leaveDrafts();
+      rig.container.read(_account.notifier).now = 'first';
+      await rig.choose(to);
+      await rig.decided();
+      check(rig.back).equals(table[to]![_State.waiting.index]);
+      await rig.send(to);
+    });
 
     test('${to.name}: goes on once its model is chosen again', () async {
       final rig = await _Rig.open();

@@ -79,6 +79,9 @@ class ChatWeb implements HttpClientAdapter {
   /// their names.
   bool holdsFiles = false;
   final filesSent = <String?>[];
+
+  /// Done once the next one has gone out.
+  Completer<void> fileSent = Completer<void>();
   FakeOpenWebUiServer? server;
   bool settings = false;
 
@@ -105,6 +108,7 @@ class ChatWeb implements HttpClientAdapter {
     asked.add(options.path);
     if (options.data case final FormData form when holdsFiles) {
       filesSent.add(form.files.single.value.filename);
+      if (!fileSent.isCompleted) fileSent.complete();
       await cancelFuture;
     }
     if (holdSettings case final hold?

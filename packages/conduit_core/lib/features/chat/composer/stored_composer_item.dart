@@ -47,9 +47,11 @@ sealed class StoredComposerItem {
 
 final class StoredComposerFile extends StoredComposerItem {
   const StoredComposerFile({
+    this.id,
     required this.name,
     required this.size,
     this.failed = false,
+    this.unsure = false,
     this.error,
     this.refusal,
     this.kept,
@@ -60,11 +62,18 @@ final class StoredComposerFile extends StoredComposerItem {
     this.account,
   });
 
+  /// Its own, whatever its name and path. An item stored without one is given
+  /// one as it is read.
+  final String? id;
   final String name;
   final int size;
 
   /// Whether it is only tried again when the person asks for that.
   final bool failed;
+
+  /// Whether a server may have it, though none said so. Only its id there, or
+  /// the person, ends that: not another try that came to nothing.
+  final bool unsure;
 
   /// Why, as `FileUploadState` has it: a server's refusal is in [error].
   final String? error;
@@ -85,12 +94,55 @@ final class StoredComposerFile extends StoredComposerItem {
   final AttachmentDestination? destination;
   final String? account;
 
+  /// This file with what is known of its upload.
+  StoredComposerFile told({
+    required String id,
+    required String? fileId,
+    required bool failed,
+    required bool unsure,
+    required String? error,
+  }) => StoredComposerFile(
+    id: id,
+    name: name,
+    size: size,
+    kept: kept,
+    source: source,
+    fileId: fileId,
+    failed: failed && fileId == null,
+    unsure: unsure && fileId == null,
+    error: fileId == null ? error : null,
+    refusal: refusal,
+    isImage: isImage,
+    destination: destination,
+    account: account,
+  );
+
+  /// This file as [now] has it, with all that only this one still knows: where
+  /// its copy lies, its id on the server, and that a server may have it.
+  StoredComposerFile updatedBy(StoredComposerFile now) => StoredComposerFile(
+    id: id,
+    name: now.name,
+    size: now.size,
+    kept: kept ?? now.kept,
+    source: kept == null ? now.source : source,
+    fileId: now.fileId ?? fileId,
+    failed: now.failed && (now.fileId ?? fileId) == null,
+    unsure: (unsure || now.unsure) && (now.fileId ?? fileId) == null,
+    error: now.error,
+    refusal: now.refusal,
+    isImage: now.isImage ?? isImage,
+    destination: now.destination ?? destination,
+    account: now.account ?? account,
+  );
+
   @override
   Map<String, Object?> _toJson() => {
     'kind': 'file',
+    'id': ?id,
     'name': name,
     'size': size,
     if (failed) 'failed': true,
+    if (unsure) 'unsure': true,
     'error': ?error,
     if (refusal case final refusal?)
       'refusal': {
@@ -108,9 +160,11 @@ final class StoredComposerFile extends StoredComposerItem {
 
   factory StoredComposerFile._fromJson(Map<String, dynamic> json) =>
       StoredComposerFile(
+        id: json['id'] as String?,
         name: json['name'] as String,
         size: json['size'] as int,
         failed: json['failed'] == true,
+        unsure: json['unsure'] == true,
         error: json['error'] as String?,
         refusal: switch (json['refusal']) {
           {'reason': final String reason} && final Map<String, dynamic> refusal =>

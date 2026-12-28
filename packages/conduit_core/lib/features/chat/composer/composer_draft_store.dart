@@ -145,6 +145,15 @@ class ComposerDraftStore {
   Future<void> saveItems(String scope, String chatId, List<String> items) =>
       _queue(() => _database.composerItemsDao.replace(scope, chatId, items));
 
+  /// Runs [work], which ends before the account's storage is closed: what is
+  /// made ready to be stored counts, too.
+  Future<void> whileOpen(Future<void> Function() work) =>
+      _database.trackComposerDraftWrite(work);
+
+  /// [saveItems] within [whileOpen], also when the storage waits to be closed.
+  Future<void> putItems(String scope, String chatId, List<String> items) =>
+      _inTurn(() => _database.composerItemsDao.replace(scope, chatId, items));
+
   /// Done once a chat of this account is stored, changed or deleted.
   Future<void> get chatsChanged => _database
       .tableUpdates(TableUpdateQuery.onTable(_database.chats))
@@ -209,12 +218,14 @@ class ComposerDraftStore {
   );
 
   Future<void> _queue(Future<void> Function() operation) {
-    return _database.trackComposerDraftWrite(() {
-      final write = _pending.then((_) => operation());
-      // Later edits still run if an earlier disk write failed.
-      _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-      return write;
-    });
+    return _database.trackComposerDraftWrite(() => _inTurn(operation));
+  }
+
+  Future<void> _inTurn(Future<void> Function() operation) {
+    final write = _pending.then((_) => operation());
+    // Later edits still run if an earlier disk write failed.
+    _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
   }
 
   /// A send may finish after its editor is unmounted or a new editor opens.

@@ -145,6 +145,10 @@ class FileUploadState {
   /// which then sets it, once.
   AttachedFor? attachedFor;
 
+  /// What its draft stores it by, once it does. The states that follow this one
+  /// have the same.
+  String? storedId;
+
   FileUploadState({
     required this.file,
     required this.fileName,
@@ -294,6 +298,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
+      next.storedId ??= previous.storedId;
       _addedIn[next] ??= _addedIn[previous];
       replaced(previous, next);
     }
@@ -398,7 +403,11 @@ final class QueuedDraftAttachment {
   bool get retriesUpload => upload.retriesUpload;
 
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
-      QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
+      QueuedDraftAttachment(
+        id: id,
+        queueId: queueId,
+        upload: next..storedId ??= upload.storedId,
+      );
 }
 
 /// Files of queued drafts. Their uploads keep running after they leave the

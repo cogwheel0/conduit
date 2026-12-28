@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -27,12 +28,21 @@ import 'package:test/test.dart';
 import '../../../support/chat_app.dart';
 
 final class _Storage extends NoNativeShareStaging {
-  const _Storage(this.kept);
+  _Storage(this.kept);
 
   final Directory kept;
 
+  /// The system does not say where it is.
+  bool away = false;
+
+  /// While set, whoever asks for it waits.
+  Completer<void>? slow;
+
   @override
-  Future<Directory?> keptRoot() async => kept;
+  Future<Directory?> keptRoot() async {
+    await slow?.future;
+    return away ? null : kept;
+  }
 }
 
 final _uploads = Provider(
@@ -50,6 +60,7 @@ void main() {
   late AppDatabase db;
   late AppDatabase device;
   late Directory storage;
+  late _Storage port;
   late ChatApp app;
   final resumed = <String>[];
 
@@ -60,7 +71,7 @@ void main() {
     device = AppDatabase(NativeDatabase.memory());
     storage = await Directory.systemTemp.createTemp('conduit_support_');
     final before = ShareStagingPort.hostDefault;
-    ShareStagingPort.hostDefault = _Storage(storage);
+    ShareStagingPort.hostDefault = port = _Storage(storage);
     addTearDown(() async {
       ShareStagingPort.hostDefault = before;
       PreferencesStore.debugReset();
@@ -243,6 +254,137 @@ void main() {
     check(await db.attachmentQueueDao.getAll()).isEmpty();
   });
 
+  test('files of one name in two chats, not to be found at one start, are each '
+      'back with their own at the next', () async {
+    await stored('pier');
+    await start();
+    await row(await attach('image.jpg'), QueuedAttachmentStatus.uploading.name);
+    await open('pier');
+    await attach('image.jpg');
+    final before = await db.composerItemsDao.everyPayload();
+    app.container.dispose();
+
+    port.away = true;
+    await start();
+    check(files().single.status).equals(FileUploadStatus.failed);
+    note('new');
+    await open('pier');
+    check(files().single.status).equals(FileUploadStatus.failed);
+    note('beside');
+    await items().settled;
+    check(resumed).isEmpty();
+    app.container.dispose();
+
+    port.away = false;
+    await start();
+    // That it was on its way is known still, though its row has gone.
+    check(await db.attachmentQueueDao.getAll()).isEmpty();
+    check(uploadOutcomeUnknown(files().single.error)).isTrue();
+    check(resumed).isEmpty();
+    await open('pier');
+    check(resumed).deepEquals(['image.jpg']);
+    final kept = [
+      for (final payload in before) StoredComposerItem.keptName(payload),
+    ];
+    check([
+      for (final payload in await db.composerItemsDao.everyPayload())
+        ?StoredComposerItem.keptName(payload),
+    ]).unorderedEquals([for (final name in kept) name!]);
+  });
+
+  test('a try with another model does not make an interrupted upload go on by '
+      'itself', () async {
+    await start();
+    final tides = await attach('tides.txt');
+    await row(tides, QueuedAttachmentStatus.uploading.name);
+    await restart();
+    final file = files().single;
+    check(uploadOutcomeUnknown(file.error)).isTrue();
+    for (final status in [FileUploadStatus.pending, FileUploadStatus.failed]) {
+      box().updateFileState(
+        file.file.path,
+        FileUploadState(
+          file: file.file,
+          fileName: 'tides.txt',
+          fileSize: 9,
+          progress: 0,
+          status: status,
+          refusal: status == FileUploadStatus.failed
+              ? const FileRefusal(FileRefusalReason.attachedForAnotherModel)
+              : null,
+        ),
+      );
+      await restart();
+      check(files().single.status).equals(FileUploadStatus.failed);
+      check(uploadOutcomeUnknown(files().single.error)).isTrue();
+      check(resumed).isEmpty();
+    }
+  });
+
+  test('what a later version of the app stored stays', () async {
+    const later = '{"kind":"later","of":"tides"}';
+    await db.composerItemsDao.replace('new:', '', [later]);
+    await start();
+    await attach('tides.txt');
+    note('pier');
+    box().clearAll();
+    app.container.read(contextAttachmentsProvider.notifier).clear();
+    await items().settled;
+    check(await db.composerItemsDao.everyPayload()).deepEquals([later]);
+  });
+
+  test('an account left while its files are staged, or its draft is read, has '
+      'them again, and the next one none', () async {
+    for (final reading in [false, true]) {
+      await start();
+      note('before');
+      if (!reading) await items().settled;
+      port.slow = Completer();
+      final file = File('${storage.path}/$reading.txt')
+        ..writeAsStringSync('High');
+      box().addFiles([LocalAttachment(file: file, displayName: '$reading.txt')]);
+      final left = app.container.read(_uploads).leaveDrafts();
+      final retired = app.container
+          .read(_uploads)
+          .retireAttachmentOwnership(left);
+      check(shown()).isEmpty();
+      port.slow!.complete();
+      port.slow = null;
+      await retired;
+      await items().settled;
+      check(shown()).contains('$reading.txt');
+      check(notes()).deepEquals(['before']);
+      check(file.existsSync()).isTrue();
+      app.container.dispose();
+      await start();
+      check(shown()).contains('$reading.txt');
+      app.container.dispose();
+    }
+  });
+
+  test('a chat deleted while its draft is read brings nothing back', () async {
+    await stored('pier');
+    await start();
+    await open('pier');
+    final file = await attach('tides.txt');
+    app.container.dispose();
+    await start();
+    // Asked for, and not read yet.
+    port.slow = Completer();
+    final opening = open('pier');
+    await pumpEventQueue();
+    app.container.read(draftBoxesProvider).forgetSelection('pier');
+    port.slow!.complete();
+    port.slow = null;
+    await opening;
+    await items().settled;
+    check(shown()).isEmpty();
+    check(app.container.read(draftBoxesProvider).held<FileUploadState>())
+        .isEmpty();
+    check(await db.composerItemsDao.everyPayload()).isEmpty();
+    check(file.existsSync()).isFalse();
+  });
+
   test('that an upload was interrupted is known until its draft says so',
       () async {
     await start();
@@ -292,7 +434,8 @@ void main() {
     await open('saved');
     check(shown()).deepEquals(['tides.txt']);
     await stored('saved');
-    await pumpEventQueue();
+    await pumpEventQueue(times: 200);
+    check(await db.composerItemsDao.everyPayload()).length.equals(2);
     app.container.dispose();
     await start();
     check(shown()).isEmpty();
@@ -460,9 +603,7 @@ void main() {
       media
           .upload(filePath: file.path, fileName: 'tides.txt', fileSize: 9)
           .ignore();
-      while (app.web.filesSent.isEmpty) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await app.web.fileSent.future;
       await items().settled;
       return file;
     }
@@ -480,10 +621,10 @@ void main() {
       check(uploadOutcomeUnknown(files().single.error)).isTrue();
       check(app.web.filesSent).deepEquals(['tides.txt']);
 
+      app.web.fileSent = Completer();
       media.retryTrayAttachment(files().single).ignore();
-      while (app.web.filesSent.length < 2) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await app.web.fileSent.future;
+      check(app.web.filesSent).length.equals(2);
       check(files().single.status).equals(FileUploadStatus.uploading);
     });
 

@@ -27,6 +27,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 /// Stores what the app's message boxes hold beside their words with the drafts
 /// of those words, and gives it back when such a draft is shown again: after a
@@ -37,8 +38,55 @@ final draftItemsProvider = Provider<DraftItems>((ref) {
   return items;
 });
 
-/// A temporary chat's are never stored, nor is a file that the app's own
-/// storage did not take.
+/// The files, or the context, that a box holds.
+typedef _Held = ({
+  List<FileUploadState> files,
+  List<ChatContextAttachment> beside,
+});
+
+/// A draft whose items were read, and are stored from then on. Work on it goes
+/// on after its account was left: it knows its own store.
+final class _Draft {
+  _Draft(this.context, this.stored);
+
+  ComposerDraftContext context;
+
+  /// As it was last written.
+  List<String> stored;
+
+  /// Its files as they are stored, by their ids.
+  final files = <String, StoredComposerFile>{};
+
+  /// Those a later version of the app wrote: they stay.
+  late final List<String> unreadable = [
+    for (final payload in stored)
+      if (StoredComposerItem.decode(payload) == null) payload,
+  ];
+
+  /// Its chat was deleted: nothing of it is stored or shown any more.
+  bool gone = false;
+}
+
+/// The reading of a draft's items, until they are in the boxes.
+final class _Reading {
+  bool over = false;
+
+  /// What its boxes held as their account was left before that.
+  _Held? left;
+}
+
+/// A temporary chat's items are never stored, nor is a file that the app's own
+/// storage did not take. For all others:
+///
+/// * What is stored of an item only ever gains ([StoredComposerFile.updatedBy]).
+///   One that can't be told now, for whatever reason, stays as it is stored. It
+///   goes when the person sends it, takes it out, or deletes its chat, and with
+///   its account.
+/// * A stored upload goes once the item says what it told.
+/// * That a server may have a file is not forgotten by another try.
+/// * An item is known by its own id, not by its path or name.
+/// * Leaving an account ends nothing that is being stored for it, and its
+///   storage is closed after that ([ComposerDraftStore.whileOpen]).
 class DraftItems implements DraftBoxesWatcher {
   DraftItems._(this._ref) {
     _boxes.watcher = this;
@@ -66,31 +114,30 @@ class DraftItems implements DraftBoxesWatcher {
   /// Whether an upload or a send still reads the file at a path.
   bool Function(String filePath)? inUse;
 
-  final _contexts = <BoxDraft, ComposerDraftContext>{};
-
-  /// What is stored of the drafts read so far, as it was last written.
-  final _stored = <BoxDraft, List<String>>{};
-  final _reading = <BoxDraft>{};
+  final _drafts = <BoxDraft, _Draft>{};
+  final _reading = <BoxDraft, _Reading>{};
 
   /// Drafts that could not be read: not tried again, nor written over, until
   /// another draft is shown.
   final _unread = <BoxDraft>{};
+
   /// Files that came back and go on by themselves, once their draft is shown
   /// with a model of the place they were attached for.
   final _waiting = <FileUploadState>[];
 
-  /// By its path, what is stored of a file that is gone from this device.
-  final _missing = <String, String>{};
   final _awaited = <ComposerDraftStore>{};
 
-  /// By its path, the name under which a file is kept.
-  final _kept = <String, Future<String?>>{};
+  /// By a file's id, the name of the copy kept of it.
+  final _kept = <String, String>{};
 
   /// The files that drafts named in this run.
   final _named = <String>{};
   final _began = DateTime.now();
+
+  /// The reads and writes, one after the other. No clean-up is among them: it
+  /// waits for the storage of an account to close, which waits for these.
   Future<void> _work = Future<void>.value();
-  int _epoch = 0;
+  Future<void> _sweeps = Future<void>.value();
   bool _due = false;
   bool _disposed = false;
 
@@ -106,10 +153,12 @@ class DraftItems implements DraftBoxesWatcher {
   @visibleForTesting
   Future<void> get settled async {
     changed();
-    while (_due || _reading.isNotEmpty) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    await _work;
+    Future<void> work;
+    do {
+      await Future<void>.microtask(() {});
+      await (work = _work);
+    } while (_due || !identical(work, _work));
+    await _sweeps;
   }
 
   @override
@@ -122,27 +171,36 @@ class DraftItems implements DraftBoxesWatcher {
     });
   }
 
+  static BoxDraft _draftOf(String chat) =>
+      (chat: chat, newChat: '', temporary: false);
+
   @override
   void moved(String from, String to) {
-    BoxDraft of(String chat) => (chat: chat, newChat: '', temporary: false);
-    if (_contexts.remove(of(from)) case final context?) {
-      _contexts[of(to)] = (
+    if (_drafts.remove(_draftOf(from)) case final draft?) {
+      final context = draft.context;
+      draft.context = (
         owner: context.owner,
         scope: context.scope,
         chatId: ChatStorageIdentity.parse(to).rawId,
         store: context.store,
         temporary: context.temporary,
       );
+      _drafts[_draftOf(to)] = draft;
     }
-    if (_stored.remove(of(from)) case final stored?) _stored[of(to)] = stored;
+    // Read again under its new id.
+    _reading.remove(_draftOf(from))?.over = true;
     changed();
   }
 
   @override
   void leaving() {
-    _epoch++;
-    _contexts.clear();
-    _stored.clear();
+    _store();
+    for (final MapEntry(key: draft, value: reading) in _reading.entries) {
+      reading
+        ..left = _heldBy(draft)
+        ..over = true;
+    }
+    _drafts.clear();
     _reading.clear();
     _unread.clear();
     _waiting.clear();
@@ -151,63 +209,83 @@ class DraftItems implements DraftBoxesWatcher {
 
   @override
   void forgotten(String scopedId) {
+    final draft = _draftOf(scopedId);
+    _drafts.remove(draft)?.gone = true;
+    _reading.remove(draft)?.over = true;
     final identity = ChatStorageIdentity.parse(scopedId);
     final database = switch (identity.storage) {
       ChatStorageKind.openWebUi => _ref.read(appDatabaseProvider),
       ChatStorageKind.libreChat => _ref.read(libreChatDatabaseProvider),
       _ => _ref.read(directLocalDatabaseProvider),
     };
-    _then(() async {
-      await database?.trackComposerDraftWrite(
+    _then(
+      () async => database?.trackComposerDraftWrite(
         () => database.composerItemsDao.replace(
           'chat',
           identity.rawId,
           const [],
         ),
-      );
-      await _sweep();
-    });
+      ),
+    );
+    unawaited(sweep());
   }
 
   @override
-  bool keeps(String filePath) => _stored.values.any(
-    (stored) => stored.any(
-      (payload) => StoredComposerItem.fileNames(
-        payload,
-      ).contains(path.basename(filePath)),
-    ),
+  bool keeps(String filePath) => _drafts.keys.any(
+    (draft) => _heldBy(draft).files.any((file) => file.file.path == filePath),
+  );
+
+  _Held _heldBy(BoxDraft draft) => (
+    files: [...?_boxes.drafts<FileUploadState>()[draft]],
+    beside: [...?_boxes.drafts<ChatContextAttachment>()[draft]],
   );
 
   /// Deletes the kept files that no draft needs any more: a deleted chat's, or
   /// those of an account that signed out.
-  Future<void> sweep() => _then(_sweep);
+  Future<void> sweep() => _sweeps = _sweeps
+      .then((_) => _work)
+      .then((_) => _sweep())
+      .catchError((Object error) => _failed(error));
 
-  Future<void> _sweep() async {
-    final inBoxes = {
-      for (final file in _boxes.held<FileUploadState>())
-        path.basename(file.file.path),
-      for (final held in _ref.read(queuedDraftAttachmentsProvider))
-        path.basename(held.upload.file.path),
-    };
-    await sweepStagedFiles(
-      runBegan: _began,
-      named: _named,
-      storedNames: () async => {
-        ...inBoxes,
-        ...await _ref.read(storedFileNamesProvider)(),
-      },
-      inUse: inUse,
-    );
-  }
+  Future<void> _sweep() => sweepStagedFiles(
+    runBegan: _began,
+    named: _named,
+    storedNames: () async {
+      final stored = await _ref.read(storedFileNamesProvider)();
+      // Asked last: a file can have come into a box meanwhile.
+      return {
+        ...stored,
+        for (final file in _boxes.held<FileUploadState>()) ...{
+          path.basename(file.file.path),
+          ?_kept[file.storedId],
+        },
+        for (final held in _ref.read(queuedDraftAttachmentsProvider)) ...{
+          path.basename(held.upload.file.path),
+          ?_kept[held.upload.storedId],
+        },
+      };
+    },
+    inUse: inUse,
+  );
 
   Future<void> _then(Future<void> Function() work) =>
-      _work = _work.then((_) => work()).catchError((Object error) {
-        DebugLogger.warning(
-          'draft-items-not-stored',
-          scope: 'chat/draft-items',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      });
+      _work = _work.then((_) => work()).catchError(_failed);
+
+  /// [_then] for the storage of [store], which stays open until it is done.
+  void _whileOpen(ComposerDraftStore store, Future<void> Function() work) {
+    final before = _work;
+    // Begun at once, though its turn comes later: that keeps it open.
+    _work = store.whileOpen(() async {
+      await before;
+      await work();
+    }).catchError(_failed);
+  }
+
+  void _failed(Object error) => DebugLogger.warning(
+    'draft-items-not-stored',
+    scope: 'chat/draft-items',
+    data: {'errorType': error.runtimeType.toString()},
+  );
 
   void _look() {
     final context = _ref.read(composerDraftContextProvider);
@@ -218,18 +296,17 @@ class DraftItems implements DraftBoxesWatcher {
     if (shown == null) return;
     final store = _isOpen(context.store) ? context.store : null;
     if (store == null || shown.temporary) {
-      _contexts.remove(shown);
-      _stored.remove(shown);
+      _drafts.remove(shown);
     } else {
-      if (_contexts[shown] case final known? when known.store != store) {
-        _stored.remove(shown);
-      }
-      _contexts[shown] = context;
-      if (!_stored.containsKey(shown) &&
-          !_unread.contains(shown) &&
-          _reading.add(shown)) {
-        final epoch = _epoch;
-        _then(() => _read(shown, context, epoch));
+      final known = _drafts[shown];
+      if (known != null && known.context.store == store) {
+        known.context = context;
+      } else if (!_unread.contains(shown) && !_reading.containsKey(shown)) {
+        _drafts.remove(shown);
+        final reading = _reading[shown] = _Reading();
+        // As it is now: another account can be in use by the time it is asked.
+        final uploads = _ref.read(attachmentUploadQueueProvider);
+        _whileOpen(store, () => _read(shown, context, reading, uploads));
       }
     }
     _store();
@@ -247,32 +324,58 @@ class DraftItems implements DraftBoxesWatcher {
   }
 
   void _store() {
-    final files = _boxes.drafts<FileUploadState>();
-    final contexts = _boxes.drafts<ChatContextAttachment>();
-    for (final draft in _stored.keys) {
-      final context = _contexts[draft];
-      if (context == null) continue;
-      final (held, beside) = ([...?files[draft]], [...?contexts[draft]]);
-      _then(() async {
-        final items = [
-          for (final file in held)
-            ?(await _fileOf(file))?.encode() ?? _missing[file.file.path],
-          for (final attachment in beside)
-            StoredComposerContext(attachment).encode(),
-        ];
-        final before = _stored[draft];
-        if (before == null || _same(before, items)) return;
+    for (final MapEntry(key: box, value: draft) in _drafts.entries) {
+      final held = _heldBy(box);
+      final store = draft.context.store!;
+      _whileOpen(store, () async {
+        final items = await _payloads(draft, held);
+        final before = draft.stored;
+        if (draft.gone || _same(before, items)) return;
         try {
-          await context.store!.saveItems(context.scope, context.chatId, items);
+          await _put(draft, items);
         } on StateError {
-          _awaitChat(context.store!);
+          _awaitChat(store);
           rethrow;
         }
-        if (_stored.containsKey(draft)) _stored[draft] = items;
         await _dropCopies(before);
       });
     }
   }
+
+  Future<List<String>> _payloads(_Draft draft, _Held held) async {
+    final files = <String, StoredComposerFile>{};
+    for (final file in held.files) {
+      final id = file.storedId ??= const Uuid().v4();
+      final known = draft.files[id];
+      final now = await _fileOf(file, id, known);
+      if ((now == null ? known : known?.updatedBy(now) ?? now)
+          case final stored?) {
+        files[id] = stored;
+      }
+    }
+    return [
+      for (final file in files.values) file.encode(),
+      for (final attachment in held.beside)
+        StoredComposerContext(attachment).encode(),
+      ...draft.unreadable,
+    ];
+  }
+
+  Future<void> _put(_Draft draft, List<String> items) async {
+    final (:store, :scope, :chatId, owner: _, temporary: _) = draft.context;
+    await store!.putItems(scope, chatId, items);
+    draft.stored = items;
+    draft.files
+      ..clear()
+      ..addAll(_filesIn(items));
+  }
+
+  static Map<String, StoredComposerFile> _filesIn(List<String> payloads) => {
+    for (final payload in payloads)
+      if (StoredComposerItem.decode(payload)
+          case final StoredComposerFile file when file.id != null)
+        file.id!: file,
+  };
 
   /// The chat of some items isn't stored, or not yet, as one that Save Chat has
   /// just made: looks again once the chats of [store] change.
@@ -291,21 +394,21 @@ class DraftItems implements DraftBoxesWatcher {
   }
 
   /// A file that lay elsewhere has a copy here for its draft, which goes when
-  /// no box holds the file any more, and no draft names the copy.
+  /// neither a box nor a draft has the file any more.
   Future<void> _dropCopies(List<String> before) async {
-    for (final payload in before) {
-      final file = StoredComposerItem.decode(payload);
-      if (file is! StoredComposerFile || file.source == null) continue;
-      final held = _boxes.held<FileUploadState>();
-      if (held.any((other) => other.file.path == file.source)) continue;
-      _kept.remove(file.source);
-      final copy = file.kept == null ? null : await keptFile(file.kept!);
+    for (final MapEntry(key: id, value: file) in _filesIn(before).entries) {
+      if (file.source == null ||
+          file.kept == null ||
+          _drafts.values.any((draft) => draft.files.containsKey(id))) {
+        continue;
+      }
+      final copy = await keptFile(file.kept!);
       if (copy == null ||
-          keeps(copy.path) ||
-          held.any((other) => other.file.path == copy.path) ||
+          _boxes.held<FileUploadState>().any((held) => held.storedId == id) ||
           (inUse?.call(copy.path) ?? false)) {
         continue;
       }
+      _kept.remove(id);
       if (await copy.exists()) await copy.delete();
     }
   }
@@ -314,8 +417,13 @@ class DraftItems implements DraftBoxesWatcher {
       one.length == other.length &&
       one.indexed.every((item) => item.$2 == other[item.$1]);
 
-  /// Null for a file that can't be kept.
-  Future<StoredComposerFile?> _fileOf(FileUploadState file) async {
+  /// What can be told of [file] now; null when neither it nor its id on a server
+  /// is there.
+  Future<StoredComposerFile?> _fileOf(
+    FileUploadState file,
+    String id,
+    StoredComposerFile? known,
+  ) async {
     final to = file.attachedFor;
     // Another backend's id names what is only in this run's memory. LibreChat
     // deletes a file that isn't sent within the hour, and a message that names
@@ -327,17 +435,25 @@ class DraftItems implements DraftBoxesWatcher {
       _ => file.fileId != null,
     };
     final at = file.file.path;
-    final kept = file.isRemote ? null : await (_kept[at] ??= _keep(at));
+    // Not there to be looked at: what its state says is of that alone.
+    if (!uploaded && !await file.file.exists()) return null;
+    var kept = known?.kept ?? _kept[id];
+    if (kept == null && !file.isRemote) {
+      kept = await keptFileName(at) ?? await keepCopyOf(at);
+      if (kept != null) _kept[id] = kept;
+    }
     if (kept == null && !uploaded) return null;
     if (kept != null) _named.add(kept);
     final failed = !uploaded && file.status == FileUploadStatus.failed;
     return StoredComposerFile(
+      id: id,
       name: file.fileName,
       size: file.fileSize,
       kept: kept,
       source: kept != null && path.basename(at) == kept ? null : at,
       fileId: uploaded ? file.fileId : null,
       failed: failed,
+      unsure: failed && uploadOutcomeUnknown(file.error),
       error: failed ? file.error : null,
       refusal: failed ? file.refusal : null,
       isImage: file.isImage,
@@ -346,152 +462,174 @@ class DraftItems implements DraftBoxesWatcher {
     );
   }
 
-  static Future<String?> _keep(String at) async =>
-      await keptFileName(at) ?? await keepCopyOf(at);
-
   Future<void> _read(
-    BoxDraft draft,
+    BoxDraft box,
     ComposerDraftContext context,
-    int epoch,
+    _Reading reading,
+    AttachmentUploadQueue? queue,
   ) async {
     try {
-      final stored = await context.store!.readItems(
-        context.scope,
-        context.chatId,
+      final store = context.store!;
+      final draft = _Draft(
+        context,
+        await store.readItems(context.scope, context.chatId),
       );
-      final uploads = stored.isEmpty
+      final uploads = draft.stored.isEmpty
           ? const <AttachmentQueueData>[]
-          : await context.store!.uploads();
+          : await store.uploads();
       final files = <FileUploadState>[];
       final beside = <ChatContextAttachment>[];
       final again = <FileUploadState>[];
-      final now = [...stored];
-      final settledUploads = <String>[];
-      for (final (at, payload) in stored.indexed) {
+      final now = <String>[];
+      final told = <String>[];
+      for (final payload in draft.stored) {
         switch (StoredComposerItem.decode(payload)) {
-          case final StoredComposerFile file:
-            final (state, :goesOn, :rows) = await _back(file, uploads);
+          case final StoredComposerFile stored:
+            final (:file, :rows) = _withUploads(stored, uploads);
+            told.addAll(rows);
+            now.add(file.encode());
+            final state = await _back(file);
             files.add(state);
-            if (state.refusedForGood && !state.file.existsSync()) {
-              _missing[state.file.path] = payload;
-            }
-            if (rows.isNotEmpty) {
-              now[at] = (await _fileOf(state))?.encode() ?? payload;
-              settledUploads.addAll(rows);
-            }
-            if (goesOn) again.add(state);
+            if (state.status == FileUploadStatus.pending) again.add(state);
           case StoredComposerContext(:final attachment):
             beside.add(attachment);
+            now.add(payload);
           case null:
+            now.add(payload);
         }
       }
-      if (epoch != _epoch || _disposed) return;
-      final told = await _settle(context, stored, now, settledUploads);
-      if (epoch != _epoch || _disposed) return;
-      final there = _boxes.drafts<FileUploadState>()[draft] ?? const [];
+      draft.files.addAll(_filesIn(now));
+      if (!reading.over || reading.left != null) {
+        await _settle(draft, now, told, queue);
+      }
+      if (reading.left case final left?) {
+        // Its account was left meanwhile: what came into its boxes until then
+        // goes to what is stored, and is there with it.
+        final since = await _payloads(draft, left);
+        final ids = {for (final file in left.files) file.storedId};
+        await _put(draft, [
+          for (final payload in draft.stored)
+            if (switch (StoredComposerItem.decode(payload)) {
+              StoredComposerFile(:final id) => !ids.contains(id),
+              StoredComposerContext(:final attachment) =>
+                left.beside.every((item) => item.id != attachment.id),
+              null => false,
+            })
+              payload,
+          ...since,
+        ]);
+      }
+      if (reading.over || _disposed) return;
+      final near = _heldBy(box);
       files.removeWhere(
-        (file) => there.any((held) => held.file.path == file.file.path),
+        (file) => near.files.any((held) => held.storedId == file.storedId),
       );
-      final near = _boxes.drafts<ChatContextAttachment>()[draft] ?? const [];
-      beside.removeWhere((item) => near.any((held) => held.id == item.id));
-      _stored[draft] = told ? now : stored;
+      beside.removeWhere(
+        (item) => near.beside.any((held) => held.id == item.id),
+      );
+      _drafts[box] = draft;
       _waiting.addAll(again.where(files.contains));
       _boxes
-        ..restore<FileUploadState>(draft, files)
-        ..restore<ChatContextAttachment>(draft, beside);
+        ..restore<FileUploadState>(box, files)
+        ..restore<ChatContextAttachment>(box, beside);
     } catch (_) {
-      if (epoch == _epoch) _unread.add(draft);
+      if (!reading.over) _unread.add(box);
       rethrow;
     } finally {
-      if (epoch == _epoch) {
-        _reading.remove(draft);
+      if (!reading.over) {
+        _reading.remove(box);
         changed();
       }
     }
   }
 
-  /// Stores what the [uploads] of [draft]'s files say of them, and only then
-  /// lets those go: how far a file had come is always told by one of the two.
-  Future<bool> _settle(
-    ComposerDraftContext draft,
-    List<String> before,
+  /// Stores what [uploads] told of [draft]'s files as [now], and only then lets
+  /// those go: how far a file had come is always told by one of the two.
+  Future<void> _settle(
+    _Draft draft,
     List<String> now,
     List<String> uploads,
+    AttachmentUploadQueue? queue,
   ) async {
-    if (uploads.isEmpty) return false;
+    if (uploads.isEmpty) return;
     try {
-      if (!_same(before, now)) {
-        await draft.store!.saveItems(draft.scope, draft.chatId, now);
-      }
-      final queue = _ref.read(attachmentUploadQueueProvider);
+      if (!_same(draft.stored, now)) await _put(draft, now);
       await queue?.ready;
       for (final upload in uploads) {
         await queue?.remove(upload);
       }
-      return true;
     } catch (error) {
-      DebugLogger.warning(
-        'draft-uploads-not-settled',
-        scope: 'chat/draft-items',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return false;
+      _failed(error);
     }
   }
 
-  /// [file] as the box shows it again, whether it goes on by itself, and the
-  /// stored uploads that told of it. What may be on a server already never goes
-  /// on.
-  Future<(FileUploadState, {bool goesOn, List<String> rows})> _back(
+  /// [file] with what its stored [uploads] say of it, and their ids.
+  ({StoredComposerFile file, List<String> rows}) _withUploads(
     StoredComposerFile file,
     List<AttachmentQueueData> uploads,
-  ) async {
-    final source = file.source;
-    final kept = file.kept == null ? null : await keptFile(file.kept!);
-    if (file.kept case final name?) _named.add(name);
-    final at = source != null && (kept == null || File(source).existsSync())
-        ? File(source)
-        : kept ?? File(file.name);
-    if (kept != null && at.path != kept.path) {
-      _kept[at.path] = Future.value(file.kept);
-    }
-    final rows = <String>[];
+  ) {
     var fileId = file.fileId;
-    // One that found another model went nowhere: it goes on with its own.
-    var failed =
-        file.failed &&
-        file.refusal?.reason != FileRefusalReason.attachedForAnotherModel;
+    var failed = file.failed;
     var error = file.error;
+    // No stored upload says how far one to LibreChat had come.
+    var unsure =
+        file.unsure ||
+        !failed && file.destination == AttachmentDestination.libreChat;
+    final rows = <String>[];
     if (fileId == null) {
       final names = {
-        path.basename(at.path),
-        if (source != null) path.basename(source),
+        if (file.source case final source?) path.basename(source),
         ?file.kept,
       };
-      for (final row in uploads.where(
-        (row) => names.contains(path.basename(row.sourcePath ?? row.filePath)),
-      )) {
+      for (final row in uploads) {
+        if (!names.contains(path.basename(row.sourcePath ?? row.filePath))) {
+          continue;
+        }
+        rows.add(row.id);
         fileId ??= row.fileId;
         if (row.status == QueuedAttachmentStatus.uploading.name) {
-          failed = true;
-          error = kUploadOutcomeUnknownError;
+          unsure = true;
         } else if (row.status != QueuedAttachmentStatus.pending.name) {
           failed = true;
           error ??= row.lastError;
         }
-        rows.add(row.id);
       }
-      // No stored upload says how far one to LibreChat had come.
-      if (!failed && file.destination == AttachmentDestination.libreChat) {
-        failed = true;
-        error = kUploadOutcomeUnknownError;
-      }
+      if (uploadOutcomeUnknown(error)) unsure = true;
     }
-    final missing = fileId == null && !at.existsSync();
-    failed = failed || missing;
-    final uploaded = fileId != null;
-    final refused = uploadRefusalIn(error);
-    final state = FileUploadState(
+    return (
+      file: file.told(
+        id: file.id ?? const Uuid().v4(),
+        fileId: fileId,
+        failed: failed,
+        unsure: unsure,
+        error: error,
+      ),
+      rows: rows,
+    );
+  }
+
+  /// [file] as the box shows it again. It waits to go on by itself unless a
+  /// server may have it.
+  Future<FileUploadState> _back(StoredComposerFile file) async {
+    final id = file.id!;
+    final source = file.source;
+    final kept = file.kept == null ? null : await keptFile(file.kept!);
+    if (file.kept case final name?) {
+      _named.add(name);
+      _kept[id] = name;
+    }
+    final at = source != null && (kept == null || File(source).existsSync())
+        ? File(source)
+        // Where the app's own storage can't be found now, a place of its own.
+        : kept ?? File(path.join(id, file.name));
+    final uploaded = file.fileId != null;
+    final missing = !uploaded && !at.existsSync();
+    // One that found another model went nowhere: it goes on with its own.
+    final elsewhere =
+        file.refusal?.reason == FileRefusalReason.attachedForAnotherModel;
+    final failed = missing || file.unsure || file.failed && !elsewhere;
+    final refused = uploadRefusalIn(file.error);
+    return FileUploadState(
       file: at,
       fileName: file.name,
       fileSize: file.size,
@@ -501,18 +639,19 @@ class DraftItems implements DraftBoxesWatcher {
           : failed
           ? FileUploadStatus.failed
           : FileUploadStatus.pending,
-      fileId: fileId,
-      error: uploaded ? null : error,
+      fileId: file.fileId,
+      error: uploaded || !failed
+          ? null
+          : file.error ?? (file.unsure ? kUploadOutcomeUnknownError : null),
       serverReason: refused?.reason,
-      refusal: uploaded || !failed ? null : file.refusal,
+      refusal: uploaded || !failed || elsewhere ? null : file.refusal,
       refusedForGood: refused != null || missing,
       isImage: file.isImage,
       attachedFor: switch (file.destination) {
         final destination? => AttachedFor(destination, account: file.account),
         null => null,
       },
-    );
-    return (state, goesOn: !uploaded && !failed, rows: rows);
+    )..storedId = id;
   }
 
   /// Files that came back go on once their draft is shown with a model of their
