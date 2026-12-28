@@ -4,17 +4,21 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/notifications/services/calendar_reminder_scheduler.dart';
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/features/calendar/calendar_time.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
 import 'package:conduit_core/auth/auth_types.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show authStatusProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
-import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
-    show calendarAccessProvider;
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -466,6 +470,77 @@ void main() {
       });
     }
 
+    // Not at the app's start, which plans the same reminders.
+    test('the phone is asked about notifications as the calendar on screen has '
+        'a reminder to plan, which is handed over again once it allows '
+        'them', () async {
+      final phone = _Phone();
+      final notifications = _Notifications();
+      final account = OpenWebUiAccountEntry(
+        account: OpenWebUiAccount(
+          id: 'acct-a',
+          serverId: 'harbour',
+          userId: 'user-1',
+        ),
+        server: OpenWebUiServer(
+          id: 'harbour',
+          name: 'Harbour',
+          endpoints: [
+            OpenWebUiEndpoint(id: 'lan', url: 'https://example.test'),
+          ],
+        ),
+        summary: const OpenWebUiAccountSummary(),
+        isActive: true,
+        hasSession: true,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          notificationPermissionPortProvider.overrideWithValue(phone),
+          localNotificationServiceProvider.overrideWithValue(notifications),
+          settledActiveAccountIdProvider.overrideWith(_Account.new),
+          openWebUiAccountsProvider.overrideWith((ref) async => [account]),
+          currentUserProvider2.overrideWithValue(null),
+          apiServiceProvider.overrideWithValue(
+            _LiveApi(
+              agenda: [
+                CalendarEventModel(
+                  id: 'e1',
+                  calendarId: 'c1',
+                  userId: 'user-1',
+                  title: 'Tide',
+                  startAtNs:
+                      DateTime.now()
+                          .add(const Duration(hours: 3))
+                          .microsecondsSinceEpoch *
+                      1000,
+                ),
+              ],
+            ),
+          ),
+          authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+          calendarAccessProvider.overrideWithValue(true),
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+          calendarAgendaProvider.overrideWith(_Agenda.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(openWebUiAccountsProvider.future);
+      final settings = container.read(appSettingsProvider.notifier);
+      await settings.setNotificationsEnabled(true);
+      await container.read(calendarReminderSchedulerProvider).sync();
+      await pumpEventQueue();
+      check(notifications.handedOver).isGreaterThan(0);
+      check(phone.asked).equals(0);
+
+      container.listen(calendarAgendaProvider, (_, _) {});
+      await container.read(calendarAgendaProvider.future);
+      final before = notifications.handedOver;
+      (container.read(calendarAgendaProvider.notifier) as _Agenda).changed();
+      await pumpEventQueue();
+      check(phone.asked).equals(1);
+      check(notifications.handedOver).isGreaterThan(before + 1);
+    });
+
     test('a sign-in found gone after another account became active cancels '
         'nothing', () {
       fakeAsync((async) {
@@ -486,6 +561,64 @@ void main() {
   });
 }
 
+final class _Agenda extends CalendarAgenda {
+  @override
+  Future<CalendarAgendaData> build() async => _data();
+
+  static CalendarAgendaData _data() => CalendarAgendaData(
+    range: CalendarRange.days(
+      CalendarWallTime(2026, 11, 13),
+      7,
+      zone: const DeviceCalendarZone(),
+    ),
+  );
+
+  void changed() => state = AsyncData(_data());
+}
+
+/// The phone, whose notifications the scheduler hands reminders to.
+final class _Notifications extends LocalNotificationService {
+  @override
+  Future<List<ScheduledCalendarReminder>> scheduledCalendarReminders() async =>
+      const [];
+
+  @override
+  Future<bool> canScheduleExactReminders() async => true;
+
+  int handedOver = 0;
+
+  @override
+  Future<bool> scheduleCalendarReminder(
+    CalendarReminder reminder, {
+    required int id,
+    required String scope,
+    required String title,
+    required String body,
+    required bool playSound,
+    required bool exact,
+  }) async {
+    handedOver++;
+    return false;
+  }
+}
+
+final class _Phone implements NotificationPermissionPort {
+  NotificationPermission answer = NotificationPermission.notAsked;
+  int asked = 0;
+
+  @override
+  Future<NotificationPermission?> current() async => answer;
+
+  @override
+  Future<void> request() async {
+    asked++;
+    answer = NotificationPermission.allowed;
+  }
+
+  @override
+  Future<bool> calm({required bool keyboardDown}) async => true;
+}
+
 final class _Storage extends Mock implements OptimizedStorageService {}
 
 final class _Account extends SettledActiveAccountId {
@@ -497,7 +630,7 @@ final class _Account extends SettledActiveAccountId {
 
 /// The live client of `acct-a`, with an empty agenda.
 final class _LiveApi extends ApiService {
-  _LiveApi({this.refuses = false})
+  _LiveApi({this.refuses = false, this.agenda = const []})
     : super(
         serverConfig: const ServerConfig(
           id: 'acct-a',
@@ -509,6 +642,7 @@ final class _LiveApi extends ApiService {
       );
 
   bool refuses;
+  final List<CalendarAgendaItem> agenda;
   int reads = 0;
 
   @override
@@ -527,7 +661,7 @@ final class _LiveApi extends ApiService {
         response: Response(requestOptions: options, statusCode: 401),
       );
     }
-    return const [];
+    return agenda;
   }
 }
 

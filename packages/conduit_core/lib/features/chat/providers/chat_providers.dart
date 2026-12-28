@@ -355,6 +355,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearReadChatThreads, notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
     show

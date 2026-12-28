@@ -571,7 +571,10 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     ref
         .read(contextAttachmentsProvider.notifier)
         .removeTaken(contextAttachments);
-    if (presentingTurn) onCommitted?.call();
+    if (presentingTurn) {
+      onCommitted?.call();
+      if (!isVoiceMode) noteMessageSent(ref);
+    }
     if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
       try {
         await capturedSyncEngine.drainNowForDatabase(db);

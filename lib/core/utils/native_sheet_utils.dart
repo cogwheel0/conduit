@@ -1935,7 +1935,8 @@ const nativeNotificationWaitingId = 'notification-waiting';
 /// The push groups of the Notifications page, on iOS and Android alike: the
 /// switch, and while push is on, a row into the per-target list and the
 /// privacy explainer. Android without a relay points at UnifiedPush; with
-/// notifications blocked a row opens the system settings. With Advanced on,
+/// notifications blocked a row opens the system settings, unless the page has
+/// one already ([blockedSaid]). With Advanced on,
 /// Android chooses its delivery service and distributor, and either
 /// platform may reset its keys. [push] is null where push was never turned
 /// on; [distributors] is null until read. Its footer names the [localAlerts]
@@ -1949,6 +1950,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
   bool distributorsFailed = false,
   List<LocalAlertsBackend> localAlerts = const [],
   bool autoUpdatePlugins = true,
+  bool blockedSaid = false,
 }) {
   final available = push?.available ?? true;
   final enabled = push?.enabled ?? false;
@@ -1985,7 +1987,7 @@ List<NativeSheetSectionConfig> buildNativePushSections(
           value: enabled,
         ),
         if (!available && android) getDistributor('push-get-distributor'),
-        if (enabled && (push?.permissionDenied ?? false))
+        if (enabled && !blockedSaid && (push?.permissionDenied ?? false))
           NativeSheetItemConfig(
             id: nativePushPermissionId,
             title: l10n.pushStatusPermissionDenied,
