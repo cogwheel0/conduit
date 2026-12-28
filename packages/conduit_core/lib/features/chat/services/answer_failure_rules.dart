@@ -387,26 +387,25 @@ String? answerServerWords(
       : '${String.fromCharCodes(scalars.take(kMaxAnswerServerWords - 1))}…';
 }
 
-/// [text] without [sensitiveValues] and what reads as a key; null when that
-/// can't be told.
+/// [text] without [sensitiveValues], as they are and as JSON spells them, and
+/// what reads as a key; null when that can't be told.
 String? withoutKeys(
   String text, {
   Iterable<String> sensitiveValues = const <String>[],
 }) => redactSecretsAndCredentialLabels(
   text,
-  sensitiveValues: sensitiveValues,
+  sensitiveValues: secretsAsSpelled(sensitiveValues),
 )?.replaceAllMapped(
   _urlSecrets,
   (match) => '${match[1]}[REDACTED]',
 ).replaceAll(_keyShaped, '[REDACTED]');
 
 /// [text] without [secrets], else as it is; null, as for none, when they are
-/// too many to look for. In JSON a secret can be spelled with escapes.
+/// too many to look for.
 String? withoutSecrets(String? text, Iterable<String> secrets) {
   if (text == null) return null;
-  final spelled = secretsAsSpelled(secrets);
-  return spelled.any(text.contains)
-      ? withoutKeys(text, sensitiveValues: spelled)
+  return secretsAsSpelled(secrets).any(text.contains)
+      ? withoutKeys(text, sensitiveValues: secrets)
       : text;
 }
 

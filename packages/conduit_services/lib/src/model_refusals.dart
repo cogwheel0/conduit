@@ -15,8 +15,6 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
-import 'package:conduit_core/utils/sensitive_value_utils.dart'
-    show secretsAsSpelled;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
@@ -121,8 +119,7 @@ String failureDetail(Object error, {required AnswerSource source}) {
     StateError(:final message) => message,
     _ => '$error',
   };
-  return withoutKeys(text, sensitiveValues: secretsAsSpelled(source.secrets)) ??
-      '';
+  return withoutKeys(text, sensitiveValues: source.secrets) ?? '';
 }
 
 /// As a request to the connection would be refused.

@@ -21,6 +21,7 @@ void main() {
   late FakeOwuiAuthServer owui;
   late TurnsService turns;
   late ChatsService chats;
+  late EventBus events;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('server-away');
@@ -34,7 +35,7 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['kiln-model'];
-    final events = EventBus();
+    events = EventBus();
     turns = TurnsService(runtime.container, events);
     addTearDown(turns.dispose);
     final accounts = AccountsService(
@@ -70,6 +71,22 @@ void main() {
     watch.close();
   });
 
+  /// Asks for an answer, and returns once its turn has ended.
+  Future<SendTurnAccepted> answered() async {
+    final ended = Completer<void>();
+    final untap = events.tap((event, _, _) {
+      if (event == ConduitEvents.turnFinished && !ended.isCompleted) {
+        ended.complete();
+      }
+    });
+    final sent = await turns.send(
+      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
+    );
+    await ended.future;
+    untap();
+    return sent;
+  }
+
   test('a chat not kept here says that the server was not reached', () async {
     await owui.close();
     await check(chats.get('made-elsewhere')).throws<RpcError>(
@@ -81,12 +98,7 @@ void main() {
 
   test('a regeneration that did not reach the server says so in the answer, '
       'and that it does', () async {
-    final sent = await turns.send(
-      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
-    );
-    while ((await chats.get(sent.chatId))!.messages.last.content.isEmpty) {
-      await pumpEventQueue();
-    }
+    final sent = await answered();
     await owui.close();
     await check(
       turns.regenerate(
@@ -102,12 +114,7 @@ void main() {
 
   test('a regeneration the server refused is not said to stand in the answer, '
       'which its stored copy does not keep', () async {
-    final sent = await turns.send(
-      const SendTurn(text: 'Is the kettle on?', model: 'kiln-model'),
-    );
-    while ((await chats.get(sent.chatId))!.messages.last.content.isEmpty) {
-      await pumpEventQueue();
-    }
+    final sent = await answered();
     await turns.settled(sent.chatId);
     owui.httpsOnly = true;
     await check(
