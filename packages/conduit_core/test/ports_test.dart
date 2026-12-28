@@ -261,5 +261,10 @@ class _ApprovingUiRequests implements UiRequestPort {
   }) async => initialValue;
 
   @override
-  void notify(UiNoticeLevel level, String message) {}
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {}
 }

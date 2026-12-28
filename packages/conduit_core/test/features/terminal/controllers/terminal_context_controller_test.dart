@@ -81,10 +81,74 @@ void main() {
 
       check(gateway.currentPath).equals('/workspace/');
       check(gateway.entries.single.name).equals('README.md');
-      check(gateway.ports.single.port).equals(8080);
+      check(gateway.ports.items.single.port).equals(8080);
       check(harness.failures).isEmpty();
     },
   );
+
+  test('a list says whether it was read, and Retry reads it', () async {
+    final service = _MockTerminalService();
+    final gateway = _FakeTerminalGateway(service: service)
+      ..selectedTerminalId = server.selectionId
+      ..selectedServer = server;
+    final harness = _TerminalControllerHarness(gateway);
+    addTearDown(harness.dispose);
+    var features = Completer<TerminalServerFeatures>();
+    when(() => service.getFeatures(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) => features.future);
+    when(() => service.getCwd(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => '/work');
+    Object? refused;
+    var files = const <TerminalFileEntry>[];
+    when(
+      () => service.listFiles(server, any(), sessionScopeId: 'scope'),
+    ).thenAnswer((_) async => refused == null ? files : throw refused);
+    when(() => service.getListeningPorts(server, sessionScopeId: 'scope'))
+        .thenAnswer((_) async => refused == null ? const [] : throw refused);
+    void both(TerminalListState state) => check((
+      harness.browser.filesState,
+      harness.browser.portsState,
+    )).equals((state, state));
+
+    both(TerminalListState.unread);
+    final syncing = harness.context.sync(force: true);
+    await pumpEventQueue();
+    both(TerminalListState.loading);
+    features.completeError(StateError('unreachable'));
+    await syncing;
+    both(TerminalListState.failed);
+
+    // A shell about to open is not taken away.
+    features = Completer()..complete(const TerminalServerFeatures());
+    gateway.connectionState = const TerminalConnectionState.connecting();
+    await harness.context.reloadBrowser();
+    check(gateway.currentPath).equals('/');
+
+    // None came. Nothing is known of the terminal, so all is asked for again.
+    gateway.connectionState = const TerminalConnectionState.disconnected();
+    check(await harness.context.connect()).isFalse();
+    await harness.context.reloadBrowser();
+    both(TerminalListState.read);
+    check(gateway.currentPath).equals('/work/');
+
+    // An empty list may be out of date; one with files stays.
+    refused = StateError('unreachable');
+    await harness.context.reloadBrowser();
+    both(TerminalListState.failed);
+    refused = null;
+    files = const [
+      TerminalFileEntry(name: 'a', path: '/work/a', isDirectory: false),
+    ];
+    await harness.context.reloadBrowser();
+    refused = StateError('unreachable');
+    await harness.context.reloadBrowser();
+    check(harness.browser.filesState).equals(TerminalListState.read);
+
+    // The folder that did not open is not the one shown.
+    await harness.browser.navigateTo('/other');
+    check(harness.browser.filesState).equals(TerminalListState.read);
+    check(gateway.currentPath).equals('/work/');
+  });
 
   test('rename rejects a file captured from a replaced context', () async {
     final service = _MockTerminalService();
@@ -732,7 +796,7 @@ void main() {
       final harness = syncedHarness(service, direct);
       await harness.context.sync(force: true);
       await pumpEventQueue();
-      check(harness.gateway.ports.single.port).equals(8080);
+      check(harness.gateway.ports.items.single.port).equals(8080);
 
       harness.gateway.channels.last.receive({
         'type': 'ports:change',
@@ -742,8 +806,8 @@ void main() {
       });
       await pumpEventQueue();
 
-      check(harness.gateway.ports.single.port).equals(5173);
-      check(harness.gateway.ports.single.process).equals('vite');
+      check(harness.gateway.ports.items.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.process).equals('vite');
     });
 
     test('a refresh that started before pushed ports does not undo them', () async {
@@ -767,7 +831,7 @@ void main() {
       fetch.complete(const []);
       await refresh;
 
-      check(harness.gateway.ports.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.port).equals(5173);
     });
 
     test('a directory that cannot be watched leaves the ports live', () async {
@@ -787,7 +851,7 @@ void main() {
       });
       await pumpEventQueue();
 
-      check(harness.gateway.ports.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.port).equals(5173);
       check(harness.browser.liveUpdates).isTrue();
     });
 
@@ -1340,6 +1404,8 @@ final class _FakeTerminalGateway
   @override
   String currentPath = '/';
   @override
+  bool currentPathChosen = false;
+  @override
   bool autoConnect = false;
   @override
   bool systemTerminalLiveFeatures = false;
@@ -1351,8 +1417,11 @@ final class _FakeTerminalGateway
   TerminalConnectionState connectionState =
       const TerminalConnectionState.disconnected();
 
-  List<TerminalFileEntry> entries = const [];
-  List<TerminalListeningPort> ports = const [];
+  @override
+  TerminalList<TerminalFileEntry> files = const TerminalList();
+  @override
+  TerminalList<TerminalListeningPort> ports = const TerminalList();
+  List<TerminalFileEntry> get entries => files.items;
   TerminalSessionInfo? activeSession;
   final List<TerminalServerInfo> selectedServers = [];
 
@@ -1363,13 +1432,10 @@ final class _FakeTerminalGateway
   }
 
   @override
-  void setCurrentPath(String path) => currentPath = path;
-
-  @override
-  void setEntries(List<TerminalFileEntry> value) => entries = value;
-
-  @override
-  void setListeningPorts(List<TerminalListeningPort> value) => ports = value;
+  void setCurrentPath(String path, {bool chosen = false}) {
+    currentPath = path;
+    currentPathChosen = chosen;
+  }
 
   @override
   void requestRefresh() {}

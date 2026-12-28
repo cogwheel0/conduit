@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
@@ -57,11 +58,12 @@ void main() {
   BackendConfig config = BackendConfig(serverId: _server.id);
   ProviderContainer container({
     Duration? Function(int retryCount, Object error)? retry,
+    ApiService? served,
   }) {
     final container = ProviderContainer(
       retry: retry,
       overrides: [
-        apiServiceProvider.overrideWith((ref) => api),
+        apiServiceProvider.overrideWith((ref) => served ?? api),
         currentUserProvider2.overrideWith((ref) => _ava),
         isAuthenticatedProvider2.overrideWithValue(true),
         authTokenProvider3.overrideWithValue('token'),
@@ -133,6 +135,34 @@ void main() {
       );
     }
   });
+
+  for (final kind in WorkspaceKind.values) {
+    test('a page in place of the answer to a save of who has access to '
+        '${kind.name} leaves it open', () async {
+      final asked = <String>[];
+      final server = _Page((method) => asked.add(method));
+      final real = ApiService(
+        serverConfig: _server,
+        workerManager: WorkerManager(),
+        authToken: 'token',
+      )..dio.httpClientAdapter = server;
+      addTearDown(real.dispose);
+      final c = container(retry: (_, _) => null, served: real);
+      await c.read(activeServerProvider.future);
+
+      await expectLater(
+        WorkspaceService(c).setAccess(WorkspaceAccessEdit(kind: kind, id: 'x1')),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args['reason'],
+            'reason',
+            'notConfirmed',
+          ),
+        ),
+      );
+      expect(asked, contains('POST'));
+    });
+  }
 
   test(
     'a duplicate read under one account is never made under the next',
@@ -336,6 +366,36 @@ const _skill = WorkspaceSkillSummary(
   content: 'Plan a private hike',
   userId: 'user-1',
 );
+
+/// A server that knows the model `x1`, behind a proxy that answers every save
+/// with a page of its own.
+final class _Page implements HttpClientAdapter {
+  _Page(this.asked);
+
+  final void Function(String method) asked;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked(options.method);
+    final page = options.method == 'POST';
+    return ResponseBody.fromString(
+      page ? '<html>Sign in</html>' : '{"id": "x1", "name": "Heron"}',
+      200,
+      headers: {
+        Headers.contentTypeHeader: [
+          page ? 'text/html' : Headers.jsonContentType,
+        ],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 /// The account's server, answered from memory.
 final class _Api extends ApiService {

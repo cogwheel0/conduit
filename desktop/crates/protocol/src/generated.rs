@@ -3577,6 +3577,10 @@ pub enum StatusPhrase {
     /// not be sent again.
     #[serde(rename = "hermesSavedMessage")]
     HermesSavedMessage,
+    /// "Failed write_file", with `MessageStatusDto.tool`. The description goes on
+    /// with ": " and the error, for a window that doesn't draw the details.
+    #[serde(rename = "hermesToolFailed")]
+    HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -3595,6 +3599,9 @@ pub struct MessageStatusDto {
     /// which, for the window to word in its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
+    /// The tool `hermesToolFailed` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
@@ -34965,7 +34972,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
-    0x78476b972057, // dto MessageStatusDto
+    0xb33bfeb4a4c0, // dto MessageStatusDto
     0xd8795b8c4dc1, // dto MessagesDeleted
     0x0398210f1c51, // dto ModelControlDto
     0xaa6b02eb6b77, // dto ModelControlList
@@ -35411,7 +35418,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x7cc18b4bf8cf, // enum StatusPhrase
+    0xc77ca7a6fdd3, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

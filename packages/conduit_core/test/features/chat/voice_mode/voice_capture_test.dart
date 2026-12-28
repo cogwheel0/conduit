@@ -19,8 +19,10 @@ import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+import '../../../support/on_fake_time.dart';
 
 typedef _Row = Map<String, dynamic>;
 
@@ -88,10 +90,19 @@ class _ServerSpeech extends Fake implements ServerSpeechProvider {
 
   /// What the server hears, one for each request; a test completes them.
   final heard = <Completer<String>>[];
+
+  /// The bytes of each recording it was sent.
+  final sizes = <int>[];
   @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName != #transcribe) {
       return super.noSuchMethod(invocation);
+    }
+    for (final argument in [
+      ...invocation.positionalArguments,
+      ...invocation.namedArguments.values,
+    ]) {
+      if (argument is Uint8List) sizes.add(argument.length);
     }
     heard.add(Completer<String>());
     return heard.last.future;
@@ -139,6 +150,8 @@ class _Capture extends VoiceCapture {
         nativeStt: speech,
         serverSpeech: () =>
             server() ? serverSpeech ?? _ServerSpeech(source) : null,
+        // Closing waits for it on the real clock.
+        vadDisposeCooldown: Duration.zero,
         serverVadRecorderFactory: () => recorder ?? fail('no recorder'),
         vadHandlerFactory: () =>
             recorder == null
@@ -178,7 +191,11 @@ class _Vad extends Fake implements VoiceActivityPort {
   List<double>? unfinished;
   @override
   Stream<({double isSpeech, double notSpeech, List<double> frame})>
-  get onFrameProcessed => const Stream.empty();
+  get onFrameProcessed => frames.stream;
+  final frames =
+      StreamController<
+        ({double isSpeech, double notSpeech, List<double> frame})
+      >.broadcast();
   @override
   Stream<String> get onError => const Stream.empty();
   StreamSubscription<Uint8List>? _audio;
@@ -259,6 +276,31 @@ Future<Object> _nativeError(
   capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
   await pumpEventQueue();
   return errors.single;
+}
+
+const _loud = (isSpeech: 1.0, notSpeech: 0.0, frame: <double>[0.5]);
+
+/// How a finger leaves the button after the limit: on it, beside it, or with
+/// the page that shows it.
+Future<void> _let(_Capture capture, StreamSubscription<Object?> words) async =>
+    capture.listensThroughPauses = false;
+Future<void> _cancel(
+  _Capture capture,
+  StreamSubscription<Object?> words,
+) async {
+  unawaited(capture.cancelListening());
+  capture.listensThroughPauses = false;
+}
+
+/// Cancel, the finger still on the button.
+Future<void> _cancelHeld(
+  _Capture capture,
+  StreamSubscription<Object?> words,
+) => capture.cancelListening();
+
+Future<void> _leave(_Capture capture, StreamSubscription<Object?> words) async {
+  await words.cancel();
+  capture.listensThroughPauses = false;
 }
 
 void main() {
@@ -806,6 +848,130 @@ void main() {
       expect(capture.isListening, isTrue);
       await capture.stopListening();
       await capture.dispose();
+    });
+  }
+
+  test('a listen kept through pauses sends the server all of it, once it is '
+      'finished', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final vad = _Vad();
+    final server = _ServerSpeech(ServerSpeechSource.direct);
+    final capture = container.read(
+      Provider((ref) => _Capture.hearing(ref, vad, server)),
+    )..updatePreference(SttPreference.serverOnly);
+    addTearDown(capture.dispose);
+    capture.listensThroughPauses = true;
+    (await capture.beginListeningEvents()).listen((_) {});
+    await pumpEventQueue();
+    vad.speech.add(List.filled(512, 0.5));
+    await pumpEventQueue();
+    expect(server.heard, isEmpty);
+    expect(capture.isListening, isTrue);
+
+    vad.unfinished = List.filled(256, 0.5);
+    final last = capture.finishListening();
+    await last.closed;
+    // Both stretches: 768 samples of 16 bits, and the WAV header.
+    expect(server.sizes, [768 * 2 + 44]);
+    server.heard.single.complete('two herons and an egret');
+    expect(await last.words, 'two herons and an egret');
+  });
+
+  for (final (what, held, inCall, end, before, after) in [
+    ('held, then let go of', true, false, _let, 0, 1),
+    ('held, then slid off', true, false, _cancel, 0, 0),
+    ('held, then left', true, false, _leave, 0, 0),
+    ('held, then cancelled', true, false, _cancelHeld, 0, 0),
+    ('not held', false, false, _let, 1, 1),
+    ('held in a call', true, true, _let, 1, 1),
+  ]) {
+    test(
+      'a recording at its time limit, $what: the transcription service has '
+      '$before before the button is let go of, and $after after it',
+      () async {
+        // A stream's end completes on the real clock: both take turns.
+        final time = FakeAsync();
+        Future<void> go([Duration by = Duration.zero]) async {
+          time.elapse(by);
+          for (var turn = 0; turn < 20; turn++) {
+            await pumpEventQueue(times: 2);
+            time.elapse(Duration.zero);
+          }
+        }
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final vad = _Vad()..unfinished = List.filled(512, 0.5);
+        final server = _ServerSpeech(ServerSpeechSource.direct);
+        final heard = <String>[];
+        var told = 0;
+        late final _Capture capture;
+        late final StreamSubscription<Object?> words;
+        time.run((_) async {
+          capture = container.read(
+            Provider((ref) => _Capture.hearing(ref, vad, server)),
+          )..updatePreference(SttPreference.serverOnly);
+          capture
+            ..listensThroughPauses = held
+            ..onHeldAtLimit = () => told++;
+          words = inCall
+              ? (await capture.beginListeningEvents()).listen(
+                  (event) => heard.add(event.text),
+                )
+              : (await capture.beginListening()).listen(heard.add);
+        });
+        await go();
+        // Speech goes on, so that no silence ends it.
+        for (var minute = 0; minute < 10; minute++) {
+          expect(capture.isListening, isTrue);
+          vad.frames.add(_loud);
+          await go(const Duration(minutes: 1));
+        }
+        expect(capture.isListening, isFalse);
+        expect(server.heard, hasLength(before));
+        expect(told, held && !inCall ? 1 : 0);
+
+        var ended = false;
+        time.run(
+          (_) => unawaited(end(capture, words).then((_) => ended = true)),
+        );
+        await go();
+        expect(ended, isTrue);
+        expect(server.heard, hasLength(after));
+        for (final request in server.heard) {
+          request.complete('two herons');
+        }
+        await go();
+        expect(heard, [if (after > 0) 'two herons']);
+        time.run((_) => unawaited(capture.dispose()));
+        await go();
+      },
+    );
+  }
+
+  for (final held in [true, false]) {
+    test('a silence of ${held ? 'any length leaves a listen kept through pauses '
+        'open' : 'ninety seconds ends any other listen'}', () {
+      onFakeTime(() async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final capture = container.read(
+          Provider(
+            (ref) => _Capture.hearing(
+              ref,
+              _Vad(),
+              _ServerSpeech(ServerSpeechSource.direct),
+            ),
+          ),
+        )..updatePreference(SttPreference.serverOnly);
+        capture.listensThroughPauses = held;
+        (await capture.beginListeningEvents()).listen((_) {}, onError: (_) {});
+        await Future<void>.delayed(const Duration(seconds: 200));
+        expect(capture.isListening, held);
+        // Its end is not on fake time.
+        unawaited(capture.dispose());
+      });
     });
   }
 

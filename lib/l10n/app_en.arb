@@ -8216,6 +8216,18 @@
   "@markdownShowMoreLines": {"description":"Action that expands a collapsed Markdown code block.","placeholders":{"count":{"type":"int","example":"12"}}},
   "markdownShowLess": "Show Less",
   "@markdownShowLess": {"description":"Action that collapses an expanded Markdown code block."},
+  "voiceHoldToTalkDescription": "Hold the microphone button while you speak. Standard calls start muted. A short tap still turns the microphone on or off.",
+  "@voiceHoldToTalkDescription": {"description":"Explains the Hold to Talk setting. Standard is the name of the voice call kind, as in voiceCallModeStandard."},
+  "voiceCallHoldRelease": "Let go to send",
+  "@voiceCallHoldRelease": {"description":"State line of a voice call while the microphone button is held: letting go sends what was said."},
+  "voiceHoldRelease": "Let go to finish",
+  "@voiceHoldRelease": {"description":"Hint while the dictation button is held: letting go ends the dictation."},
+  "voiceHoldBeside": "Let go to discard",
+  "@voiceHoldBeside": {"description":"Said while the finger that holds the microphone button is beside it: letting go there throws away what was said."},
+  "voiceCallNoticeNothingHeard": "No words were heard, so nothing was sent.",
+  "@voiceCallNoticeNothingHeard": {"description":"Notice in a voice call: the microphone button was held, and no words were heard."},
+  "voiceCallNoticeHoldTooLong": "That's the longest you can hold.",
+  "@voiceCallNoticeHoldTooLong": {"description":"Notice in a voice call: the microphone button was held for as long as it can be. Whether words were heard is not known yet."},
   "voiceBargeIn": "Barge In",
   "@voiceBargeIn": {"description":"Setting that allows speech to interrupt a voice response."},
   "voiceBargeInDescription": "Keep listening while the assistant speaks so you can interrupt it.",
@@ -8604,6 +8616,8 @@
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
   "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
   "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
+  "resourceSharingSessionChangedUnconfirmed": "The signed-in account changed, and it isn't known whether your change was saved. Close this and open it again.",
+  "@resourceSharingSessionChangedUnconfirmed": {"description": "Shown in place of resourceSharingSessionChanged when a change of who has access had been sent before the account changed."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -13789,7 +13803,7 @@
   },
   "toolCallFailed": "Failed {name}",
   "@toolCallFailed": {
-    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "description": "Says that a tool the model or a Hermes agent used failed: the title of its sheet, and its line in the answer; {name} is the tool's name.",
     "placeholders": {
       "name": {
         "type": "String"

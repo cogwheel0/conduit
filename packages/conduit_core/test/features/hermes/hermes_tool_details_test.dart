@@ -47,4 +47,44 @@ void main() {
       }
     });
   }
+
+  test('a stored result that says the tool failed is its error', () {
+    for (final (name, result, title) in [
+      ('write_file', '{"error": "The file exists."}', 'Error'),
+      ('terminal', '{"output": "", "exit_code": 2}', 'Error'),
+      ('write_file', '{"bytes_written": 12}', 'Result'),
+      ('look_up', 'High water at six', 'Result'),
+      ('write_file', '{"success": false}', 'Error'),
+      ('delegate_task', '{"status": "failed"}', 'Error'),
+      (
+        'terminal',
+        '{"user_summary": "Not allowed.", "exit_code": -1}',
+        'Error',
+      ),
+      // What a tool read may look like an error.
+      ('read_note', 'Error codes of the tide gauge', 'Result'),
+      ('read_note', '[{"error": "no water"}]', 'Result'),
+      ('look_up', '{"error": null, "message": "Found"}', 'Result'),
+      ('look_up', '{"success": true, "error": "none"}', 'Result'),
+      ('look_up', '{"results": [{"error": "no water"}]}', 'Result'),
+    ]) {
+      final stored = hermesMessagesToChatMessages([
+        {
+          'id': 1,
+          'role': 'assistant',
+          'content': '',
+          'tool_calls': [
+            {
+              'id': 'call-1',
+              'function': {'name': name, 'arguments': '{}'},
+            },
+          ],
+        },
+        {'id': 2, 'role': 'tool', 'tool_call_id': 'call-1', 'content': result},
+      ]);
+      check(because: result, stored.single.statusHistory.single.items.last)
+        ..has((it) => it.title, 'title').equals(title)
+        ..has((it) => it.snippet, 'snippet').equals(result);
+    }
+  });
 }

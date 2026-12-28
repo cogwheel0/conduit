@@ -50,6 +50,7 @@ const Map<String, IconData> settingsMaterialIcons = {
   'bell.badge': Icons.notifications_active_outlined,
   // Push.
   'bell.slash': Icons.notifications_off_outlined,
+  'hand.tap': Icons.touch_app_outlined,
   'doc.on.doc': Icons.copy_outlined,
   'bell.and.waves.left.and.right': Icons.notifications_active_outlined,
   'app.badge': Icons.mark_email_unread_outlined,

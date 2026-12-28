@@ -28,7 +28,8 @@ class TerminalConsoleSection extends StatefulWidget {
     required this.connectionState,
     required this.ports,
     required this.noServersConfigured,
-    required this.loadingPorts,
+    required this.portsState,
+    required this.onRetryPorts,
     required this.terminalSupported,
     required this.fullscreen,
     required this.onConnect,
@@ -47,7 +48,8 @@ class TerminalConsoleSection extends StatefulWidget {
   final TerminalConnectionState connectionState;
   final List<TerminalListeningPort> ports;
   final bool noServersConfigured;
-  final bool loadingPorts;
+  final TerminalListState portsState;
+  final VoidCallback onRetryPorts;
   final bool terminalSupported;
   final bool fullscreen;
   final VoidCallback? onConnect;
@@ -310,7 +312,7 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
         shrinkWrap: true,
         physics: platformAlwaysScrollablePhysics(context),
         slivers: [
-          if (widget.loadingPorts)
+          if (widget.portsState == TerminalListState.loading)
             const SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -323,9 +325,17 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
                 ),
               ),
             )
-          else if (widget.ports.isEmpty)
+          else if (widget.portsState == TerminalListState.failed)
+            SliverToBoxAdapter(
+              child: TerminalInfoCard(
+                l10n.terminalFailedToLoadPorts,
+                onRetry: widget.onRetryPorts,
+              ),
+            )
+          else if (widget.portsState == TerminalListState.read &&
+              widget.ports.isEmpty)
             SliverToBoxAdapter(child: TerminalInfoCard(l10n.terminalNoPorts))
-          else
+          else if (widget.portsState == TerminalListState.read)
             DecoratedSliver(
               decoration: BoxDecoration(
                 color: context.conduitTheme.surfaceContainer.withValues(
@@ -346,7 +356,7 @@ class _TerminalConsoleSectionState extends State<TerminalConsoleSection> {
               ),
             ),
           if (widget.portsNoBrowser &&
-              !widget.loadingPorts &&
+              widget.portsState == TerminalListState.read &&
               widget.ports.isNotEmpty)
             SliverToBoxAdapter(
               child: Padding(
