@@ -109,17 +109,20 @@ extension QueuedCompletionReason on QueuedCompletionShown {
 
   /// The server answered 403 with no words of its own to show.
   bool get notAllowed =>
-      serverWords == null &&
+      serverWords() == null &&
       (lastError?.trimLeft().startsWith('SyncTerminalException(403): ') ??
           false);
 
   /// What the server said when it refused the request, without the type and
   /// status the outbox keeps before it, filtered as an answer's error is
-  /// ([answerServerWords]). Null for every other failure: its text is for
+  /// ([answerServerWords]) and without the account's [secrets]. Null for every
+  /// other failure: its text is for
   /// developers, never for a screen.
-  String? get serverWords => answerServerWords(
-    _refusedByServer.firstMatch(lastError?.trim() ?? '')?[1],
-  );
+  String? serverWords({Iterable<String> secrets = const <String>[]}) =>
+      answerServerWords(
+        _refusedByServer.firstMatch(lastError?.trim() ?? '')?[1],
+        sensitiveValues: secrets,
+      );
 }
 
 /// `status 403` alone is the app's own, for an answer it could not read.

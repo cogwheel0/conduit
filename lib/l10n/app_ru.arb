@@ -6030,6 +6030,7 @@
   "tailscaleSignInUrlCopied": "Ссылка для входа скопирована",
   "tailscaleSignOutButton": "Выйти и сбросить узел",
   "tailscaleSignOutConfirmMessage": "Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.",
+  "tailscaleSignOutUnfinished": "Выход не завершён: это устройство, возможно, ещё числится в вашем tailnet.",
   "tailscaleRoutingDescription": "Автоматически направляет *.ts.net, 100.64.0.0/10 и устройства tailnet через Tailscale.",
   "tailscaleAuthSectionTitle": "Узел и аутентификация",
   "tailscaleAuthKeyLabel": "Ключ авторизации (необязательно)",

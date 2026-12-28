@@ -7833,6 +7833,7 @@
   "tailscaleSignInUrlCopied": "サインインリンクをコピーしました",
   "tailscaleSignOutButton": "サインアウトしてノードをリセット",
   "tailscaleSignOutConfirmMessage": "このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。",
+  "tailscaleSignOutUnfinished": "サインアウトが完了しませんでした。このデバイスが Tailnet の一覧にまだ残っている可能性があります。",
   "tailscaleRoutingDescription": "*.ts.net、100.64.0.0/10、および Tailnet デバイスを自動的に Tailscale 経由にします。",
   "tailscaleAuthSectionTitle": "ノードと認証",
   "tailscaleAuthKeyLabel": "認証キー（任意）",

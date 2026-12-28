@@ -436,9 +436,7 @@ impl Render for TailscalePane {
                 )
                 .into_any_element(),
             );
-        } else if let Some(warning) = st.error_message.clone().filter(|e| !e.is_empty()) {
-            // A sign-out that could not tell the tailnet, or could not remove
-            // what was stored, leaves Tailscale off and says why.
+        } else if let Some(warning) = off_note(&snap, &l10n) {
             status_rows.push(
                 settings_row(
                     None,
@@ -695,6 +693,18 @@ impl Render for TailscalePane {
     }
 }
 
+/// What is said while Tailscale is off, or not in this build. Off, only a
+/// sign-out leaves an error: it could not tell the tailnet, or could not
+/// remove what was stored.
+fn off_note(snap: &conduit_protocol::TailscaleSnapshotDto, l10n: &L10n) -> Option<String> {
+    let error = (snap.status.error_message.clone()).filter(|e| !e.is_empty())?;
+    Some(if snap.config.enabled {
+        error
+    } else {
+        l10n.tailscale_sign_out_unfinished()
+    })
+}
+
 fn status_badge(
     state: &str,
     l10n: &L10n,
@@ -836,5 +846,23 @@ mod tests {
         pcx.run_until_parked();
         let sent = daemon.calls::<methods::TailscaleConfigure>();
         assert_eq!(sent[0]["authKey"], "tskey-ab");
+    }
+
+    /// What a sign-out leaves is said in the app's words; an error while
+    /// Tailscale is on keeps its own.
+    #[test]
+    fn an_unfinished_sign_out_is_said_in_the_apps_words() {
+        let l10n = crate::l10n::L10n::new("en");
+        let mut snap = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        assert_eq!(super::off_note(&snap, &l10n), None);
+        snap.status.error_message = Some("Bad state: logout".into());
+        let said = super::off_note(&snap, &l10n);
+        assert_eq!(said, Some(l10n.tailscale_sign_out_unfinished()));
+        snap.config.enabled = true;
+        let said = super::off_note(&snap, &l10n);
+        assert_eq!(said.as_deref(), Some("Bad state: logout"));
     }
 }

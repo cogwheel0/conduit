@@ -16,6 +16,8 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show shownAnswerText;
 import 'package:conduit_core/voice/voice_session.dart';
@@ -2064,7 +2066,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (error != null) {
       _assistantFinalized = true;
       // Without a text the host has its own ("couldn't continue").
-      final text = answerErrorWithoutWords(error) ?? '';
+      final text =
+          answerErrorWithoutWords(error, ref.read(coreStringsProvider)) ?? '';
       unawaited(_fail(text, _token, ChatVoiceModeError.message));
       return;
     }

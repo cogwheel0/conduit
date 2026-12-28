@@ -84,44 +84,55 @@ String answerErrorEnglish(
   AnswerErrorCode code, {
   required String kind,
   String? words,
+}) => _answerErrorSentence(
+  code,
+  strings: CoreStrings.of('en'),
+  kind: kind,
+  words: words,
+);
+
+String _answerErrorSentence(
+  AnswerErrorCode code, {
+  required CoreStrings strings,
+  required String kind,
+  String? words,
 }) {
-  final en = CoreStrings.of('en');
   String capitalized(String text) =>
       text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
   final sentence = capitalized(switch (code) {
-    AnswerErrorCode.unreachable => en.answerErrorUnreachable(kind),
-    AnswerErrorCode.timedOut => en.answerErrorTimedOut(kind),
-    AnswerErrorCode.cutOff => en.answerErrorCutOff,
-    AnswerErrorCode.keyRejected => en.answerErrorKeyRejected(kind),
-    AnswerErrorCode.signedOut => en.answerErrorSignedOut(kind),
-    AnswerErrorCode.noCredit => en.answerErrorNoCredit,
-    AnswerErrorCode.tooManyRequests => en.answerErrorTooManyRequests(kind),
-    AnswerErrorCode.dailyLimit => en.answerErrorDailyLimit(kind),
-    AnswerErrorCode.serverProblem => en.answerErrorServerProblem(kind),
-    AnswerErrorCode.refused => en.answerErrorRefused(kind),
-    AnswerErrorCode.modelUnavailable => en.answerErrorModelUnavailable(kind),
+    AnswerErrorCode.unreachable => strings.answerErrorUnreachable(kind),
+    AnswerErrorCode.timedOut => strings.answerErrorTimedOut(kind),
+    AnswerErrorCode.cutOff => strings.answerErrorCutOff,
+    AnswerErrorCode.keyRejected => strings.answerErrorKeyRejected(kind),
+    AnswerErrorCode.signedOut => strings.answerErrorSignedOut(kind),
+    AnswerErrorCode.noCredit => strings.answerErrorNoCredit,
+    AnswerErrorCode.tooManyRequests => strings.answerErrorTooManyRequests(kind),
+    AnswerErrorCode.dailyLimit => strings.answerErrorDailyLimit(kind),
+    AnswerErrorCode.serverProblem => strings.answerErrorServerProblem(kind),
+    AnswerErrorCode.refused => strings.answerErrorRefused(kind),
+    AnswerErrorCode.modelUnavailable => strings.answerErrorModelUnavailable(kind),
     AnswerErrorCode.imageModelUnavailable =>
-      en.answerErrorImageModelUnavailable(kind),
-    AnswerErrorCode.chatTooLong => en.answerErrorChatTooLong,
-    AnswerErrorCode.declined => en.answerErrorDeclined(kind),
-    AnswerErrorCode.unreadable => en.answerErrorUnreadable(kind),
-    AnswerErrorCode.toolServer => en.answerErrorToolServer(kind),
-    AnswerErrorCode.tooManyTools => en.answerErrorTooManyTools,
-    AnswerErrorCode.optionsConflict => en.answerErrorOptionsConflict,
-    AnswerErrorCode.accountBlocked => en.answerErrorAccountBlocked(kind),
-    AnswerErrorCode.httpsOnly => en.serverTakesHttpsOnly,
-    AnswerErrorCode.hermesReadOnly => en.answerErrorHermesReadOnly,
-    AnswerErrorCode.hermesChatGone => en.answerErrorHermesChatGone,
-    AnswerErrorCode.hermesUnsure => en.answerErrorHermesUnsure,
-    AnswerErrorCode.hermesTooOld => en.answerErrorHermesTooOld,
-    AnswerErrorCode.hermesSavedMessage => en.answerErrorHermesSavedMessage,
-    AnswerErrorCode.unknown => en.answerErrorUnknown,
-    AnswerErrorCode.toolsUnsupported => en.directModelToolsUnsupported,
-    AnswerErrorCode.tooManyImages => en.directModelTooManyImages,
+      strings.answerErrorImageModelUnavailable(kind),
+    AnswerErrorCode.chatTooLong => strings.answerErrorChatTooLong,
+    AnswerErrorCode.declined => strings.answerErrorDeclined(kind),
+    AnswerErrorCode.unreadable => strings.answerErrorUnreadable(kind),
+    AnswerErrorCode.toolServer => strings.answerErrorToolServer(kind),
+    AnswerErrorCode.tooManyTools => strings.answerErrorTooManyTools,
+    AnswerErrorCode.optionsConflict => strings.answerErrorOptionsConflict,
+    AnswerErrorCode.accountBlocked => strings.answerErrorAccountBlocked(kind),
+    AnswerErrorCode.httpsOnly => strings.serverTakesHttpsOnly,
+    AnswerErrorCode.hermesReadOnly => strings.answerErrorHermesReadOnly,
+    AnswerErrorCode.hermesChatGone => strings.answerErrorHermesChatGone,
+    AnswerErrorCode.hermesUnsure => strings.answerErrorHermesUnsure,
+    AnswerErrorCode.hermesTooOld => strings.answerErrorHermesTooOld,
+    AnswerErrorCode.hermesSavedMessage => strings.answerErrorHermesSavedMessage,
+    AnswerErrorCode.unknown => strings.answerErrorUnknown,
+    AnswerErrorCode.toolsUnsupported => strings.directModelToolsUnsupported,
+    AnswerErrorCode.tooManyImages => strings.directModelTooManyImages,
   });
   return words == null
       ? sentence
-      : '$sentence ${capitalized(en.answerErrorServerSays(kind, words))}';
+      : '$sentence ${capitalized(strings.answerErrorServerSays(kind, words))}';
 }
 
 /// What [error]'s banner says in English, on every platform. Never its raw
@@ -143,16 +154,20 @@ String answerErrorText(ChatMessageError error) {
       );
 }
 
-/// What [error] says without the server's words, for a voice call: they can
-/// hold prompts or keys, and are never said there.
-String? answerErrorWithoutWords(ChatMessageError error) {
+/// What [error] says in [strings]' language without the server's words, for a
+/// voice call: they can hold prompts or keys, and are never said there.
+String? answerErrorWithoutWords(ChatMessageError error, CoreStrings strings) {
   final failure = error.failure;
   final code = failure?.known;
   return failure == null || code == null
       ? error.content
-      : answerErrorEnglish(
+      : _answerErrorSentence(
           code,
-          kind: failure.name ?? AnswerSource.genericKind,
+          strings: strings,
+          kind: switch (failure.name) {
+            null || AnswerSource.genericKind => strings.answerErrorProvider,
+            final name => name,
+          },
         );
 }
 

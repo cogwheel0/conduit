@@ -5992,6 +5992,7 @@
   "tailscaleSignInUrlCopied": "Inloglink gekopieerd",
   "tailscaleSignOutButton": "Uitloggen en node resetten",
   "tailscaleSignOutConfirmMessage": "Hiermee wordt dit apparaat losgekoppeld van je tailnet en worden opgeslagen Tailscale-sleutels verwijderd.",
+  "tailscaleSignOutUnfinished": "Het uitloggen is niet voltooid: dit apparaat staat mogelijk nog in je tailnet.",
   "tailscaleRoutingDescription": "Leidt *.ts.net, 100.64.0.0/10 en tailnet-apparaten automatisch via Tailscale.",
   "tailscaleAuthSectionTitle": "Node & authenticatie",
   "tailscaleAuthKeyLabel": "Auth-sleutel (optioneel)",

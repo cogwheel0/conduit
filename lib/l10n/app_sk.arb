@@ -8139,6 +8139,7 @@
   "tailscaleSignInUrlCopied": "Prihlasovací odkaz skopírovaný",
   "tailscaleSignOutButton": "Odhlásiť sa a resetovať uzol",
   "tailscaleSignOutConfirmMessage": "Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.",
+  "tailscaleSignOutUnfinished": "Odhlásenie sa nedokončilo: váš tailnet môže toto zariadenie stále uvádzať.",
   "tailscaleRoutingDescription": "Automaticky smeruje *.ts.net, 100.64.0.0/10 a zariadenia tailnetu cez Tailscale.",
   "tailscaleAuthSectionTitle": "Uzol a overenie",
   "tailscaleAuthKeyLabel": "Overovací kľúč (voliteľný)",
