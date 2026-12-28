@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show AnswerSource;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
 import 'package:conduit_core/services/api_service.dart'
@@ -16,6 +18,7 @@ import 'package:test/test.dart';
 void main() {
   test('a request that failed carries why as a code, and no code for what only '
       'a developer could read', () {
+    const source = AnswerSource('Open WebUI', name: 'Harbour');
     final failure = openWebUiAnswerError(
       'No tides today.',
       status: 400,
@@ -25,6 +28,7 @@ void main() {
     check(
       answerFailureArgs(
         ChatCompletionHttpException(400, 'No tides today.', failure: failure),
+        source: source,
       ),
     ).deepEquals({
       'reason': 'answerFailure',
@@ -35,9 +39,10 @@ void main() {
     check(
       answerFailureArgs(
         const TemporaryChatNeedsConnectionException(httpsOnly: true),
+        source: source,
       )['failure'],
     ).equals('httpsOnly');
-    check(answerFailureArgs(StateError('synthetic'))).isEmpty();
+    check(answerFailureArgs(StateError('synthetic'), source: source)).isEmpty();
   });
 
   // The Mac app and the native iPhone page run the same file: a reason added

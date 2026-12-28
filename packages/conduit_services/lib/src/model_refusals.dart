@@ -1,14 +1,22 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessageErrorFor;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show AnswerErrorCode;
+    show AnswerErrorCode, AnswerSource, withoutKeys;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
-    show ChatBackendNotReady;
+    show ChatBackendNotReady, ChatBackendNotReadyException;
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
+    show libreChatRefusalText;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show libreChatModelsUnread;
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ChatCompletionHttpException, tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show secretsAsSpelled;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
@@ -81,8 +89,14 @@ RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
 /// where it has one, and `words` what the server said, filtered. The window says
 /// that code's sentence, as an answer's error block does. Empty where nothing is
 /// known.
-Map<String, String> answerFailureArgs(Object error) {
-  final failure = chatMessageErrorFor(error).failure;
+///
+/// [source] is who the turn was asked of ([answerSourceOfTurn]): named, and what
+/// was sent them taken out, as in the answer.
+Map<String, String> answerFailureArgs(
+  Object error, {
+  required AnswerSource source,
+}) {
+  final failure = chatMessageErrorFor(error, source).failure;
   final code = failure?.known;
   return code == null || code == AnswerErrorCode.unknown
       ? const {}
@@ -92,6 +106,23 @@ Map<String, String> answerFailureArgs(Object error) {
           'name': ?shownFailureName(failure!),
           'words': ?failure.words,
         };
+}
+
+/// [error], of a turn asked of [source], for the log, a Shortcut or a script:
+/// its text, without what was sent them.
+String failureDetail(Object error, {required AnswerSource source}) {
+  final text = switch (error) {
+    ChatCompletionHttpException() || ChatBackendNotReadyException() =>
+      chatMessageErrorFor(error, source).content ?? '',
+    _ when tailscaleAlwaysRefusalMessage(error) != null =>
+      tailscaleAlwaysRefusalMessage(error)!,
+    LibreChatApiException() => libreChatRefusalText(error),
+    RpcError(:final debugMessage?) => debugMessage,
+    StateError(:final message) => message,
+    _ => '$error',
+  };
+  return withoutKeys(text, sensitiveValues: secretsAsSpelled(source.secrets)) ??
+      '';
 }
 
 /// As a request to the connection would be refused.

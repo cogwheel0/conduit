@@ -95,6 +95,7 @@ void main() {
     ).throws<RpcError>(
       (e) => e
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.connectionFailed)
+        ..has((e) => e.args['name'], 'name').equals('Studio')
         ..has((e) => e.args['inAnswer'], 'inAnswer').equals('true'),
     );
   });
