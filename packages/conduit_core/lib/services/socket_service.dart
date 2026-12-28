@@ -1003,6 +1003,7 @@ class SocketService {
       _setAutomaticReconnection(_mayMaintainTransport);
     } catch (_) {
       _isConnecting = false;
+      _noteFailed();
       _runPendingForcedConnectBestEffort(reason: 'socket-factory-failure');
       rethrow;
     }
@@ -1474,15 +1475,15 @@ class SocketService {
     _connectionCompleter?.complete();
     _connectionCompleter = null;
 
-    // Emit health update
-    _emitHealthUpdate();
-
     // Any connection after the first is a reconnect, however it came back:
     // Socket.IO reconnecting this socket (socket_io_client 3 sends
     // `reconnect` to the manager alone, so only `connect` arrives here), or a
     // new socket after the network gate, a resume or a chat's lease.
     final reconnected = _hasConnected;
     _hasConnected = true;
+
+    // Emit health update
+    _emitHealthUpdate();
     if (reconnected) {
       _clearPendingResumeReconnect();
       _announceReconnect();
@@ -1590,11 +1591,14 @@ class SocketService {
       );
       return;
     }
-    if (!_hasFailed) {
-      _hasFailed = true;
-      _emitHealthUpdate();
-    }
+    _noteFailed();
     _runPendingForcedConnectBestEffort(reason: 'connect-error');
+  }
+
+  void _noteFailed() {
+    if (_hasFailed) return;
+    _hasFailed = true;
+    _emitHealthUpdate();
   }
 
   /// Whether a connect error says the server could not be reached at all:

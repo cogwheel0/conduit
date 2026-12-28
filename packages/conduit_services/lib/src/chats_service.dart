@@ -375,7 +375,7 @@ final class ChatsService {
     everCompleted:
         _container.read(primaryAccountKindProvider) ==
             PrimaryAccountKind.libreChat
-        ? _container.read(accountChatListReadProvider).value ?? false
+        ? _container.read(accountChatListReadProvider)
         : status.lastSuccessUpdatedAtWatermark != null,
     lastError: _container.read(chatListFailedProvider)
         ? ConduitErrorCodes.connectionFailed
@@ -459,7 +459,7 @@ final class ChatsService {
         chatListFailedProvider,
         (_, _) => changed(_container.read(syncEngineProvider)),
       )
-      ..listen<AsyncValue<bool>>(
+      ..listen<bool>(
         accountChatListReadProvider,
         (_, _) => changed(_container.read(syncEngineProvider)),
       );

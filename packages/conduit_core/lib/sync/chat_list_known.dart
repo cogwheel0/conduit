@@ -12,22 +12,34 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/sync/chat_adapter.dart' show kChatPullWatermarkKey;
 
-/// Whether the whole chat list of the account that has the chats was ever read
-/// from its server, by what is kept of that beside the chats. Not so until its
-/// database is open.
-final accountChatListReadProvider = StreamProvider<bool>((ref) {
-  final (database, key) = switch (ref.watch(primaryAccountKindProvider)) {
+final _chatListReadProvider = StreamProvider<bool>((ref) {
+  final (database, keys) = switch (ref.watch(primaryAccountKindProvider)) {
     PrimaryAccountKind.openWebUi => (
       ref.watch(appDatabaseProvider),
-      kChatPullWatermarkKey,
+      const {kChatPullWatermarkKey},
     ),
     PrimaryAccountKind.libreChat => (
       ref.watch(libreChatDatabaseProvider),
-      LibreChatSyncEngine.watermarkKey,
+      // The archive is a list of its own, read after the other.
+      const {
+        LibreChatSyncEngine.watermarkKey,
+        LibreChatSyncEngine.archivedWatermarkKey,
+      },
     ),
   };
-  return database?.syncMetaDao.watchHas(key) ?? Stream.value(false);
+  return database?.syncMetaDao.watchHasAll(keys) ?? Stream.value(false);
 });
+
+/// Whether the whole chat list of the account that has the chats was ever read
+/// from its server, by what is kept of that beside the chats. Not so until its
+/// database is open.
+final accountChatListReadProvider = Provider<bool>(
+  (ref) => switch (ref.watch(_chatListReadProvider)) {
+    // While another account's is looked up, the value is still the last one's.
+    AsyncData(:final value, isLoading: false) => value,
+    _ => false,
+  },
+);
 
 /// Whether an empty chat list means that there are no chats: the account's own
 /// list was read, or nobody is signed in and only this device has chats. Not so
@@ -39,12 +51,7 @@ final emptyChatListIsKnownProvider = Provider<bool>((ref) {
   }
   return switch (ref.watch(primaryAuthNavigationStateProvider)) {
     AuthNavigationState.loading => false,
-    AuthNavigationState.authenticated => switch (ref.watch(
-      accountChatListReadProvider,
-    )) {
-      AsyncData(:final value, isLoading: false) => value,
-      _ => false,
-    },
+    AuthNavigationState.authenticated => ref.watch(accountChatListReadProvider),
     AuthNavigationState.needsLogin || AuthNavigationState.error =>
       ref.watch(openWebUiDatabaseAccessProvider) !=
           OpenWebUiDatabaseAccessPhase.purging,

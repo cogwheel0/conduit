@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -99,6 +101,7 @@ void main() {
     test('through a switch to ${kind.name}, an empty list says nothing until '
         'the next account\'s is there', () async {
       final db = AppDatabase(NativeDatabase.memory());
+      final unread = AppDatabase(NativeDatabase.memory());
       final container = ProviderContainer(
         overrides: [
           primaryAccountKindProvider.overrideWithValue(kind),
@@ -121,24 +124,55 @@ void main() {
       addTearDown(() async {
         container.dispose();
         await db.close();
+        await unread.close();
       });
-      Future<bool> known() async {
-        await pumpEventQueue();
+      final lists = switch (kind) {
+        PrimaryAccountKind.openWebUi => ['pull_watermark'],
+        PrimaryAccountKind.libreChat => [
+          LibreChatSyncEngine.watermarkKey,
+          LibreChatSyncEngine.archivedWatermarkKey,
+        ],
+      };
+
+      /// Once the rows are there, and what is kept in [looked] was looked up.
+      Future<bool> known({AppDatabase? looked}) async {
+        container.read(emptyChatListIsKnownProvider);
+        await container.read(conversationsProvider.future);
+        await looked?.syncMetaDao.watchHasAll({...lists}).first;
         return container.read(emptyChatListIsKnownProvider);
+      }
+
+      Future<void> becomesKnown() {
+        final done = Completer<void>();
+        container.listen(emptyChatListIsKnownProvider, (_, known) {
+          if (known && !done.isCompleted) done.complete();
+        }, fireImmediately: true);
+        return done.future;
       }
 
       check(because: 'its session is read', await known()).isFalse();
       container.read(_session.notifier).to(AuthNavigationState.authenticated);
       check(because: 'its database is not open', await known()).isFalse();
+      // Of LibreChat's two, the archive was never read.
+      for (final list in lists.take(lists.length - 1)) {
+        await db.syncMetaDao.setValue(list, '0');
+      }
       container.read(_database.notifier).to(db);
-      check(because: 'its list was never read', await known()).isFalse();
-      await db.syncMetaDao.setValue(
-        kind == PrimaryAccountKind.openWebUi
-            ? 'pull_watermark'
-            : LibreChatSyncEngine.watermarkKey,
-        '0',
-      );
-      check(because: 'its list was read', await known()).isTrue();
+      check(
+        because: 'its whole list was never read',
+        await known(looked: db),
+      ).isFalse();
+      await db.syncMetaDao.setValue(lists.last, '0');
+      await becomesKnown();
+
+      container.read(_database.notifier).to(unread);
+      check(
+        because: 'another account, straight from this one',
+        container.read(accountChatListReadProvider),
+      ).isFalse();
+      check(await known(looked: unread)).isFalse();
+      container.read(_database.notifier).to(db);
+      await becomesKnown();
 
       // The rows of the last account while the next one's are read.
       container.invalidate(conversationsProvider);

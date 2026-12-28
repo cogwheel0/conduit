@@ -24,12 +24,12 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     return row?.value;
   }
 
-  /// Whether [key] has a value, now and as that changes.
-  Stream<bool> watchHas(String key) => (select(syncMeta)
-        ..where((t) => t.key.equals(key)))
-      .watchSingleOrNull()
-      .map((row) => row != null)
-      .distinct();
+  /// Whether each of [keys] has a value, now and as that changes.
+  Stream<bool> watchHasAll(Set<String> keys) =>
+      (select(syncMeta)..where((t) => t.key.isIn(keys)))
+          .watch()
+          .map((rows) => rows.length == keys.length)
+          .distinct();
 
   Future<void> setValue(String key, String value) {
     return into(

@@ -99,32 +99,20 @@ void main() {
     expect(container.read(liveConnectionDisconnectedProvider).value, isNull);
   });
 
-  testWidgets('a first try still on its way shows no warning, a failed one '
-      'does', (tester) async {
-    final socket = _Socket()
-      ..connected = false
-      ..tried = false;
-    addTearDown(socket.health.close);
-    await tester.pumpWidget(_harness(socket));
-    await tester.pumpAndSettle();
-    final warning = find.byKey(const ValueKey('live-connection-retry'));
-    expect(warning, findsNothing);
-    socket
-      ..tried = true
-      ..changeHealth(false);
-    await tester.pumpAndSettle();
-    expect(warning, findsOneWidget);
-  });
-
   testWidgets(
     'health changes show recovery, suppress duplicate retries, and clear on reconnect',
     (tester) async {
-      final socket = _Socket();
+      // The first try is on its way, then has failed.
+      final socket = _Socket()
+        ..connected = false
+        ..tried = false;
       addTearDown(socket.health.close);
       await tester.pumpWidget(_harness(socket, textScale: 2));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('live-connection-retry')), findsNothing);
-      socket.changeHealth(false);
+      socket
+        ..tried = true
+        ..changeHealth(false);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('live-connection-retry')),

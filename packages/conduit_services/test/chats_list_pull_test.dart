@@ -422,32 +422,29 @@ void main() {
   });
 
   test('a LibreChat account\'s first sync is told once its list was read', () async {
-    final read = StreamController<bool>();
-    addTearDown(read.close);
+    var read = false;
     final scoped = ProviderContainer(
       parent: container,
       overrides: [
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.libreChat,
         ),
-        accountChatListReadProvider.overrideWith((ref) => read.stream),
+        accountChatListReadProvider.overrideWith((ref) => read),
       ],
     );
     addTearDown(scoped.dispose);
     final events = EventBus();
-    final said = <bool>[];
+    final said = Completer<bool>();
     events.attach('window', (e) {
       if (e.event == ConduitEvents.syncStatus) {
-        said.add(SyncState.fromJson(e.payload).everCompleted);
+        said.complete(SyncState.fromJson(e.payload).everCompleted);
       }
     });
     final service = ChatsService(scoped, events: events, now: () => now);
-    read.add(false);
-    await pumpEventQueue();
     check(service.syncState().everCompleted).isFalse();
-    read.add(true);
-    await pumpEventQueue();
-    check(said).deepEquals([true]);
+    read = true;
+    scoped.invalidate(accountChatListReadProvider);
+    check(await said.future).isTrue();
   });
 
   group('chats.refresh', () {

@@ -58,6 +58,7 @@ class SocketHealth {
     String? transport,
     int? reconnectCount,
     DateTime? lastHeartbeat,
+    bool? tried,
   }) {
     return SocketHealth(
       latencyMs: latencyMs ?? this.latencyMs,
@@ -65,6 +66,7 @@ class SocketHealth {
       transport: transport ?? this.transport,
       reconnectCount: reconnectCount ?? this.reconnectCount,
       lastHeartbeat: lastHeartbeat ?? this.lastHeartbeat,
+      tried: tried ?? this.tried,
     );
   }
 
@@ -75,6 +77,7 @@ class SocketHealth {
       'transport': transport,
       'reconnectCount': reconnectCount,
       'lastHeartbeat': lastHeartbeat?.toIso8601String(),
+      'tried': tried,
     };
   }
 
@@ -87,6 +90,7 @@ class SocketHealth {
       lastHeartbeat: json['lastHeartbeat'] != null
           ? DateTime.tryParse(json['lastHeartbeat'] as String)
           : null,
+      tried: json['tried'] as bool? ?? true,
     );
   }
 
@@ -98,7 +102,8 @@ class SocketHealth {
         other.isConnected == isConnected &&
         other.transport == transport &&
         other.reconnectCount == reconnectCount &&
-        other.lastHeartbeat == lastHeartbeat;
+        other.lastHeartbeat == lastHeartbeat &&
+        other.tried == tried;
   }
 
   @override
@@ -109,6 +114,7 @@ class SocketHealth {
       transport,
       reconnectCount,
       lastHeartbeat,
+      tried,
     );
   }
 
@@ -119,6 +125,7 @@ class SocketHealth {
         'isConnected: $isConnected, '
         'transport: $transport, '
         'reconnectCount: $reconnectCount, '
-        'lastHeartbeat: $lastHeartbeat)';
+        'lastHeartbeat: $lastHeartbeat, '
+        'tried: $tried)';
   }
 }

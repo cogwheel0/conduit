@@ -8,16 +8,19 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
 
 void main() {
-  for (final (what, end) in <(String, void Function(SocketService, io.Socket))>[
-    (
-      'it failed',
-      (_, socket) => socket.emitReserved(
-        'connect_error',
-        const SocketException('Connection refused'),
-      ),
-    ),
-    ('there is no network', (it, _) => it.updateNetworkAvailability(false)),
-  ]) {
+  for (final (what, end)
+      in <(String, void Function(SocketService, io.Socket)?)>[
+        (
+          'it failed',
+          (_, socket) => socket.emitReserved(
+            'connect_error',
+            const SocketException('Connection refused'),
+          ),
+        ),
+        ('there is no network', (it, _) => it.updateNetworkAvailability(false)),
+        ('it is there', (_, socket) => socket.emitReserved('connect')),
+        ('its socket could not be made', null),
+      ]) {
     test('a connection whose first try is on its way is not known to be lost '
         'until $what', () async {
       final lifecycle = FakeAppLifecycle();
@@ -31,22 +34,26 @@ void main() {
           url: 'https://marsh.example',
         ),
         websocketOnly: true,
-        socketFactory: (_, _, _) =>
-            socket = io.io('http://localhost:19000', <String, dynamic>{
-              'autoConnect': false,
-              'forceNew': true,
-              'reconnection': false,
-            }),
+        socketFactory: (_, _, _) => end == null
+            ? throw StateError('no client certificate')
+            : socket = io.io('http://localhost:19000', <String, dynamic>{
+                'autoConnect': false,
+                'forceNew': true,
+                'reconnection': false,
+              }),
       );
       addTearDown(service.dispose);
-      final told = <bool>[];
-      service.healthStream.listen((health) => told.add(health.tried));
-      await service.connect();
+      final told = service.healthStream.first;
       check(service.currentHealth.tried).isFalse();
-      end(service, socket);
-      await pumpEventQueue();
+      if (end == null) {
+        await check(service.connect()).throws<StateError>();
+      } else {
+        await service.connect();
+        check(service.currentHealth.tried).isFalse();
+        end(service, socket);
+      }
+      check((await told).tried).isTrue();
       check(service.currentHealth.tried).isTrue();
-      check(told).contains(true);
     });
   }
 }
