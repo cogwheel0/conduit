@@ -3,5 +3,6 @@
   "messageIds": [
     "msg-a1",
     "msg-a2"
-  ]
+  ],
+  "withThinking": false
 }

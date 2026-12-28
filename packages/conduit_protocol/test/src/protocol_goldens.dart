@@ -11818,7 +11818,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1",
     "msg-a2"
-  ]
+  ],
+  "withThinking": false
 }''',
 
   'messageCopyRefVersion': r'''
@@ -11827,7 +11828,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1"
   ],
-  "version": 0
+  "version": 0,
+  "withThinking": true
 }''',
 
   'messageCopyText': r'''
