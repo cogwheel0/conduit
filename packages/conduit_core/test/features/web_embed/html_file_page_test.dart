@@ -535,6 +535,19 @@ $then''');
     ).equals('hash #end, scroll end');
   });
 
+  for (final android in [true, false]) {
+    test('a drawn page tells of the part a finger led to, and one that fills '
+        'its view does not (${android ? 'android' : 'iOS'})', () {
+      Object? part({required bool tells}) => _tapped(
+        webEmbedLinksScript(held: true, android: android, tellsParts: tells),
+      )?['part, by a finger'];
+      final drawn = part(tells: true);
+      if (drawn == null) return;
+      check(drawn).equals('hash #end, scroll end, conduit-embed-part 640');
+      check(part(tells: false)).equals('hash #end, scroll end');
+    });
+  }
+
   test('a page tells where a part stands only once nothing moves', () {
     final told = runNode('''
 const script = ${jsonEncode(webEmbedLinksScript(held: false, android: false))};

@@ -98,6 +98,14 @@ void main() {
         ..contains("form-action 'none'")
         ..contains('High water at noon.');
       check(_button.evaluate()).isEmpty();
+      // A link to a part of it brings that part into view.
+      check(params.initialUserScripts!.map((script) => script.source)).contains(
+        webEmbedLinksScript(
+          held: true,
+          android: platform == TargetPlatform.android,
+          tellsParts: true,
+        ),
+      );
       await leave(tester);
     }, variant: variant);
 

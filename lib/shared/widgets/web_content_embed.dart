@@ -1190,6 +1190,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         UserScript(
           source: webEmbedLinksScript(
             held: widget.offline,
+            tellsParts: !widget.fillAvailableHeight,
             android: defaultTargetPlatform == TargetPlatform.android,
           ),
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,

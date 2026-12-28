@@ -323,9 +323,19 @@ final String _partLinksScript =
     '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);';
 
 /// The script for every frame of a page that says what a tapped link does.
-/// [held], for a [WebEmbedNetwork.blocked] page.
-String webEmbedLinksScript({required bool held, required bool android}) =>
+/// [held], for a [WebEmbedNetwork.blocked] page. With [tellsParts] that one says
+/// too where the part of it stands that a link led to ([kWebEmbedPartHandler]), for
+/// a page shown at its own height: its host brings the part into view.
+String webEmbedLinksScript({
+  required bool held,
+  required bool android,
+  bool tellsParts = false,
+}) =>
     switch ((held, android)) {
+      (true, _) when tellsParts => _blockedLinksScript(
+        android ? _androidWindow : 'url',
+        reached: webEmbedTellPartScript,
+      ),
       (true, true) => webEmbedBlockedLinksScriptForAndroid,
       (true, false) => webEmbedBlockedLinksScript,
       (false, true) => _allowedLinksScript(_androidWindow),
@@ -348,7 +358,7 @@ String webEmbedWindowLink(String address) {
   }
 }
 
-String _blockedLinksScript(String address) =>
+String _blockedLinksScript(String address, {String reached = 'undefined'}) =>
     '''
 (() => {
   const open = window.open.bind(window);
@@ -356,7 +366,8 @@ String _blockedLinksScript(String address) =>
   // page can't have.
   const start = document.baseURI;
   const base = () => document.baseURI === start ? undefined : document.baseURI;
-  ($pageLinksFunction)((url) => open($address, '_blank'), base);
+  ($pageLinksFunction)((url) => open($address, '_blank'), base, undefined,
+    $reached);
 })();
 ''';
 
