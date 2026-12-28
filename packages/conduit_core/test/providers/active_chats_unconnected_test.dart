@@ -207,6 +207,29 @@ void main() {
     });
   });
 
+  test('without one for a while, a chat whose answer ended here is still asked '
+      'for until nobody\'s runs in it', () {
+    onFakeTime(() async {
+      socket.isConnected = true;
+      final app = await answering();
+      app.chats.answerEnded('c1');
+      api
+        ..running = {}
+        ..runningForAnyone = {'c1'};
+      await pass(4);
+      for (final connected in [false, true]) {
+        socket.isConnected = connected;
+        await pass(31);
+        check(app.marked()).deepEquals({'c1'});
+        check(app.chats.endedHere).deepEquals({'c1'});
+      }
+      api.runningForAnyone = {};
+      await pass(31);
+      check(app.marked()).isEmpty();
+      check(api.asked).isEmpty();
+    });
+  });
+
   test('a server out of reach says nothing of the answer', () {
     onFakeTime(() async {
       final app = await answering();

@@ -490,7 +490,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       next = waited * 2 > _askAtMost ? _askAtMost : waited * 2;
     } else if (api != null && _unheard && foreground) {
       var (answered, failed) = (false, false);
-      for (final id in ref.read(activeChatIdsProvider)) {
+      // This account's tasks say nothing of another person's answer there.
+      final ended = chats.endedHere;
+      if (ended.isNotEmpty) {
+        await _askEnded(api, chats) ? answered = true : failed = true;
+        if (!ref.mounted || !identical(timer, _askAgain)) return;
+      }
+      for (final id in ref.read(activeChatIdsProvider).difference(ended)) {
         // One not made on the server yet, of which it can say nothing. A
         // temporary chat it knows by its session.
         if (isTemporaryChat(id) && temporaryChatSessionOf(id) == null) continue;
@@ -528,8 +534,8 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   /// Ends the mark of each chat whose answer ended here once nobody's runs in
   /// it ([ActiveChatIds.endedHere]): asked for the chat, as its list row is, not
-  /// for this account's tasks in it.
-  Future<void> _askEnded(ApiService api, ActiveChatIds chats) async {
+  /// for this account's tasks in it. Whether the server answered.
+  Future<bool> _askEnded(ApiService api, ActiveChatIds chats) async {
     final tokens = {
       for (final id in chats.endedHere) id: chats.activationToken(id),
     };
@@ -537,12 +543,15 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     try {
       running = (await api.checkChatActivity(tokens.keys.toList())).active;
     } catch (_) {
-      return;
+      return false;
     }
-    if (!ref.mounted || !identical(api, ref.read(apiServiceProvider))) return;
+    if (!ref.mounted || !identical(api, ref.read(apiServiceProvider))) {
+      return false;
+    }
     for (final MapEntry(key: id, value: token) in tokens.entries) {
       if (!running.contains(id)) chats.setInactiveIfUnchanged(id, token);
     }
+    return true;
   }
 
   void _handleChatActiveEvent(Map<String, dynamic> map) {
