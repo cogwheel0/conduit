@@ -42,6 +42,7 @@ ConduitContextMenuAction newChatFolderContextAction(
     sfSymbol: on ? 'checkmark' : 'square.and.pencil',
     materialIcon: icon,
     label: l10n.newChatFolderUse,
+    checked: on,
     onBeforeClose: ConduitHaptics.selectionClick,
     onSelected: () => switchNewChatFolder(ref, folder.id),
   );
