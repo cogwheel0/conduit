@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit/shared/widgets/own_first_text.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -1036,7 +1037,7 @@ void main() {
       await tester.tap(find.byKey(_save));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final error = tester.widget<Text>(
+      final error = tester.widget<OwnFirstText>(
         find.byKey(const Key('calendar-editor-error')),
       );
       expect(error.maxLines, 3);

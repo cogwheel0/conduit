@@ -14,6 +14,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
+import '../../../shared/widgets/own_first_text.dart';
 import '../../profile/widgets/adaptive_segmented_selector.dart';
 import 'calendar_color_dot.dart';
 import 'calendar_event_editor.dart';
@@ -299,14 +300,13 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet> {
 
     final footer = <Widget>[
       if (_error case final message?)
-        Text(
+        OwnFirstText(
           message,
           key: const Key('calendar-event-error'),
           style: theme.bodySmall?.copyWith(color: theme.error),
           // The footer stays pinned, so a long message must not crowd out
           // the actions; the whole text is still read out.
           maxLines: 3,
-          overflow: TextOverflow.ellipsis,
         ),
       if (loading)
         const Center(

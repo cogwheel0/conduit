@@ -439,6 +439,16 @@ void main() {
         .equals(AnswerErrorCode.serverProblem);
     check(of(const LibreChatIllegalRequestException()))
         .equals(AnswerErrorCode.refused);
+    // Its status alone would say that it was refused.
+    check(
+      of(
+        const LibreChatApiException(
+          message: 'Moved',
+          statusCode: 308,
+          needsHttps: true,
+        ),
+      ),
+    ).equals(AnswerErrorCode.libreChatHttpsOnly);
     // What Conduit says itself is kept: it tells what to do.
     const own = LibreChatApiException(message: 'Attach the file again.');
     check(libreChatAnswerError(own, _harbour).content).equals(own.message);

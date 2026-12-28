@@ -5,6 +5,8 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart'
     show libreChatErrorOf;
 import 'package:conduit_core/models/answer_failure.dart' show AnswerErrorCode;
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show nextSameOriginRedirectRequest;
 import 'package:conduit_core/services/api_service.dart'
     show KnowledgeUploadRefused;
 import 'package:conduit_core/services/server_said.dart';
@@ -120,6 +122,31 @@ void main() {
       'harbour-4711-tide',
       'lighthouse-9',
     });
+    // A short one counts, too, but for a word of every such address.
+    check(typed('https://hooks.example/webhooks/ebb-42/api')).deepEquals({
+      'https://hooks.example/webhooks/ebb-42/api',
+      '/webhooks/ebb-42/api',
+      'ebb-42',
+    });
+    // It was typed into the request that a redirect made a read of.
+    final posted = RequestOptions(
+      method: 'POST',
+      baseUrl: 'https://harbour.example',
+      path: '/api/v1/tools/id/tides/valves/user/update',
+      data: {'gate': 'orchid-note'},
+    );
+    final read = nextSameOriginRedirectRequest(
+      options: posted,
+      response: Response(
+        requestOptions: posted,
+        statusCode: 303,
+        headers: Headers.fromMap({
+          'location': ['/api/v1/tides'],
+        }),
+      ),
+    )!;
+    check(read.data).isNull();
+    check(typedSecrets(read)).deepEquals({'orchid-note'});
     check(typed(['https://hooks.example/a%zz-harbour/b%E0%A4-harbour/low%20water%209']))
       ..contains('a%zz-harbour')
       ..contains('low water 9');
@@ -223,14 +250,14 @@ void main() {
           ),
           (
             const LibreChatApiException(message: 'x', needsHttps: true),
-            AnswerErrorCode.httpsOnly,
-            AnswerErrorCode.httpsOnly,
+            AnswerErrorCode.libreChatHttpsOnly,
+            AnswerErrorCode.libreChatHttpsOnly,
           ),
           for (final status in [301, 308])
             (
               movedToHttps(status),
-              AnswerErrorCode.httpsOnly,
-              AnswerErrorCode.httpsOnly,
+              AnswerErrorCode.libreChatHttpsOnly,
+              AnswerErrorCode.libreChatHttpsOnly,
             ),
           for (final body in [null, '', '<html>Not here</html>']) ...[
             (answeredBy(400, body), refusedOne, null),
