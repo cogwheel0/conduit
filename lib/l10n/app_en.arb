@@ -10862,18 +10862,6 @@
   "@formFieldRequired": {
     "description": "Under an empty field when signing in or adding a server: it must be filled in."
   },
-  "usernameTooShort": "Username must be at least 3 characters",
-  "@usernameTooShort": {
-    "description": "Under the email or username field when signing in: the username has fewer than 3 characters."
-  },
-  "usernameTooLong": "Username must be at most 20 characters",
-  "@usernameTooLong": {
-    "description": "Under the email or username field when signing in: the username has more than 20 characters."
-  },
-  "usernameInvalidCharacters": "Username can only contain letters, numbers, and underscores",
-  "@usernameInvalidCharacters": {
-    "description": "Under the email or username field when signing in: the username has a character it can't have."
-  },
   "authFieldOptional": "Optional",
   "@authFieldOptional": {
     "description": "Placeholder inside an optional text field whose leading label names it, as iOS account forms write it."

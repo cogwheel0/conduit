@@ -10,21 +10,12 @@ String signInFieldProblemText(
   AppLocalizations l10n,
 ) => switch (problem) {
   SignInFieldProblem.empty => l10n.formFieldRequired,
-  SignInFieldProblem.invalidEmail => l10n.validationInvalidEmail,
-  SignInFieldProblem.usernameTooShort => l10n.usernameTooShort,
-  SignInFieldProblem.usernameTooLong => l10n.usernameTooLong,
-  SignInFieldProblem.usernameInvalidCharacters =>
-    l10n.usernameInvalidCharacters,
 };
 
 /// What to say under a field holding [value] that must be filled in, or
 /// null.
 String? requiredFieldError(String value, AppLocalizations l10n) =>
     _text(validateRequiredField(value), l10n);
-
-/// What to say under an email or username field holding [value], or null.
-String? emailOrUsernameFieldError(String value, AppLocalizations l10n) =>
-    _text(validateEmailOrUsername(value), l10n);
 
 /// What to say under a server address field holding [value], or null.
 String? serverAddressFieldError(String value, AppLocalizations l10n) {
