@@ -290,7 +290,7 @@ impl FilesView {
                         if e.code.as_str() == super::viewer::SESSION_ENDED {
                             cx.emit(NeedsTerminal { asked });
                         }
-                        if !over(&began, &e, cx) {
+                        if !f.shows_no_files() && !over(&began, &e, cx) {
                             let text = cx.l10n().terminal_failed_to_load_files();
                             f.toast(text, cx);
                         }
@@ -300,6 +300,12 @@ impl FilesView {
             })
             .ok();
         }));
+    }
+
+    /// Whether the list has a line in place of files, which also says that
+    /// they could not be read.
+    fn shows_no_files(&self) -> bool {
+        self.entries.is_empty() && self.editing.is_none()
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {
@@ -1027,7 +1033,7 @@ impl Render for FilesView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
-        let empty = if self.entries.is_empty() && self.editing.is_none() {
+        let empty = if self.shows_no_files() {
             let text = if (!ready && !self.failed) || self.loading {
                 Some(l.desktop_loading())
             } else if self.failed {

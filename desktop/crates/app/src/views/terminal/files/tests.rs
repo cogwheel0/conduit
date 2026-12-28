@@ -158,7 +158,7 @@ fn a_download_ends_with_the_session_it_began_in(cx: &mut gpui_kit::TestAppContex
 
 /// What the page has out ends quietly with the account session it began
 /// in, by this window's word or the daemon's, and a change isn't followed
-/// by a read. In a session that lasts, each says that it failed.
+/// by a read. In a session that lasts, each says that it failed, once.
 #[gpui_kit::test]
 fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppContext) {
     use crate::stores::accounts::tests::{other, two};
@@ -167,7 +167,13 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
     let daemon = FakeDaemon::new();
     let listing = || conduit_protocol::TerminalListing {
         path: "/srv/".into(),
-        entries: vec![],
+        entries: vec![TerminalEntry {
+            name: "a".into(),
+            path: "/srv/a".into(),
+            directory: false,
+            size: None,
+            modified_at_ms: None,
+        }],
     };
     daemon.returns::<methods::TerminalList>(listing());
     let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
@@ -190,16 +196,21 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
         .into_iter()
         .chain(changes.map(Asked::Change));
     for asked in asked {
-        // The daemon's error, and whether this window knows of a switch.
-        for (code, switched) in [
-            ("server.error", false),
-            ("server.error", true),
-            (SESSION_ENDED, false),
+        // The daemon's error, whether this window knows of a switch, and
+        // whether there are files on the screen.
+        for (code, switched, shown) in [
+            ("server.error", false, true),
+            ("server.error", false, false),
+            ("server.error", true, true),
+            (SESSION_ENDED, false, true),
         ] {
-            let what = format!("{asked:?}, {code}, switched {switched}");
+            let what = format!("{asked:?}, {code}, switched {switched}, files {shown}");
             stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
             files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
             vcx.run_until_parked();
+            if !shown {
+                files.update(vcx, |f, _| f.entries.clear());
+            }
             let began = vcx.update(|_, cx| InSession::now(&stores.accounts, cx));
             let error = conduit_daemon::protocol::error(code, "away");
             let refused = error.clone();
@@ -246,7 +257,9 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
                 })
             });
             let lasts = code != SESSION_ENDED && !switched;
-            assert_eq!(said, usize::from(lasts), "{what}");
+            // Without files the list says itself that it could not be read.
+            let by_the_list = asked == Asked::List && !shown;
+            assert_eq!(said, usize::from(lasts && !by_the_list), "{what}");
             files.read_with(vcx, |f, _| assert!(!f.busy && !f.loading, "{what}"));
             if switched && asked != Asked::List {
                 let now = daemon.calls::<methods::TerminalList>().len();

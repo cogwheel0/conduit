@@ -37,6 +37,7 @@ use super::viewer::SESSION_ENDED;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::views::not_loaded;
 
 /// Settings › Keyboard › "Use Option as Meta Key".
 fn option_as_meta(cx: &App) -> bool {
@@ -120,6 +121,16 @@ impl Attach {
     }
 }
 
+/// How reading the listening ports went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortsRead {
+    Pending,
+    Done,
+    /// There is no list: one with ports in it stays when it can't be read
+    /// again.
+    Failed,
+}
+
 pub struct TerminalPane {
     stores: Stores,
     server_id: String,
@@ -128,7 +139,7 @@ pub struct TerminalPane {
     pub files: Entity<FilesView>,
     mode: Mode,
     ports: Vec<TerminalPort>,
-    ports_loaded: bool,
+    ports_read: PortsRead,
     ports_open: bool,
     /// Their section's height as last drawn.
     ports_height: Rc<Cell<f32>>,
@@ -248,7 +259,7 @@ impl TerminalPane {
                             }
                             if let Some(ports) = &changed.ports {
                                 this.ports = ports.clone();
-                                this.ports_loaded = true;
+                                this.ports_read = PortsRead::Done;
                                 cx.notify();
                             }
                         }
@@ -291,7 +302,7 @@ impl TerminalPane {
             files,
             mode: Mode::Console,
             ports: vec![],
-            ports_loaded: false,
+            ports_read: PortsRead::Pending,
             ports_open: false,
             ports_height: Default::default(),
             shell_title: None,
@@ -338,6 +349,22 @@ impl TerminalPane {
     #[cfg(test)]
     pub fn ports_open(&self) -> bool {
         self.ports_open
+    }
+
+    /// How reading the ports went. Without the terminal they can't be read.
+    pub fn ports_read(&self) -> PortsRead {
+        match self.attach.failed() && self.ports.is_empty() {
+            true => PortsRead::Failed,
+            false => self.ports_read,
+        }
+    }
+
+    /// Try Again: for the terminal, where it is that which is missing.
+    pub fn read_ports_again(&mut self, cx: &mut Context<Self>) {
+        match self.attach.failed() {
+            true => self.reconnect(cx),
+            false => self.load_ports(cx),
+        }
     }
 
     /// How tall the ports under the console are, as last drawn.
@@ -590,6 +617,10 @@ impl TerminalPane {
         let Some(handle) = self.handle().map(str::to_string) else {
             return;
         };
+        if self.ports_read == PortsRead::Failed {
+            self.ports_read = PortsRead::Pending;
+            cx.notify();
+        }
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalPorts>(&TerminalHandleRef { handle });
         self._tasks.push(cx.spawn(async move |this, cx| {
@@ -598,9 +629,14 @@ impl TerminalPane {
                 match result {
                     Ok(ports) => {
                         p.ports = ports.ports;
-                        p.ports_loaded = true;
+                        p.ports_read = PortsRead::Done;
                     }
-                    Err(e) => log::warn!("terminal.ports: {e}"),
+                    Err(e) => {
+                        log::warn!("terminal.ports: {e}");
+                        if p.ports.is_empty() {
+                            p.ports_read = PortsRead::Failed;
+                        }
+                    }
                 }
                 cx.notify();
             })
@@ -1101,7 +1137,16 @@ impl TerminalPane {
             .child(header);
         if open {
             let mut list = div().flex().flex_col().max_h(px(180.)).pb(px(6.));
-            if !self.ports_loaded {
+            let read = self.ports_read();
+            if read == PortsRead::Failed {
+                let again = cx.listener(|p, _, _, cx| p.read_ports_again(cx));
+                list = list.child(div().px(px(28.)).py(px(6.)).child(not_loaded::line(
+                    "terminal-ports-retry",
+                    l.terminal_failed_to_load_ports(),
+                    Rc::new(again),
+                    cx,
+                )));
+            } else if read == PortsRead::Pending {
                 list = list.child(
                     div()
                         .px(px(28.))

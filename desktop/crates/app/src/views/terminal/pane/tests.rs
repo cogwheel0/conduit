@@ -2,7 +2,7 @@ use conduit_daemon::terminal::{ShellAsk, TerminalEnd};
 use conduit_protocol::{OkResult, TerminalAttached, TerminalPortsOpen, methods};
 use gpui_kit::TestAppContext;
 
-use super::{Mode, TerminalPane, ToolbarCommand};
+use super::{Mode, PortsRead, TerminalPane, ToolbarCommand};
 use crate::stores::Stores;
 use crate::stores::accounts::tests::{account, list};
 use crate::stores::rpc::fake::FakeDaemon;
@@ -273,6 +273,71 @@ fn a_handle_that_comes_after_the_page_is_let_go(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     let let_go = daemon.calls::<methods::TerminalDetach>();
     assert_eq!(let_go, [serde_json::json!({"handle": "late"})]);
+}
+
+/// Ports that could not be read are not looked for any longer: the list says
+/// so, and Try Again reads them, or attaches first where the terminal itself
+/// is missing.
+#[gpui_kit::test]
+fn ports_that_could_not_be_read_say_so(cx: &mut TestAppContext) {
+    use conduit_protocol::{TerminalPort, TerminalPorts};
+    let refused = || {
+        conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::DISCONNECTED,
+            "unreachable",
+        )
+    };
+    let ports = |numbers: &[u16]| TerminalPorts {
+        ports: numbers
+            .iter()
+            .map(|&port| TerminalPort {
+                port: port.into(),
+                pid: None,
+                process: None,
+            })
+            .collect(),
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    daemon.once::<methods::TerminalAttach>(Err(refused()));
+    daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+    let accounts = list(vec![account("a", "Avery", true, true)]);
+    let (pane, _, vcx) = pane_of(&daemon, accounts, cx);
+    let read = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.run_until_parked();
+        let offered = vcx.debug_bounds("terminal-ports-retry").is_some();
+        (pane.read_with(vcx, |p, _| p.ports_read()), offered)
+    };
+    pane.update(vcx, |p, cx| p.toggle_ports(cx));
+    assert_eq!(read(vcx), (PortsRead::Failed, true), "no terminal");
+
+    daemon.once::<methods::TerminalPorts>(Err(refused()));
+    let button = vcx.debug_bounds("terminal-ports-retry").unwrap().center();
+    vcx.simulate_click(button, gpui_kit::Modifiers::none());
+    assert_eq!(read(vcx), (PortsRead::Failed, true), "attached");
+    assert_eq!(daemon.calls::<methods::TerminalAttach>().len(), 2);
+
+    let slow = daemon.hold_one::<methods::TerminalPorts>(0);
+    daemon.once::<methods::TerminalPorts>(Ok(ports(&[3000])));
+    let button = vcx.debug_bounds("terminal-ports-retry").unwrap().center();
+    vcx.simulate_click(button, gpui_kit::Modifiers::none());
+    assert_eq!(read(vcx), (PortsRead::Pending, false), "asked again");
+    slow.release();
+    assert_eq!(read(vcx), (PortsRead::Done, false));
+
+    // The ports that are there stay when a later read fails.
+    daemon.once::<methods::TerminalPorts>(Err(refused()));
+    pane.update(vcx, |p, cx| p.load_ports(cx));
+    assert_eq!(read(vcx), (PortsRead::Done, false));
+    // An empty list may be out of date.
+    for (answer, expected) in [
+        (Ok(ports(&[])), PortsRead::Done),
+        (Err(refused()), PortsRead::Failed),
+    ] {
+        daemon.once::<methods::TerminalPorts>(answer);
+        pane.update(vcx, |p, cx| p.load_ports(cx));
+        assert_eq!(read(vcx).0, expected);
+    }
 }
 
 fn attached(handle: &str) -> TerminalAttached {
