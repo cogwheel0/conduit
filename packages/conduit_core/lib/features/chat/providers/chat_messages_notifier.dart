@@ -1233,9 +1233,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ),
             ];
       return current.copyWith(
-        content: authoritativeContent != null && authoritativeContent.isNotEmpty
-            ? authoritativeContent
-            : current.content,
+        content: _hermesAnswerSettledWith(authoritativeContent, current),
         error: error,
         statusHistory: noted,
         metadata: metadata,
