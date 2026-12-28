@@ -434,7 +434,7 @@ final class AccountsService {
     final sessions = await Future.wait<bool>(
       sorted.map((account) async {
         try {
-          return await store.sessionStore(account.id).read() != null;
+          return await store.sessionStore(account.sessionId).read() != null;
         } on Object {
           // Unreadable reads as needing a sign-in, as the core treats it.
           return false;

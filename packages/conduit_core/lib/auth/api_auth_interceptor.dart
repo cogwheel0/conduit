@@ -10,6 +10,8 @@ import '../network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show SentValues;
 
 import 'openwebui_server_versions.dart';
 import 'openwebui_session_key.dart';
@@ -156,6 +158,11 @@ class ApiAuthInterceptor extends Interceptor {
   }
 
   String? get authToken => _authToken;
+
+  final SentValues _sent = SentValues();
+
+  /// The tokens requests went out with, the last ones before a renewal too.
+  List<String> get sentTokens => _sent.values;
 
   /// Monotonic identity for account-scoped caches owned by this interceptor.
   int get authenticationEpoch => _authRevision;
@@ -347,6 +354,7 @@ class ApiAuthInterceptor extends Interceptor {
         token != null &&
         token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
+      _sent.use([token]);
     }
 
     // Add custom headers from server config (with safety checks)

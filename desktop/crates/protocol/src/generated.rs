@@ -13714,6 +13714,11 @@ pub enum LibreChatProbeOutcome {
     /// The address is not one a server can be reached at.
     #[serde(rename = "invalidAddress")]
     InvalidAddress,
+    /// The http address leads to `LibreChatProbeResult.httpsAddress`, at another
+    /// port, where a LibreChat server answers. Asked for that address, the check
+    /// goes on there.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13780,6 +13785,9 @@ pub struct LibreChatProbeResult {
     /// Set when `outcome` is `LibreChatProbeOutcome.found`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<LibreChatServerDto>,
+    /// Set when `outcome` is `LibreChatProbeOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.signIn`: an email (or LDAP username) and password.
@@ -13948,6 +13956,11 @@ pub enum LibreChatSignInOutcome {
     /// Something else failed, such as saving the session.
     #[serde(rename = "failed")]
     Failed,
+    /// Nothing was sent: the server's http address leads to
+    /// `LibreChatSignInResult.httpsAddress`, where a password or a code can be
+    /// used. `LibreChatSignInResult.serverMessage` says so.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13972,6 +13985,9 @@ pub struct LibreChatSignInResult {
     /// The accounts after the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accounts: Option<AccountList>,
+    /// For `LibreChatSignInOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.composer`.
@@ -20037,9 +20053,10 @@ pub struct SendTurn {
     /// to that Direct connection, Private Cloud Compute or Hermes, which has not
     /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
-    /// account's server or of the connection; `serverHost`, where another one has
-    /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along;
+    /// account's server or of the connection; `serverHost`, where another one or
+    /// the model has that name too; `model`; `documents`, where the chat has some,
+    /// whose text stays on this device; `documentsSent`, where their text goes
+    /// along;
     /// `hermesKeeps`, where Hermes answers, which keeps the question and the
     /// answer in a session of its own until somebody deletes it there;
     /// `staysHere`, where nothing said before goes along and that is all there is
@@ -35014,12 +35031,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x92e2e37f954e, // dto LibreChatMemoryRef
     0x42d783dd90d8, // dto LibreChatMemoryToggle
     0x900a84ba62db, // dto LibreChatProbe
-    0x234d478e0425, // dto LibreChatProbeResult
+    0x6f24059b0a16, // dto LibreChatProbeResult
     0x88dfc4de566a, // dto LibreChatServerDto
     0xccd0c69f053b, // dto LibreChatSetRouting
     0x0659d43128a8, // dto LibreChatSetRoutingResult
     0x6ebb1fd833f1, // dto LibreChatSignIn
-    0xf465ec9bb83d, // dto LibreChatSignInResult
+    0xff1fd8d11a7a, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
@@ -35467,10 +35484,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5dc8a3e75355, // enum HermesSettingOutcome
     0x6cc1d754a01e, // enum HermesSettingReason
     0xf3aa7dbba99a, // enum HostNamespace
-    0x32531e304c97, // enum LibreChatProbeOutcome
+    0x5f53bccc004c, // enum LibreChatProbeOutcome
     0x08ac1cb66fcf, // enum LibreChatSessionPhase
     0x181cd63a694a, // enum LibreChatSetRoutingOutcome
-    0x7c798a9f3873, // enum LibreChatSignInOutcome
+    0x3cf05b529740, // enum LibreChatSignInOutcome
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
     0x46e870e9663d, // enum LocationPermission
