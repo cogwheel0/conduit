@@ -17658,6 +17658,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model while its connection is there, or else a signed-in Open WebUI
   /// account's. The composer's call button and Start Voice Call follow it.
   public var voiceCall: Bool
+  /// False where the Open WebUI account may not call its models. A call
+  /// that cannot start for another reason ([voiceCall]) leaves this true:
+  /// a composer that says why keeps its button.
+  public var voiceCallAllowed: Bool
   /// False where the Open WebUI account may not dictate to its models: no
   /// microphone then, though this device could listen itself.
   public var dictation: Bool
@@ -17701,6 +17705,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
+    voiceCallAllowed: Bool = true,
     dictation: Bool = true,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
@@ -17730,6 +17735,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = compareModels
     self.quickPills = quickPills
     self.voiceCall = voiceCall
+    self.voiceCallAllowed = voiceCallAllowed
     self.dictation = dictation
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
@@ -17761,6 +17767,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case compareModels
     case quickPills
     case voiceCall
+    case voiceCallAllowed
     case dictation
     case agentChat
     case ownEffortControl
@@ -17793,6 +17800,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
+    self.voiceCallAllowed = try container.decodeIfPresent(Bool.self, forKey: .voiceCallAllowed) ?? true
     self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
@@ -17825,6 +17833,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
+    try container.encode(self.voiceCallAllowed, forKey: .voiceCallAllowed)
     try container.encode(self.dictation, forKey: .dictation)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
@@ -60501,7 +60510,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x83a095545aec, // dto ComposerOptions
+  0xfa0307b2f64c, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary

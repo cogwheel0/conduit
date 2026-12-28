@@ -6970,6 +6970,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "voiceCall": true,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -7781,6 +7782,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -7818,6 +7820,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -14495,6 +14498,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": true,
   "ownEffortControl": true
@@ -14529,6 +14533,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -14567,6 +14572,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
@@ -14604,6 +14610,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,

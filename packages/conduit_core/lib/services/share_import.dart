@@ -667,6 +667,8 @@ final class ShareImport {
           final mediaUpload = uploads();
           final receiptKeys = <String>[];
           final notAllowed = <String>[];
+          // Once for the share, however many files it has.
+          await accountPermissionsRead(ref.read);
           for (final prepared in attachmentBatch!.prepared) {
             if (ref.read(openWebUiAuthSessionEpochProvider) != session) {
               // The queue is another account's by now.
@@ -687,6 +689,10 @@ final class ShareImport {
                 publishAttachment: attachment,
               );
             } on UploadsNotAllowedException {
+              if (ref.read(openWebUiAuthSessionEpochProvider) != session) {
+                // Refused to the account that came meanwhile.
+                throw StateError('The account changed.');
+              }
               // No other attempt would take it either: the share goes on
               // without it, and with what the queue has of it.
               notAllowed.add(attachment.displayName);
