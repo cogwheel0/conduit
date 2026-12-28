@@ -21,6 +21,7 @@ final class FindingModel extends ChatModel {
     this.find, {
     this.shown,
     this.loading = false,
+    this.answerer = false,
     Future<void> Function()? again,
   }) : again = again ?? find;
   final Future<void> Function() find;
@@ -29,6 +30,10 @@ final class FindingModel extends ChatModel {
 
   /// Whether a list is on its way, rather than one question to be asked.
   final bool loading;
+
+  /// Whether it is who answered the chat that is still to be read
+  /// ([readChatConnectionNotes]): where it can't be, the chat is held back.
+  final bool answerer;
 }
 
 /// Its model is gone, and the default is of another service: nothing is sent.
@@ -150,7 +155,9 @@ ChatModel chatModelOf(
       ? (service: ModelService.of(known), noted: false)
       : savedModelOwner(read, chat, savedId);
   // None shown takes its place: it may be another's of the same id.
-  if (owner == null) return FindingModel(() => readChatConnectionNotes(read));
+  if (owner == null) {
+    return FindingModel(() => readChatConnectionNotes(read), answerer: true);
+  }
   final service = owner.service;
   final offered = offeredNow(
     read,
@@ -163,16 +170,17 @@ ChatModel chatModelOf(
   );
   // A connection kept there before its server moved them to Tether is gone, and
   // so is its chat's model: the account's default is not it. Looked up only
-  // now, and where it can't be read, the id says whose it was.
+  // now.
   if (offered == null &&
       known == null &&
       chatStorageKindOf(chat) == ChatStorageKind.openWebUi &&
       !accountMayKeepConnections(read)) {
-    if (read(chatConnectionNotesProvider).isLoading) {
-      return FindingModel(() => readChatConnectionNotes(read));
-    }
+    read(chatConnectionNotesProvider);
     final told = read(chatConnectionNotesProvider.notifier).of(chat!.id, id);
-    if (told?.note?.profileId != null) return const NoModel();
+    if (told == null) {
+      return FindingModel(() => readChatConnectionNotes(read), answerer: true);
+    }
+    if (told.note?.profileId != null) return const NoModel();
   }
   return offered ??
       _inPlaceOf(read, chat, id, service, selected: selected, standIn: standIn);
@@ -906,9 +914,7 @@ FutureOr<Model?> _askChatModel(
         throw ChatBackendNotReadyException(
           none is FindingModel &&
                   reason == ChatBackendNotReady.modelUnavailable &&
-                  (isLibreChatConversation(chat) ||
-                      savedModelOwner(ref.read, chat, _savedModelId(chat)) ==
-                          null)
+                  (isLibreChatConversation(chat) || none.answerer)
               ? ChatBackendNotReady.modelsUnread
               : reason,
         );

@@ -107,6 +107,7 @@ extension on ModelsService {
       () => _regularDefault(listed, wait),
     ];
     core.Model? standIn;
+    var whoIsUnread = false;
     for (var left = maxModelQuestions; left > 0; left--) {
       switch (chatModelOf(
         _container.read,
@@ -136,7 +137,8 @@ extension on ModelsService {
           );
         case FindingModel(:final loading) when loading && !wait:
           left = 0;
-        case FindingModel(:final find, :final again):
+        case FindingModel(:final find, :final again, :final answerer):
+          whoIsUnread = answerer;
           try {
             await (wait ? again : find)();
           } on Object catch (error) {
@@ -153,9 +155,7 @@ extension on ModelsService {
     }
     final reason =
         _backendOff(pick, read.chat) ??
-        (_serviceOf(pick, read.chat).isLibreChat ||
-                pick == null &&
-                    savedModelOwner(_container.read, read.chat, id) == null
+        (_serviceOf(pick, read.chat).isLibreChat || whoIsUnread
             ? ChatBackendNotReady.modelsUnread
             : null);
     return (

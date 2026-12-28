@@ -21,7 +21,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         persistOpenWebUiReasoningPick,
         reasoningEffortSentTo,
         resolveTerminalAgentModel,
-        savedModelOwner,
         terminalAgentModelsIn,
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;

@@ -383,20 +383,30 @@ void _withNotes() {
     }
 
     test('on a server that keeps no connections a gone model of the account\'s '
-        'gives way to the default, also when no note can be read', () async {
-      for (final fails in [false, true]) {
-        final app = await noted(
-          const ChatConnectionNote.account('shared'),
-          version: '0.13.4',
-        );
-        app.discovery.list(const []);
+        'gives way to the default, but not while who answered can\'t be read, '
+        'which each send tries once', () async {
+      final app = await noted(
+        const ChatConnectionNote.account('shared'),
+        version: '0.13.4',
+      );
+      app.discovery.list(const []);
+      await pumpEventQueue();
+      await failing(app, true);
+      var failed = 0;
+      app.container.listen(chatConnectionNotesProvider, (_, next) {
+        if (next.hasError && !next.isLoading) failed++;
+      });
+      open(app, account('shared'));
+      await pumpEventQueue();
+      for (var send = 0; send < 2; send++) {
+        final before = failed;
+        await refused(app, ChatBackendNotReady.modelsUnread);
         await pumpEventQueue();
-        if (fails) await failing(app, true);
-        open(app, account('shared'));
-        await pumpEventQueue();
-        await prepareChatTurnBackend(app.container);
-        check(selected(app)?.id).equals(_accountDefault.id);
+        check(failed - before).equals(1);
       }
+      await failing(app, false);
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)?.id).equals(_accountDefault.id);
     });
 
     test('a model that answers beside the chat\'s own leaves that one\'s '
