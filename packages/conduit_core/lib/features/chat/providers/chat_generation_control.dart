@@ -517,6 +517,32 @@ bool _openWebUiReplyStreaming(Ref ref) {
 Future<bool> _stopGeneration(Ref ref) =>
     _byOutbox(ref, gone: false, (outbox) => _stopAnswers(ref, outbox));
 
+/// Takes the open chat's answers [ids] off the page once their request, which
+/// never went out, is gone from the store: the question stays, without an
+/// answer. One that a message follows stays, ended, as it does in storage.
+void takeUnsentAnswersOffPage(Ref ref, Set<String> ids) {
+  final active = ref.read(activeConversationProvider);
+  if (active == null) return;
+  final messages = ref.read(chatMessagesProvider);
+  final followed = followedMessages(messages);
+  final left = [
+    for (final message in messages)
+      if (!ids.contains(message.id))
+        message
+      else if (followed.contains(message.id))
+        message.copyWith(isStreaming: false),
+  ];
+  if (messages.any((message) => ids.contains(message.id))) {
+    ref.read(chatMessagesProvider.notifier).setMessages(left);
+  }
+  final updated = inheritNativeHermesConversationProvenance(
+    active,
+    active.copyWith(messages: left, updatedAt: DateTime.now()),
+  );
+  ref.read(activeConversationProvider.notifier).set(updated);
+  ref.read(conversationsProvider.notifier).recordActivity(updated);
+}
+
 /// Stops the answers being written by [outbox], the chat's requests as Stop
 /// was pressed: which those are is decided here, once, and no other's request
 /// is touched, whatever the outbox says by the time it is written to.
@@ -876,19 +902,28 @@ Future<bool> _stopAnswers(
         final db = ref.read(appDatabaseProvider);
         if (db != null) {
           final chatLocks = ref.read(chatLocksProvider);
+          final owner = captureChatMutationOwner(ref, activeConv);
           // The lock serializes against the drainer.
           settled.add(() async {
             try {
-              await _withChatNow(
-                db,
-                chatLocks,
-                activeConv.id,
-                (chatId) => db.chatsDao.cancelPendingCompletion(
+              final gone = await _withChatNow(db, chatLocks, activeConv.id, (
+                chatId,
+              ) async {
+                final removed = await db.chatsDao.cancelPendingCompletion(
                   chatId,
                   only: stoppedIds,
                   followed: followedMessages(ref.read(chatMessagesProvider)),
-                ),
-              );
+                );
+                return {
+                  if (removed > 0)
+                    for (final id in stoppedIds)
+                      if (await db.messagesDao.getMessage(chatId, id) == null)
+                        id,
+                };
+              });
+              if (gone.isNotEmpty && chatMutationTokenStillActive(ref, owner)) {
+                takeUnsentAnswersOffPage(ref, gone);
+              }
               return true;
             } catch (_) {
               return false;

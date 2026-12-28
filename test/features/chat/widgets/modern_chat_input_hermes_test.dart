@@ -235,6 +235,53 @@ void main() {
     );
   });
 
+  for (final screenReader in [false, true]) {
+    testWidgets('a press on Stop just after it took Send\'s place '
+        '${screenReader ? 'stops with a screen reader on' : 'is not a Stop'}',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(accessibleNavigation: screenReader);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final streaming = NotifierProvider<_Streaming, bool>(_Streaming.new);
+      var stops = 0;
+      await _pumpComposer(
+        tester,
+        capabilities: const HermesCapabilities(),
+        streaming: streaming,
+        overrides: [
+          stopGenerationProvider.overrideWithValue(() => stops += 1),
+        ],
+      );
+      await tester.enterText(find.byType(TextField), 'Two lanterns');
+      await tester.pump();
+      final place = tester.getCenter(
+        find.byKey(const ValueKey('primary-btn-send')),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput)),
+      );
+
+      for (final answer in [1, 2]) {
+        container.read(streaming.notifier).set(true);
+        await tester.pump();
+        expect(find.byKey(const ValueKey('primary-btn-stop')), findsOneWidget);
+        stops = 0;
+        await tester.tapAt(place);
+        await tester.pump(const Duration(milliseconds: 490));
+        await tester.tapAt(place);
+        expect(stops, screenReader ? 2 : 0, reason: 'answer $answer');
+        await tester.pump(const Duration(milliseconds: 10));
+        stops = 0;
+        await tester.tapAt(place);
+        expect(stops, 1, reason: 'answer $answer');
+        container.read(streaming.notifier).set(false);
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
+  }
+
   for (final offered in [true, false]) {
     testWidgets('with Redirect offered, Steer opens a menu of Steer and '
         'Redirect; without it, Steer is a plain pill (offered: $offered)', (
@@ -469,6 +516,7 @@ Future<void> _pumpComposer(
   Locale? locale,
   bool isStreaming = false,
   bool notesEnabled = false,
+  NotifierProvider<_Streaming, bool>? streaming,
   List<Override> overrides = const [],
 }) async {
   assert((capabilities == null) != (pendingCapabilities == null));
@@ -484,8 +532,13 @@ Future<void> _pumpComposer(
           ),
         ],
         composerRedirectOfferedProvider.overrideWithValue(redirectOffered),
-        isChatStreamingProvider.overrideWithValue(isStreaming),
-        isOwnChatStreamingProvider.overrideWithValue(isStreaming),
+        for (final writes in [
+          isChatStreamingProvider,
+          isOwnChatStreamingProvider,
+        ])
+          streaming == null
+              ? writes.overrideWithValue(isStreaming)
+              : writes.overrideWith((ref) => ref.watch(streaming)),
         hermesCapabilitiesProvider.overrideWith(
           (ref) => pendingCapabilities ?? Future.value(capabilities!),
         ),
@@ -523,6 +576,13 @@ Future<void> _pumpComposer(
   if (pendingCapabilities == null) {
     await tester.pumpAndSettle();
   }
+}
+
+final class _Streaming extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
 }
 
 final class _EnabledNotesFeatureNotifier extends NotesFeatureEnabledNotifier {

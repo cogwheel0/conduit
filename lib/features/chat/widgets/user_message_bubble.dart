@@ -22,6 +22,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatSendOwner,
         LibreChatReplyRunningException,
         captureChatSendOwner,
+        chatMessagesProvider,
         chatSendChatIsOpen;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
@@ -39,6 +40,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show isFileOnNoServer;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
+import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
@@ -1291,7 +1293,13 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                   ),
                   const SizedBox(width: Spacing.xs),
                   Text(
-                    l10n.save,
+                    ref.watch(
+                          chatMessagesProvider.select(
+                            (all) => isUnansweredQuestion(all, _messageId),
+                          ),
+                        )
+                        ? l10n.send
+                        : l10n.save,
                     style: AppTypography.standard.copyWith(
                       color: theme.buttonPrimaryText,
                       fontWeight: FontWeight.w600,
@@ -1330,7 +1338,9 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     if (held != null && held.refusal == null) return;
     final newText = _editController.text.trim();
     final oldText = (widget.message.content ?? '').toString();
-    if (newText.isEmpty || newText == oldText) {
+    if (newText.isEmpty ||
+        newText == oldText &&
+            !isUnansweredQuestion(ref.read(chatMessagesProvider), _messageId)) {
       _cancelInlineEdit();
       return;
     }

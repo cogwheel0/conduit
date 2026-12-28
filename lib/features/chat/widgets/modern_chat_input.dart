@@ -1,6 +1,7 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -5246,6 +5247,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
+  /// When Stop took Send's place; null while it does not stand there.
+  DateTime? _sendsPlaceTaken;
+
+  /// Whether a press on Stop now is a second one on Send. A screen reader's is
+  /// not: it activates what it has just named.
+  bool get _pressMeantForSend {
+    final since = _sendsPlaceTaken;
+    return since != null &&
+        clock.now().difference(since) < kStopTakesSendsPlace &&
+        !MediaQuery.accessibleNavigationOf(context);
+  }
+
   Widget _buildPrimaryButton(
     bool hasDraft,
     bool isGenerating,
@@ -5280,7 +5293,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.
-    if (isGenerating && canStop) {
+    final stops = isGenerating && canStop;
+    if (stops && _sendsPlaceTaken == null) _sendsPlaceTaken = clock.now();
+    if (!stops) _sendsPlaceTaken = null;
+    if (stops) {
       final stopLabel = AppLocalizations.of(context)!.stopGenerating;
       return AdaptiveTooltip(
         message: stopLabel,
@@ -5288,6 +5304,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         child: _buildComposerIconButton(
           key: const ValueKey('primary-btn-stop'),
           onPressed: () {
+            if (_pressMeantForSend) return;
             ConduitHaptics.lightImpact();
             stopGeneration();
           },

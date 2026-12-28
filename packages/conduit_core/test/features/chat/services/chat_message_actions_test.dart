@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -335,6 +336,31 @@ void main() {
       check(await resendEditedUserMessage(ref, messageId: 'nope', newText: 'x'))
           .isFalse();
       check(ref.read(chatMessagesProvider)).length.equals(4);
+    });
+
+    test('sends a question\'s own words again only when it ends the chat with '
+        'no answer, and none owed by the server', () async {
+      final ref = container();
+      final chat = _linearChat();
+      final question = chat[2];
+      final notifier = ref.read(chatMessagesProvider.notifier);
+      Future<bool> again() => resendEditedUserMessage(
+        ref,
+        messageId: question.id,
+        newText: question.content,
+      );
+
+      notifier.setMessages([
+        ...chat.take(2),
+        question.copyWith(
+          metadata: {kMessageHeldByServerMetadataKey: true},
+        ),
+      ]);
+      check(await again()).isFalse();
+
+      notifier.setMessages(chat.take(3).toList());
+      // It goes on to its send, which finds no model here.
+      await check(again()).throws<StateError>();
     });
 
     // Nothing could send it: the transcript is not cut for a send that fails.

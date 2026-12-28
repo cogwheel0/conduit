@@ -248,6 +248,50 @@ void main() {
     expect(asked(), <String>['And the north side?']);
   });
 
+  test('a send stopped before anything of it went out counts as taken, and '
+      'ends with its question alone', () async {
+    const chatId = 'chat-porch';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final held = savesHeld = Completer<void>();
+    final finished = <(Object?, Object?)>[];
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        finished.add((payload['messageId'], payload['ok']));
+      }),
+    );
+    final sending = clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Answer slow',
+        ),
+      ),
+    );
+    final database = runtime.container.read(appDatabaseProvider)!;
+    Future<void> requested(bool there) => clock.during(
+      database
+          .select(database.outboxOps)
+          .watch()
+          .firstWhere(
+            (ops) => ops.any((op) => op.kind == 'requestCompletion') == there,
+          ),
+    );
+    await requested(true);
+    final stopping = clock.during(turns.stop(chatId));
+    await requested(false);
+    savesHeld = null;
+    held.complete();
+    final sent = await sending;
+    await stopping;
+
+    expect(finished, [(sent.assistantMessageId, true)]);
+    expect(chats.completions, isEmpty);
+    final rows = await database.messagesDao.getForChat(chatId);
+    expect(rows.map((row) => row.id), [sent.userMessageId]);
+  });
+
   test('a message sent after a Stop before the request has gone out goes at '
       'once', () async {
     const chatId = 'chat-attic';

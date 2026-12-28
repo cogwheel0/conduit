@@ -31,8 +31,6 @@ import 'package:conduit_core/sync/sync_engine.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
-
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
@@ -42,7 +40,8 @@ import 'chat_providers.dart'
         conversationUsesOpenWebUiStorage,
         errorMentionsReasoningEffort,
         followedMessages,
-        stopAnswerProvider;
+        stopAnswerProvider,
+        takeUnsentAnswersOffPage;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
@@ -834,30 +833,8 @@ class QueuedCompletionActions {
     if (removed == 0) return await _stoppedOnItsWay(info) ? 1 : 0;
     if (!info._isCurrent(_ref)) return removed;
 
-    final active = _ref.read(activeConversationProvider);
-    if (active != null && info._ownsActiveConversation(_ref)) {
-      final messages = _ref.read(chatMessagesProvider);
-      // One that a message follows stays, ended, as it does in storage.
-      final followed = messages.any(
-        (m) => m.metadata?['parentId'] == info.assistantMessageId,
-      );
-      final updatedMessages = [
-        for (final message in messages)
-          if (message.id != info.assistantMessageId)
-            message
-          else if (followed)
-            message.copyWith(isStreaming: false),
-      ];
-      if (followed || updatedMessages.length != messages.length) {
-        _ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
-      }
-
-      final updatedActive = inheritNativeHermesConversationProvenance(
-        active,
-        active.copyWith(messages: updatedMessages, updatedAt: DateTime.now()),
-      );
-      _ref.read(activeConversationProvider.notifier).set(updatedActive);
-      _ref.read(conversationsProvider.notifier).recordActivity(updatedActive);
+    if (info._ownsActiveConversation(_ref)) {
+      takeUnsentAnswersOffPage(_ref, {info.assistantMessageId});
     }
 
     DebugLogger.log(

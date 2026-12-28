@@ -23,6 +23,8 @@ fn typed_after_stop(all_controls: bool, cx: &mut TestAppContext) {
     });
     draw(cx);
     let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
     cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
     draw(cx);
     assert_eq!(*seen.borrow(), vec![ChatComposerEvent::Stop]);
@@ -36,6 +38,42 @@ fn typed_after_stop(all_controls: bool, cx: &mut TestAppContext) {
         view.read_with(cx, |c, cx| c.text(cx)),
         "And the north side?"
     );
+}
+
+/// A second click meant for Send lands on Stop, which has just come there; a
+/// key's press on it stops at once, and every answer starts that anew.
+#[gpui_kit::test]
+fn a_click_as_stop_takes_sends_place_is_not_a_stop(cx: &mut TestAppContext) {
+    let (view, cx, seen) = composer(cx);
+    let wait = |ms: u64, cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(ms));
+    };
+    for _ in 0..2 {
+        view.update(cx, |c, cx| {
+            c.streaming = true;
+            cx.notify();
+        });
+        draw(cx);
+        let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
+        cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+        wait(490, cx);
+        draw(cx);
+        cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+        assert!(seen.borrow().is_empty(), "a click meant for Send stopped");
+        view.update(cx, |c, cx| {
+            c.stop_pressed(&gpui_kit::ClickEvent::default(), cx)
+        });
+        assert_eq!(seen.take(), vec![ChatComposerEvent::Stop], "a key's press");
+        wait(10, cx);
+        cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+        assert_eq!(seen.take(), vec![ChatComposerEvent::Stop]);
+        view.update(cx, |c, cx| {
+            c.streaming = false;
+            cx.notify();
+        });
+        draw(cx);
+    }
 }
 
 #[gpui_kit::test]

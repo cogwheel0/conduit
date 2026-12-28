@@ -275,6 +275,8 @@ pub struct ChatComposer {
     leaving_picker: Option<Picker>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
+    /// When Stop took Send's place, as drawn.
+    stop_since: Option<std::time::Instant>,
     /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
     /// there is nothing to stop.
     pub waits: bool,
@@ -653,6 +655,7 @@ impl ChatComposer {
             picker: None,
             leaving_picker: None,
             streaming: false,
+            stop_since: None,
             waits: false,
             follow_ups: true,
             offline: false,
@@ -4388,14 +4391,14 @@ impl Render for ChatComposer {
             frame.radius
         };
 
-        let button = self.round_button(cx);
+        let button = self.round_button_drawn(cx);
         let send: AnyElement = if button == RoundButton::Stop {
             let stop = SendDisc::new("stop", DiscState::Streaming, l10n.desktop_stop_generating())
                 .shortcut(conduit_components::views::focus::hints(cx).stop)
                 .on_click(Rc::new({
                     let weak = cx.entity().downgrade();
-                    move |_, _, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(ChatComposerEvent::Stop));
+                    move |e, _, cx| {
+                        let _ = weak.update(cx, |c, cx| c.stop_pressed(e, cx));
                     }
                 }));
             // A message typed meanwhile: Queue (Open WebUI) or Steer and
@@ -6624,6 +6627,8 @@ mod tests {
         seen.borrow_mut().clear();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
         cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
         assert_eq!(*seen.borrow(), vec![ChatComposerEvent::Stop]);
         seen.borrow_mut().clear();

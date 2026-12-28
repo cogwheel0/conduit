@@ -210,6 +210,13 @@ impl LiveTurn {
         self.phase == LivePhase::Streaming
     }
 
+    /// It has ended, and has nothing to show.
+    fn ended_with_nothing(&self) -> bool {
+        self.phase == LivePhase::Completed
+            && self.text.trim().is_empty()
+            && !shows_anything(&self.blocks)
+    }
+
     /// The error block a failed turn's row shows.
     fn error_block(&self) -> Option<MessageBlockDto> {
         self.display_blocks()
@@ -1415,6 +1422,18 @@ impl ChatStore {
             .is_some_and(|m| m.role == "user" && m.held)
     }
 
+    /// Message `id` is a question that ends the chat with no answer, and none
+    /// shown, on its way or owed by the server: Edit sends it again even
+    /// unchanged (`isUnansweredQuestion`).
+    pub fn question_unanswered(&self, id: &str) -> bool {
+        self.live.is_none()
+            && !self.is_streaming()
+            && self
+                .messages()
+                .last()
+                .is_some_and(|m| m.id == id && m.role == "user" && !m.held)
+    }
+
     /// An answer waits in the outbox, the newest or one a message follows: its
     /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
@@ -1698,18 +1717,22 @@ impl ChatStore {
                 self.live = None;
             }
         }
-        // A held finish missed while away: the stored copy ends with the
-        // held question, and the answer the overlay waits for is gone from it
-        // for good. A send still on its way keeps its overlay, and so does a
-        // turn that started after this copy was asked for.
+        // A held finish missed while away, or a Stop before the request went
+        // out: the stored copy ends with the question, and the answer the
+        // overlay waits for is gone from it for good. A send still on its way
+        // keeps its overlay, and so does a turn that started after this copy
+        // was asked for.
         if self.pending.is_none()
             && let Some(live) = &self.live
             && !live.awaiting_id
             && self.generation > live.since
-            && messages.last().is_some_and(|m| m.role == "user" && m.held)
+            && let Some(last) = messages.last().filter(|m| m.role == "user")
+            && (last.held || live.ended_with_nothing())
             && !messages.iter().any(|m| m.id == live.message_id)
         {
-            self.held_answers.insert(live.message_id.clone());
+            if last.held {
+                self.held_answers.insert(live.message_id.clone());
+            }
             self.live = None;
             self.companions.clear();
         }
