@@ -1903,43 +1903,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
   }
 
-  /// Whether [heard] is the reply coming back through the microphone.
-  ///
-  /// Where the platform cancels no echo (Android before 13 listens through
-  /// the recognizer's own microphone), a reply on the loudspeaker is heard
-  /// and transcribed.
-  bool _isEchoOfSpeech(_FinalTranscript heard) {
-    final index = _activeAssistantSpeechChunkIndex;
-    final chunks = _assistantSpeechChunks;
-    if (index < 0 || index >= chunks.length) return false;
-    return isReplyEcho(
-      heard.text,
-      chunks.sublist(0, index + 1),
-      playing: true,
-      stillCaption: heard.stillCaption,
-    );
-  }
-
-  /// Whether [heard] is the end of the reply that just played. A recognizer
-  /// that listened through it finalizes its last sentence only after the
-  /// silence that follows, once playback has ended.
-  bool _isEchoOfFinishedReply(_FinalTranscript heard) {
-    final window = heard.stillCaption
-        ? _stillCaptionEchoWindow
-        : _finishedReplyEchoWindow;
-    final finishedAt = _finishedReplyAt;
-    if (finishedAt == null ||
-        !clock.now().isBefore(finishedAt.add(window))) {
-      return false;
-    }
-    return isReplyEcho(
-      heard.text,
-      _finishedReplyChunks,
-      playing: false,
-      stillCaption: heard.stillCaption,
-    );
-  }
-
   Future<void> _heardNothing() async {
     if (_replying) {
       _facts.bargeInFailed = true;
