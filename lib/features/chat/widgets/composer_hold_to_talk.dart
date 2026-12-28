@@ -145,13 +145,17 @@ extension _HoldToDictate on _ModernChatInputState {
 
   void _endHeldDictation(HoldToTalkEnd end, {required bool takenAway}) {
     if (!mounted) return;
-    final began = _hold.down;
+    if (!_hold.down) {
+      // Another dictation was under way: the press is the button's own.
+      if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send) _toggleVoice();
+      return;
+    }
     _hold.down = false;
     _voiceInputService.listensThroughPauses = false;
     _hold.hideHint();
     // The listen may have ended by itself under the finger, at its time limit:
     // only now is it known what becomes of its words.
-    final run = began && !_isRecording && !_startingVoice ? _dictation : null;
+    final run = !_isRecording && !_startingVoice ? _dictation : null;
     switch (end) {
       case HoldToTalkEnd.tap || HoldToTalkEnd.send when run != null:
         _autoSend(run);

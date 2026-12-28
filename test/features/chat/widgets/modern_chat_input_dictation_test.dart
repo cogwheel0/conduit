@@ -360,6 +360,26 @@ void main() {
     });
   }
 
+  testWidgets('a press on the microphone that began no dictation takes back '
+      'none', (tester) async {
+    await pump(tester, holds: true);
+    // Begun by its key; the press comes before the button gives way to Stop.
+    container.read(composerKeysProvider).shown!.dictate();
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await finger.moveBy(const Offset(0, -200));
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(voice.listening, isTrue);
+    expect(voice.cancelCalls, 0);
+    voice
+      ..say('Add a blue pot.')
+      ..end();
+    await tester.pumpAndSettle();
+    expect(composerText(tester), 'Add a blue pot.');
+  });
+
   testWidgets('a message box that goes while its microphone is held lets the '
       'next dictation end at a pause', (tester) async {
     await pump(tester, holds: true);
