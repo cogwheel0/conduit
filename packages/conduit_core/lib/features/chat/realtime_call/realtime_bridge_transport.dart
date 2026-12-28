@@ -14,6 +14,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show serverSentSecrets;
 
 import 'bridge_commands.dart';
 import 'realtime_call_protocol.dart';
@@ -289,7 +291,10 @@ final class OpenWebUiRealtimeBridge extends _SocketBridge {
   /// Why the server takes no call it says in a sentence of its own: it passes
   /// on none of the provider's.
   String _refusal(String? message) {
-    final words = answerServerWords(message, sensitiveValues: [token]);
+    final words = answerServerWords(
+      message,
+      sensitiveValues: serverSentSecrets(token, server.customHeaders),
+    );
     return [
       strings.voiceCallFailed,
       if (words != null) strings.answerErrorServerSays(server.name, words),

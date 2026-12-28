@@ -90,7 +90,11 @@ void main() {
         id: 'server',
         name: 'Home',
         url: 'https://owui.example/sub/',
-        customHeaders: {'CF-Access-Client-Id': 'id', 'Host': 'evil'},
+        customHeaders: {
+          'CF-Access-Client-Id': 'id',
+          'X-Gate': 'gate-4711-tide',
+          'Host': 'evil',
+        },
       ),
       token: 'jwt',
       modelId: modelId,
@@ -197,14 +201,15 @@ void main() {
       await _settle();
       socket.receive({
         'type': 'bridge.error',
-        'message': 'Call permission denied',
+        // With a header of the account's own.
+        'message': 'Call permission denied for gate-4711-tide',
       });
 
       await check(ready).throws<RealtimeBridgeException>();
       final german = CoreStrings.of('de');
       check(await transport.closed).equals(
         '${german.voiceCallFailed}\n'
-        '${german.answerErrorServerSays('Home', 'Call permission denied')}',
+        '${german.answerErrorServerSays('Home', 'Call permission denied for [REDACTED]')}',
       );
       check(transport.endKind).equals(ChatVoiceModeError.message);
       check(socket.closed).isTrue();
