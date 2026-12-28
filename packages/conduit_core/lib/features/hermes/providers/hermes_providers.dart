@@ -56,9 +56,9 @@ import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
-import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
@@ -184,6 +184,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   /// refresh still lands after a switch; a sign-in it carries must not land
   /// after the user signed out.
   final Map<String, int> _desktopSignOuts = <String, int>{};
+  final _retiredDraftOwners = <String>{};
 
   /// One per gateway connection, for [tokenAccessFor]'s guard.
   final Map<String, Lock> _tokenLocks = <String, Lock>{};
@@ -764,7 +765,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       if (!cleared) {
         throw StateError('Hermes dashboard cookies could not be cleared.');
       }
-      final forgetUnsent = await _signOutOf(connectionId, ref);
+      final signedIn = await _signOutOf(connectionId);
       // Only once signed out: a sign-in finishing meanwhile queued its save
       // behind this, and must not be saved. After a sign-out that failed, a
       // refresh of the tokens still stored must be.
@@ -776,7 +777,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       state = _withState(desktopCredentials: null);
       _releaseRuntimeSession();
       ref.read(hermesConnectionGenerationProvider.notifier).bump();
-      await forgetUnsent();
+      await _clearDraftsOf(signedIn, ref);
     });
   });
 
@@ -1082,7 +1083,12 @@ class HermesConfigController extends Notifier<HermesConfig> {
       tailscaleRouting: nextTailscaleRouting,
       plainHttpConsentOrigin: nextPlainHttpConsent,
       documentTrustPrincipalId: nextPrincipal,
-      signOuts: previousProfile?.signOuts ?? 0,
+      draftOwner: endpointChanged || modeChanged || authKindChanged ||
+              profileChanged || sessionKeyChanged
+          ? HermesConnectionStore.newDraftOwner()
+          : previousProfile == null
+          ? null
+          : HermesConnectionStore.draftOwner(previousProfile),
       lastUsedAt: target.runtime
           ? DateTime.now().toUtc()
           : previousProfile?.lastUsedAt,
@@ -1115,7 +1121,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       final endpointPreQuarantined =
           previousProfile != null && (originChanged || identityChanged);
       if (endpointPreQuarantined) {
-        await _writeProfiles(_replacing(previousProfile.copyWith(baseUrl: '')));
+        await _writeProfiles(_withoutAddress(previousProfile));
       }
 
       try {
@@ -1227,7 +1233,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
             // As on the way in, the endpoint goes before the credentials
             // change, so neither a restart nor a concurrent read pairs the
             // replacement server with the restored credentials.
-            await _writeProfiles(_replacing(nextProfile.copyWith(baseUrl: '')));
+            await _writeProfiles(_withoutAddress(nextProfile));
             await _persistSecretsAtomically(
               connectionId: connectionId,
               previous: nextCredentials,
@@ -1247,16 +1253,6 @@ class HermesConfigController extends Notifier<HermesConfig> {
         }
       }
 
-      HermesCopiedHistoryStore copies() =>
-          ref.read(hermesCopiedHistoryStoreProvider);
-      // Before anything shows the connection as it is now.
-      if (!(endpointChanged ||
-          modeChanged ||
-          authKindChanged ||
-          profileChanged ||
-          sessionKeyChanged)) {
-        await _keepUnsent(copies, previousProfile, nextProfile);
-      }
       if (target.runtime) {
         if (endpointChanged || identityChanged) {
           // Endpoint and secret changes can switch servers, accounts, or
@@ -1299,7 +1295,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
           }
         }
       }
-      await _forgetPrevious(copies, previousProfile, nextProfile);
+      await _forgetPrevious(ref, previousProfile, nextProfile);
+      await _clearDraftsOf(previousProfile, ref);
     }
 
     if (serviceWillRotate) {
@@ -1541,12 +1538,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
         'deleted-connection-copied-history-cleanup-failed',
         () => ref
             .read(hermesCopiedHistoryStoreProvider)
-            .forgetConnection(
-              identity,
-              unsent: HermesConnectionStore.draftIdentity(profile),
-            ),
+            .forgetConnection(identity),
       );
     }
+    await _clearDraftsOf(profile, ref);
     await attempt(
       'deleted-connection-set-aside-cleanup-failed',
       () => HermesSetAsideSessionStore.clearScopes(
@@ -1853,7 +1848,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     Future<bool> quarantineEndpoint() async {
       final profile = _profile(connectionId);
       if (profile == null) return true;
-      await _writeProfiles(_replacing(profile.copyWith(baseUrl: '')));
+      await _writeProfiles(_withoutAddress(profile));
       return true;
     }
 
@@ -3821,6 +3816,10 @@ class HermesSessionsController
             endpointIdentity: endpointIdentity,
             principalId: principalId,
           );
+    // As it is now: the connection can be changed while Hermes deletes.
+    final draftOwner = connectionIdentity == null
+        ? null
+        : configController.draftOwnerOf(connectionIdentity);
     final draftDatabase = connectionIdentity == null
         ? null
         : ref.read(directLocalDatabaseProvider);
@@ -3846,7 +3845,7 @@ class HermesSessionsController
     if (connectionIdentity != null) {
       try {
         await draftDatabase!.composerDraftsDao.forgetHermesChat(
-          configController.draftIdentityOf(connectionIdentity),
+          draftOwner!,
           'local:hermes_$id',
         );
       } catch (error) {

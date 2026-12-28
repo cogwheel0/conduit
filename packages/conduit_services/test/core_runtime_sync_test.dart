@@ -130,7 +130,7 @@ void main() {
     runtime.container.read(open.notifier).value = true;
     await pumpEventQueue();
     // It looks there first, and then takes its turn.
-    await drafts.hermesIdentities();
+    await drafts.hermesOwners();
     await pumpEventQueue();
     // In turn with the changes of connections, so this one is after it.
     await runtime.container

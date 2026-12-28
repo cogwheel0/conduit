@@ -139,7 +139,7 @@ int hermesSessionDeletes(
 ) => connectionIdentity == null
     ? 0
     : _draftsOf(ref).hermesDeletes(
-        _draftIdentityOf(ref, connectionIdentity),
+        _draftOwnerOf(ref, connectionIdentity),
         '$kHermesSessionConversationIdPrefix$sessionId',
       );
 
@@ -155,14 +155,14 @@ bool hermesSessionOpened(
 }) =>
     connectionIdentity == null ||
     _draftsOf(ref).hermesChatIsBack(
-      _draftIdentityOf(ref, connectionIdentity),
+      _draftOwnerOf(ref, connectionIdentity),
       '$kHermesSessionConversationIdPrefix$sessionId',
       deletes: deletes,
     );
 
-String _draftIdentityOf(dynamic ref, String connectionIdentity) =>
+String _draftOwnerOf(dynamic ref, String connectionIdentity) =>
     (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-        .draftIdentityOf(connectionIdentity);
+        .draftOwnerOf(connectionIdentity);
 
 ComposerDraftsDao _draftsOf(dynamic ref) =>
     (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao;

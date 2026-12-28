@@ -220,7 +220,8 @@ void main() {
           );
     }
 
-    await store.forgetConnection(_alpha, unsent: _alpha);
+    await store.forgetConnection(_alpha);
+    await database.composerDraftsDao.clearHermes((owner) => owner == _alpha);
 
     check(
       await store.load(connectionIdentity: _alpha, sessionId: 'copy-1'),
@@ -260,7 +261,7 @@ void main() {
       sessionId: 'copy-1',
       messages: transcript,
     );
-    await store.forgetConnection(_alpha, unsent: _alpha);
+    await store.forgetConnection(_alpha);
     await opening;
     // One that began before but reaches the store only now.
     await store.save(

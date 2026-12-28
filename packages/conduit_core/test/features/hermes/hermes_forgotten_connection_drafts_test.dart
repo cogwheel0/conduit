@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -9,6 +10,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
@@ -20,7 +23,6 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
-import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -31,6 +33,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/host_ports.dart' show cookieJarProvider;
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -173,14 +176,10 @@ void main() {
     final (:container, :account, :device) = await start();
     final scope = _newChat(_alpha);
     await _keep(account, scope, 'Half a thought');
-    final store = HermesCopiedHistoryStore(device, account: () => account);
     await device.customStatement(
       'DROP TABLE ${device.composerItems.actualTableName}',
     );
-    final identity = scope.split(':')[2];
-    await check(
-      store.forgetConnection(identity, unsent: identity),
-    ).throws<Object>();
+    await container.read(hermesConfigProvider.notifier).deleteConnection(_alpha);
     check(await _scopes(account)).isEmpty();
     // Deleting can fail here too: its words are not New Chat's all the same.
     await account.customStatement(
@@ -287,7 +286,7 @@ void main() {
     )!;
     final chatDrafts = ComposerDraftStore(device);
     await device.composerDraftsDao.forgetHermesChat(
-      config.draftIdentityOf(own),
+      config.draftOwnerOf(own),
       chat,
     );
     check(await chatDrafts.read(chats(), chat)).isNull();
@@ -321,8 +320,8 @@ void main() {
     await items.settled;
     add('For Hermes');
     await items.settled;
-    container.read(draftBoxesProvider).opening(_session);
-    open.set(_session);
+    container.read(draftBoxesProvider).opening(_session('s1'));
+    open.set(_session('s1'));
     await items.settled;
     add('In the chat');
     await items.settled;
@@ -342,6 +341,153 @@ void main() {
     select(const Model(id: 'wren', name: 'Wren'));
     await items.settled;
     check(held()).contains('For the account');
+  });
+
+  for (final (how, change, stays) in [
+    (
+      'another key',
+      (HermesConfigController c) => c.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        apiKeyChanged: true,
+        apiKey: 'key-2',
+      ),
+      true,
+    ),
+    ('a sign-out', (HermesConfigController c) => c.signOutDesktop(), false),
+  ]) {
+    test('when the app stops right after $how was saved, what is unsent '
+        '${stays ? 'is there' : 'is cleared'} at the next start', () async {
+      final (:container, :account, :device) = await start();
+      final scope = _newChat(_alpha);
+      await _keep(account, scope, 'Half a thought');
+      await change(container.read(hermesConfigProvider.notifier));
+      final saved =
+          PreferencesStore.getString(PreferenceKeys.hermesConnections)!;
+
+      // Nothing more was done than to save it: the drafts are as they were.
+      final next = await start(saved: saved);
+      await _keep(next.account, scope, 'Half a thought');
+      await _keep(next.account, _newChat(_beta), 'The other one');
+      await _keep(next.device, 'hermes:${scope.split(':')[2]}', 'And here');
+      await _clearGone(next.container);
+      check(await _scopes(next.account)).deepEquals({
+        _newChat(_beta),
+        if (stays) 'new:hermes:${_ownerOf(next.container, _alpha)}:',
+      });
+      check(await _scopes(next.device)).length.equals(stays ? 1 : 0);
+    });
+  }
+
+  test('while it can\'t be told whose drafts one connection has, signing out '
+      'of another clears what is unsent for that one alone', () async {
+    final whole = await start();
+    final stored =
+        PreferencesStore.getString(PreferenceKeys.hermesConnections)!;
+    check(whole.container.read(hermesConnectionsProvider)).length.equals(2);
+    // As an earlier version left it that stopped while its key changed.
+    final document = jsonDecode(stored) as Map;
+    ((document['connections'] as List).last as Map)['base_url'] = '';
+    final (:container, :account, device: _) = await start(
+      saved: jsonEncode(document),
+    );
+    await _keep(account, _newChat(_alpha), 'Half a thought');
+    await _keep(account, _newChat(_beta), 'The other one');
+    check(HermesConnectionStore.savedDraftOwners()).isNull();
+    await container.read(hermesConfigProvider.notifier).signOutDesktop();
+    check(await _scopes(account)).deepEquals({_newChat(_beta)});
+  });
+
+  test('files of a Hermes chat left aside go at a sign-out, also after another '
+      'key; those of another connection stay', () async {
+    final (:container, account: _, :device) = await start();
+    final config = container.read(hermesConfigProvider.notifier);
+    final items = container.read(draftItemsProvider);
+    final box = container.read(contextAttachmentsProvider.notifier);
+    final open = container.read(activeConversationProvider.notifier);
+    List<String> held() => [
+      for (final item in container.read(contextAttachmentsProvider))
+        item.displayName,
+    ];
+    Future<void> show(Conversation chat) async {
+      container.read(draftBoxesProvider).opening(chat);
+      open.set(chat);
+      await items.settled;
+    }
+
+    Future<void> add(String name) async {
+      box.addNote(noteId: name, displayName: name);
+      await items.settled;
+    }
+
+    // Two connections can have a chat of the same id.
+    await show(_session('s1'));
+    await add('Of Alpha');
+    await config.setActiveConnection(_beta);
+    await show(_session('s1'));
+    check(held()).isEmpty();
+    await add('Of Beta');
+    await config.setActiveConnection(_alpha);
+    await show(_session('s1'));
+    check(held()).deepEquals(['Of Alpha']);
+
+    await show(_session('s2'));
+    await config.saveConnection(
+      connectionId: _alpha,
+      baseUrl: _address(_alpha),
+      apiKeyChanged: true,
+      apiKey: 'key-2',
+    );
+    await items.settled;
+    final alpha = _ownerOf(container, _alpha);
+    check(await _scopes(device)).deepEquals({
+      'hermes:$alpha',
+      'hermes:${_ownerOf(container, _beta)}',
+    });
+    await config.signOutDesktop();
+    await items.settled;
+    check(
+      await _scopes(device),
+    ).deepEquals({'hermes:${_ownerOf(container, _beta)}'});
+    await show(_session('s1'));
+    check(held()).isEmpty();
+    await config.setActiveConnection(_beta);
+    await show(_session('s1'));
+    check(held()).deepEquals(['Of Beta']);
+  });
+
+  test('the kept copy of a file in a Hermes chat is deleted at the sign-out', () async {
+    final storage = Directory.systemTemp.createTempSync('conduit_support_');
+    final before = ShareStagingPort.hostDefault;
+    ShareStagingPort.hostDefault = _Storage(storage);
+    addTearDown(() {
+      ShareStagingPort.hostDefault = before;
+      storage.deleteSync(recursive: true);
+    });
+    final (:container, account: _, :device) = await start();
+    final picked = File('${storage.path}/tides.txt')..writeAsStringSync('Low');
+    final kept = (await keepCopyOf(picked.path))!;
+    final scope = 'hermes:${_ownerOf(container, _alpha)}';
+    await ComposerDraftStore(device).saveItems(scope, 'local:hermes_s1', [
+      StoredComposerFile(
+        id: 'f1',
+        name: 'tides.txt',
+        size: 3,
+        kept: kept,
+        destination: AttachmentDestination.hermes,
+      ).encode(),
+    ]);
+    // Shown once, and left aside.
+    final items = container.read(draftItemsProvider);
+    container.read(draftBoxesProvider).opening(_session('s1'));
+    container.read(activeConversationProvider.notifier).set(_session('s1'));
+    await items.settled;
+    container.read(activeConversationProvider.notifier).clear();
+    await items.settled;
+    check((await keptFile(kept))!.existsSync()).isTrue();
+    await container.read(hermesConfigProvider.notifier).signOutDesktop();
+    await items.settled;
+    check((await keptFile(kept))?.existsSync() ?? false).isFalse();
   });
 
   test('a sign-out that fails keeps what is unsent', () async {
@@ -416,12 +562,8 @@ void main() {
           desktopCredentials: before,
         );
       }
-      String identity() => HermesConfigController.connectionIdentityFor(
-        container
-            .read(hermesConnectionsProvider)
-            .singleWhere((profile) => profile.id == _alpha),
-      )!;
-      final was = identity();
+      String owner() => _ownerOf(container, _alpha);
+      final was = owner();
       const folder = 'local:atlas';
       for (final scope in ['new:hermes:$was:', 'new:hermes:$was:$folder']) {
         await _keep(account, scope, 'Half a thought');
@@ -442,7 +584,7 @@ void main() {
       container.listen(hermesConfigProvider, (_, _) {
         shown ??= ComposerDraftStore(
           account,
-        ).read('new:hermes:${identity()}:', '');
+        ).read('new:hermes:${owner()}:', '');
       });
       await config.saveConnection(
         connectionId: _alpha,
@@ -454,8 +596,8 @@ void main() {
         desktopCredentialsChanged: after.desktop != null,
         desktopCredentials: after.desktop,
       );
-      final now = identity();
-      check(now).not((it) => it.equals(was));
+      final now = owner();
+      check(now == was).equals(stays);
       check(await shown!).equals(stays ? 'Half a thought' : null);
       check(await _scopes(account)).deepEquals({
         _newChat(_beta),
@@ -512,20 +654,16 @@ void main() {
         'unsent', () async {
       final (:container, :account, :device) = await start();
       final config = container.read(hermesConfigProvider.notifier);
-      String identity() => HermesConfigController.connectionIdentityFor(
-        container
-            .read(hermesConnectionsProvider)
-            .singleWhere((profile) => profile.id == _alpha),
-      )!;
-      final before = identity();
+      String owner() => _ownerOf(container, _alpha);
+      final before = owner();
       await away(config);
       await back(config);
       // Another one each time: what was kept under the first is out of reach.
-      check(identity()).not((it) => it.equals(before));
+      check(owner()).not((it) => it.equals(before));
 
       for (final (database, scope, chat) in [
-        (account, 'new:hermes:${identity()}:', ''),
-        (device, 'hermes:${identity()}', 'local:hermes_s1'),
+        (account, 'new:hermes:${owner()}:', ''),
+        (device, 'hermes:${owner()}', 'local:hermes_s1'),
       ]) {
         final drafts = ComposerDraftStore(database);
         await drafts.save(scope, chat, 'Half a thought');
@@ -565,15 +703,23 @@ Future<void> _asGateway(HermesConfigController config) => config.saveConnection(
   desktopAuthKind: HermesDesktopAuthKind.nativePkce,
 );
 
-final _session = markNativeHermesConversation(
+Conversation _session(String id) => markNativeHermesConversation(
   Conversation(
-    id: 'local:hermes_s1',
+    id: 'local:hermes_$id',
     title: 'Harbour',
     createdAt: DateTime.utc(2026),
     updatedAt: DateTime.utc(2026),
-    metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+    metadata: {'backend': 'hermes', 'hermesSessionId': id},
   ),
 );
+
+/// Whose the drafts of the connection [id] are.
+String _ownerOf(ProviderContainer container, String id) =>
+    HermesConnectionStore.draftOwner(
+      container
+          .read(hermesConnectionsProvider)
+          .singleWhere((profile) => profile.id == id),
+    )!;
 
 /// Holds what the host's start holds, until it has gone through the storages
 /// that are open.
@@ -584,12 +730,12 @@ Future<void> _clearGone(ProviderContainer container) async {
     container.read(appDatabaseProvider),
     container.read(directLocalDatabaseProvider),
   ]) {
-    await storage?.composerDraftsDao.hermesIdentities();
+    await storage?.composerDraftsDao.hermesOwners();
   }
   await pumpEventQueue();
   await container
       .read(hermesConfigProvider.notifier)
-      .withSavedDraftIdentities((_) async {});
+      .inTurn(() async {});
 }
 
 /// What this account's New Chat holds, as the Mac's reads it for any model.
@@ -625,6 +771,15 @@ final class _Settings extends AppSettingsNotifier {
   AppSettings build() => const AppSettings();
 }
 
+final class _Storage extends NoNativeShareStaging {
+  _Storage(this.kept);
+
+  final Directory kept;
+
+  @override
+  Future<Directory?> keptRoot() async => kept;
+}
+
 final class _GatedCookieJar extends NullCookieJarPort {
   final called = Completer<void>();
 
@@ -642,12 +797,13 @@ final class _GatedCookieJar extends NullCookieJarPort {
 Future<({ProviderContainer container, AppDatabase account, AppDatabase device})>
 start({
   bool open = true,
+  String? saved,
   CookieJarPort cookies = const NullCookieJarPort(),
 }) async {
   PreferencesStore.debugOverride(
     InMemoryKeyValueStore(<String, Object?>{
       PreferenceKeys.hermesEnabled: true,
-      PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+      PreferenceKeys.hermesConnections: saved ?? HermesConnectionsDocument(
         connections: [
           for (final id in [_alpha, _beta])
             HermesConnectionProfile(

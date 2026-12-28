@@ -23,19 +23,11 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// number: the least recently opened copies go first. A full sign-out deletes
 /// that database.
 final class HermesCopiedHistoryStore {
-  /// [account] is the open account's database, when one is: it has what New
-  /// Chat holds unsent for a Hermes model.
-  HermesCopiedHistoryStore(
-    this._database, {
-    DateTime Function()? clock,
-    AppDatabase? Function()? account,
-  }) : _clock = clock ?? DateTime.now,
-       _account = account;
+  HermesCopiedHistoryStore(this._database, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
-  factory HermesCopiedHistoryStore.of(Ref ref) => HermesCopiedHistoryStore(
-    ref.watch(directLocalDatabaseProvider),
-    account: () => ref.read(appDatabaseProvider),
-  );
+  factory HermesCopiedHistoryStore.of(Ref ref) =>
+      HermesCopiedHistoryStore(ref.watch(directLocalDatabaseProvider));
 
   /// Copies whose earlier messages are kept, across all connections.
   static const int maxCopies = 32;
@@ -51,7 +43,6 @@ final class HermesCopiedHistoryStore {
 
   final AppDatabase _database;
   final DateTime Function() _clock;
-  final AppDatabase? Function()? _account;
 
   // Released once drained so a completed chain does not keep its creating
   // zone alive.
@@ -142,42 +133,18 @@ final class HermesCopiedHistoryStore {
   /// another endpoint or principal. Unreachable, they would still count
   /// toward [maxCopies] and push out copies a connection can still open.
   ///
-  /// What its chats hold unsent goes with them, as unreachable: that of the
-  /// draft identity [unsent] (`HermesConnectionStore.draftIdentity`).
-  ///
   /// A save still in flight for this identity stores nothing afterwards.
   /// That relies on identities never being reused: deleted connections'
   /// ids are not, and an endpoint or principal change mints a new trust
   /// principal (see `HermesConfigController.saveConnection`), so editing a
   /// connection back to an earlier endpoint still gives a new identity.
-  Future<void> forgetConnection(
-    String connectionIdentity, {
-    required String? unsent,
-  }) async {
+  Future<void> forgetConnection(String connectionIdentity) async {
     final connection = connectionIdentity.trim();
     if (connection.isEmpty) return;
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
-    // Each on its own: what fails keeps nothing of the others.
-    await Future.wait([
-      _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix)),
-      if (unsent != null) forgetUnsent(unsent),
-    ]);
+    await _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix));
   }
-
-  /// Drops what the chats of the draft identity [identity] hold unsent, new ones
-  /// too.
-  Future<void> forgetUnsent(String identity) => Future.wait([
-    for (final database in {_database, ?_account?.call()})
-      database.composerDraftsDao.forgetHermesConnection(identity),
-  ]);
-
-  /// The draft identity [identity] goes on as [renewed], with what its chats hold
-  /// unsent. To be done before [forgetConnection], which drops the rest.
-  Future<void> renewConnection(String identity, String renewed) => Future.wait([
-    for (final database in {_database, ?_account?.call()})
-      database.composerDraftsDao.renewHermesConnection(identity, renewed),
-  ]);
 
   static String? _key(String connectionIdentity, String sessionId) {
     final connection = connectionIdentity.trim();

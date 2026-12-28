@@ -5,6 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:uuid/uuid.dart';
 
 /// Preference-backed storage for saved Hermes connections.
 ///
@@ -36,39 +37,43 @@ final class HermesConnectionStore {
         PreferencesStore.getString(PreferenceKeys.hermesConnections),
       );
 
-  /// Whose the drafts of [profile]'s chats are: its identity
-  /// ([HermesLocalDocumentTrustStore.connectionIdentity]), and another one after
-  /// each sign-out. Its chats are the same connection's as before, but what was
-  /// unsent in them is not the next person's. Null without a usable address.
-  static String? draftIdentity(HermesConnectionProfile profile) {
+  /// Whose the drafts of [profile]'s chats are. A change that keeps them keeps
+  /// it, and any other gives a new one ([newDraftOwner]), in the same write: no
+  /// draft is ever moved. First it is the connection's identity. Null where
+  /// neither is known.
+  static String? draftOwner(HermesConnectionProfile profile) {
+    if (profile.draftOwner case final owner?) return owner;
     final endpoint = HermesConfig.connectionEndpoint(profile.baseUrl);
     if (endpoint == null) return null;
-    final identity = HermesLocalDocumentTrustStore.connectionIdentity(
+    return HermesLocalDocumentTrustStore.connectionIdentity(
       endpointIdentity: endpoint,
       principalId: profile.documentTrustPrincipalId,
     );
-    return profile.signOuts == 0 ? identity : '$identity.${profile.signOuts}';
   }
 
-  /// The [draftIdentity] of each saved connection. Null unless all of them can
-  /// be told: one that can't be read, or that is without its address while it
-  /// is changed, is not one that is gone.
-  static Set<String>? savedDraftIdentities() {
+  static String newDraftOwner() => const Uuid().v4();
+
+  /// The [draftOwner] of each saved connection. Null unless all of them can be
+  /// told: the owner of one that can't be read is not one that is gone.
+  static Set<String>? savedDraftOwners() {
     final source = PreferencesStore.getString(PreferenceKeys.hermesConnections);
     final document = HermesConnectionsDocument.decode(source);
     if (document == null) return null;
     final rows = (jsonDecode(source!) as Map)['connections'] as List;
     if (rows.length != document.connections.length) return null;
-    final identities = <String>{};
+    final owners = <String>{};
     for (final (index, profile) in document.connections.indexed) {
-      final identity = draftIdentity(profile);
-      final principal = (rows[index] as Map)['document_trust_principal_id'];
-      if (identity == null || principal != profile.documentTrustPrincipalId) {
+      final row = rows[index] as Map;
+      final owner = draftOwner(profile);
+      if (owner == null || row['draft_owner'] != profile.draftOwner) return null;
+      if (profile.draftOwner == null &&
+          row['document_trust_principal_id'] !=
+              profile.documentTrustPrincipalId) {
         return null;
       }
-      identities.add(identity);
+      owners.add(owner);
     }
-    return identities;
+    return owners;
   }
 
   static String? readActiveId() {

@@ -50,7 +50,7 @@ final class HermesConnectionProfile {
     this.allowSelfSignedCertificates = false,
     this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.plainHttpConsentOrigin,
-    this.signOuts = 0,
+    this.draftOwner,
     this.lastUsedAt,
   });
 
@@ -73,15 +73,18 @@ final class HermesConnectionProfile {
   /// changes; never derived from credentials.
   final String documentTrustPrincipalId;
 
-  /// How often the user signed out of it. What was unsent before that is not
-  /// the next person's (`HermesConnectionStore.draftIdentity`).
-  final int signOuts;
+  /// Whose the drafts of its chats are, where that is not what it was first
+  /// (`HermesConnectionStore.draftOwner`).
+  final String? draftOwner;
 
   final DateTime? lastUsedAt;
 
   static String newId() => const Uuid().v4();
 
   static bool isValidId(String value) => _uuidV4Pattern.hasMatch(value);
+
+  /// It is part of the drafts' scopes, which a colon divides.
+  static final _draftOwnerPattern = RegExp(r'^[0-9a-f-]{1,64}$');
 
   static bool isValidPrincipalId(String value) =>
       _uuidV4Pattern.hasMatch(value);
@@ -133,7 +136,7 @@ final class HermesConnectionProfile {
     ServerTailscaleRouting? tailscaleRouting,
     Object? plainHttpConsentOrigin = _unset,
     String? documentTrustPrincipalId,
-    int? signOuts,
+    String? draftOwner,
     DateTime? lastUsedAt,
   }) => HermesConnectionProfile(
     id: id,
@@ -151,7 +154,7 @@ final class HermesConnectionProfile {
         : plainHttpConsentOrigin as String?,
     documentTrustPrincipalId:
         documentTrustPrincipalId ?? this.documentTrustPrincipalId,
-    signOuts: signOuts ?? this.signOuts,
+    draftOwner: draftOwner ?? this.draftOwner,
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
   );
 
@@ -170,7 +173,7 @@ final class HermesConnectionProfile {
     // asked, and keeps working (see [fromJson]).
     'plain_http_consent_origin': plainHttpConsentOrigin,
     'document_trust_principal_id': documentTrustPrincipalId,
-    if (signOuts > 0) 'sign_outs': signOuts,
+    'draft_owner': ?draftOwner,
     if (lastUsedAt != null)
       'last_used_at': lastUsedAt!.toUtc().toIso8601String(),
   };
@@ -230,9 +233,9 @@ final class HermesConnectionProfile {
           rawPrincipal is String && isValidPrincipalId(rawPrincipal)
           ? rawPrincipal
           : const Uuid().v4(),
-      signOuts: switch (value['sign_outs']) {
-        final int count when count > 0 => count,
-        _ => 0,
+      draftOwner: switch (value['draft_owner']) {
+        final String owner when _draftOwnerPattern.hasMatch(owner) => owner,
+        _ => null,
       },
       lastUsedAt: DateTime.tryParse(value['last_used_at']?.toString() ?? '')
           ?.toUtc(),
