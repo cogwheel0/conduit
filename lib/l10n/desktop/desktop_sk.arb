@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Vylepšuje sa…",
   "desktopNoteGeneratingTitle": "Vytvára sa názov…",
   "desktopNoteLoadFailed": "Túto poznámku sa nepodarilo otvoriť.",
-  "desktopNoteMissingMessage": "Možno bola odstránená v inom zariadení.",
   "desktopNoteCopyKept": "Táto poznámka bola zmenená na dvoch miestach. Druhá verzia je v konfliktnej kópii.",
   "desktopNoteOpenCopy": "Otvoriť kópiu",
   "desktopNoteUnsavedTitle": "Ponechať zmeny poznámky „{title}“?",

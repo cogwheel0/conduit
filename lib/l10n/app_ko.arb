@@ -726,6 +726,7 @@
   "voiceInputUnavailable": "음성 입력을 사용할 수 없습니다",
   "failedToStartDictation": "받아쓰기 시작 실패",
   "noteNotFound": "노트를 찾을 수 없습니다",
+  "noteMissingMessage": "다른 기기에서 삭제되었을 수 있습니다.",
   "noteNotOnDevice": "이 노트는 아직 이 기기에 없습니다. 열려면 연결하세요.",
   "noteRecovered": "이 메모는 다른 기기에서 삭제되었습니다. 변경 사항은 새 메모로 보관되었습니다.",
   "madeItemCanvas": "캔버스",

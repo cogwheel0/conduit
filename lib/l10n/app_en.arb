@@ -2712,6 +2712,10 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "It may have been deleted on another device.",
+  "@noteMissingMessage": {
+    "description": "Shown under Note not found: the note is gone."
+  },
   "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."

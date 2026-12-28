@@ -182,10 +182,19 @@ void main() {
       }
       if (written == 'being typed') type('Wind. ');
       await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
-      if (written == 'typed after it') type('Low at noon. ');
+      final gone = find.text(
+        '${l10n.noteNotFound}\n${l10n.noteMissingMessage}',
+      );
+      if (written == 'typed after it') {
+        await settle(tester);
+        expect(gone, findsOneWidget);
+        expect(shown(tester), 'High at six');
+        type('Low at noon. ');
+      }
       await save();
 
       expect(find.text(l10n.noteRecovered), findsOneWidget);
+      expect(gone, findsNothing);
       type('Fog. ');
       await save();
       final row = await db.select(db.notes).getSingle();
@@ -216,6 +225,7 @@ void main() {
     expect(await db.select(db.notes).get(), isEmpty);
     expect(find.text('Tide table'), findsOneWidget);
     expect(shown(tester), 'High at six');
+    expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
     // Nothing is left to save, which would hold the page open.
     expect(
       tester.widgetList<PopScope>(find.byType(PopScope)).map((it) => it.canPop),

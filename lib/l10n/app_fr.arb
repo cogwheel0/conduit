@@ -948,6 +948,7 @@
   "voiceInputUnavailable": "Entrée vocale non disponible",
   "failedToStartDictation": "Échec du démarrage de la dictée",
   "noteNotFound": "Note introuvable",
+  "noteMissingMessage": "Elle a peut-être été supprimée sur un autre appareil.",
   "noteNotOnDevice": "Cette note n'est pas encore sur cet appareil. Connectez-vous pour l'ouvrir.",
   "noteRecovered": "Cette note a été supprimée sur un autre appareil. Vos modifications ont été conservées dans une nouvelle note.",
   "madeItemCanvas": "Canvas",
