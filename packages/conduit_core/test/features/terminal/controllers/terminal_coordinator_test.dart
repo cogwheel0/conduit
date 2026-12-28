@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/terminal/controllers/terminal_browser_controller.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_coordinator.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
@@ -62,7 +63,9 @@ void main() {
 
   /// The terminal open with the settings of [before].
   late TerminalCoordinator<FakeTerminalScreen> terminal;
-  ProviderContainer openTerminal() {
+  late List<TerminalBrowserFailure> told;
+  ProviderContainer openTerminal({bool autoConnect = false}) {
+    told = [];
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
     before = service('before.test');
@@ -75,7 +78,7 @@ void main() {
         selectedTerminalIdProvider.overrideWith(_Box.new),
         systemTerminalLiveFeaturesProvider.overrideWithValue(true),
         systemTerminalBrowserFramesProvider.overrideWithValue(false),
-        terminalAutoConnectProvider.overrideWithValue(false),
+        terminalAutoConnectProvider.overrideWithValue(autoConnect),
         terminalChannelConnectorProvider.overrideWithValue((
           uri, {
           required kind,
@@ -96,7 +99,7 @@ void main() {
       isActive: () => true,
       disconnectedLabel: () => 'Disconnected',
       shellGoesOnLabel: () => 'Still running',
-      onBrowserFailure: (_) {},
+      onBrowserFailure: (failure) => told.add(failure),
       onContextFailure: (_) {},
       platformGateway: _Platform(),
     )..start();
@@ -247,6 +250,206 @@ void main() {
       await pumpEventQueue();
       check(opened).isEmpty();
     });
+  }
+
+  group('a list', () {
+    const file = TerminalFileEntry(
+      name: 'tides.txt',
+      path: '/work/tides.txt',
+      isDirectory: false,
+    );
+    const port = TerminalListeningPort(port: 3000);
+    late _Asked<List<TerminalFileEntry>> files;
+    late _Asked<List<TerminalListeningPort>> ports;
+    late ProviderContainer container;
+
+    void bothAre(TerminalListState state) =>
+        check((terminal.filesState, terminal.portsState))
+            .equals((state, state));
+
+    Future<void> open({bool autoConnect = false}) async {
+      container = openTerminal(autoConnect: autoConnect);
+      files = _Asked();
+      ports = _Asked();
+      when(
+        () => before.listFiles(
+          box,
+          any(),
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer((_) => files());
+      when(
+        () => before.getListeningPorts(
+          box,
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer((_) => ports());
+      when(() => before.updateDirectTerminalSelection(any()))
+          .thenAnswer((_) async => {});
+      await pumpEventQueue();
+    }
+
+    test(
+      'cleared with its terminal is not taken for one that was read',
+      () async {
+        await open();
+        await files.answer(0, [file]);
+        await ports.answer(0, [port]);
+        bothAre(TerminalListState.read);
+
+        await container.read(terminalSelectionControllerProvider).select(box);
+        await pumpEventQueue();
+        while (files._waiting.isNotEmpty || ports._waiting.isNotEmpty) {
+          if (files._waiting.isNotEmpty) await files.answer(0, null);
+          if (ports._waiting.isNotEmpty) await ports.answer(0, null);
+        }
+        bothAre(TerminalListState.failed);
+      },
+    );
+
+    test('is not undone by an older read that fails late', () async {
+      await open();
+      await files.answer(0, const []);
+      await ports.answer(0, const []);
+
+      // Two reads by hand: the newer is answered first.
+      unawaited(terminal.reloadBrowser());
+      unawaited(terminal.reloadBrowser());
+      await files.answer(1, const []);
+      await ports.answer(1, const []);
+      await files.answer(0, null);
+      await ports.answer(0, null);
+      bothAre(TerminalListState.read);
+      check(told).isEmpty();
+
+      // One by hand, and then the terminal's own word of a change.
+      unawaited(terminal.reloadBrowser());
+      opened.first.$3.receive({'type': 'fs:change'});
+      opened.last.$3.receive({'type': 'ports:change', 'ports': <Object>[]});
+      await pumpEventQueue();
+      await files.answer(1, const []);
+      await files.answer(0, null);
+      await ports.answer(0, null);
+      bothAre(TerminalListState.read);
+      check(told).isEmpty();
+    });
+
+    test('that fails while it is read again leaves the word to that read, but '
+        'not for a folder that did not open', () async {
+      await open();
+      await files.answer(0, [file]);
+      await ports.answer(0, const []);
+      unawaited(terminal.navigateTo('/work/sea'));
+      unawaited(terminal.reloadBrowser());
+      await files.answer(0, null);
+      check(told).deepEquals([TerminalBrowserFailure.loadFiles]);
+      await files.answer(0, [file]);
+      check(terminal.filesState).equals(TerminalListState.read);
+    });
+  });
+
+  group('starting over', () {
+    late _Asked<String> folder;
+    late ProviderContainer container;
+
+    /// The terminal did not answer as the page was opened.
+    Future<void> open() async {
+      container = openTerminal(autoConnect: true);
+      folder = _Asked();
+      when(
+        () => before.getCwd(box, sessionScopeId: any(named: 'sessionScopeId')),
+      ).thenAnswer((_) => folder());
+      when(
+        () => before.createSession(
+          box,
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer(
+        (_) async => const TerminalSessionInfo(
+          serverSelectionId: 'system:box',
+          sessionId: 'shell',
+          sessionScopeId: 'scope',
+        ),
+      );
+      when(() => before.buildWebSocketUri(box, 'shell'))
+          .thenReturn(Uri.parse('wss://before.test/shell'));
+      await pumpEventQueue();
+      while (folder._waiting.isNotEmpty) {
+        await folder.answer(0, null);
+      }
+      check(terminal.filesState).equals(TerminalListState.failed);
+    }
+
+    int shells() => opened.where((o) => o.$1.path == '/shell').length;
+
+    Future<void> retry([void Function()? meanwhile]) async {
+      unawaited(terminal.reloadBrowser());
+      await pumpEventQueue();
+      meanwhile?.call();
+      await pumpEventQueue();
+      await folder.answer(0, '/work');
+      check(terminal.filesState).equals(TerminalListState.read);
+    }
+
+    test('connects as the first start would have', () async {
+      await open();
+      await retry();
+      check(shells()).equals(1);
+      check(container.read(terminalCurrentPathProvider)).equals('/work/');
+    });
+
+    test('leaves a shell connected meanwhile alone', () async {
+      await open();
+      await retry(() => terminal.connect());
+      check(shells()).equals(1);
+      check(opened.where((o) => o.$1.path == '/shell').single.$3.sinkClosed)
+          .isFalse();
+    });
+
+    for (final early in [true, false]) {
+      test('opens no shell after Disconnect (${early ? 'before' : 'during'} '
+          'it)', () async {
+        await open();
+        if (early) await terminal.disconnect();
+        await retry(early ? null : () => terminal.disconnect());
+        check(shells()).equals(0);
+      });
+    }
+
+    test(
+      'lands in the folder a chat wrote to, however often it takes',
+      () async {
+        await open();
+        container.read(terminalDisplayFileProvider.notifier).handleEvent(
+          'terminal:write_file',
+          {'path': '/notes/tides.txt'},
+        );
+        await pumpEventQueue();
+        await folder.answer(0, null);
+        check(terminal.filesState).equals(TerminalListState.failed);
+        await retry();
+        check(container.read(terminalCurrentPathProvider)).equals('/notes/');
+      },
+    );
+  });
+}
+
+/// What the terminal is asked, answered when and as the test says.
+final class _Asked<T> {
+  final _waiting = <Completer<T>>[];
+
+  Future<T> call() {
+    _waiting.add(Completer<T>());
+    return _waiting.last.future;
+  }
+
+  /// Answers the request [index] of those not answered yet.
+  Future<void> answer(int index, T? value) {
+    final asked = _waiting.removeAt(index);
+    value == null
+        ? asked.completeError(StateError('unreachable'))
+        : asked.complete(value);
+    return pumpEventQueue();
   }
 }
 

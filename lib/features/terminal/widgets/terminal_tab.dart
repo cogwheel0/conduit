@@ -235,13 +235,12 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     _showSnackBar(message);
   }
 
-  /// Leaves it to the list of files where that is on the screen without a list
-  /// to show. After the frame: a lone server's files may be about to open.
+  /// Leaves it to the list of files where that says it on the screen. After the frame: a lone server's files may be about to open.
   void _tellFilesFailed() {
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         if (!mounted ||
-            _coordinator.filesState != TerminalListState.read &&
+            _coordinator.filesState == TerminalListState.failed &&
                 ref.read(terminalSidebarPanelProvider) ==
                     TerminalSidebarPanel.files) {
           return;
@@ -296,7 +295,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     await _coordinator.navigateTo(parentTerminalPath(path));
     if (!mounted) return;
 
-    final entries = ref.read(terminalEntriesProvider);
+    final entries = ref.read(terminalEntriesProvider).items;
     TerminalFileEntry? entry;
     for (final candidate in entries) {
       if (normalizeTerminalPath(candidate.path) == path) {
@@ -334,8 +333,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     final serversAsync = ref.watch(terminalAvailableServersProvider);
     final connectionState = ref.watch(terminalConnectionStateProvider);
     final currentPath = ref.watch(terminalCurrentPathProvider);
-    final entries = ref.watch(terminalEntriesProvider);
-    final ports = ref.watch(terminalListeningPortsProvider);
+    final entries = ref.watch(terminalEntriesProvider).items;
+    final ports = ref.watch(terminalListeningPortsProvider).items;
     final TextEditingController searchController =
         widget.searchController ??
         ref.watch(sidebarSearchFieldControllerProvider);

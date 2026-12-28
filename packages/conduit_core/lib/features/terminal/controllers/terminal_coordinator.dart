@@ -94,7 +94,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
       next,
     ) {
       if (previous != next && _gateway.isActive) {
-        unawaited(_contextController.reloadBrowser());
+        unawaited(_contextController.reloadBrowser(folderAsked: true));
       }
     });
     _sessionScopeSubscription = listen<String>(terminalSessionScopeIdProvider, (

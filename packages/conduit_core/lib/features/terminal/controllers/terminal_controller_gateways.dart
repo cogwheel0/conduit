@@ -48,8 +48,8 @@ abstract interface class TerminalBrowserGateway {
   Set<String> get openWebUiHosts;
 
   void setCurrentPath(String path);
-  void setEntries(List<TerminalFileEntry> entries);
-  void setListeningPorts(List<TerminalListeningPort> ports);
+  abstract TerminalList<TerminalFileEntry> files;
+  abstract TerminalList<TerminalListeningPort> ports;
   void requestRefresh();
   WebSocketChannel openChannel(
     Uri uri, {
@@ -78,6 +78,7 @@ abstract interface class TerminalContextGateway {
   TerminalServerInfo? get selectedServer;
   String get sessionScopeId;
   bool get autoConnect;
+  String get currentPath;
 
   Future<void> selectServer(TerminalServerInfo server);
   void setCurrentPath(String path);
@@ -163,11 +164,18 @@ final class RiverpodTerminalControllerGateway
       _read(terminalCurrentPathProvider.notifier).set(path);
 
   @override
-  void setEntries(List<TerminalFileEntry> entries) =>
-      _read(terminalEntriesProvider.notifier).set(entries);
+  TerminalList<TerminalFileEntry> get files => _read(terminalEntriesProvider);
 
   @override
-  void setListeningPorts(List<TerminalListeningPort> ports) =>
+  set files(TerminalList<TerminalFileEntry> files) =>
+      _read(terminalEntriesProvider.notifier).set(files);
+
+  @override
+  TerminalList<TerminalListeningPort> get ports =>
+      _read(terminalListeningPortsProvider);
+
+  @override
+  set ports(TerminalList<TerminalListeningPort> ports) =>
       _read(terminalListeningPortsProvider.notifier).set(ports);
 
   @override

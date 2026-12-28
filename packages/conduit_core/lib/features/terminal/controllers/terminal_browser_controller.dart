@@ -29,48 +29,6 @@ enum TerminalBrowserFailure {
   openPort,
 }
 
-/// What is known of the terminal's files or ports, for the place shown now.
-enum TerminalListState {
-  /// Nobody has asked for them.
-  unread,
-  loading,
-
-  /// They could not be read, so there is no list to show.
-  failed,
-
-  /// They were read. A list with something in it stays when reading it again
-  /// fails.
-  read,
-}
-
-final class _ListReading {
-  bool loading = false;
-  Object? _read;
-  bool _empty = false;
-  Object? _failed;
-
-  TerminalListState stateOf(Object? place) {
-    if (loading) return TerminalListState.loading;
-    if (place == null) return TerminalListState.unread;
-    if (place == _read) return TerminalListState.read;
-    return place == _failed
-        ? TerminalListState.failed
-        : TerminalListState.unread;
-  }
-
-  void read(Object place, {required bool empty}) {
-    _read = place;
-    _empty = empty;
-    _failed = null;
-  }
-
-  void fail(Object place) {
-    if (place == _read && !_empty) return;
-    _read = null;
-    _failed = place;
-  }
-}
-
 @immutable
 final class TerminalBrowserOperationContext {
   const TerminalBrowserOperationContext({
@@ -106,22 +64,18 @@ class TerminalBrowserController with TerminalChangeNotifier {
   final TerminalContextValidator _isCurrentContext;
   final void Function(TerminalBrowserFailure failure) _onFailure;
 
-  final _files = _ListReading();
-  final _ports = _ListReading();
   int _directoryLoadGeneration = 0;
   int _loadSequence = 0;
-  int _loadingSequence = 0;
-  int _publishedSequence = 0;
-  String? _publishedPath;
+
+  /// The request a spinner stands for, the newest that shows one; null for
+  /// none.
+  int? _awaitedFiles;
+  int? _awaitedPorts;
   bool _disposed = false;
   ({String selectionId, String sessionScopeId, TerminalServerFeatures value})?
   _features;
   TerminalEventsWatcher? _fileEvents;
   TerminalEventsWatcher? _portEvents;
-
-  /// Counts port lists the server pushed, so a fetch that started before one
-  /// does not replace it with what it read earlier.
-  int _pushedPorts = 0;
 
   /// Each start of the live updates is a run of its own, so a listing an
   /// earlier run left waiting, as for the terminal the user left, does not
@@ -130,21 +84,26 @@ class TerminalBrowserController with TerminalChangeNotifier {
   int? _liveRefreshRun;
   bool _liveRefreshPending = false;
 
-  bool get loadingFiles => _files.loading;
+  bool get loadingFiles => _awaitedFiles != null;
 
-  bool get loadingPorts => _ports.loading;
+  bool get loadingPorts => _awaitedPorts != null;
 
   /// Of the current directory's files.
-  TerminalListState get filesState => _files.stateOf(
-    _filesPlace(
-      _selectedServer,
-      _gateway.sessionScopeId,
-      ensureTerminalDirectoryPath(_gateway.currentPath),
-    ),
-  );
+  TerminalListState get filesState => loadingFiles
+      ? TerminalListState.loading
+      : _gateway.files.stateFor(
+          _filesPlace(
+            _selectedServer,
+            _gateway.sessionScopeId,
+            ensureTerminalDirectoryPath(_gateway.currentPath),
+          ),
+        );
 
-  TerminalListState get portsState =>
-      _ports.stateOf(_portsPlace(_selectedServer, _gateway.sessionScopeId));
+  TerminalListState get portsState => loadingPorts
+      ? TerminalListState.loading
+      : _gateway.ports.stateFor(
+          _portsPlace(_selectedServer, _gateway.sessionScopeId),
+        );
 
   static Object? _filesPlace(
     TerminalServerInfo? server,
@@ -163,21 +122,28 @@ class TerminalBrowserController with TerminalChangeNotifier {
 
   /// The terminal is asked what it can do, and its lists come after that.
   void startReading() {
-    _loadingSequence = ++_loadSequence;
-    _setLoadingFiles(true);
-    _setLoadingPorts(true);
+    final sequence = ++_loadSequence;
+    _await(files: sequence, ports: sequence);
   }
 
   /// The terminal did not get as far as its lists.
   void readingFailed(TerminalServerInfo server, String sessionScopeId) {
-    _files.fail(
-      _filesPlace(
-        server,
-        sessionScopeId,
-        ensureTerminalDirectoryPath(_gateway.currentPath),
-      )!,
-    );
-    _ports.fail(_portsPlace(server, sessionScopeId)!);
+    final sequence = ++_loadSequence;
+    _gateway
+      ..files = _gateway.files.answered(
+        _filesPlace(
+          server,
+          sessionScopeId,
+          ensureTerminalDirectoryPath(_gateway.currentPath),
+        )!,
+        sequence,
+        null,
+      )
+      ..ports = _gateway.ports.answered(
+        _portsPlace(server, sessionScopeId)!,
+        sequence,
+        null,
+      );
     resetLoading();
   }
 
@@ -256,10 +222,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
         _isCurrentContext(server, sessionScopeId) &&
         (!refresh || _gateway.currentPath == normalizedPath);
 
-    if (!quiet) {
-      _loadingSequence = sequence;
-      _setLoadingFiles(true);
-    }
+    if (!quiet) _await(files: sequence, ports: _awaitedPorts);
     final place = _filesPlace(server, sessionScopeId, normalizedPath)!;
     var failed = false;
     try {
@@ -271,15 +234,11 @@ class TerminalBrowserController with TerminalChangeNotifier {
       if (!isCurrentLoad()) {
         return;
       }
-      if (_publishedPath == normalizedPath && sequence < _publishedSequence) {
-        return;
-      }
-      _publishedPath = normalizedPath;
-      _publishedSequence = sequence;
+      final files = _gateway.files.answered(place, sequence, entries);
+      if (identical(files, _gateway.files)) return;
 
       _gateway.setCurrentPath(normalizedPath);
-      _gateway.setEntries(entries);
-      _files.read(place, empty: entries.isEmpty);
+      _gateway.files = files;
       _fileEvents?.watchPath(normalizedPath);
 
       if (updateServerCwd) {
@@ -300,18 +259,23 @@ class TerminalBrowserController with TerminalChangeNotifier {
       }
     } catch (_) {
       if (!quiet && isCurrentLoad()) {
-        final shown =
-            ensureTerminalDirectoryPath(_gateway.currentPath) == normalizedPath;
-        // Where the same directory is being read again, that says how it ends.
-        failed = !shown || sequence == _loadingSequence;
-        if (shown && failed) _files.fail(place);
+        if (ensureTerminalDirectoryPath(_gateway.currentPath) ==
+            normalizedPath) {
+          final files = _gateway.files.answered(place, sequence, null);
+          // Read again since, or being read: that says how it ends.
+          failed =
+              !identical(files, _gateway.files) && sequence == _awaitedFiles;
+          _gateway.files = files;
+        } else {
+          failed = true;
+        }
       }
     } finally {
       // Loading ends with the newest request that showed it, not with
       // whichever answers last.
-      if (sequence == _loadingSequence &&
+      if (sequence == _awaitedFiles &&
           _isCurrentContext(server, sessionScopeId)) {
-        _setLoadingFiles(false);
+        _await(files: null, ports: _awaitedPorts);
       }
     }
     if (failed) _onFailure(TerminalBrowserFailure.loadFiles);
@@ -366,13 +330,12 @@ class TerminalBrowserController with TerminalChangeNotifier {
               case TerminalFilesChanged():
                 _refreshLive();
               case TerminalPortsChanged(:final ports):
-                _pushedPorts++;
-                _gateway.setListeningPorts(ports);
-                _ports.read(
+                _gateway.ports = _gateway.ports.answered(
                   _portsPlace(server, sessionScopeId)!,
-                  empty: ports.isEmpty,
+                  ++_loadSequence,
+                  ports,
                 );
-                _setLoadingPorts(false);
+                _await(files: _awaitedFiles, ports: null);
             }
           },
         );
@@ -462,10 +425,10 @@ class TerminalBrowserController with TerminalChangeNotifier {
     TerminalServerInfo server,
   ) async {
     final sessionScopeId = _gateway.sessionScopeId;
-    final pushedBefore = _pushedPorts;
+    final sequence = ++_loadSequence;
     final place = _portsPlace(server, sessionScopeId)!;
     var failed = false;
-    _setLoadingPorts(true);
+    _await(files: _awaitedFiles, ports: sequence);
     try {
       final ports = await service.getListeningPorts(
         server,
@@ -474,19 +437,18 @@ class TerminalBrowserController with TerminalChangeNotifier {
       if (!_isCurrentContext(server, sessionScopeId)) {
         return;
       }
-      // The server pushed a newer list while this one was on its way.
-      if (_pushedPorts != pushedBefore) return;
-      _gateway.setListeningPorts(ports);
-      _ports.read(place, empty: ports.isEmpty);
+      _gateway.ports = _gateway.ports.answered(place, sequence, ports);
     } catch (_) {
-      if (_isCurrentContext(server, sessionScopeId) &&
-          _pushedPorts == pushedBefore) {
-        failed = true;
-        _ports.fail(place);
+      if (_isCurrentContext(server, sessionScopeId)) {
+        final ports = _gateway.ports.answered(place, sequence, null);
+        // Read again since, or being read: that says how it ends.
+        failed = !identical(ports, _gateway.ports) && sequence == _awaitedPorts;
+        _gateway.ports = ports;
       }
     } finally {
-      if (_isCurrentContext(server, sessionScopeId)) {
-        _setLoadingPorts(false);
+      if (sequence == _awaitedPorts &&
+          _isCurrentContext(server, sessionScopeId)) {
+        _await(files: _awaitedFiles, ports: null);
       }
     }
     if (failed) _onFailure(TerminalBrowserFailure.loadPorts);
@@ -759,16 +721,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
         : opened;
   }
 
-  void resetLoading() {
-    if (!_files.loading && !_ports.loading) {
-      return;
-    }
-    _files.loading = false;
-    _ports.loading = false;
-    if (!_disposed) {
-      notifyListeners();
-    }
-  }
+  void resetLoading() => _await(files: null, ports: null);
 
   @override
   void dispose() {
@@ -820,24 +773,11 @@ class TerminalBrowserController with TerminalChangeNotifier {
     }
   }
 
-  void _setLoadingFiles(bool value) {
-    if (_files.loading == value) {
-      return;
-    }
-    _files.loading = value;
-    if (!_disposed) {
-      notifyListeners();
-    }
-  }
-
-  void _setLoadingPorts(bool value) {
-    if (_ports.loading == value) {
-      return;
-    }
-    _ports.loading = value;
-    if (!_disposed) {
-      notifyListeners();
-    }
+  void _await({required int? files, required int? ports}) {
+    final before = (loadingFiles, loadingPorts);
+    _awaitedFiles = files;
+    _awaitedPorts = ports;
+    if (before != (loadingFiles, loadingPorts) && !_disposed) notifyListeners();
   }
 
   String _pathWithoutTrailingSlash(String path) {

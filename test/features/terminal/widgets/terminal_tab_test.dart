@@ -491,6 +491,9 @@ void main() {
       expect(find.text('alpha.txt'), findsNothing);
       expect(find.text('beta.log'), findsOneWidget);
 
+      container.read(sidebarSearchFieldControllerProvider).text = 'zebra';
+      await tester.pumpAndSettle();
+      expect(find.text('No results'), findsOneWidget);
       container.read(sidebarSearchFieldControllerProvider).clear();
       await tester.pumpAndSettle();
     });
@@ -937,7 +940,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        container.read(terminalEntriesProvider).single.displayName,
+        container.read(terminalEntriesProvider).items.single.displayName,
         'current.txt',
       );
 
@@ -951,7 +954,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        container.read(terminalEntriesProvider).single.displayName,
+        container.read(terminalEntriesProvider).items.single.displayName,
         'current.txt',
       );
     });
@@ -988,7 +991,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        container.read(terminalListeningPortsProvider).map((p) => p.port),
+        container.read(terminalListeningPortsProvider).items.map((p) => p.port),
         [8080],
       );
 
@@ -999,7 +1002,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        container.read(terminalListeningPortsProvider).map((p) => p.port),
+        container.read(terminalListeningPortsProvider).items.map((p) => p.port),
         [8080],
       );
     });

@@ -81,7 +81,7 @@ void main() {
 
       check(gateway.currentPath).equals('/workspace/');
       check(gateway.entries.single.name).equals('README.md');
-      check(gateway.ports.single.port).equals(8080);
+      check(gateway.ports.items.single.port).equals(8080);
       check(harness.failures).isEmpty();
     },
   );
@@ -796,7 +796,7 @@ void main() {
       final harness = syncedHarness(service, direct);
       await harness.context.sync(force: true);
       await pumpEventQueue();
-      check(harness.gateway.ports.single.port).equals(8080);
+      check(harness.gateway.ports.items.single.port).equals(8080);
 
       harness.gateway.channels.last.receive({
         'type': 'ports:change',
@@ -806,8 +806,8 @@ void main() {
       });
       await pumpEventQueue();
 
-      check(harness.gateway.ports.single.port).equals(5173);
-      check(harness.gateway.ports.single.process).equals('vite');
+      check(harness.gateway.ports.items.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.process).equals('vite');
     });
 
     test('a refresh that started before pushed ports does not undo them', () async {
@@ -831,7 +831,7 @@ void main() {
       fetch.complete(const []);
       await refresh;
 
-      check(harness.gateway.ports.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.port).equals(5173);
     });
 
     test('a directory that cannot be watched leaves the ports live', () async {
@@ -851,7 +851,7 @@ void main() {
       });
       await pumpEventQueue();
 
-      check(harness.gateway.ports.single.port).equals(5173);
+      check(harness.gateway.ports.items.single.port).equals(5173);
       check(harness.browser.liveUpdates).isTrue();
     });
 
@@ -1415,8 +1415,11 @@ final class _FakeTerminalGateway
   TerminalConnectionState connectionState =
       const TerminalConnectionState.disconnected();
 
-  List<TerminalFileEntry> entries = const [];
-  List<TerminalListeningPort> ports = const [];
+  @override
+  TerminalList<TerminalFileEntry> files = const TerminalList();
+  @override
+  TerminalList<TerminalListeningPort> ports = const TerminalList();
+  List<TerminalFileEntry> get entries => files.items;
   TerminalSessionInfo? activeSession;
   final List<TerminalServerInfo> selectedServers = [];
 
@@ -1428,12 +1431,6 @@ final class _FakeTerminalGateway
 
   @override
   void setCurrentPath(String path) => currentPath = path;
-
-  @override
-  void setEntries(List<TerminalFileEntry> value) => entries = value;
-
-  @override
-  void setListeningPorts(List<TerminalListeningPort> value) => ports = value;
 
   @override
   void requestRefresh() {}

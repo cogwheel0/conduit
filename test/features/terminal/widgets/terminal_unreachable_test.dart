@@ -1,4 +1,6 @@
-import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
+import 'dart:async';
+
+import 'package:checks/checks.dart';
 import 'package:conduit/features/terminal/models/terminal_models.dart';
 import 'package:conduit/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit/features/terminal/services/terminal_service.dart';
@@ -44,8 +46,8 @@ void main() {
     final container = await open(tester, terminal);
 
     // Said once: by the list, without a notice beside it.
-    expect(find.text(_filesFailed), findsOneWidget);
-    expect(find.text(_noFiles), findsNothing);
+    check(find.text(_filesFailed).evaluate()).length.equals(1);
+    check(find.text(_noFiles).evaluate()).isEmpty();
 
     container
         .read(terminalSidebarPanelProvider.notifier)
@@ -53,38 +55,50 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Listening Ports'));
     await tester.pumpAndSettle();
-    expect(find.text(_portsFailed), findsOneWidget);
-    expect(find.text('No listening ports detected.'), findsNothing);
+    check(find.text(_portsFailed).evaluate()).length.equals(1);
+    check(find.text('No listening ports detected.').evaluate()).isEmpty();
 
     terminal.reachable = true;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('No listening ports detected.'), findsOneWidget);
+    check(find.text('No listening ports detected.').evaluate()).length
+        .equals(1);
 
     container
         .read(terminalSidebarPanelProvider.notifier)
         .setPanel(TerminalSidebarPanel.files);
     await tester.pumpAndSettle();
-    expect(find.text(_noFiles), findsOneWidget);
+    check(find.text(_noFiles).evaluate()).length.equals(1);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a search that finds nothing does not call the folder empty', (
-    tester,
-  ) async {
-    final container = await open(
-      tester,
-      _Terminal()
-        ..reachable = true
-        ..files = const [
-          TerminalFileEntry(name: 'a.txt', path: '/a.txt', isDirectory: false),
-        ],
-    );
-    container.read(sidebarSearchFieldControllerProvider).text = 'zebra';
+  testWidgets('a folder that did not open is told of while the one shown is '
+      'read again', (tester) async {
+    final terminal = _Terminal()
+      ..reachable = true
+      ..files = const [
+        TerminalFileEntry(name: 'sea', path: '/sea', isDirectory: true),
+      ];
+    final container = await open(tester, terminal);
+    terminal
+      ..reachable = false
+      ..again = Completer();
+    await tester.tap(find.text('sea'));
+    container
+        .read(terminalSelectionControllerProvider)
+        .requestTerminalRefresh();
+    // A spinner turns, for the folder read again.
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    check(find.text(_filesFailed).evaluate()).length.equals(1);
+
+    terminal.again!.complete(terminal.files);
     await tester.pumpAndSettle();
-    expect(find.text('No results'), findsOneWidget);
-    expect(find.text(_noFiles), findsNothing);
+    check(find.text('sea').evaluate()).length.equals(1);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 }
 
@@ -95,6 +109,9 @@ class _Terminal extends TerminalService {
 
   bool reachable = false;
   List<TerminalFileEntry> files = const [];
+
+  /// The answer to the folder shown, once it is asked for again.
+  Completer<List<TerminalFileEntry>>? again;
 
   Future<T> _answer<T>(T value) async =>
       reachable ? value : throw StateError('unreachable');
@@ -131,7 +148,7 @@ class _Terminal extends TerminalService {
     TerminalServerInfo server,
     String directory, {
     required String sessionScopeId,
-  }) => _answer(files);
+  }) => directory == '/' && again != null ? again!.future : _answer(files);
 
   @override
   Future<List<TerminalListeningPort>> getListeningPorts(

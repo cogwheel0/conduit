@@ -394,14 +394,14 @@ final terminalCurrentPathProvider =
     );
 
 final terminalEntriesProvider =
-    NotifierProvider<TerminalEntriesNotifier, List<TerminalFileEntry>>(
+    NotifierProvider<TerminalEntriesNotifier, TerminalList<TerminalFileEntry>>(
       TerminalEntriesNotifier.new,
     );
 
 final terminalListeningPortsProvider =
     NotifierProvider<
       TerminalListeningPortsNotifier,
-      List<TerminalListeningPort>
+      TerminalList<TerminalListeningPort>
     >(TerminalListeningPortsNotifier.new);
 
 final terminalConnectionStateProvider =
@@ -516,10 +516,8 @@ class TerminalSelectionController {
 
   void _resetTerminalState() {
     ref.read(terminalCurrentPathProvider.notifier).set('/');
-    ref.read(terminalEntriesProvider.notifier).set(const <TerminalFileEntry>[]);
-    ref
-        .read(terminalListeningPortsProvider.notifier)
-        .set(const <TerminalListeningPort>[]);
+    ref.read(terminalEntriesProvider.notifier).set(const TerminalList());
+    ref.read(terminalListeningPortsProvider.notifier).set(const TerminalList());
     ref.read(terminalActiveSessionProvider.notifier).clear();
     ref
         .read(terminalConnectionStateProvider.notifier)
@@ -536,19 +534,20 @@ class TerminalCurrentPathNotifier extends Notifier<String> {
   void set(String path) => state = path;
 }
 
-class TerminalEntriesNotifier extends Notifier<List<TerminalFileEntry>> {
+class TerminalEntriesNotifier
+    extends Notifier<TerminalList<TerminalFileEntry>> {
   @override
-  List<TerminalFileEntry> build() => const <TerminalFileEntry>[];
+  TerminalList<TerminalFileEntry> build() => const TerminalList();
 
-  void set(List<TerminalFileEntry> entries) => state = entries;
+  void set(TerminalList<TerminalFileEntry> entries) => state = entries;
 }
 
 class TerminalListeningPortsNotifier
-    extends Notifier<List<TerminalListeningPort>> {
+    extends Notifier<TerminalList<TerminalListeningPort>> {
   @override
-  List<TerminalListeningPort> build() => const <TerminalListeningPort>[];
+  TerminalList<TerminalListeningPort> build() => const TerminalList();
 
-  void set(List<TerminalListeningPort> ports) => state = ports;
+  void set(TerminalList<TerminalListeningPort> ports) => state = ports;
 }
 
 class TerminalConnectionStateNotifier

@@ -14,7 +14,6 @@ import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/utility_components.dart';
-import '../controllers/terminal_browser_controller.dart';
 import '../models/terminal_models.dart';
 import 'terminal_connection_badge.dart';
 import 'terminal_console_surface.dart';
