@@ -601,27 +601,32 @@ final class NotesService {
           const <String>[];
       final text = kept(markdown ?? '', given);
       final shown = sourceAmong(given);
-      final created = await _container
-          .read(noteCreatorProvider.notifier)
-          .createNote(title: title, markdownContent: text);
-      if (created == null) throw _saveFailed(creating: true);
+      Future<Note> create() async =>
+          await _container
+              .read(noteCreatorProvider.notifier)
+              .createNote(title: title, markdownContent: text) ??
+          (throw _saveFailed(creating: true));
       final from = request.draftOf;
       final db = _container.read(appDatabaseProvider);
-      if (from != null && db != null) {
-        final id = await db.notesDao.resolveNoteRemapTarget(from);
-        account.require('the draft of note $id went');
-        await dropKeptNoteDraft(
-          _container,
-          db,
-          id,
-          (
-            pageId: request.pageId ?? kNoteMainPageId,
-            texts: [text, ?shown],
-            titles: [title, ?request.baseTitle],
-          ),
-          access.accountId,
-        );
-      }
+      final created = from == null || db == null
+          ? await create()
+          : await takeNoteWordsOut(
+              _container,
+              db,
+              await db.notesDao.resolveNoteRemapTarget(from),
+              () async {
+                final made = await create();
+                account.require('the draft of note $from went');
+                return (
+                  made,
+                  (
+                    pageId: request.pageId ?? kNoteMainPageId,
+                    texts: [text, ?shown],
+                    titles: [title, ?request.baseTitle],
+                  ),
+                );
+              },
+            );
       return _detail(created, access, scope: scope);
     }
     final db = _container.read(appDatabaseProvider);

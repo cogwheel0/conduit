@@ -150,8 +150,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Words of the note shown are stored here that its server doesn't take, as
   /// the right to edit it is gone.
-  bool _draftStored = false;
-  ProviderSubscription<AsyncValue<bool>>? _draftStoredSub;
+  StoredNoteStanding? _standing;
+  bool get _draftStored => _standing?.unsent ?? false;
+  ProviderSubscription<AsyncValue<StoredNoteStanding>>? _standingSub;
 
   bool get _unsent => _persistence.dirty || _draftStored;
 
@@ -418,7 +419,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
     _recovery.dispose();
-    _draftStoredSub?.close();
+    _standingSub?.close();
     _attachments.dispose();
     unawaited(_dictation.stop());
     _titleController.dispose();
@@ -724,34 +725,43 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
   }
 
-  /// What to do with the stored words is offered as after a refused save. They
-  /// go with the choice, or are sent once the right is back: the note is read
-  /// again then, unless the editor holds words that were never stored.
-  void _onDraftStored(bool stored) {
-    if (!mounted || stored == _draftStored) return;
+  /// How the note stands in storage. What to do with stored words that aren't
+  /// taken is offered as after a refused save.
+  void _onStanding(StoredNoteStanding? standing) {
+    if (!mounted || standing == null || standing == _standing) return;
+    final offered = standing.unsent && !_draftStored;
     setState(() {
-      _draftStored = stored;
-      if (stored) {
+      _standing = standing;
+      if (offered) {
         _dropDictation();
         _persistence.refuseWrite();
-      } else if (!_persistence.dirty) {
-        _persistence.writeRefused = false;
       }
     });
-    if (!stored) {
-      unawaited(_persistence.dirty ? _goOnWithUnstored() : _loadNote());
-    }
+    unawaited(_followStanding());
   }
 
-  /// Nothing stored is unsent any more, but the editor holds words that never
-  /// were: they are saved if the note may be edited again, else still offered.
-  Future<void> _goOnWithUnstored() async {
+  /// Goes on where nothing stored waits for a choice any more: with the note as
+  /// it is stored, or, where the editor holds words that never were, with those,
+  /// once the note may be edited again. Not while a choice is being carried out:
+  /// what was chosen decides, and this is asked again after it.
+  Future<void> _followStanding() async {
+    bool goesOn() =>
+        mounted &&
+        _persistence.writeRefused &&
+        !_draftStored &&
+        !_savingAsOwnNote &&
+        _recovery.pendingRetry == null;
+    if (!goesOn()) return;
     if (!_isOpenSessionCurrent) {
       setState(() => _sessionChanged = true);
       return;
     }
+    if (!_persistence.dirty) {
+      _persistence.writeRefused = false;
+      return _loadNote();
+    }
     final note = await _readStoredNote();
-    if (!mounted || note == null || _draftStored || !_persistence.dirty) return;
+    if (note == null || !goesOn()) return;
     setState(() {
       _takeStoredNote(note);
       _persistence.writeRefused =
@@ -807,10 +817,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _persistence.dirty = false;
         });
         unawaited(_attachments.loadPending());
-        _draftStoredSub?.close();
-        _draftStoredSub = ref.listenManual(
-          noteHoldsUnsentDraftProvider(note.id),
-          (_, next) => _onDraftStored(next.value ?? false),
+        _standingSub?.close();
+        _standingSub = ref.listenManual(
+          storedNoteStandingProvider(note.id),
+          (_, next) => _onStanding(next.value),
           fireImmediately: true,
         );
       }
@@ -3031,7 +3041,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     try {
       await _saveDraftAsOwnNoteOnce();
     } finally {
+      // Tried again by itself only for words that are stored nowhere.
+      if (!_persistence.dirty) _recovery.forgetPendingRetry();
       if (mounted) setState(() => _savingAsOwnNote = false);
+      unawaited(_followStanding());
     }
   }
 
@@ -3050,18 +3063,27 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// The words stored in [from] are in [kept] now, a note of one's own, where
   /// the editor goes on.
   void _leaveStoredDraft(Note? from, {required Note kept}) {
-    if (!_draftStored) return;
-    _draftStoredSub?.close();
-    _draftStored = false;
+    _standingSub?.close();
+    _standing = null;
     final db = _openDb;
     if (db == null || from == null) return;
     final (:text, :title) = _persistence.known;
+    // The editor goes on elsewhere before the note's lock is free.
+    final pageId = _pageId;
     unawaited(
-      dropKeptNoteDraft(_container, db, from.id, (
-        pageId: _pageId,
-        texts: [kept.markdownContent, ?text],
-        titles: [kept.title, ?title],
-      ), _openUserId).catchError(
+      takeNoteWordsOut<void>(
+        _container,
+        db,
+        from.id,
+        () async => (
+          null,
+          (
+            pageId: pageId,
+            texts: [kept.markdownContent, ?text],
+            titles: [kept.title, ?title],
+          ),
+        ),
+      ).catchError(
         (Object error, StackTrace stackTrace) =>
             _logFailure('note-draft-drop-failed', error, stackTrace),
       ),
@@ -3086,14 +3108,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
     if (!mounted) return;
     setState(() => _savingAsOwnNote = false);
-    if (!gone) return _showError(AppLocalizations.of(context)!.errorMessage);
-    if (!_persistence.dirty) return;
+    if (!gone) {
+      _showError(AppLocalizations.of(context)!.errorMessage);
+      return _followStanding();
+    }
     // What was typed since goes along with them.
     _persistence.discard(_recovery.forgetPendingRetry);
-    if (!_draftStored) {
-      _persistence.writeRefused = false;
-      await _loadNote();
-    }
+    _persistence.writeRefused = false;
+    _standing = null;
+    await _loadNote();
   }
 
   void _discardDraft() {
@@ -3166,6 +3189,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                 const SizedBox(height: Spacing.sm),
                 Wrap(
                   spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
                   children: [
                     ConduitButton(
                       key: const ValueKey<String>('note-save-as-own'),

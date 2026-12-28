@@ -74,12 +74,15 @@ final class _Api extends ApiService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
     Map<String, dynamic>? accessControl,
-  }) async => {
-    ..._there(write: true),
-    'id': 'own',
-    'user_id': _ren.id,
-    'data': data,
-  };
+  }) async {
+    await onCreate?.call();
+    return {
+      ..._there(write: true),
+      'id': 'own',
+      'user_id': _ren.id,
+      'data': data,
+    };
+  }
 
   /// What a read of the note is answered with; null while nothing answers.
   int? status = 200;
@@ -88,6 +91,7 @@ final class _Api extends ApiService {
   bool write = false;
 
   void Function()? onRead;
+  Future<void> Function()? onCreate;
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
@@ -217,6 +221,84 @@ void main() {
     check(after.markdown).equals('Two ropes');
     check(after.unsentDraft).isFalse();
     check((await db.notesDao.getNote('rope-list'))!.dirtyData).isFalse();
+  });
+
+  for (final kept in [true, false]) {
+    test('they don\'t go to the shared note when the right comes back as they '
+        'are ${kept ? 'kept as a note of one\'s own' : 'given up'}', () async {
+      var asked = false;
+      void rightIsBack() {
+        if (asked) return;
+        asked = true;
+        unawaited(
+          db.notesDao.mergeServerNote(
+            serverRaw: _there(write: true),
+            readerId: 'ren',
+          ),
+        );
+      }
+
+      api
+        ..onRead = kept ? null : rightIsBack
+        ..onCreate = kept ? () async => rightIsBack() : null;
+      if (kept) {
+        await notes.save(
+          const NoteSave(
+            title: 'Rope list',
+            markdown: 'Three ropes',
+            draftOf: 'rope-list',
+          ),
+        );
+      } else {
+        await notes.discardDraft('rope-list');
+      }
+      await pumpEventQueue();
+      check(asked).isTrue();
+      final row = await db.notesDao.getNote('rope-list');
+      check(row?.dirtyData ?? false).isFalse();
+      check(row?.data ?? '').not((it) => it.contains('Three ropes'));
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    });
+  }
+
+  test('a page that was kept is marked no more, also where another title '
+      'stays', () async {
+    Map<String, dynamic> page(String id, String md) => {
+      'id': id,
+      'title': id,
+      'content': {'md': md},
+      'revision': 1,
+    };
+    await db.notesDao.purgeReconciledNote('rope-list');
+    final pages = [page('main', 'Two ropes'), page('p2', 'Three hooks')];
+    await db
+        .into(db.notes)
+        .insert(
+          serverToNoteRow(_there()).copyWith(
+            title: const Value('Another title'),
+            data: Value(
+              jsonEncode({
+                'content': {'md': noteCombinedMarkdown(pages)},
+                'pages': pages,
+                kNoteDirtyPagesKey: ['p2'],
+              }),
+            ),
+            dirtyData: const Value(true),
+            dirtyTitle: const Value(true),
+          ),
+        );
+    await notes.save(
+      const NoteSave(
+        title: 'Rope list',
+        markdown: 'Three hooks',
+        draftOf: 'rope-list',
+        pageId: 'p2',
+      ),
+    );
+    final row = (await db.notesDao.getNote('rope-list'))!;
+    check(row.dirtyTitle).isTrue();
+    check(row.dirtyData).isFalse();
+    check(noteDirtyPageIds(decodeNoteData(row.data))).isEmpty();
   });
 
   test('kept as a note of one\'s own, what another window has stored since '

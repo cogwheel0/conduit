@@ -26,6 +26,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show noteLocksProvider;
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
@@ -75,6 +76,12 @@ class _Notes extends ApiService {
   bool write = true;
   bool reached = true;
 
+  /// While set, a read of the note waits for it.
+  Completer<void>? holds;
+
+  String text = 'High at six';
+  int updatedAt = 1713786305000000000;
+
   /// No recording is ever taken: it waits.
   @override
   Future<String> uploadFile(
@@ -91,6 +98,7 @@ class _Notes extends ApiService {
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    await holds?.future;
     if (!reached) {
       throw DioException(requestOptions: RequestOptions(path: '/$id'));
     }
@@ -100,13 +108,13 @@ class _Notes extends ApiService {
       'title': 'Tide times',
       'write_access': write,
       'data': {
-        'content': {'md': 'High at six', 'html': '', 'json': null},
+        'content': {'md': text, 'html': '', 'json': null},
         'pages': ?pages,
       },
       'meta': <String, dynamic>{},
       'access_grants': <Map<String, dynamic>>[],
       'created_at': 1713786305000000000,
-      'updated_at': 1713786305000000000,
+      'updated_at': updatedAt,
     };
   }
 }
@@ -223,9 +231,12 @@ void main() {
     Future<AppLocalizations> write(
       WidgetTester tester, {
       String typedOn = '',
+      bool opens = true,
     }) async {
       api.owner = 'rae';
-      final l10n = await open(tester);
+      final l10n = opens
+          ? await open(tester)
+          : AppLocalizations.of(tester.element(find.byType(NoteEditorPage)))!;
       tester
           .widget<FleatherEditor>(find.byType(FleatherEditor))
           .controller
@@ -364,6 +375,71 @@ void main() {
       await close(tester);
     });
 
+    Future<void> merge() async => db.notesDao.mergeServerNote(
+      serverRaw: await api.getNoteById(_tides),
+      readerId: 'ada',
+    );
+
+    testWidgets('and typed on are the note\'s again once the right is back, '
+        'though a newer text there took the stored ones\' place before', (
+      tester,
+    ) async {
+      final l10n = await write(tester, typedOn: 'Wind. ');
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 1000000000;
+      await merge();
+      await settle(tester);
+      expect((await db.notesDao.getNote(_tides))!.dirtyData, isFalse);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+
+      api.write = true;
+      await merge();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsNothing);
+      expect(
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly,
+        isFalse,
+      );
+      expect(shown(tester), 'Wind. Low at noon. High at six');
+      await close(tester);
+    });
+
+    for (final (choice, button) in [('given up', discard), ('kept', own)]) {
+      testWidgets('don\'t go to the shared note when the right comes back as '
+          'they are being $choice', (tester) async {
+        await write(tester, typedOn: 'Wind. ');
+        final held = choice == 'given up' ? Completer<void>() : null;
+        api.holds = held;
+        await tester.tap(find.byKey(button));
+        await tester.pump();
+        api
+          ..holds = null
+          ..write = true;
+        if (held == null) {
+          unawaited(merge());
+        } else {
+          await merge();
+          await settle(tester);
+          held.complete();
+        }
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        final row = await db.notesDao.getNote(_tides);
+        expect(row?.dirtyData ?? false, isFalse);
+        expect(row?.data ?? '', isNot(contains('noon')));
+        expect(await db.outboxDao.activeForChat(_tides), isEmpty);
+        expect(
+          shown(tester),
+          held == null ? 'Wind. Low at noon. High at six' : 'High at six',
+        );
+        await close(tester);
+      });
+    }
+
     testWidgets('go into a note of the user\'s own, but not what another '
         'editor has stored since', (tester) async {
       await write(tester);
@@ -380,6 +456,41 @@ void main() {
       final left = await db.notesDao.getNote(_tides);
       expect(left?.dirtyData, isTrue);
       expect(left?.data, contains('Low at one.'));
+      await close(tester);
+    });
+
+    testWidgets('are taken out of the page they were written on', (
+      tester,
+    ) async {
+      Map<String, dynamic> page(String id, String text) => {
+        'id': id,
+        'title': id,
+        'content': {'md': text, 'html': '', 'json': null},
+        'revision': 1,
+      };
+      api
+        ..owner = 'rae'
+        ..pages = [page('main', 'High at six'), page('p2', 'Buoys')]
+        ..text = '## main\n\nHigh at six\n\n## p2\n\nBuoys';
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
+      await tester.pumpAndSettle();
+      await write(tester, opens: false);
+      expect(shown(tester), 'Low at noon. Buoys');
+      // A sync has the note just then.
+      final syncing = Completer<void>();
+      unawaited(
+        container
+            .read(noteLocksProvider)
+            .runExclusive(_tides, () => syncing.future),
+      );
+      await tester.tap(find.byKey(own));
+      await settle(tester);
+      syncing.complete();
+      await settle(tester);
+      expect(await db.notesDao.getNote(_tides), isNull);
       await close(tester);
     });
 

@@ -11,22 +11,31 @@ import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'notes_providers.dart';
 
-/// Whether note [id] holds words that its server doesn't take
-/// ([noteRowHoldsUnsentDraft]), as that changes.
-final noteHoldsUnsentDraftProvider = StreamProvider.autoDispose
-    .family<bool, String>((ref, id) {
+/// How a stored note stands: whether it holds words that its server doesn't
+/// take ([noteRowHoldsUnsentDraft]), and whether it may be edited.
+typedef StoredNoteStanding = ({bool unsent, bool mayEdit});
+
+/// How note [id] stands, as that changes.
+final storedNoteStandingProvider = StreamProvider.autoDispose
+    .family<StoredNoteStanding, String>((ref, id) {
       final db = ref.watch(appDatabaseProvider);
       final accountId = ref.watch(
         currentUserProvider2.select((user) => user?.id),
       );
       return db == null
-          ? Stream.value(false)
+          ? Stream.value((unsent: false, mayEdit: false))
           : db.notesDao
                 .watchNote(id)
                 .map(
-                  (row) =>
-                      row != null &&
-                      noteRowHoldsUnsentDraft(row, accountId: accountId),
+                  (row) => (
+                    unsent:
+                        row != null &&
+                        noteRowHoldsUnsentDraft(row, accountId: accountId),
+                    mayEdit:
+                        row != null &&
+                        noteRowWriteAccess(row, accountId: accountId) ==
+                            NoteWriteAccess.allowed,
+                  ),
                 )
                 .distinct();
     });
@@ -34,6 +43,8 @@ final noteHoldsUnsentDraftProvider = StreamProvider.autoDispose
 /// Gives up the words in note [id] that its server doesn't take, once the server
 /// has answered: false, with nothing given up, where it can't be asked. A note
 /// that is gone there, or that the account may no longer read, leaves nothing.
+/// Nothing is sent meanwhile, also when the right to edit comes back just then:
+/// a sync waits for the note's lock.
 Future<bool> discardUnsentNoteDraft(
   dynamic ref,
   AppDatabase db, {
@@ -43,27 +54,30 @@ Future<bool> discardUnsentNoteDraft(
   final owner = NoteMutationOwner.capture(ref);
   final api = owner.api;
   if (api == null || !identical(owner.db, db)) return false;
-  // Asked even when the app holds itself offline: it may not have noticed yet
-  // that the server is back.
-  Map<String, dynamic>? there;
-  try {
-    there = await api.getNoteById(id);
-  } catch (error) {
-    if (error is! DioException ||
-        noteServerNotReached(error) ||
-        !const {403, 404}.contains(error.response?.statusCode)) {
-      return false;
+  return (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
+    final row = await db.notesDao.getNote(id);
+    final chosen =
+        row != null && noteRowHoldsUnsentDraft(row, accountId: accountId);
+    // Asked even when the app holds itself offline: it may not have noticed yet
+    // that the server is back.
+    Map<String, dynamic>? there;
+    try {
+      there = await api.getNoteById(id);
+    } catch (error) {
+      if (error is! DioException ||
+          noteServerNotReached(error) ||
+          !const {403, 404}.contains(error.response?.statusCode)) {
+        return false;
+      }
     }
-  }
-  if (!owner.isCurrent(ref)) return false;
-  await dropUnsentNoteDraft(
-    ref,
-    db,
-    id: id,
-    accountId: accountId,
-    there: there,
-  );
-  return true;
+    if (!owner.isCurrent(ref)) return false;
+    if (!chosen) return true;
+    await db.notesDao.dropRefusedDelete(id);
+    if (there != null) {
+      await db.notesDao.mergeServerNote(serverRaw: there, readerId: accountId);
+    }
+    return true;
+  });
 }
 
 /// What a note of one's own was made of: the page it was written on, and what
@@ -74,20 +88,24 @@ typedef KeptNoteWords = ({
   Iterable<String> titles,
 });
 
-/// [kept] of note [id] are in a note of one's own now: they are let go of here.
-/// What the editor did not hold stays: other pages, and words that another one
-/// has stored since.
-Future<void> dropKeptNoteDraft(
+/// The words of note [id] that [keep] puts into a note of one's own are let go
+/// of here, also when the right to edit has come back: they were taken out. A
+/// sync waits meanwhile. What the editor did not hold stays: other pages, and
+/// words that another one has stored since.
+Future<T> takeNoteWordsOut<T>(
   dynamic ref,
   AppDatabase db,
   String id,
-  KeptNoteWords kept,
-  String? accountId,
+  Future<(T, KeptNoteWords)> Function() keep,
 ) => (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
+  final (made, kept) = await keep();
+  await _letGoOf(db, id, kept);
+  return made;
+});
+
+Future<void> _letGoOf(AppDatabase db, String id, KeptNoteWords kept) async {
   final row = await db.notesDao.getNote(id);
-  if (row == null || !noteRowHoldsUnsentDraft(row, accountId: accountId)) {
-    return;
-  }
+  if (row == null || row.deleted || !row.dirtyTitle && !row.dirtyData) return;
   bool among(Iterable<String> held, String stored) =>
       held.any((words) => words.trim() == stored.trim());
   final data = decodeNoteData(row.data);
@@ -112,11 +130,8 @@ Future<void> dropKeptNoteDraft(
     await db.notesDao.keepUnsentOnly(
       row,
       title: titleStays,
-      data: !textStays
-          ? null
-          : paged
-          ? {...data, kNoteDirtyPagesKey: pagesLeft}
-          : data,
+      text: textStays,
+      data: paged ? {...data, kNoteDirtyPagesKey: pagesLeft} : data,
     );
   }
-});
+}
