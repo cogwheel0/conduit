@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:conduit_core/database/database_provider.dart'
+    show finishDeviceDatabaseWipe;
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart'
     show openWebUiSessionNameFor, openWebUiSessionNameProvider;
@@ -732,6 +734,7 @@ void main() {
           ),
         ],
       );
+      await finishDeviceDatabaseWipe(providerContainer);
       refusedReads.readAgainIn(providerContainer);
       unansweredReads.readAgainIn(providerContainer);
       // CarPlay can cold-launch Conduit without a visible Flutter scene, so

@@ -16,16 +16,15 @@ import '../../core/utils/native_sheet_utils.dart';
 /// and a loading page for each one filled in when it appears.
 ///
 /// [hasOpenWebUiUser] says whether an Open WebUI account is signed in; only
-/// then are there Profile and Password pages. [profilePending] keeps the
-/// Profile page loading until the account's profile has been refreshed,
-/// since its editors save every field.
+/// then are there Profile and Password pages. [profileState] is what the Profile
+/// page shows until the account's profile has been refreshed.
 List<NativeSheetDetailConfig> buildSettingsRootDetails(
   AppLocalizations l10n,
   NativeSheetProviderReader read, {
   required bool hasOpenWebUiUser,
   required String displayName,
   required AccountMetadata? accountProfile,
-  bool profilePending = false,
+  NativeProfilePageState profileState = NativeProfilePageState.shown,
 }) {
   final nativeAudio = buildNativeAudioSheetParts(
     l10n,
@@ -46,7 +45,9 @@ List<NativeSheetDetailConfig> buildSettingsRootDetails(
     // The push pages the Accounts rows' menus open while push needs the
     // user.
     ...readNativePushAttentionPages(read, l10n),
-    if (hasOpenWebUiUser && profilePending)
+    if (hasOpenWebUiUser && profileState == NativeProfilePageState.unavailable)
+      buildNativeProfileUnavailableDetail(l10n)
+    else if (hasOpenWebUiUser && profileState == NativeProfilePageState.loading)
       buildNativeLoadingDetail(
         l10n: l10n,
         id: NativeSheetRoutes.profile,

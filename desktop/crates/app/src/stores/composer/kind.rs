@@ -78,10 +78,14 @@ impl ComposerStore {
             }
             self.keep_model();
         }
-        if temporary && !self.temporary && self.asked_temporary() {
+        let by_hand = temporary && !self.temporary && self.asked_temporary();
+        if by_hand {
             self.take_draft_along(cx);
         }
         self.temporary = temporary;
+        if by_hand && self.from_outside() {
+            self.take_outside_along(cx);
+        }
         self.refresh_models(cx);
         // One opened as temporary has the stored draft from now on: at once, or
         // when what came from outside is gone.
@@ -159,6 +163,7 @@ impl ComposerStore {
         }
         self.draft_saved = words;
         self.rekey_chat(from, to, cx);
+        self.lasting.begun(&key(to));
         if reading {
             self.read_draft(key(to), cx);
         }
@@ -170,13 +175,16 @@ impl ComposerStore {
         let Some((_, words)) = self.owed.saving.take_if(|(chat, _)| chat == from) else {
             return;
         };
+        let key = DraftKey {
+            chat_id: Some(to.to_string()),
+            folder_id: None,
+        };
+        self.lasting.begun(&key);
         if !words.is_empty() {
-            let key = DraftKey {
-                chat_id: Some(to.to_string()),
-                folder_id: None,
-            };
             self.save_now(&key, &words, cx);
         }
+        // What was left in its box is stored too.
+        cx.notify();
     }
 }
 

@@ -5807,6 +5807,7 @@ impl SidebarView {
             .stores
             .chat_list
             .update(cx, |c, cx| c.share(chat_id, true, None, None, cx));
+        let turn = crate::copy_turn::CopyTurn::begin(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let Ok(share) = task.await else {
                 return;
@@ -5816,6 +5817,9 @@ impl SidebarView {
             };
             let url = share_url(&server, &share_id);
             this.update(cx, |s, cx| {
+                if !turn.may_write(cx) {
+                    return;
+                }
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
                 let text = cx.l10n().desktop_share_link_copied();
                 s.toast(NoticeLevel::Success, text, cx);

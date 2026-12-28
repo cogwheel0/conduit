@@ -53,6 +53,7 @@ mod approval;
 mod aside;
 mod comparison;
 mod kind;
+mod lasting;
 mod model_lines;
 mod new_chat;
 mod new_chat_model;
@@ -62,6 +63,7 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
+pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
@@ -202,6 +204,9 @@ pub struct UploadError {
     /// limit, for a sentence that says what to do.
     pub reason: Option<String>,
     pub limit: Option<u64>,
+    /// What is wrong with the file itself (`reason: fileRefused`): the core's
+    /// `FileRefusalReason`, with [`Self::limit`].
+    pub refusal: Option<String>,
 }
 
 /// [`UploadError::reason`] where the model the file is for is no longer there.
@@ -216,6 +221,7 @@ impl UploadError {
             wait: Duration::ZERO,
             reason: None,
             limit: None,
+            refusal: None,
         }
     }
 
@@ -234,16 +240,22 @@ impl UploadError {
             .and_then(|ms| ms.parse::<u64>().ok())
             .map(Duration::from_millis)
             .unwrap_or(Duration::from_secs(5));
+        let refusal = (e.args.get("reason").is_some_and(|r| r == "fileRefused"))
+            .then(|| e.args.get("refusal").cloned())
+            .flatten();
         Self {
             message: e.to_string(),
             retry,
             wait,
             // A model that is gone is only named (`args.model`).
-            reason: (e.args.get("reason").cloned()).or_else(|| {
-                (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
-                    .then(|| MODEL_GONE.into())
-            }),
+            reason: (e.args.get("reason").cloned())
+                .filter(|_| refusal.is_none())
+                .or_else(|| {
+                    (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
+                        .then(|| MODEL_GONE.into())
+                }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
+            refusal,
         }
     }
 }
@@ -564,7 +576,7 @@ pub struct Attachment {
 type HeldFor = (String, Option<String>, u64);
 
 /// Why an attachment is left out of the next message ([`Attachment::refusal`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The next message's model takes no file from here now: the core
     /// refuses it ([`Files::Refused`]), it is a LibreChat model, whose files
@@ -574,6 +586,9 @@ pub enum Refusal {
     /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
     /// elsewhere, and its file never rides along.
     OpenWebUiOnly,
+    /// Something is wrong with the file itself: the core's
+    /// `FileRefusalReason`, with the limit it met.
+    File { reason: String, limit: Option<u64> },
 }
 
 impl std::fmt::Debug for Attachment {
@@ -704,7 +719,7 @@ impl Attachment {
     /// Why it is left out of the next message, when that is the reason it
     /// failed.
     pub fn refusal(&self) -> Option<Refusal> {
-        self.refused.filter(|_| self.failed())
+        self.refused.clone().filter(|_| self.failed())
     }
 }
 
@@ -808,6 +823,13 @@ pub enum ComposerEvent {
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
+        id: u64,
+        name: String,
+        reason: String,
+        limit: Option<u64>,
+    },
+    /// Something is wrong with a file itself ([`Refusal::File`]).
+    FileRefused {
         id: u64,
         name: String,
         reason: String,
@@ -1077,6 +1099,7 @@ pub struct ComposerStore {
     /// How many fresh requests came in ([`Self::await_content`]).
     fresh_requests: u64,
     owed: owed::Owed,
+    lasting: lasting::Lasting,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1245,6 +1268,7 @@ impl ComposerStore {
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
+            lasting: Default::default(),
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1486,6 +1510,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
+        self.ask_copies_again(cx);
         self.save_owed(cx);
         self.hold_gateway_files_again();
         self.forget_models();
@@ -3590,6 +3615,18 @@ impl ComposerStore {
     }
 
     fn push(&mut self, name: String, size: u64, content_type: Option<String>) -> u64 {
+        let file = self.new_attachment(name, size, content_type);
+        let id = file.local_id;
+        self.attachments.push(file);
+        id
+    }
+
+    fn new_attachment(
+        &mut self,
+        name: String,
+        size: u64,
+        content_type: Option<String>,
+    ) -> Attachment {
         // Accepted for where the next message goes now: the read or the
         // conversion that follows cannot send it anywhere else.
         // A message known to go to Hermes takes the file for the gateway
@@ -3605,9 +3642,8 @@ impl ComposerStore {
         };
         let added_for = self.intended_model();
         self.next_id += 1;
-        let id = self.next_id;
-        self.attachments.push(Attachment {
-            local_id: id,
+        Attachment {
+            local_id: self.next_id,
             name,
             size,
             content_type,
@@ -3628,8 +3664,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_by: None,
-        });
-        id
+        }
     }
 
     /// The attachment `id`, shown or parked with a draft taken.
@@ -4063,6 +4098,31 @@ impl ComposerStore {
                 self.fail(id, e.message, bytes.is_some(), cx);
                 self.check_refused_again(cx);
             }
+            // The file is too large, empty or not what its name says: kept for
+            // Try Again, as the message may go to a server that takes it.
+            (_, bytes) if e.refusal.is_some() => {
+                let Some(a) = self.get(id) else {
+                    return;
+                };
+                log::warn!("attachment {}: {}", a.name, e.message);
+                let name = a.name.clone();
+                let (reason, limit) = (e.refusal.unwrap_or_default(), e.limit);
+                a.refused = Some(Refusal::File {
+                    reason: reason.clone(),
+                    limit,
+                });
+                a.state = UploadState::Failed {
+                    error: e.message,
+                    retry: bytes.is_some(),
+                };
+                cx.emit(ComposerEvent::FileRefused {
+                    id,
+                    name,
+                    reason,
+                    limit,
+                });
+                cx.notify();
+            }
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
@@ -4127,6 +4187,9 @@ impl ComposerStore {
 
     /// Try Again on a failed upload: from the first try.
     pub fn retry_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
+        if self.read_copy_again(local_id, cx) {
+            return;
+        }
         let Some(a) = self.get(local_id) else {
             return;
         };
@@ -4146,12 +4209,14 @@ impl ComposerStore {
         let Some(a) = self.get(local_id) else {
             return;
         };
-        // Only a file for the Hermes gateway keeps its destination: one for
-        // Open WebUI goes where the next message goes now.
-        if matches!(
-            a.to,
-            Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
-        ) {
+        // Only a file for the Hermes gateway keeps its destination, unless that
+        // refused it: one for Open WebUI goes where the next message goes now.
+        if matches!(a.refused, Some(Refusal::File { .. }))
+            || matches!(
+                a.to,
+                Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
+            )
+        {
             a.to = None;
         }
         // Try Again sends it where the message goes now: bound to the model
@@ -4706,6 +4771,7 @@ impl ComposerStore {
         }
         self.draft_saved = stored.to_string();
         self.draft_unknown = false;
+        self.lasting.begun(&key);
         self.draft = Some(key);
         // The list, the options and the `@` model's question were New
         // Chat's: the chat's own are asked (opening it finds its key taken).
@@ -4720,6 +4786,8 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        let owed = &self.owed;
+        self.lasting.moved(|key| owed.now(key));
         self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
@@ -4885,6 +4953,9 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.draft_saved = String::new();
         self.draft_unknown = false;
+        if let Some(key) = &key {
+            self.owed.is_back(key);
+        }
         self.draft = key.clone();
         self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
@@ -9019,6 +9090,7 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            items: None,
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -9097,6 +9169,7 @@ mod tests {
                 wait: Duration::from_secs(5),
                 reason: None,
                 limit: None,
+                refusal: None,
             }),
             uploaded("f1"),
             Err(UploadError::manual("the server may have it")),
@@ -9862,6 +9935,7 @@ mod tests {
                     wait: Duration::from_secs(5),
                     reason: None,
                     limit: None,
+                    refusal: None,
                 })
             })
         });
@@ -9951,6 +10025,7 @@ mod tests {
                     wait: Duration::from_secs(10),
                     reason: None,
                     limit: None,
+                    refusal: None,
                 })
             })
         });
@@ -10819,6 +10894,7 @@ mod tests {
     }
 
     mod approval;
+    mod lasting;
     mod left;
     mod routing;
 }

@@ -85,6 +85,13 @@ pub mod routes {
     /// in `args.reason`, with `args.limit`.
     pub const DIRECT_FILES: &str = "/direct-files";
 
+    /// `POST`, the file's bytes as the raw body: the daemon keeps a copy of a
+    /// file attached to an unsent message, for its draft to name. Answers a
+    /// [`crate::KeptDraftFile`]. `x-conduit-filename` (percent-encoded), and
+    /// `x-conduit-chat` or, for a new chat in one, `x-conduit-folder`.
+    /// `GET` of a kept name under it, with the same chat or folder: the bytes.
+    pub const DRAFT_FILES: &str = "/draft-files";
+
     /// `POST`, the file's bytes as the raw body: a file for the next message
     /// to a LibreChat model, sent at once to the LibreChat server of the
     /// account in use, which keeps it for the turn that names its id. Taken

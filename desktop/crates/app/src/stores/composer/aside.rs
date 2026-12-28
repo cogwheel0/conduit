@@ -9,9 +9,16 @@
 
 use conduit_protocol::ModelOptionsDto;
 
+use super::lasting::Held;
 use super::new_chat_model::{ModelFrom, OwnModel};
 use super::settings::Asked;
 use super::*;
+
+/// What is put aside is always New Chat's, in no folder.
+pub(super) static NEW_CHAT: DraftKey = DraftKey {
+    chat_id: None,
+    folder_id: None,
+};
 
 /// New Chat's draft while something from outside has the box, and after that
 /// was sent, until New Chat is shown again.
@@ -28,6 +35,11 @@ pub(super) struct Aside {
     /// without.
     saved: String,
     alone: String,
+    /// The words from outside are stored in front of it: what is beside them is
+    /// then too.
+    in_front: bool,
+    /// It was put aside in a temporary chat: nothing more of it is stored.
+    temporary: bool,
     unknown: bool,
     /// When it was put aside, in milliseconds since the epoch.
     at: i64,
@@ -61,6 +73,8 @@ pub(super) struct Outside {
     /// it.
     settings: Option<new_chat::NewChatSettings>,
     shown: Option<String>,
+    /// It was left in a temporary chat.
+    temporary: bool,
 }
 
 /// What a request brings belongs to the new chat it opened: to its draft, or to
@@ -103,8 +117,8 @@ impl ComposerStore {
     }
 
     /// Something comes in from outside, over `text` and its `mentions`. True
-    /// when it has the box for itself; false when an earlier one, changed
-    /// since, stays in the box with it.
+    /// when it has the box for itself; false when an earlier one, not sent
+    /// yet, stays in the box with it.
     pub fn begin_outside(
         &mut self,
         text: &str,
@@ -112,7 +126,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.from_outside() {
-            if !self.outside_ends(true, text) {
+            if !self.outside_ends(false, text) {
                 self.outside = Some(Outside::default());
                 return false;
             }
@@ -143,6 +157,8 @@ impl ComposerStore {
                 shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
                 saved: std::mem::take(&mut self.draft_saved),
+                in_front: false,
+                temporary: self.temporary,
                 unknown: self.draft_unknown || self.draft.is_none(),
                 at: now_ms(),
                 used: self.take_draft(cx).with_mentions(mentions),
@@ -231,15 +247,26 @@ impl ComposerStore {
         };
         let draft = if self.temporary { &aside.alone } else { typed };
         let as_it_came = outside.came.as_ref().is_some_and(|(came, _)| came == text);
-        let row = match (as_it_came || text.trim().is_empty(), draft.is_empty()) {
-            (true, _) => draft.to_string(),
-            (false, true) => text.to_string(),
-            (false, false) => format!("{text}\n\n{draft}"),
+        let in_front = !as_it_came && !text.trim().is_empty();
+        let row = match (in_front, draft.is_empty()) {
+            (false, _) => draft.to_string(),
+            (true, true) => text.to_string(),
+            (true, false) => format!("{text}\n\n{draft}"),
         };
         if row != aside.saved {
             self.save_now(&key, &row, cx);
-            self.aside.as_mut().expect("just read").saved = row;
         }
+        let aside = self.aside.as_mut().expect("just read");
+        (aside.saved, aside.in_front) = (row, in_front);
+        // What is beside the words is stored with them, or no more.
+        cx.notify();
+    }
+
+    /// The composition from outside goes to a temporary chat: nothing of it is
+    /// stored from now on, also not what was. The draft put aside stays.
+    pub(super) fn take_outside_along(&mut self, cx: &mut Context<Self>) {
+        self._draft = None;
+        self.store_with_aside("", cx);
     }
 
     /// All of what came in is in the box, `text` with it.
@@ -280,6 +307,40 @@ impl ComposerStore {
         {
             aside.model = OwnModel::None;
         }
+    }
+
+    /// Whether the words from outside are stored ([`Self::store_with_aside`]).
+    pub(super) fn outside_is_stored(&self) -> bool {
+        self.outside.is_some() && self.aside.as_ref().is_some_and(|aside| aside.in_front)
+    }
+
+    /// Whether the composition from outside that waits was left in a temporary
+    /// chat.
+    pub(super) fn outside_was_temporary(&self) -> bool {
+        self.outside.as_ref().is_some_and(|left| left.temporary)
+    }
+
+    pub(super) fn aside_was_temporary(&self) -> bool {
+        self.aside.as_ref().is_some_and(|aside| aside.temporary)
+    }
+
+    pub(super) fn has_aside(&self) -> bool {
+        self.aside.is_some()
+    }
+
+    pub(super) fn aside_is_read(&self) -> bool {
+        (self.aside.as_ref()).is_some_and(|aside| aside.text.is_some() && !aside.unknown)
+    }
+
+    pub(super) fn aside_held(&self) -> Option<(&DraftKey, Held<'_>)> {
+        let aside = self.aside.as_ref()?;
+        Some((&NEW_CHAT, (&aside.used).into()))
+    }
+
+    /// The draft put aside, if that is `key`'s.
+    pub(super) fn aside_of(&mut self, key: &DraftKey) -> Option<&mut OneShot> {
+        let aside = self.aside.as_mut().filter(|_| *key == NEW_CHAT)?;
+        Some(&mut aside.used)
     }
 
     /// The model a handoff suggests, for its composition alone: New Chat's
@@ -354,7 +415,9 @@ impl ComposerStore {
             let settings = self.no_settings();
             let shown = self.selected_model().map(|m| m.id.clone());
             let model = self.new_chat_model.own.clone();
+            let temporary = self.temporary;
             if let Some(outside) = &mut self.outside {
+                outside.temporary = temporary;
                 outside.left.0 = text.to_string();
                 outside.model = model;
                 (outside.settings, outside.shown) = (Some(settings), shown);
@@ -494,6 +557,7 @@ impl ComposerStore {
             return false;
         };
         (aside.saved, aside.alone) = (text.to_string(), text.to_string());
+        aside.in_front = false;
         true
     }
 

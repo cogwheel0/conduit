@@ -137,6 +137,9 @@ final class _Navigator implements RouteNavigatorPort {
   String? currentRoute = Routes.chat;
 
   @override
+  void renamed(String from, String to) {}
+
+  @override
   void go(String location) => currentRoute = location;
 }
 

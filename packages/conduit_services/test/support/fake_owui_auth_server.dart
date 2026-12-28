@@ -138,6 +138,9 @@ final class FakeOwuiAuthServer {
   /// Told of each request, as [requests] keeps it, before it is answered.
   void Function(String request)? onRequest;
 
+  /// Sends every POST on to its https address, as a proxy in front does.
+  bool httpsOnly = false;
+
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
@@ -294,6 +297,16 @@ final class FakeOwuiAuthServer {
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
+    if (httpsOnly && request.method == 'POST') {
+      await request.drain<void>();
+      response
+        ..statusCode = 301
+        ..headers.set(
+          'location',
+          '${request.requestedUri.replace(scheme: 'https')}',
+        );
+      return response.close();
+    }
     Future<void> json(Object? body, [int status = 200]) async {
       response
         ..statusCode = status

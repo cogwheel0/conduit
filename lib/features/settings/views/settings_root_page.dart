@@ -209,7 +209,7 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
       hasOpenWebUiUser: user != null,
       displayName: _displayName(l10n, user),
       accountProfile: null,
-      profilePending: true,
+      profileState: NativeProfilePageState.loading,
     );
     ref
         .read(settingsPagesProvider.notifier)

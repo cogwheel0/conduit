@@ -66,7 +66,7 @@ use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
 };
-use crate::views::chat::rows::{RowHost, RowSink};
+use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
 use crate::views::main_window::SidebarReveal;
 
@@ -250,6 +250,7 @@ pub struct ChatPane {
 }
 
 mod daemon_files;
+mod draft_copies;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
@@ -302,9 +303,16 @@ pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
     pub temporary: bool,
+    /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
+    pub kept_elsewhere: bool,
 }
 
 impl Handoff {
+    /// Whether the greeting leaves with the words that the chat isn't saved.
+    fn not_saved(&self) -> bool {
+        self.temporary && !self.kept_elsewhere
+    }
+
     /// The greeting's opacity, and the transcript's opacity and how far it
     /// still has to rise, `elapsed` into the hand-off.
     pub fn at(elapsed: std::time::Duration, reduce_motion: bool) -> (f32, f32, f32) {
@@ -362,6 +370,7 @@ impl ChatPane {
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
         // Dictation into the composer (the mic, ⇧⌘L, saved recordings).
@@ -393,7 +402,7 @@ impl ChatPane {
             cx.observe(&stores.navigation, |this, _, cx| this.navigation_moved(cx)),
             // New Chat: a first message still on its way is left to it. Where
             // one is shown already, what came from outside gives way to the
-            // draft, and a model it lacks is looked for again (another
+            // draft, unless more of that comes, and a model it lacks is looked for again (another
             // folder's does so as it opens).
             cx.subscribe(
                 &stores.navigation,
@@ -402,7 +411,9 @@ impl ChatPane {
                         this.leave_first(cx);
                     }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
-                        this.end_outside(true, cx);
+                        if !e.from_outside {
+                            this.end_outside(true, cx);
+                        }
                         let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
                         this.composer_store.update(cx, |c, cx| {
                             if c.new_chat_folder() == folder.as_deref() {
@@ -900,12 +911,15 @@ impl ChatPane {
             self.own_switch(false, cx);
             self.settle_new_chat_kind(cx);
         }
-        self.choose_new_chat(false, cx, |n, cx| n.new_chat(false, cx));
+        let prompt = prompt.filter(|p| !p.is_empty());
+        self.choose_new_chat(false, cx, |n, cx| match prompt {
+            Some(_) => n.new_chat_from_outside(cx),
+            None => n.new_chat(false, cx),
+        });
         // Once the composer is on the new chat (the switch, which empties
         // the field, follows this update): the suggested model is picked for
         // it (never for the chat open before), and the suggested message
         // goes in.
-        let prompt = prompt.filter(|p| !p.is_empty());
         cx.spawn_in(window, async move |this, cx| {
             let _ = this.update_in(cx, |this, window, cx| {
                 let Some(prompt) = prompt else {
@@ -918,13 +932,14 @@ impl ChatPane {
                     return;
                 };
                 this.requests.0 += 1;
-                let alone = this.start_outside(this.requests.0, &prompt, window, cx);
+                let as_it_came = this.start_outside(this.requests.0, &prompt, window, cx);
+                let shown = this.composer.read(cx).text(cx);
                 this.composer_store.update(cx, |c, cx| {
                     if let Some(model) = model {
                         c.suggest_model(&model, cx);
                     }
-                    if alone {
-                        c.outside_landed(&prompt);
+                    if as_it_came {
+                        c.outside_landed(&shown);
                     }
                 });
                 this.handed_off(cx);
@@ -1080,12 +1095,15 @@ impl ChatPane {
     }
 
     /// Whether this new chat shows the switch: where it may be temporary, and
-    /// to turn it off where it is all the same. Hermes keeps every chat.
+    /// to turn it off where it is all the same. Not where its model's server
+    /// keeps every chat and this one is sent as it is, whatever the switch says.
     fn temporary_switch(&self, cx: &App) -> bool {
+        let temporary = self.composer.read(cx).temporary;
+        if self.kept_elsewhere(cx) {
+            return temporary && !self.only_temporary(cx);
+        }
         let next = self.composer_store.read(cx).next_model();
-        self.composer.read(cx).temporary
-            || !next.is_some_and(|m| is_hermes_agent_id(&m.id))
-                && !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+        temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
     }
 
     /// Whether a new chat whose message goes to `model` is a temporary one: the
@@ -1315,6 +1333,11 @@ impl ChatPane {
     /// "Copied", after a copy action.
     pub fn notify_copied(&mut self, cx: &mut Context<Self>) {
         let text = cx.l10n().desktop_copied();
+        self.toast(NoticeLevel::Info, text, cx);
+    }
+
+    pub fn notify_nothing_to_copy(&mut self, cx: &mut Context<Self>) {
+        let text = cx.l10n().desktop_nothing_to_copy();
         self.toast(NoticeLevel::Info, text, cx);
     }
 
@@ -2232,6 +2255,8 @@ impl ChatPane {
             .read(cx)
             .next_model()
             .map(|m| m.name.clone());
+        // Before the turn takes the `@` model along.
+        let kept_elsewhere = self.kept_elsewhere(cx);
         // Given back with the text if the send fails.
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = self
@@ -2274,6 +2299,7 @@ impl ChatPane {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
             temporary,
+            kept_elsewhere,
         });
         // The composition it was sent from: replaced meanwhile (a fresh
         // Clipboard or Compose in the same new chat), it is not taken over,
@@ -3330,7 +3356,7 @@ impl ChatPane {
             self.focus_composer(window, cx);
             return true;
         }
-        let alone = self.start_outside(ticket.number, &text, window, cx);
+        let as_it_came = self.start_outside(ticket.number, &text, window, cx);
         if !paths.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.add_checked_files(&paths, cx));
@@ -3347,9 +3373,10 @@ impl ChatPane {
             self.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(carried, cx));
         }
-        if alone {
+        if as_it_came {
+            let shown = self.composer.read(cx).text(cx);
             self.composer_store
-                .update(cx, |c, _| c.outside_landed(&text));
+                .update(cx, |c, _| c.outside_landed(&shown));
         }
         self.focus_composer(window, cx);
         true
@@ -3405,13 +3432,12 @@ impl ChatPane {
     }
 
     /// The ticket a Continuity Camera photo asked for now would carry: this
-    /// account scope, this composer's draft and its composition.
+    /// account scope and this composer's composition.
     #[cfg(target_os = "macos")]
     pub fn import_target(&self, cx: &App) -> crate::shell::continuity_camera::ImportTarget {
         let composer = self.composer_store.read(cx);
         crate::shell::continuity_camera::ImportTarget {
             scope: self.stores.accounts.read(cx).scope_key(),
-            draft: composer.draft_key().cloned(),
             round: composer.draft_round(),
         }
     }
@@ -3944,7 +3970,11 @@ impl ChatPane {
             return;
         }
         if interface.response_auto_copy {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            let store = self.chat.as_ref().map(|c| c.store.read(cx));
+            let words = store.map(|s| s.finished_words(&message_id, &text));
+            if let Some(words) = words.filter(|w| !w.trim().is_empty()) {
+                cx.write_to_clipboard(ClipboardItem::new_string(words));
+            }
         }
         // The acted-on record goes with the chat's last window: an answer
         // still waiting, or being read, when the chat is opened again is not
@@ -4026,35 +4056,46 @@ impl ChatPane {
         }
     }
 
-    fn last_reply(&self, cx: &App) -> Option<String> {
-        self.chat.as_ref()?.store.read(cx).last_reply()
+    /// Hands the newest answer's words to `then` as its Copy reads them; says
+    /// that there is nothing to copy where it has none.
+    fn copy_from_last_answer(
+        &mut self,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let store = self.chat.as_ref().map(|c| c.store.clone());
+        let last = store.and_then(|s| Some((s.downgrade(), s.read(cx).last_answer()?)));
+        let Some((store, item)) = last else {
+            crate::copy_turn::CopyTurn::begin(cx);
+            self.notify_nothing_to_copy(cx);
+            return;
+        };
+        let (shown, parts) = (whole_markdown(&item), item.group.parts());
+        let pane = cx.entity().downgrade();
+        with_copied_words(&store, &item.key, parts, shown, cx, move |text, cx| {
+            let _ = pane.update(cx, |p, cx| match text.is_empty() {
+                true => p.notify_nothing_to_copy(cx),
+                false => then(p, text, cx),
+            });
+        });
     }
 
     pub fn copy_last_response(&mut self, cx: &mut Context<Self>) {
-        match self.last_reply(cx) {
-            Some(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.notify_copied(cx);
-            }
-            None => {
-                let text = cx.l10n().desktop_nothing_to_copy();
-                self.toast(NoticeLevel::Info, text, cx);
-            }
-        }
+        self.copy_from_last_answer(cx, |p, text, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            p.notify_copied(cx);
+        });
     }
 
     pub fn copy_last_code_block(&mut self, cx: &mut Context<Self>) {
-        match self.last_reply(cx).as_deref().and_then(last_code_block) {
-            Some(code) => {
+        self.copy_from_last_answer(cx, |p, text, cx| match last_code_block(&text) {
+            Some(code) if !code.trim().is_empty() => {
                 cx.write_to_clipboard(ClipboardItem::new_string(code));
                 let text = cx.l10n().desktop_code_copied();
-                self.toast(NoticeLevel::Info, text, cx);
+                p.toast(NoticeLevel::Info, text, cx);
             }
-            None => {
-                let text = cx.l10n().desktop_nothing_to_copy();
-                self.toast(NoticeLevel::Info, text, cx);
-            }
-        }
+            _ => p.notify_nothing_to_copy(cx),
+        });
     }
 
     // ── Find in Chat ────────────────────────────────────────────────────
@@ -4313,7 +4354,7 @@ impl ChatPane {
                 .pb(px(EMPTY_LIFT))
                 .opacity(greeting)
                 .child(empty_chat_words(h.greeting.clone(), t))
-                .when(h.temporary, |d| {
+                .when(h.not_saved(), |d| {
                     d.child(
                         div()
                             .max_w(px(420.))
@@ -6676,8 +6717,15 @@ mod tests {
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(toasts(vcx), 1);
 
-            // Asked in this composition: attached.
+            // Asked in this composition: attached, though it goes to a
+            // temporary chat by now.
             let asked = pane.read_with(vcx, |p, cx| p.import_target(cx));
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |s, cx| {
+                    s.ask_temporary(true);
+                    s.set_temporary(true, cx);
+                })
+            });
             assert!(attach(asked, vcx));
             vcx.run_until_parked();
             assert_eq!(attachment_names(&pane, vcx), vec!["Photo.jpeg".to_string()]);
@@ -7341,11 +7389,10 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
-        /// Review (4873416462): a fresh request's content takes the place of
-        /// the last one's, untouched since, and the daemon lets go of the
-        /// files it held for that.
+        /// A fresh request's content goes beside the last one's, not sent yet:
+        /// the daemon still holds that one's files.
         #[gpui_kit::test]
-        fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
+        fn a_fresh_composition_keeps_the_files_held_for_the_last(cx: &mut TestAppContext) {
             let (daemon, _stores, pane, vcx) = bench(cx);
             pane.update_in(vcx, |p, window, cx| {
                 p.composer
@@ -7368,7 +7415,11 @@ mod tests {
                 .iter()
                 .map(|c| c["ids"].clone())
                 .collect();
-            assert_eq!(released, [serde_json::json!(["direct-local:held-7"])]);
+            assert_eq!(released, Vec::<serde_json::Value>::new());
+            pane.read_with(vcx, |p, cx| {
+                assert_eq!(p.composer.read(cx).text(cx), "Shared words\n\nFresh words");
+                assert_eq!(p.composer_store.read(cx).attachments.len(), 1);
+            });
         }
 
         #[gpui_kit::test]

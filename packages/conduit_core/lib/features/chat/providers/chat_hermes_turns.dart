@@ -2563,6 +2563,22 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
 }
 
+/// What [message] says once its run, read after a restart, ended with
+/// [output]. A Responses answer is given whole, a run's last message alone.
+String _hermesAnswerSettledWith(String? output, ChatMessage message) {
+  if (output == null || output.isEmpty) return message.content;
+  if (message.metadata?['hermesTransportMode'] == kHermesResponsesMode) {
+    return output;
+  }
+  return hermesAnswerEndedWith(
+    output,
+    shown: message.content,
+    usedTools: message.statusHistory.any(
+      (status) => status.action?.startsWith('hermes_tool_') ?? false,
+    ),
+  );
+}
+
 /// The run id of the newest Hermes `/v1/runs` answer when that answer ended
 /// in an error, which is when its outcome may still be unknown to Hermes.
 String? _lastFailedHermesRunId(List<ChatMessage> messages) {
@@ -2664,14 +2680,25 @@ Future<void> _followQueuedHermesAnswer(
       final placeholder = messages()
           .where((message) => message.id == assistantMessageId)
           .firstOrNull;
-      final reply = hermesMessagesToChatMessages(
+      final read = hermesMessagesToChatMessages(
         rows,
         modelId: placeholder?.model,
         sensitiveValues: hermesSentSecrets(service),
-      ).lastWhere((message) => message.role == 'assistant');
+      );
+      // Hermes stores a row for each step of the answer.
+      final steps = [
+        for (final message in read.skip(
+          read.lastIndexWhere((message) => message.role == 'user') + 1,
+        ))
+          if (message.role == 'assistant') message,
+      ];
+      final reply = steps.last;
       update(
         (message) => message.copyWith(
-          content: reply.content,
+          content: [
+            for (final step in steps)
+              if (step.content.trim().isNotEmpty) step.content,
+          ].join('\n\n'),
           files: reply.files,
           attachmentIds: reply.attachmentIds,
           // The answer's response id, so the next turn continues from it.
@@ -2681,7 +2708,7 @@ Future<void> _followQueuedHermesAnswer(
               message.statusHistory,
               kHermesQueuedAnswerArrivedMessage,
             ),
-            ...reply.statusHistory,
+            for (final step in steps) ...step.statusHistory,
           ],
         ),
       );
@@ -2781,6 +2808,11 @@ Future<bool> _persistCompletedHermesProjection(
       projection.persistenceRevision == revisionSnapshot;
   final database = owner._mutationOwner.openWebUiDatabase;
   final recordedChatId = owner._conversationId;
+  // A temporary chat is stored nowhere, for as long as it is one.
+  if (!projection.requiresDurablePersistence &&
+      isTemporaryChat(recordedChatId)) {
+    return true;
+  }
   if (database == null || recordedChatId == null || recordedChatId.isEmpty) {
     return false;
   }

@@ -38,6 +38,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
+mod new_chat_folders;
 mod search;
 
 pub use search::SideSearch;
@@ -240,10 +241,27 @@ pub struct ChatListStore {
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
 
-/// The chats a delete asked for here took away.
+/// The chats that a delete asked for in this app took away, whichever way.
 pub struct ChatsDeleted(pub Vec<String>);
 
 impl EventEmitter<ChatsDeleted> for ChatListStore {}
+
+/// The chats said to be gone from now on ([`ChatsDeleted`]).
+#[cfg(test)]
+pub(crate) fn gone_for_test(
+    store: &gpui_kit::Entity<ChatListStore>,
+    cx: &mut gpui_kit::TestAppContext,
+) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let gone = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    cx.update(|cx| {
+        let gone = gone.clone();
+        cx.subscribe(store, move |_, e: &ChatsDeleted, _| {
+            gone.borrow_mut().extend(e.0.clone())
+        })
+        .detach();
+    });
+    gone
+}
 
 impl ChatListStore {
     pub fn new(rpc: Rpc) -> Self {
@@ -919,6 +937,21 @@ impl ChatListStore {
         M: RpcMethod<Result = ChatList> + 'static,
         M::Params: Clone + 'static,
     {
+        self.mutate_then::<M>(params, action, |_| {}, cx)
+    }
+
+    /// [`Self::mutate`], and `done` once it went through, by Try Again too.
+    fn mutate_then<M>(
+        &mut self,
+        params: &M::Params,
+        action: ChatAction,
+        done: impl Fn(&mut Context<Self>) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RpcError>>
+    where
+        M: RpcMethod<Result = ChatList> + 'static,
+        M::Params: Clone + 'static,
+    {
         let call = self.rpc.call::<M>(params);
         let again = params.clone();
         let account = self.account;
@@ -933,8 +966,12 @@ impl ChatListStore {
                 match &result {
                     // Another account since: nothing of this one's to show.
                     _ if s.account != account => {}
-                    Ok(list) if s.generation == generation => s.adopt(list.clone(), cx),
-                    Ok(_) => {}
+                    Ok(list) => {
+                        if s.generation == generation {
+                            s.adopt(list.clone(), cx);
+                        }
+                        done(cx);
+                    }
                     Err(error) => {
                         log::warn!("{}: {error}", M::NAME);
                         // The same request again, if it could go through now,
@@ -945,7 +982,8 @@ impl ChatListStore {
                             Retry::new(move |cx: &mut App| {
                                 let _ = store.update(cx, |s, cx| {
                                     if s.account == account {
-                                        s.mutate::<M>(&again, action.clone(), cx).detach()
+                                        let (action, done) = (action.clone(), done.clone());
+                                        s.mutate_then::<M>(&again, action, done, cx).detach()
                                     }
                                 });
                             })
@@ -1022,16 +1060,10 @@ impl ChatListStore {
     }
 
     pub fn delete(&mut self, id: &str, cx: &mut Context<Self>) -> Task<Result<(), RpcError>> {
-        let deleting =
-            self.mutate::<methods::ChatsDelete>(&ChatRef { id: id.into() }, ChatAction::Delete, cx);
-        let id = id.to_string();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = deleting.await;
-            if result.is_ok() {
-                let _ = this.update(cx, |_, cx| cx.emit(ChatsDeleted(vec![id])));
-            }
-            result
-        })
+        let chat = ChatRef { id: id.into() };
+        let gone = id.to_string();
+        let done = move |cx: &mut Context<Self>| cx.emit(ChatsDeleted(vec![gone.clone()]));
+        self.mutate_then::<methods::ChatsDelete>(&chat, ChatAction::Delete, done, cx)
     }
 
     /// Files `id` in `folder_id`, or takes it out of any folder (`None`).
@@ -1128,36 +1160,6 @@ impl ChatListStore {
             .iter()
             .flat_map(|l| l.folders.iter())
             .find(|f| f.id == folder_id)
-    }
-
-    /// The folders new chats can go in, by id, each under the names of those
-    /// above it.
-    pub fn folders_for_new_chats(&self) -> Vec<(String, String)> {
-        let folders = self.list.as_ref().map_or(&[][..], |l| &l.folders[..]);
-        let mut found: Vec<_> = folders
-            .iter()
-            .filter(|folder| folder.can_write)
-            .map(|folder| {
-                let mut path = folder.name.clone();
-                let mut above = folder.parent_id.as_deref();
-                // No deeper than there are folders: two may name each other.
-                for _ in folders {
-                    let Some(parent) = above.and_then(|id| self.folder(id)) else {
-                        break;
-                    };
-                    path = format!("{} / {path}", parent.name);
-                    above = parent.parent_id.as_deref();
-                }
-                (folder.id.clone(), path)
-            })
-            .collect();
-        found.sort_by_key(|(_, path)| path.to_lowercase());
-        found
-    }
-
-    /// Whether the account has folders: it can make them, or sees some.
-    pub fn has_folders(&self) -> bool {
-        self.folders_enabled() || self.list.as_ref().is_some_and(|l| !l.folders.is_empty())
     }
 
     /// Whether the account can make folders (an Open WebUI server with the

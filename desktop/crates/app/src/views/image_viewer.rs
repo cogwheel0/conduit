@@ -289,6 +289,7 @@ pub fn copy_image(image: ViewerImage, cx: &mut App) {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
         }
         ViewerImage::File { file, name } => {
+            let turn = crate::copy_turn::CopyTurn::begin(cx);
             let staged = stage_file(file, &name, cx);
             cx.spawn(async move |cx| {
                 let bytes = staged
@@ -300,7 +301,10 @@ pub fn copy_image(image: ViewerImage, cx: &mut App) {
                         .ok_or_else(|| "no picture".to_string())
                 });
                 cx.update(|cx| match image {
-                    Ok(image) => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image)),
+                    Ok(image) if turn.may_write(cx) => {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image))
+                    }
+                    Ok(_) => {}
                     Err(e) => {
                         log::warn!("copy image: {e}");
                         say_failed(cx.l10n().desktop_copy_image_failed(), cx);

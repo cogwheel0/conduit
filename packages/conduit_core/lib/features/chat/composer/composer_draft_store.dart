@@ -80,11 +80,23 @@ String? joinDrafts(String? above, String? below, {String between = '\n'}) {
   });
 }
 
+/// Whether [draft] is the plain [words] alone.
+bool draftSays(String draft, String words) => switch (_written(draft)) {
+  {'text': final text, 'mentions': final List mentions} =>
+    text == words && mentions.isEmpty,
+  {'text': final text} => text == words,
+  _ => false,
+};
+
 /// [draft] with the plain [words] a blank line below its own, or null when it
 /// has none.
 String? draftWithWords(String draft, String words) => _written(draft) == null
     ? null
-    : joinDrafts(draft, jsonEncode({'v': 1, 'text': '\n$words'}));
+    : joinDrafts(
+        draft,
+        jsonEncode({'v': 1, 'text': words}),
+        between: '\n\n',
+      );
 
 /// Whether [draft] says what [words] does, or ends with it as [joinDrafts]
 /// joins them. A mention's text does not tell whom it names.
@@ -212,7 +224,8 @@ class ComposerDraftStore {
     return _database.composerItemsDao.read(scope, chatId);
   }
 
-  Future<void> saveItems(String scope, String chatId, List<String> items) =>
+  /// False for a deleted chat, whose draft holds nothing.
+  Future<bool> saveItems(String scope, String chatId, List<String> items) =>
       _queue(() => _database.composerItemsDao.replace(scope, chatId, items));
 
   /// Runs [work], which ends before the account's storage is closed: what is
@@ -322,11 +335,15 @@ class ComposerDraftStore {
     }),
   );
 
-  Future<void> _queue(Future<void> Function() operation) {
-    return _database.trackComposerDraftWrite(() => _inTurn(operation));
+  Future<T> _queue<T>(Future<T> Function() operation) async {
+    late final T result;
+    await _database.trackComposerDraftWrite(
+      () => _inTurn(() async => result = await operation()),
+    );
+    return result;
   }
 
-  Future<void> _inTurn(Future<void> Function() operation) {
+  Future<T> _inTurn<T>(Future<T> Function() operation) {
     final write = _pending.then((_) => operation());
     // Later edits still run if an earlier disk write failed.
     _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});

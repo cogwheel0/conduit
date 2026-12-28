@@ -4118,7 +4118,7 @@ pub enum CallNotice {
     Unknown,
 }
 
-/// Why a call is Standard although Settings › Audio chose Realtime: the
+/// Why a call is Standard although Settings › Voice chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime
 /// audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4321,7 +4321,7 @@ pub enum CallCommandKind {
     /// answered with `CallReport.value`.
     #[serde(rename = "permission")]
     Permission,
-    /// Listen as dictation does (Settings › Audio's engine and pause), for
+    /// Listen as dictation does (Settings › Voice's engine and pause), for
     /// listen `CallCommand.listen`, reporting words, the meter and the end.
     /// `CallCommand.continuous`: after each pause, listen again until
     /// stopped, so the user can talk over the answer (barge-in).
@@ -8537,6 +8537,9 @@ pub struct DataActionResult {
     /// The 0-based position of the chat a restore refused, when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<i64>,
+    /// For Delete All: the chats that are gone.
+    #[serde(default)]
+    pub deleted_ids: Vec<String>,
 }
 
 /// Reply to `data.connection`: the server's realtime socket, as core's
@@ -8787,7 +8790,7 @@ pub enum LocalTranscriptionUnavailable {
 #[serde(rename_all = "camelCase")]
 pub struct DictationStatus {
     /// `device` (this computer's own speech recognition), `server`, or
-    /// `local` (whisper on this computer): Settings › Audio's choice.
+    /// `local` (whisper on this computer): Settings › Voice's choice.
     #[serde(default = "default_dictation_status_engine")]
     pub engine: String,
     /// Whether the target's backend transcribes speech.
@@ -13714,6 +13717,11 @@ pub enum LibreChatProbeOutcome {
     /// The address is not one a server can be reached at.
     #[serde(rename = "invalidAddress")]
     InvalidAddress,
+    /// The http address leads to `LibreChatProbeResult.httpsAddress`, at another
+    /// port, where a LibreChat server answers. Asked for that address, the check
+    /// goes on there.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13780,6 +13788,9 @@ pub struct LibreChatProbeResult {
     /// Set when `outcome` is `LibreChatProbeOutcome.found`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<LibreChatServerDto>,
+    /// Set when `outcome` is `LibreChatProbeOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.signIn`: an email (or LDAP username) and password.
@@ -13948,6 +13959,11 @@ pub enum LibreChatSignInOutcome {
     /// Something else failed, such as saving the session.
     #[serde(rename = "failed")]
     Failed,
+    /// Nothing was sent: the server's http address leads to
+    /// `LibreChatSignInResult.httpsAddress`, where a password or a code can be
+    /// used. `LibreChatSignInResult.serverMessage` says so.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13972,6 +13988,9 @@ pub struct LibreChatSignInResult {
     /// The accounts after the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accounts: Option<AccountList>,
+    /// For `LibreChatSignInOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.composer`.
@@ -16213,8 +16232,8 @@ pub struct DraftRef {
     pub folder_id: Option<String>,
 }
 
-/// Params for `drafts.save`: what the composer holds now. An empty `text`
-/// clears the draft.
+/// Params for `drafts.save`: what the composer holds now. What is null stays
+/// as it is stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16222,8 +16241,16 @@ pub struct DraftSave {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
-    #[serde(default)]
-    pub text: String,
+    /// Empty: the draft has no words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// All that the message holds beside its words, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<DraftItemDto>>,
+    /// The account that had the chats as it was written, of either server:
+    /// refused (`auth.sessionExpired`) once another one has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -16237,6 +16264,10 @@ pub struct Draft {
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
     pub stored: bool,
+    /// What it holds beside its words. Null from a host that keeps that
+    /// itself, and in the reply to `drafts.save`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<DraftItemDto>>,
 }
 
 impl Default for Draft {
@@ -16244,12 +16275,60 @@ impl Default for Draft {
         Self {
             text: Default::default(),
             stored: default_draft_stored(),
+            items: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// One thing an unsent message holds beside its words: the `file` or the
+/// `context`. One with neither is of a kind this version doesn't know.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftItemDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<DraftFileDto>,
+    /// A knowledge base is one of kind `knowledge` without a `fileId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextAttachmentDto>,
+}
+
+/// A file of an unsent message (the core's `StoredComposerFile`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftFileDto {
+    pub name: String,
+    #[serde(default)]
+    pub size: i64,
+    /// The name of the host's own copy (`KeptDraftFile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// The server's id, once it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    /// Where it goes: `openWebUi`, `hermes`, `device` or `libreChat`
+    /// (`AttachmentRouteDto.destination`). Null while that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    /// The account whose server that is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Sent again only when the person asks for that, and why.
+    #[serde(default)]
+    pub failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Reply to `POST /draft-files`: the host keeps a copy of the file, which a
+/// draft names from now on (`DraftFileDto.kept`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptDraftFile {
+    pub name: String,
 }
 
 /// One message queued behind a running answer.
@@ -17633,7 +17712,7 @@ pub struct DirectVoiceProviderDto {
 }
 
 /// The settings core keeps in `AppSettings` that the phone's Settings pages
-/// expose (Chats, Personalization, Data & Connection, Audio, Voice
+/// expose (Chats, Personalization, Data & Connection, Voice, Voice
 /// Provider), named as core names them so a host reads them by the same
 /// names. Reply to `settings.get` and `settings.set`. `settings.changed`
 /// carries no payload: read them again with `settings.get`.
@@ -18791,7 +18870,7 @@ pub struct SpeechSeek {
     pub ms: Option<i64>,
 }
 
-/// Params for `speech.preview`: Settings › Audio's sample, in the chosen
+/// Params for `speech.preview`: Settings › Voice's sample, in the chosen
 /// engine and speed. Pressing it again stops it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -20037,9 +20116,10 @@ pub struct SendTurn {
     /// to that Direct connection, Private Cloud Compute or Hermes, which has not
     /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
-    /// account's server or of the connection; `serverHost`, where another one has
-    /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along;
+    /// account's server or of the connection; `serverHost`, where another one or
+    /// the model has that name too; `model`; `documents`, where the chat has some,
+    /// whose text stays on this device; `documentsSent`, where their text goes
+    /// along;
     /// `hermesKeeps`, where Hermes answers, which keeps the question and the
     /// answer in a session of its own until somebody deletes it there;
     /// `staysHere`, where nothing said before goes along and that is all there is
@@ -22792,7 +22872,7 @@ pub mod methods {
     }
 
     /// Core's `AppSettings` (the Chats, Personalization, Data & Connection,
-    /// Audio and Voice Provider settings); `settings.changed` follows them.
+    /// Voice and Voice Provider settings); `settings.changed` follows them.
     ///
     /// `settings.get`: no params -> AppSettingsDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -25736,7 +25816,7 @@ pub mod methods {
         type Result = super::SpeechState;
     }
 
-    /// Settings › Audio's sample, or stops it.
+    /// Settings › Voice's sample, or stops it.
     ///
     /// `speech.preview`: SpeechPreview -> SpeechState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -32992,6 +33072,8 @@ pub mod conformance {
         "DirectTestResult",
         "DirectVoiceProviderDto",
         "Draft",
+        "DraftFileDto",
+        "DraftItemDto",
         "DraftRef",
         "DraftSave",
         "EditAnswer",
@@ -33189,6 +33271,7 @@ pub mod conformance {
         "IntentLinkResult",
         "InterfaceSettingsDto",
         "InterfaceSettingsPatch",
+        "KeptDraftFile",
         "KnowledgeList",
         "KnowledgeQuery",
         "KnowledgeSummary",
@@ -33893,6 +33976,8 @@ pub mod conformance {
             "DirectTestResult" => roundtrip::<super::DirectTestResult>(json),
             "DirectVoiceProviderDto" => roundtrip::<super::DirectVoiceProviderDto>(json),
             "Draft" => roundtrip::<super::Draft>(json),
+            "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
+            "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
@@ -34094,6 +34179,7 @@ pub mod conformance {
             "IntentLinkResult" => roundtrip::<super::IntentLinkResult>(json),
             "InterfaceSettingsDto" => roundtrip::<super::InterfaceSettingsDto>(json),
             "InterfaceSettingsPatch" => roundtrip::<super::InterfaceSettingsPatch>(json),
+            "KeptDraftFile" => roundtrip::<super::KeptDraftFile>(json),
             "KnowledgeList" => roundtrip::<super::KnowledgeList>(json),
             "KnowledgeQuery" => roundtrip::<super::KnowledgeQuery>(json),
             "KnowledgeSummary" => roundtrip::<super::KnowledgeSummary>(json),
@@ -34774,7 +34860,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9630a67d79e8, // dto ContinueTurn
     0x8d78968a31c2, // dto CreateFolder
     0x10db99872a11, // dto DaemonPaths
-    0xb94424f20574, // dto DataActionResult
+    0x35add950816b, // dto DataActionResult
     0x9067f044df33, // dto DataDeleteAll
     0xdc3ceb23cfb6, // dto DataExportRequest
     0xf0838e7acd05, // dto DataImportRequest
@@ -34802,9 +34888,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x8656af44c633, // dto Draft
+    0xb0c68103c25f, // dto Draft
+    0x98c8d3837ea8, // dto DraftFileDto
+    0x496df1b7f239, // dto DraftItemDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0x1952e91eafd0, // dto DraftSave
+    0xd7b3754345c0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xd7f9d2c2fc75, // dto EmbedDocument
@@ -35000,6 +35088,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x62e44d9bc686, // dto IntentLinkResult
     0x61ad289f6474, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
+    0x13f9518a7a4b, // dto KeptDraftFile
     0x6464f5a92cc9, // dto KnowledgeList
     0xd04cdfd85c65, // dto KnowledgeQuery
     0xe9fd47c7e746, // dto KnowledgeSummary
@@ -35014,12 +35103,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x92e2e37f954e, // dto LibreChatMemoryRef
     0x42d783dd90d8, // dto LibreChatMemoryToggle
     0x900a84ba62db, // dto LibreChatProbe
-    0x234d478e0425, // dto LibreChatProbeResult
+    0x6f24059b0a16, // dto LibreChatProbeResult
     0x88dfc4de566a, // dto LibreChatServerDto
     0xccd0c69f053b, // dto LibreChatSetRouting
     0x0659d43128a8, // dto LibreChatSetRoutingResult
     0x6ebb1fd833f1, // dto LibreChatSignIn
-    0xf465ec9bb83d, // dto LibreChatSignInResult
+    0xff1fd8d11a7a, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
@@ -35467,10 +35556,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5dc8a3e75355, // enum HermesSettingOutcome
     0x6cc1d754a01e, // enum HermesSettingReason
     0xf3aa7dbba99a, // enum HostNamespace
-    0x32531e304c97, // enum LibreChatProbeOutcome
+    0x5f53bccc004c, // enum LibreChatProbeOutcome
     0x08ac1cb66fcf, // enum LibreChatSessionPhase
     0x181cd63a694a, // enum LibreChatSetRoutingOutcome
-    0x7c798a9f3873, // enum LibreChatSignInOutcome
+    0x3cf05b529740, // enum LibreChatSignInOutcome
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
     0x46e870e9663d, // enum LocationPermission
@@ -36235,6 +36324,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xedde06183e6e, // name ConduitEvents.workspaceChanged
     0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
     0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
+    0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
     0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles
     0x125a33f15570, // name ConduitHttpRoutes.libreChatFiles
     0xe2d919d8085c, // name ConduitHttpRoutes.media

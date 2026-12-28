@@ -216,6 +216,8 @@ pub struct OpenRequested {
     pub already_open: bool,
     /// A new chat was asked for, not the one shown to be temporary or not.
     pub new_chat: bool,
+    /// It is for what comes from outside, which brings something with it.
+    pub from_outside: bool,
 }
 
 /// How many steps Back remembers.
@@ -303,18 +305,27 @@ impl NavigationStore {
     }
 
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
+        self.open_new_chat(temporary, false, cx);
+    }
+
+    /// The new chat for what comes from outside: what came in before stays.
+    pub fn new_chat_from_outside(&mut self, cx: &mut Context<Self>) {
+        self.open_new_chat(false, true, cx);
+    }
+
+    fn open_new_chat(&mut self, temporary: bool, from_outside: bool, cx: &mut Context<Self>) {
         // A new chat shown already is another one without its folder.
         let left = self.new_chat_folder.take().is_some();
         if self.chosen_folder.take().is_some() || left {
             cx.notify();
         }
-        self.set(Selection::New { temporary }, cx);
+        self.open_as(Selection::New { temporary }, true, from_outside, cx);
     }
 
     /// The new chat's Temporary switch: the same new chat, in the same
     /// folder, only temporary or not.
     pub fn set_new_chat_temporary(&mut self, temporary: bool, cx: &mut Context<Self>) {
-        self.open_as(Selection::New { temporary }, false, cx);
+        self.open_as(Selection::New { temporary }, false, false, cx);
     }
 
     /// A new chat that is filed in `folder_id` once it exists.
@@ -462,14 +473,21 @@ impl NavigationStore {
 
     fn set(&mut self, selection: Selection, cx: &mut Context<Self>) {
         let new_chat = matches!(selection, Selection::New { .. });
-        self.open_as(selection, new_chat, cx);
+        self.open_as(selection, new_chat, false, cx);
     }
 
-    fn open_as(&mut self, selection: Selection, new_chat: bool, cx: &mut Context<Self>) {
+    fn open_as(
+        &mut self,
+        selection: Selection,
+        new_chat: bool,
+        from_outside: bool,
+        cx: &mut Context<Self>,
+    ) {
         cx.emit(OpenRequested {
             selection: selection.clone(),
             already_open: self.selection == selection,
             new_chat,
+            from_outside,
         });
         if self.selection == selection {
             return;
