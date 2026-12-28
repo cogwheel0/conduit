@@ -85,7 +85,7 @@ void main() {
       (null, null, false),
     ]) {
       final message = _answer(model: model);
-      final shown = withShownText(message, chat);
+      final shown = withThoughts(message, chat);
       check(
         because: '$chat $model',
         shown.content,
@@ -162,7 +162,7 @@ void main() {
 
     test('stands before the words it led to, and no words change', () {
       final message = joined();
-      final shown = withShownText(message, chat);
+      final shown = withThoughts(message, chat);
       final parts = [
         'The tide decides.',
         'I look it up.',
@@ -188,7 +188,7 @@ void main() {
 
     test('stays in its place while the answer grows, and past its end', () {
       final message = joined();
-      String shown(String text) => shownAnswerText(
+      String shown(String text) => answerWithThoughts(
         text,
         chatId: chat,
         model: null,
@@ -224,6 +224,8 @@ void main() {
         ('fewer paragraphs', 'One.\n\nTwo.\n\nThree| here', 'Uno!', '|Uno!'),
         ('a code block', 'One.\n\nTwo |three.', '```\na\n\nb\n```\n\nDos!',
             '```\na\n\nb\n```\n\n|Dos!'),
+        ('a tilde code block', 'One.\n\nTwo |three.',
+            '~~~\na\n\nb\n~~~\n\nDos!', '~~~\na\n\nb\n~~~\n\n|Dos!'),
         ('several, in their order', '|One.\n\n|Two.\n\n|Three.',
             'Two.\n\nThree.', '||Two.\n\n|Three.'),
         ('words that came only with the end', 'I look.|',
@@ -258,6 +260,53 @@ void main() {
         marked.write(after.substring(from));
         check(because: name, marked.toString()).equals(shown);
       }
+    });
+
+    test('stands after the code block it came in', () {
+      const block = '```python\nx = 1\n';
+      for (final (name, before, after, settled, streamed) in [
+        ('closed', block, 'y = 2\n```\nDone.', true, true),
+        ('with a longer fence', '~~~~\n~~~\n', 'a\n~~~~\nDone.', true, true),
+        ('never closed', block, 'y = 2', false, null),
+      ]) {
+        final text = 'So:\n\n$before$after';
+        final metadata = withHermesThoughts(null, [
+          (at: text.length - after.length, text: 'Weigh it.'),
+        ]);
+        // Whether it follows the block; null when it is not there yet.
+        bool? follows(bool streaming) {
+          final shown = answerWithThoughts(
+            text,
+            chatId: chat,
+            model: null,
+            metadata: metadata,
+            streaming: streaming,
+          );
+          check(because: name, shown).contains('$before${after.split('Done.').first}'.trimRight());
+          check(because: name, messageCopyText([shown]))
+              .not((it) => it.contains('Weigh'));
+          final at = shown.indexOf('<details');
+          return at < 0 ? null : at > shown.indexOf(before);
+        }
+
+        check(because: name, follows(false)).equals(settled);
+        check(because: name, follows(true)).equals(streamed);
+      }
+    });
+
+    test('is not in the words alone, however long it is', () {
+      final message = _answer().copyWith(
+        content: 'I look it up.They leave at six.',
+        versions: const [],
+        metadata: withHermesThoughts(null, [
+          (at: 0, text: 'Tides. ' * 1000),
+          (at: 13, text: 'It is after five.'),
+        ]),
+      );
+      final words = withWordsAlone(message, chat).content;
+      check(words).equals('I look it up.\n\nThey leave at six.');
+      check(notificationPreviewText(words))
+          .equals('I look it up. They leave at six.');
     });
 
     test('cut short with the stream, moves with the text the run ended '
@@ -340,13 +389,13 @@ void main() {
     });
 
     test('of another backend is not looked for', () {
-      check(withShownText(joined(), 'chat-1').content)
+      check(withThoughts(joined(), 'chat-1').content)
           .equals('I look it up.\n\nThey leave at 18:10.');
     });
   });
 
   test('a question stays as it was typed', () {
     final question = _answer(role: 'user');
-    check(withShownText(question, 'local:hermes_s1')).identicalTo(question);
+    check(withThoughts(question, 'local:hermes_s1')).identicalTo(question);
   });
 }

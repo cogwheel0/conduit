@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
-import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -21,11 +20,11 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import '../../support/on_fake_time.dart';
 
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
 
@@ -425,32 +424,65 @@ void main() {
       }
     });
 
-    test('left unanswered, is not waited for again on that connection', () {
-      onFakeTime(() async {
+    test('left unanswered, is asked for again beside each message, which waits '
+        'only once', () {
+      fakeAsync((async) {
         final gateway = _Gateway(authority: true);
         final service = _service(gateway);
-        Future<void> say() {
-          gateway.handler = (method, params) =>
-              method == 'config.get' && params.containsKey('session_id')
-              ? _Gateway.silent
-              : null;
-          return turn(service, gateway);
+        var display = 'show';
+        var silent = '';
+
+        /// Sends a message: which requests about its thinking went out before
+        /// it did, `!` where the message had to wait for one to time out.
+        List<String> say() {
+          gateway.handler = (method, params) => switch (method) {
+            _ when method == silent && params['key'] != null => _Gateway.silent,
+            'config.get' => {'value': 'medium', 'display': display},
+            _ => null,
+          };
+          final from = gateway.sent.length;
+          int prompts() => gateway.calls('prompt.submit').length;
+          final before = prompts();
+          unawaited(turn(service, gateway));
+          async.elapse(const Duration(milliseconds: 100));
+          final waited = prompts() == before;
+          if (waited) async.elapse(const Duration(seconds: 5));
+          check(prompts()).equals(before + 1);
+          async.elapse(const Duration(seconds: 1));
+          final sent = gateway.sent.skip(from).toList();
+          final prompt = sent.indexWhere((it) => it.$1 == 'prompt.submit');
+          return [
+            for (final (method, params) in sent.take(prompt))
+              if (method == 'config.get' && params.containsKey('session_id'))
+                'ask'
+              else if (params['key'] == 'show_reasoning')
+                '${params['value']}',
+            if (waited) '!',
+          ];
         }
 
-        Iterable<Object> asks() => gateway
-            .calls('config.get')
-            .where((params) => params.containsKey('session_id'));
-        final began = clock.now();
-        await say();
-        check(asks()).length.equals(1);
-        check(clock.now().difference(began))
-            .isLessThan(const Duration(seconds: 6));
-
-        final again = clock.now();
-        await say();
-        check(asks()).length.equals(1);
-        check(clock.now().difference(again))
-            .isLessThan(const Duration(seconds: 1));
+        check(say()).deepEquals(['ask', 'on']);
+        check(say()).deepEquals(['ask']);
+        // Turned off, and the session doesn't say that it heard so.
+        display = 'hide';
+        silent = 'config.set';
+        check(say()).deepEquals(['ask', 'off', '!']);
+        check(say()).deepEquals(['off']);
+        // Not twice while one is still out.
+        check(say()).deepEquals([]);
+        async.elapse(const Duration(seconds: 5));
+        silent = '';
+        check(say().first).equals('off');
+        check(say()).deepEquals(['ask']);
+        check(asked(gateway).last['value']).equals('off');
+        // Nor is a question without an answer the last one.
+        silent = 'config.get';
+        check(say()).deepEquals(['ask', '!']);
+        display = 'show';
+        silent = '';
+        check(say().first).equals('ask');
+        check(asked(gateway).last['value']).equals('on');
+        check(say()).deepEquals(['ask']);
       });
     });
 

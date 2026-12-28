@@ -309,7 +309,7 @@ extension _TurnColumns on TurnsService {
 /// [answer]'s words as the windows of chat [chatId] get them. Once its turn is
 /// [over] no more come, also where it was not stored as finished.
 String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
-    shownAnswerText(
+    answerWithThoughts(
       answer.content,
       chatId: chatId,
       model: answer.model,
@@ -329,7 +329,7 @@ String? _liveWords(String? written, _Turn turn) {
   turn
     ..written = written
     ..liveThoughts = thoughts;
-  return turn.live = shownAnswerText(
+  return turn.live = answerWithThoughts(
     written,
     chatId: turn.chatId,
     model: turn.model,
@@ -341,7 +341,7 @@ String? _liveWords(String? written, _Turn turn) {
 /// What came of [turn]'s answer, now that no more does.
 String _lastWords(_Turn turn) => turn.written == null
     ? turn.text
-    : shownAnswerText(
+    : answerWithThoughts(
         turn.written!,
         chatId: turn.chatId,
         model: turn.model,

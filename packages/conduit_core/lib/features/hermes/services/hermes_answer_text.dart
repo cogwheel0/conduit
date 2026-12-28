@@ -10,7 +10,7 @@ import 'package:conduit_core/services/semantic_message_builder.dart'
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show readableHermesLines;
+    show fencedCodeLines, readableHermesLines;
 
 /// Metadata key of what a Hermes agent thought on the way to its answer: a
 /// list of `{at, text}`, [at] being the place in the message's own text.
@@ -222,15 +222,17 @@ final RegExp _nextWords = RegExp(r'^\s*(\S+(?:[ \t]+\S+){1,4})');
 /// none.
 List<int> _paragraphs(String text) {
   final starts = [0];
-  var line = 0;
-  var fenced = false;
-  var blank = false;
-  for (final words in text.split('\n')) {
-    final isFence = words.trimLeft().startsWith('```');
-    if (blank && !fenced && words.trim().isNotEmpty) starts.add(line);
-    blank = words.trim().isEmpty;
-    if (isFence) fenced = !fenced;
-    line += words.length + 1;
+  final lines = text.split('\n');
+  final fenced = fencedCodeLines(lines);
+  var at = 0;
+  for (final (index, line) in lines.indexed) {
+    if (index > 0 &&
+        line.trim().isNotEmpty &&
+        lines[index - 1].trim().isEmpty &&
+        !fenced[index - 1]) {
+      starts.add(at);
+    }
+    at += line.length + 1;
   }
   return starts;
 }
@@ -268,18 +270,53 @@ final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
   return (content: content.toString(), thoughts: thoughts);
 }
 
-/// [text] of an answer by [model] in chat [chatId], as the chat shows, copies
-/// and speaks it: Hermes's lines for its own app's widgets readable
-/// ([readableHermesLines]) in its session, or in an answer of its in another
-/// chat, and what it thought where [metadata] places it, as any backend's
-/// thinking stands in an answer. The message keeps what Hermes wrote, which is
-/// how a copy of it from the server is known again.
-String shownAnswerText(
+/// What an answer by [model] in chat [chatId] says, and nothing of what was
+/// thought: for a notification, Copy, a voice. Hermes's lines for its own app's
+/// widgets are readable ([readableHermesLines]) in its session, or in an answer
+/// of its in another chat. Where [metadata] places a thought, a paragraph ends.
+///
+/// The message keeps what Hermes wrote, which is how a copy of it from the
+/// server is known again.
+String answerWordsAlone(
   String text, {
   required String? chatId,
   required String? model,
   Map<String, dynamic>? metadata,
   bool streaming = false,
+}) => _answerText(
+  text,
+  chatId,
+  model,
+  metadata,
+  streaming: streaming,
+  thinking: false,
+);
+
+/// The same with what Hermes thought where [metadata] places it, as any
+/// backend's thinking stands in an answer: for a page that shows both. Whoever
+/// wants the words takes [answerWordsAlone], before anything cuts the text.
+String answerWithThoughts(
+  String text, {
+  required String? chatId,
+  required String? model,
+  Map<String, dynamic>? metadata,
+  bool streaming = false,
+}) => _answerText(
+  text,
+  chatId,
+  model,
+  metadata,
+  streaming: streaming,
+  thinking: true,
+);
+
+String _answerText(
+  String text,
+  String? chatId,
+  String? model,
+  Map<String, dynamic>? metadata, {
+  required bool streaming,
+  required bool thinking,
 }) {
   if (!(chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false) &&
       !(model?.startsWith(kHermesModelIdPrefix) ?? false)) {
@@ -296,36 +333,84 @@ String shownAnswerText(
 
   var from = 0;
   for (final thought in thoughts) {
-    final at = thought.at.clamp(from, text.length);
-    add(readableHermesLines(text.substring(from, at)));
+    final at = _outsideCode(
+      text,
+      thought.at.clamp(from, text.length),
+      streaming: streaming,
+    );
+    // Its block is still being written: the thought follows it.
+    if (at == null) break;
+    if (at > from) {
+      add(readableHermesLines(text.substring(from, at)));
+      from = at;
+    }
+    if (!thinking) continue;
     add(
       renderSemanticMessageBlocks([
         SemanticDetailsBlock.reasoning(text: thought.text, done: true),
       ]),
     );
-    from = at;
   }
   add(readableHermesLines(text.substring(from), streaming: streaming));
   return shown.toString();
 }
 
+/// Whether [text] ends inside a code block.
+bool _endsInCode(String text) =>
+    fencedCodeLines([...text.split('\n'), '']).last;
+
+/// [at] in [text], or the end of the code block it is in: a thought put there
+/// would be code. Of a block that never ends, its start; null while it is still
+/// [streaming].
+int? _outsideCode(String text, int at, {required bool streaming}) {
+  if (!text.contains('```') && !text.contains('~~~')) return at;
+  if (!_endsInCode(text.substring(0, at))) return at;
+  for (final fence in _fence.allMatches(text)) {
+    if (fence.end > at && !_endsInCode(text.substring(0, fence.end))) {
+      return fence.end;
+    }
+  }
+  if (streaming) return null;
+  return _fence
+      .allMatches(text)
+      .map((fence) => fence.start)
+      .lastWhere(
+        (start) => start <= at && !_endsInCode(text.substring(0, start)),
+      );
+}
+
+/// A line that can begin or end a code block.
+final RegExp _fence = RegExp(r'^ {0,3}(?:```|~~~).*$', multiLine: true);
+
 final RegExp _leadingLines = RegExp(r'^\s*\n');
 
-/// [message] of chat [chatId], its text and its versions' as [shownAnswerText]
-/// gives them; itself where that changes nothing.
-ChatMessage withShownText(ChatMessage message, String? chatId) {
+/// [message] of chat [chatId], its text and its versions' as
+/// [answerWordsAlone] gives them; itself where that changes nothing.
+ChatMessage withWordsAlone(ChatMessage message, String? chatId) =>
+    _withAnswerText(message, chatId, thinking: false);
+
+/// The same as [answerWithThoughts] gives them.
+ChatMessage withThoughts(ChatMessage message, String? chatId) =>
+    _withAnswerText(message, chatId, thinking: true);
+
+ChatMessage _withAnswerText(
+  ChatMessage message,
+  String? chatId, {
+  required bool thinking,
+}) {
   if (message.role != 'assistant') return message;
-  final text = shownAnswerText(
+  final text = _answerText(
     message.content,
-    chatId: chatId,
-    model: message.model,
-    metadata: message.metadata,
+    chatId,
+    message.model,
+    message.metadata,
     streaming: message.isStreaming,
+    thinking: thinking,
   );
   var changed = text != message.content;
   final versions = [
     for (final version in message.versions)
-      if (shownAnswerText(
+      if (answerWordsAlone(
             version.content,
             chatId: chatId,
             model: version.model ?? message.model,

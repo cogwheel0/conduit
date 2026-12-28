@@ -686,30 +686,34 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// for any client but its own apps until it is told to, for the session
   /// alone: nothing is written to the user's settings. Any other gateway goes
   /// by the setting itself, and there the same request would write it.
+  ///
+  /// A message waits for that, but on a connection that left it unanswered no
+  /// other does: it is asked again beside each until an answer comes.
   Future<void> _followThinkingSetting(HermesSessionBinding binding) async {
+    if (!_canonical) return;
+    final waits = _thinking.unansweredOn != _rpc.socketGeneration;
+    final asked = _askForThinking(binding, again: !waits);
+    if (waits) return asked;
+    unawaited(asked);
+  }
+
+  Future<void> _askForThinking(
+    HermesSessionBinding binding, {
+    required bool again,
+  }) async {
     final connection = _rpc.socketGeneration;
-    if (!_canonical || _thinking.unansweredOn == connection) return;
+    // A gateway that started again knows nothing of it.
+    final key = '${_rpc.readyPayload['replay_epoch']} ${binding.runtimeId}';
+    if (!_thinking.asking.add(key)) return;
     final session = {
       'session_id': binding.runtimeId,
       ..._sessionScope(binding.storedId),
     };
     const timeout = Duration(seconds: 5);
-    try {
-      final display = _object(
-        await _rpc.request<Object?>(
-          'config.get',
-          params: {'key': 'reasoning', ...session},
-          timeout: timeout,
-        ),
-      )['display'];
-      if (display != 'show' && display != 'hide') return;
-      final shown = display == 'show';
-      // A gateway that started again knows nothing of it.
-      final told = '${_rpc.readyPayload['replay_epoch']} ${binding.runtimeId}';
-      // Told once: what `/reasoning` says in the session later stays. That
-      // once is due for "off", too: the gateway keeps for the session what
-      // this app told it before it was last closed.
-      if (shown == _thinking.told[told]) return;
+    Future<void> tell(bool shown) async {
+      // Until it is confirmed, the session can be at either.
+      _thinking.told.remove(key);
+      _thinking.unconfirmed[key] = shown;
       await _rpc.request<Object?>(
         'config.set',
         params: {
@@ -719,9 +723,31 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         },
         timeout: timeout,
       );
-      _thinking.told[told] = shown;
+      _thinking.unconfirmed.remove(key);
+      _thinking.told[key] = shown;
+    }
+
+    try {
+      // Goes out before the message it is asked beside.
+      if (_thinking.unconfirmed[key] case final shown? when again) {
+        await tell(shown);
+      }
+      final display = _object(
+        await _rpc.request<Object?>(
+          'config.get',
+          params: {'key': 'reasoning', ...session},
+          timeout: timeout,
+        ),
+      )['display'];
+      if (display == 'show' || display == 'hide') {
+        final shown = display == 'show';
+        // Told once: what `/reasoning` says in the session later stays. That
+        // once is due for "off", too: the gateway keeps for the session what
+        // this app told it before it was last closed.
+        if (shown != _thinking.told[key]) await tell(shown);
+      }
+      if (_thinking.unansweredOn == connection) _thinking.unansweredOn = null;
     } catch (error) {
-      // Not before each message again: the next connection is asked anew.
       if (error is HermesDesktopRpcException && error.timedOut) {
         _thinking.unansweredOn = connection;
       }
@@ -731,16 +757,24 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         scope: 'hermes/desktop/ws',
         data: {'errorType': error.runtimeType.toString()},
       );
+    } finally {
+      _thinking.asking.remove(key);
     }
   }
 }
 
 /// What this app asked of its sessions' thinking.
 final class _HermesThinkingRequests {
-  /// Whether each session was told to stream it, by gateway process and
-  /// runtime session.
+  /// Whether each session was told to stream it and confirmed that, by gateway
+  /// process and runtime session.
   final Map<String, bool> told = {};
 
-  /// The connection that left such a request unanswered.
+  /// What a session was told and did not confirm.
+  final Map<String, bool> unconfirmed = {};
+
+  /// The sessions being asked.
+  final Set<String> asking = {};
+
+  /// The connection that left such a request unanswered last.
   int? unansweredOn;
 }

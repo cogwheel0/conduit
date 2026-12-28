@@ -19,7 +19,7 @@ import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show shownAnswerText;
+    show answerWordsAlone;
 import 'package:conduit_core/voice/hold_to_talk.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
@@ -2163,7 +2163,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   String? _visibleAssistantText([List<ChatMessage>? messages]) {
     final message = _activeAssistantMessage(messages);
     if (message == null) return null;
-    String shown(String text) => shownAnswerText(
+    String shown(String text) => answerWordsAlone(
       text,
       chatId: ref.read(activeConversationProvider)?.id,
       model: message.model,

@@ -119,7 +119,7 @@ import '../providers/assistant_response_builder_provider.dart';
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show kHermesThoughtsKey, shownAnswerText;
+    show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -576,7 +576,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    return shownAnswerText(
+    return answerWithThoughts(
       stripAssistantContentPlaceholders(raw0),
       chatId: ref.read(activeConversationProvider)?.id,
       model: version?.model ?? widget.message.model,

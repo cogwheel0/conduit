@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show kHermesThoughtsKey, shownAnswerText;
+    show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
 import 'package:conduit_core/database/chat_database_repository.dart'
