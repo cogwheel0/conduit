@@ -24,10 +24,14 @@ final class TailscaleService {
     _overridesSubscription = _container.listen<List<Object?>>(
       tailscaleServerOverridesSyncProvider,
       (previous, next) {
-        // Held back or let go with the same servers changes the rule too.
-        final heldBack = _container
-            .read(tailscaleRouterProvider)
-            .webViewsHeldBack;
+        // Held back or let go with the same servers changes the rule too, and
+        // so does a list that fails after it had loaded for long: the rule
+        // says then that the servers can't be read.
+        final router = _container.read(tailscaleRouterProvider);
+        final heldBack = (
+          router.webViewsHeldBack,
+          unread: router.webViewsHeldBack && router.serversRead,
+        );
         final heldBackChanged = heldBack != _heldBack;
         _heldBack = heldBack;
         if (previous == null || _closed) return;
@@ -63,8 +67,9 @@ final class TailscaleService {
   ProviderSubscription<Object?>? _overridesSubscription;
   bool _closed = false;
 
-  /// [TailscaleRouter.webViewsHeldBack] when the saved servers last changed.
-  bool _heldBack = false;
+  /// [TailscaleRouter.webViewsHeldBack] when the saved servers last changed,
+  /// and whether that was for a list that can't be read, not one still loading.
+  (bool, {bool unread}) _heldBack = (false, unread: false);
 
   Future<TailscaleSnapshotDto> get() async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();

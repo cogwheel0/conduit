@@ -622,6 +622,33 @@ void main() {
         });
       });
 
+      test('marker $marker, a list that fails long after the wait, with the '
+          'same servers known: told as a Tailscale change', () {
+        fakeAsync((time) {
+          start(time, mayHold: mayHold);
+          final told = <String>[];
+          bus.attach('window', (event) => told.add(event.event));
+          TailscaleWebViewProxyDto? rule;
+          void ask() => service.webviewProxy(request).then((it) => rule = it);
+          ask();
+          time.elapse(const Duration(seconds: 11));
+          check(rule)
+              .isNotNull()
+              .has((it) => it.serversUnread, 'unread')
+              .isFalse();
+          told.clear();
+          saved.completeError(StateError('the store is unreadable'));
+          time.elapse(Duration.zero);
+          check(told).contains(ConduitEvents.tailscaleChanged);
+          ask();
+          time.elapse(Duration.zero);
+          check(rule)
+              .isNotNull()
+              .has((it) => it.serversUnread, 'unread')
+              .isTrue();
+        });
+      });
+
       test('marker $marker, a list that failed: every host goes through a '
           'connected node', () {
         fakeAsync((time) {
