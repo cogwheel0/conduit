@@ -395,10 +395,11 @@ fn a_question_stopped_unsent_stands_there_alone(cx: &mut TestAppContext) {
 }
 
 /// The daemon can end an answer in the step that starts it, and replies to
-/// Regenerate only then: that reply brings back no answer that is over.
+/// Regenerate only then: that reply brings back no answer that is over. The new
+/// one stands in the old one's row.
 #[gpui_kit::test]
 fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestAppContext) {
-    for (words, left) in [("", vec!["u1"]), ("At noon", vec!["u1", "a2"])] {
+    for (words, left) in [("", vec!["u1"]), ("At noon", vec!["u1", "a1"])] {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChatsGet>(stored(1));
         daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
