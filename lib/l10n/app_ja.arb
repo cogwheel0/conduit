@@ -5852,6 +5852,7 @@
   "resourceSharingLoadFailed": "アクセス権を持つユーザーを読み込めませんでした。",
   "resourceSharingSaveFailed": "アクセス権を保存できませんでした。もう一度お試しください。",
   "resourceSharingNotConfirmed": "サーバーが変更を確認しなかったため、保存されたかどうかは不明です。もう一度試す前に、アクセス権を持つユーザーを確認してください。",
+  "resourceSharingSessionChangedUnconfirmed": "サインイン中のアカウントが変更されました。変更が保存されたかどうかは不明です。この画面を閉じて、もう一度開いてください。",
   "resourceAudiencePrivateHint": "下に表示されたユーザーとグループのみが開けます。",
   "resourceAudienceOpenHint": "リンクを知っている人なら誰でも閲覧できます。",
   "channelMembersSearchHint": "メンバーを検索",

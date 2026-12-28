@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'not_sent_notice.dart';
 
 /// Why a turn was not sent, for [reason].
 String chatBackendNotReadyMessage(
@@ -46,6 +47,7 @@ void showChatContextNotTaken(BuildContext context) {
     context,
     message: AppLocalizations.of(context)!.chatContextNotTaken,
     type: AdaptiveSnackBarType.error,
+    whileMeant: whileChatShown(context),
   );
 }
 
@@ -67,6 +69,7 @@ void showNoModelToSendWith(BuildContext context, {required bool unread}) {
         ? l10n.noModelSelected
         : l10n.noModelsAvailable,
     type: AdaptiveSnackBarType.error,
+    whileMeant: whileChatShown(context),
   );
 }
 
@@ -85,6 +88,7 @@ void showChatBackendNotReady(BuildContext context, ChatBackendNotReady reason) {
     context,
     message: chatBackendNotReadyMessage(l10n, reason),
     type: AdaptiveSnackBarType.error,
+    whileMeant: whileChatShown(context),
     action: signIn == null ? null : l10n.signIn,
     onActionPressed: signIn == null
         ? null

@@ -4012,6 +4012,7 @@
   "resourceSharingLoadFailed": "无法加载有权访问的人员。",
   "resourceSharingSaveFailed": "无法保存访问权限。请重试。",
   "resourceSharingNotConfirmed": "服务器未确认此更改，无法确定是否已保存。重试前，请检查谁有权访问。",
+  "resourceSharingSessionChangedUnconfirmed": "已登录的账户发生了变化，无法确定您的更改是否已保存。请关闭此页面，然后重新打开。",
   "resourceAudiencePrivateHint": "只有下方列出的用户和群组可以打开。",
   "resourceAudienceOpenHint": "任何拥有链接的人都可以查看。",
   "channelMembersSearchHint": "搜索成员",

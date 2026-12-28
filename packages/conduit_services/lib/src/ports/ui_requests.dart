@@ -61,8 +61,12 @@ final class DaemonUiRequestPort implements UiRequestPort {
   );
 
   @override
-  void notify(UiNoticeLevel level, String message) =>
-      _target.notify(level, message);
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) => _target.notify(level, message);
 
   /// The chat whose live scope holds a Hermes session, set once the
   /// daemon's turns are made ([TurnsService.hermesChatOf]).

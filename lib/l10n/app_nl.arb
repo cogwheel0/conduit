@@ -4011,6 +4011,7 @@
   "resourceSharingLoadFailed": "Kon niet laden wie toegang heeft.",
   "resourceSharingSaveFailed": "Kon de toegang niet opslaan. Probeer het opnieuw.",
   "resourceSharingNotConfirmed": "De server heeft de wijziging niet bevestigd, dus het is niet bekend of die is opgeslagen. Controleer wie toegang heeft voordat je het opnieuw probeert.",
+  "resourceSharingSessionChangedUnconfirmed": "Het ingelogde account is gewijzigd en het is niet bekend of je wijziging is opgeslagen. Sluit dit en open het opnieuw.",
   "resourceAudiencePrivateHint": "Alleen de mensen en groepen hieronder kunnen het openen.",
   "resourceAudienceOpenHint": "Iedereen met de link kan het bekijken.",
   "channelMembersSearchHint": "Leden zoeken",
