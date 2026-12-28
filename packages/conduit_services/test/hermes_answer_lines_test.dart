@@ -152,7 +152,7 @@ void main() {
         (false, 'Echo: think: tides'),
         (
           true,
-          '> **Thinking…**\n>\n> The moon decides.\n\nEcho: think: tides',
+          '> **Thinking**\n>\n> The moon decides.\n\nEcho: think: tides',
         ),
       ]) {
         final copied = await chats.copyText(
