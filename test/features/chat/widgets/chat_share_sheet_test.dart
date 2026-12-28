@@ -16,6 +16,8 @@ import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatShareForbiddenException;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -774,6 +776,11 @@ void main() {
           l10n.unableToConnectServer,
         ),
         (StateError('refused'), refused),
+        if (button != 'chat-share-delete')
+          (
+            const ChatShareForbiddenException(),
+            l10n.libraryAccessAccountCantShare,
+          ),
       ]) {
         final api = _RecordingShareApiService(serverShareId: 'existing-share')
           ..changeError = error;

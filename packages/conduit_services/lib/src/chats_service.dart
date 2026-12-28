@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectChatBranch,
         shareConversationLink,
         lookUpChatShareLink,
+        ChatShareForbiddenException,
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -3067,10 +3068,7 @@ final class ChatsService {
       );
     }
     if (request.publish && !state.canPublish) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthorized,
-        debugMessage: 'this account may not make a link to that chat',
-      );
+      throw _mayNotShare;
     }
     String? shareId;
     String? url;
@@ -3086,6 +3084,8 @@ final class ChatsService {
         shareId = link.shareId;
         url = link.url;
         confirmed = true;
+      } on ChatShareForbiddenException {
+        throw _mayNotShare;
       } on Object catch (error) {
         throw RpcError(
           code: failedOrNotReachedCode(error),

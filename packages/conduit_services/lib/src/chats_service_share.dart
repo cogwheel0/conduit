@@ -71,6 +71,11 @@ extension _ChatsServiceShare on ChatsService {
   }
 }
 
+const RpcError _mayNotShare = RpcError(
+  code: ConduitErrorCodes.unauthorized,
+  debugMessage: 'this account may not make a link to that chat',
+);
+
 ChatShareLinkState _notShared(ShareLinkUnavailable why) => (
   unavailable: why,
   shareId: '',
