@@ -1524,8 +1524,11 @@ impl HermesAdminStore {
             return;
         }
         self.watching_jobs = watching;
-        if watching {
+        if watching && self.in_use_known() {
             self.refresh_jobs(cx);
+        } else if watching {
+            // The connections first: the jobs follow once they name one.
+            self.read_failed_jobs_again(cx);
         } else {
             self.poll = None;
             self.poll_every = None;

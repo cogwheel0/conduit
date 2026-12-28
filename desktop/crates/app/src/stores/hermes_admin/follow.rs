@@ -50,7 +50,7 @@ impl HermesAdminStore {
 #[cfg(test)]
 mod tests {
     use conduit_protocol::{Event, HermesConnections, HermesJobs, methods};
-    use gpui_kit::{Entity, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
     use serde_json::json;
 
     use super::*;
@@ -136,6 +136,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The page opened while the connection in use isn't known, as its read
+    /// failed: that is read again, and the jobs of the one it names show.
+    #[gpui_kit::test]
+    fn opening_the_page_finds_out_the_connection_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| HermesAdminStore::new(daemon.rpc()));
+        daemon.once::<methods::HermesConnectionsList>(Err(conduit_daemon::protocol::error(
+            "rpc.timeout",
+            "slow",
+        )));
+        store.update(cx, |s, cx| {
+            s.adopt_connections(connections("a"), cx);
+            s.hermes_changed(Some("run:b"), cx);
+        });
+        cx.run_until_parked();
+
+        daemon.returns::<methods::HermesConnectionsList>(connections("b"));
+        daemon.returns::<methods::HermesJobs>(jobs("Baking"));
+        store.update(cx, |s, cx| s.watch_jobs(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesConnectionsList>().len(), 2);
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), 1);
+        assert_eq!(shown(&store, cx).as_deref(), Some("Baking"));
+        store.update(cx, |s, cx| s.watch_jobs(false, cx));
     }
 
     /// The daemon went on to another connection, which its event names. The
