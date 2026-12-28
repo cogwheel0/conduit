@@ -16351,19 +16351,24 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
   /// or found only by the server), which a window can open but has no
   /// menu rules for.
   public var summary: ChatSummary?
+  /// Whether the account may delete it (`ChatMenuAbilities.delete`), also
+  /// without a [summary].
+  public var deletable: Bool
 
   public init(
     chatId: String,
     title: String,
     snippet: String? = nil,
     updatedAtMs: Int,
-    summary: ChatSummary? = nil
+    summary: ChatSummary? = nil,
+    deletable: Bool = false
   ) {
     self.chatId = chatId
     self.title = title
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
     self.summary = summary
+    self.deletable = deletable
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16372,6 +16377,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     case snippet
     case updatedAtMs
     case summary
+    case deletable
   }
 
   public init(from decoder: Decoder) throws {
@@ -16381,6 +16387,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decode(Int.self, forKey: .updatedAtMs)
     self.summary = try container.decodeIfPresent(ChatSummary.self, forKey: .summary)
+    self.deletable = try container.decodeIfPresent(Bool.self, forKey: .deletable) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16390,6 +16397,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
     try container.encodeIfPresent(self.summary, forKey: .summary)
+    try container.encode(self.deletable, forKey: .deletable)
   }
 }
 
@@ -17648,9 +17656,13 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   public var imageConversions: [String]
   /// "Compare Models" may send one message to two models: an Open WebUI
   /// account that may, and its model, a stored chat, and the Advanced setting
-  /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
-  /// models chosen before: the first one answers, and the composer says so.
+  /// on, as the core's `comparisonCommandAvailableProvider` decides. It says
+  /// whether the command shows; what was chosen goes by [comparedAnswer].
   public var compareModels: Bool
+  /// Models chosen to answer beside this one may do so (the core's
+  /// `comparisonAnswersFor`), also with Advanced off, which only hides the
+  /// command. If not, the first one answers, and the composer says so.
+  public var comparedAnswer: Bool
   /// The quick pills Settings › Chats chose that this model can turn on,
   /// in their order (the core's `composerQuickPills`, as mobile's composer
   /// draws them); none outside Open WebUI.
@@ -17717,6 +17729,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     directLimits: DirectAttachmentLimitsDto? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
+    comparedAnswer: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
     voiceCallAllowed: Bool = true,
@@ -17749,6 +17762,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.directLimits = directLimits
     self.imageConversions = imageConversions
     self.compareModels = compareModels
+    self.comparedAnswer = comparedAnswer
     self.quickPills = quickPills
     self.voiceCall = voiceCall
     self.voiceCallAllowed = voiceCallAllowed
@@ -17783,6 +17797,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case directLimits
     case imageConversions
     case compareModels
+    case comparedAnswer
     case quickPills
     case voiceCall
     case voiceCallAllowed
@@ -17818,6 +17833,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.directLimits = try container.decodeIfPresent(DirectAttachmentLimitsDto.self, forKey: .directLimits)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
+    self.comparedAnswer = try container.decodeIfPresent(Bool.self, forKey: .comparedAnswer) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
     self.voiceCallAllowed = try container.decodeIfPresent(Bool.self, forKey: .voiceCallAllowed) ?? true
@@ -17853,6 +17869,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.directLimits, forKey: .directLimits)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
+    try container.encode(self.comparedAnswer, forKey: .comparedAnswer)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
     try container.encode(self.voiceCallAllowed, forKey: .voiceCallAllowed)
@@ -60800,7 +60817,7 @@ let wireEntries: [UInt64] = [
   0xf0c457294ff7, // dto ChatPromptState
   0x2cd3cdac5452, // dto ChatRef
   0x77effc7cf97d, // dto ChatResult
-  0x92b4741fb781, // dto ChatSearchHit
+  0x02990aa3c539, // dto ChatSearchHit
   0x0a642ccb7d35, // dto ChatSearchQuery
   0x019a2faa1a16, // dto ChatSearchResults
   0xbbbe620a7f85, // dto ChatSettingApplied
@@ -60826,7 +60843,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x54d8957460c3, // dto ComposerOptions
+  0x9ca38fe65eeb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary

@@ -135,6 +135,27 @@ async fn upload_streams_the_body_with_auth_name_and_progress() {
     assert_eq!(progress.last(), Some(&(200_000, 200_000)));
 }
 
+/// Only a chat message's file is named one: the daemon refuses it where the
+/// account may add none, but never a channel's, a note's or a knowledge
+/// base's.
+#[tokio::test]
+async fn upload_names_a_chat_messages_file() {
+    let (port, seen) = serve("200 OK", "application/json", br#"{"id":"f1"}"#).await;
+    let client = HttpClient::new(port, "secret-token");
+    let body = Bytes::from_static(b"Herons");
+    let upload_to = |channel| client.upload_to("a.txt", None, body.clone(), None, 1, channel, None);
+    upload_to(None).await.unwrap();
+    upload_to(Some("marsh")).await.unwrap();
+    client
+        .upload("a.txt", None, body.clone(), None, 1, None)
+        .await
+        .unwrap();
+    let named: Vec<Option<String>> = (seen.lock().unwrap().iter())
+        .map(|req| req.header("x-conduit-message"))
+        .collect();
+    assert_eq!(named, [Some("1".into()), None, None]);
+}
+
 #[tokio::test]
 async fn a_chats_recording_names_the_account_it_is_of() {
     let (port, seen) = serve("200 OK", "application/json", br#"{"text":"Tides"}"#).await;

@@ -801,6 +801,10 @@ impl ChatComposer {
             if self.streaming || self.composer.read(cx).draft_reading() {
                 return;
             }
+            // Nor where the account may not dictate, which has no mic.
+            if !self.composer.read(cx).options.dictation {
+                return;
+            }
             // A voice call has the microphone.
             if cx
                 .try_global::<crate::AppState>()
@@ -3543,6 +3547,7 @@ fn attachment_view(
             match a.refusal() {
                 Some(Refusal::NotYetForModel) => l10n.desktop_attachment_not_for_this_model(),
                 Some(Refusal::OpenWebUiOnly) => l10n.desktop_attachment_open_web_ui_only(),
+                Some(Refusal::NotAllowed) => l10n.file_refusal_uploads_not_allowed(),
                 Some(Refusal::File { reason, limit }) => {
                     attached_file_refusal_text(&reason, &a.name, limit, &l10n)
                 }
@@ -4560,12 +4565,15 @@ impl Render for ChatComposer {
         let mut chips: Vec<AnyElement> = vec![];
         // Not in a temporary chat, which is never compared.
         if !self.temporary {
+            let off = composer.read(cx).comparison_off().is_some();
             for other in composer.read(cx).compare_with.clone() {
                 let composer = composer.clone();
                 let id = other.id.clone();
                 let label = l10n.desktop_compare_with_chip(&model_label(&other));
                 // Each chip's × names its model: "Also B, Don't Compare".
                 let remove = format!("{label}, {}", l10n.desktop_stop_comparing());
+                let left_out =
+                    off.then(|| format!("{label}. {}", l10n.chat_compare_error_unavailable()));
                 chips.push(chip(
                     format!("compare-with-{id}"),
                     label,
@@ -4574,7 +4582,7 @@ impl Render for ChatComposer {
                         composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
                     }),
                     remove,
-                    None,
+                    left_out,
                 ));
             }
         }
@@ -4618,6 +4626,7 @@ impl Render for ChatComposer {
         let mic = dictation
             .as_ref()
             .filter(|_| !dictating && !self.streaming && !self.call_on)
+            .filter(|_| composer.read(cx).options.dictation)
             .map(|_| {
                 let reading = self.composer.read(cx).draft_reading();
                 dictation_view::mic_button(&me, !reading, cx)
@@ -6378,7 +6387,9 @@ mod tests {
     fn hash_opens_once_the_models_answer_offers_context(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.on::<conduit_protocol::methods::ComposerOptions>(|_| {
-            Ok(serde_json::json!({ "context": true }))
+            Ok(serde_json::json!({
+                "context": true, "attachments": {"notesAndKnowledge": true}
+            }))
         });
         let (view, cx, _) = composer_on(daemon.clone(), cx);
         let store = view.read_with(cx, |c, _| c.composer.clone());
@@ -6408,7 +6419,9 @@ mod tests {
         let answer = takes.clone();
         daemon.on::<conduit_protocol::methods::ComposerOptions>(move |_| {
             let context = answer.load(std::sync::atomic::Ordering::SeqCst);
-            Ok(serde_json::json!({ "context": context }))
+            Ok(serde_json::json!({
+                "context": context, "attachments": {"notesAndKnowledge": true}
+            }))
         });
         let (view, cx, _) = composer_on(daemon, cx);
         cx.simulate_input("Use #");

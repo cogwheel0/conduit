@@ -72,6 +72,7 @@ void main() {
           generateTitle: flag(inputs, 'generateTitle'),
           duplicate: flag(inputs, 'duplicate'),
           move: flag(inputs, 'move'),
+          delete: inputs['delete'] as bool? ?? true,
           export: flag(inputs, 'export'),
           chatSettings: OpenWebUiChatSettingsMenuEntry.values.byName(
             inputs['chatSettings'] as String? ?? 'none',

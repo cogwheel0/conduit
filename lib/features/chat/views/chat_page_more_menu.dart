@@ -65,6 +65,7 @@ extension _ChatPageMoreMenu on _ChatPageState {
       generateTitle: byItem.containsKey(ChatPageMoreItem.generateTitle),
       duplicate: byItem.containsKey(ChatPageMoreItem.duplicate),
       move: byItem.containsKey(ChatPageMoreItem.move),
+      delete: hermesChat || byItem.containsKey(ChatPageMoreItem.delete),
       export: exportOffer != ChatExportOffer.none,
       chatSettings: settingsEntry,
       hermesContext: hermesContext,

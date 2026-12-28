@@ -118,6 +118,9 @@ fn open_now(store: WeakEntity<ChatStore>, message_id: String, cx: &mut App) {
     let Some(store) = store.upgrade() else {
         return;
     };
+    if !store.read(cx).abilities().rate {
+        return;
+    }
     let shown = store.read(cx).rating_of(&message_id);
     let title = cx.l10n().desktop_rating_sheet_title();
     let _ = window.update(cx, |_, window, cx| {

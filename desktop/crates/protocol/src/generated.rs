@@ -7174,6 +7174,10 @@ pub struct ChatSearchHit {
     /// menu rules for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<ChatSummary>,
+    /// Whether the account may delete it (`ChatMenuAbilities.delete`), also
+    /// without a `summary`.
+    #[serde(default)]
+    pub deletable: bool,
 }
 
 /// Reply to `chats.search`.
@@ -7753,10 +7757,15 @@ pub struct ComposerOptions {
     pub image_conversions: Vec<String>,
     /// "Compare Models" may send one message to two models: an Open WebUI
     /// account that may, and its model, a stored chat, and the Advanced setting
-    /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
-    /// models chosen before: the first one answers, and the composer says so.
+    /// on, as the core's `comparisonCommandAvailableProvider` decides. It says
+    /// whether the command shows; what was chosen goes by `comparedAnswer`.
     #[serde(default)]
     pub compare_models: bool,
+    /// Models chosen to answer beside this one may do so (the core's
+    /// `comparisonAnswersFor`), also with Advanced off, which only hides the
+    /// command. If not, the first one answers, and the composer says so.
+    #[serde(default)]
+    pub compared_answer: bool,
     /// The quick pills Settings › Chats chose that this model can turn on,
     /// in their order (the core's `composerQuickPills`, as mobile's composer
     /// draws them); none outside Open WebUI.
@@ -7835,6 +7844,7 @@ impl Default for ComposerOptions {
             direct_limits: None,
             image_conversions: Default::default(),
             compare_models: Default::default(),
+            compared_answer: Default::default(),
             quick_pills: Default::default(),
             voice_call: Default::default(),
             voice_call_allowed: default_composer_options_voice_call_allowed(),
@@ -34814,7 +34824,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf0c457294ff7, // dto ChatPromptState
     0x2cd3cdac5452, // dto ChatRef
     0x77effc7cf97d, // dto ChatResult
-    0x92b4741fb781, // dto ChatSearchHit
+    0x02990aa3c539, // dto ChatSearchHit
     0x0a642ccb7d35, // dto ChatSearchQuery
     0x019a2faa1a16, // dto ChatSearchResults
     0xbbbe620a7f85, // dto ChatSettingApplied
@@ -34840,7 +34850,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x54d8957460c3, // dto ComposerOptions
+    0x9ca38fe65eeb, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary

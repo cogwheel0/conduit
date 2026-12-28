@@ -55,6 +55,7 @@
     ".bmp"
   ],
   "compareModels": true,
+  "comparedAnswer": false,
   "quickPills": [
     {
       "id": "web",

@@ -240,9 +240,34 @@ pub fn register(cx: &mut App) {
     });
 }
 
+/// Whether the account may still do `command`, which a menu offered as it was
+/// opened; `reading`: the answer is being read aloud, which can be stopped.
+pub(super) fn allowed(
+    abilities: &conduit_protocol::ChatAbilities,
+    command: &RowCommand,
+    reading: bool,
+) -> bool {
+    match command {
+        RowCommand::Regenerate(_) | RowCommand::RetryWithoutEffort => abilities.regenerate,
+        RowCommand::EditAnswer => abilities.edit_messages,
+        RowCommand::Delete => abilities.delete_messages,
+        RowCommand::ReadAloud => abilities.read_aloud || reading,
+        _ => true,
+    }
+}
+
 /// Carries out `command` on `ctx`'s message.
 pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut App) {
     let store = ctx.store.clone();
+    if let Some(store) = store.upgrade() {
+        let reading = cx.try_global::<crate::AppState>().is_some_and(|s| {
+            let speech = s.stores.speech.read(cx);
+            speech.is_active() && speech.progress().message_id.as_ref() == Some(&ctx.target)
+        });
+        if !allowed(&store.read(cx).abilities(), &command, reading) {
+            return;
+        }
+    }
     match command {
         RowCommand::Copy(shown) => {
             let sink = super::rows::RowSink::of(&ctx.pane, &ctx.quick_ask);

@@ -1313,6 +1313,15 @@
   "@desktopFilesRefusedForMessage": {
     "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
   },
+  "desktopComparisonOff": "Comparing models isn't available here now, so only {model} answers.",
+  "@desktopComparisonOff": {
+    "description": "Notice as a message is sent on the desktop with two models chosen under Compare Models, where only one may answer now (for example the server has comparing switched off for the account): the message went to {model}, the first of them.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "desktopHeldFilesNotCompared": "A file kept on this computer goes only with one model's own request, so this message can't go to a comparison. Remove the comparison or the file.",
   "@desktopHeldFilesNotCompared": {
     "description": "Notice when Send is pressed on the desktop with Compare Models chosen and a file held on this computer for a Direct or Apple model: such a file goes only with that one model's own request, so nothing is sent. Says what to do."

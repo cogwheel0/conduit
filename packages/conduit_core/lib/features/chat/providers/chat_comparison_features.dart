@@ -70,6 +70,16 @@ bool comparisonCommandAvailableFor(
   bool? temporary,
 }) =>
     read(appSettingsProvider).advancedFeaturesEnabled &&
+    comparisonAnswersFor(read, model: model, chat: chat, temporary: temporary);
+
+/// Whether models already chosen beside [model] may answer in [chat], or a new
+/// one when null, also with the command switched off.
+bool comparisonAnswersFor(
+  T Function<T>(ProviderListenable<T>) read, {
+  required Model? model,
+  required Conversation? chat,
+  bool? temporary,
+}) =>
     !conversationUsesTerminalAgent(model, chat) &&
     _comparisonAvailable(read, model: model, chat: chat, temporary: temporary);
 

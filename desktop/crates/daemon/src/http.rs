@@ -169,12 +169,23 @@ impl HttpClient {
         attempt: u32,
         account: Option<&str>,
     ) -> Result<Value, RpcError> {
-        self.upload_to(name, content_type, body, progress, attempt, None, account)
-            .await
+        self.post_file(
+            routes::UPLOAD,
+            name,
+            content_type,
+            body,
+            progress,
+            attempt,
+            None,
+            None,
+            &named(account),
+        )
+        .await
     }
 
-    /// [`Self::upload`], filed under `channel` (`x-conduit-channel`) when
-    /// given: a channel's attachment, which its members may read.
+    /// [`Self::upload`] for a message: a chat's (`x-conduit-message`), which
+    /// the account may be refused, or, with `channel` (`x-conduit-channel`),
+    /// a channel's, whose members may read the file.
     #[allow(clippy::too_many_arguments)]
     pub async fn upload_to(
         &self,
@@ -186,6 +197,10 @@ impl HttpClient {
         channel: Option<&str>,
         account: Option<&str>,
     ) -> Result<Value, RpcError> {
+        let mut extra = named(account);
+        if channel.is_none() {
+            extra.push(("x-conduit-message", "1".into()));
+        }
         self.post_file(
             routes::UPLOAD,
             name,
@@ -195,7 +210,7 @@ impl HttpClient {
             attempt,
             channel,
             None,
-            &named(account),
+            &extra,
         )
         .await
     }
