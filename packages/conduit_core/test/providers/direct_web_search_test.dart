@@ -129,21 +129,22 @@ void main() {
     final store = _FailingStore();
     PreferencesStore.debugOverride(store);
     final registry = DirectModelRegistry();
-    final models = registry.replaceProfileModels(
-      DirectConnectionProfile(
-        id: 'one',
-        name: 'Test',
-        adapterKey: kOllamaAdapterKey,
-        baseUrl: 'https://example.test',
-      ),
-      [
-        for (final id in ['a', 'b'])
-          DirectRemoteModel(
-            id: id,
-            capabilities: const {'ollama_cloud': true, 'web_search': true},
-          ),
-      ],
+    final profile = DirectConnectionProfile(
+      id: 'one',
+      name: 'Test',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'https://example.test',
     );
+    final remote = [
+      for (final id in ['a', 'b'])
+        DirectRemoteModel(
+          id: id,
+          capabilities: const {'ollama_cloud': true, 'web_search': true},
+        ),
+    ];
+    final models = registry.replaceProfileModels(profile, remote);
+    String preference(Model model) =>
+        '${PreferenceKeys.directWebSearchPrefix}${registry.deviceModelPreferenceId(model)!}';
     final container = ProviderContainer(
       overrides: [
         selectedModelProvider.overrideWith(_Selection.new),
@@ -166,7 +167,7 @@ void main() {
     await container.read(search.notifier).setFromComposer(false);
     selection.choose(models.last);
     await container.read(search.notifier).setFromComposer(false);
-    final key = '${PreferenceKeys.directWebSearchPrefix}${models.last.id}';
+    final key = preference(models.last);
     check(PreferencesStore.getBool(key)).equals(false);
     selection.choose(models.first);
     check(container.read(search)).isFalse();
@@ -182,11 +183,28 @@ void main() {
     check(container.read(search)).isTrue();
 
     // Disk still says on, but the failed off pick belongs to this chat.
-    store.blocked = '${PreferenceKeys.directWebSearchPrefix}${models.first.id}';
-    check(await container.read(search.notifier).setFromComposer(false)).isFalse();
+    store.blocked = preference(models.first);
+    check(await container.read(search.notifier).setFromComposer(false))
+        .isFalse();
     selection.choose(models.last);
     await container.read(search.notifier).setFromComposer(true);
     selection.choose(models.first);
+    check(container.read(search)).isFalse();
+    selection.choose(server);
+    check(container.read(search)).isFalse();
+    final refreshed = registry.replaceProfileModels(
+      profile.copyWith(apiKey: 'synthetic-rotation'),
+      remote,
+    );
+    selection.choose(refreshed.first);
+    check(container.read(search)).isFalse();
+    selection.choose(refreshed.last);
+    check(container.read(search)).isTrue();
+    final replacement = registry.replaceProfileModels(
+      profile.copyWith(baseUrl: 'https://replacement.test'),
+      remote,
+    );
+    selection.choose(replacement.last);
     check(container.read(search)).isFalse();
     check(PreferencesStore.getBool(store.blocked!)).equals(true);
   });
@@ -209,8 +227,10 @@ void main() {
       baseUrl: 'https://example.test',
     );
     await profiles.upsert(profile);
-    String key(String profile, String model) =>
-        '${PreferenceKeys.directWebSearchPrefix}${DirectModelId.encode(profile, model)}';
+    final replacement = profile.copyWith(baseUrl: 'https://replacement.test');
+    String key(String id, String model, {DirectConnectionProfile? endpoint}) =>
+        '${PreferenceKeys.directWebSearchPrefix}${DirectModelId.encode(id, model)}:'
+        '${DirectModelRegistry.endpointScope(endpoint ?? profile)}';
     await PreferencesStore.put(key('one', 'a'), true);
     await PreferencesStore.put(key('one', 'b'), false);
     await PreferencesStore.put(key('one2', 'a'), true);
@@ -235,10 +255,21 @@ void main() {
     );
 
     bool? cancelledAtCleanup;
-    store.onRemove = () => cancelledAtCleanup ??= cancel.isCancelled;
-    await profiles.upsert(
-      profile.copyWith(baseUrl: 'https://replacement.test'),
-    );
+    String? publishedAtCleanup;
+    store.onRemove = () {
+      cancelledAtCleanup ??= cancel.isCancelled;
+      publishedAtCleanup ??= container
+          .read(directConnectionProfilesProvider)
+          .requireValue
+          .single
+          .baseUrl;
+    };
+    final nextKey = key('one', 'a', endpoint: replacement);
+    await PreferencesStore.put(nextKey, false);
+    await profiles.upsert(replacement);
+    store.onRemove = null;
+    check(publishedAtCleanup).equals(replacement.baseUrl);
+    check(PreferencesStore.getBool(nextKey)).equals(false);
     done.complete();
     check(cancelledAtCleanup).equals(true);
     check(PreferencesStore.getBool(key('one', 'a'))).isNull();
@@ -247,6 +278,7 @@ void main() {
     await PreferencesStore.put(key('one', 'b'), false);
     store.blocked = key('one', 'a');
     await profiles.remove('one');
+    check(PreferencesStore.getBool(nextKey)).isNull();
     check(await container.read(directConnectionProfilesProvider.future))
         .isEmpty();
     check(PreferencesStore.getBool(key('one', 'a'))).equals(true);

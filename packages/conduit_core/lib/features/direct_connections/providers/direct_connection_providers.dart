@@ -651,12 +651,13 @@ class DirectConnectionProfilesController
       _removeProfileModelsBestEffort(resources.modelRegistry, profile.id);
       _cancelProfileRunsBestEffort(resources.runRegistry, profile.id);
     }
+    // Publish before any preference I/O so discovery drops the old route.
+    if (ref.mounted) state = AsyncValue.data(persisted);
     if (previous != null &&
         (previous.baseUrl != persistedProfile.baseUrl ||
             previous.adapterKey != persistedProfile.adapterKey)) {
-      await _forgetWebSearch(profile.id);
+      await _forgetWebSearch(profile.id, retired: previous);
     }
-    if (ref.mounted) state = AsyncValue.data(persisted);
   }
 
   void _publishConflictWinner({
@@ -686,13 +687,19 @@ class DirectConnectionProfilesController
     }
   }
 
-  Future<void> _forgetWebSearch(String profileId) async {
+  Future<void> _forgetWebSearch(
+    String profileId, {
+    DirectConnectionProfile? retired,
+  }) async {
     const failure = 'Could not clear a Direct web search preference';
     await _bestEffort(() async {
       final prefix =
           '${PreferenceKeys.directWebSearchPrefix}$kDirectModelIdPrefix$profileId:';
+      final suffix = retired == null
+          ? ''
+          : ':${DirectModelRegistry.endpointScope(retired)}';
       final keys = PreferencesStore.keys()
-          .where((key) => key.startsWith(prefix))
+          .where((key) => key.startsWith(prefix) && key.endsWith(suffix))
           .toList();
       for (final key in keys) {
         await _bestEffort(
