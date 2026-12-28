@@ -49,7 +49,16 @@ final class ChatSendPlaceholderHandle {
   bool _accepted = false;
   set accepted(bool value) {
     _accepted = value;
-    if (value) _take();
+    if (!value) return;
+    _take();
+    _sent?.safe();
+  }
+
+  /// Its words as they are kept until it is safe.
+  SentMessage? _sent;
+
+  void _keptAs(SentMessage? sent) {
+    _sent = sent?..known(messageId: userMessageId);
   }
 
   /// Completes once the message will not be lost: [accepted], or handed to a

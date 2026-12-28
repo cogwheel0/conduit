@@ -1,0 +1,111 @@
+part of 'chat_providers.dart';
+
+/// Keeps [message], which is sent from the chat on show, until it is safe
+/// ([SentMessages]). [fromBox] says that it takes what is attached in the message
+/// box. Null where this chat keeps no drafts, and for all but LibreChat: Open WebUI
+/// and Direct messages are stored in their chat before they are sent.
+SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
+  try {
+    final messages = ref.read(sentMessagesProvider) as SentMessages;
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    final model = ref.read(selectedModelProvider) as Model?;
+    if (!isLibreChatConversation(active) &&
+        (model == null || !isLibreChatModel(model))) {
+      return null;
+    }
+    final folderId = ref.read(newChatDraftFolderProvider) as String?;
+    final temporary = openChatIsTemporary(ref.read);
+    final windows = ref.read(windowsKeepDraftsProvider) as bool;
+    final from = windows && active == null && !temporary
+        ? newChatDraftOfAnyModel(ref.read, folderId: folderId)
+        : resolveComposerDraftContext(
+            ref.read,
+            active: active,
+            selected: model,
+            pendingFolderId: folderId,
+            temporaryEnabled: temporary,
+          );
+    return messages.keep(
+      from,
+      message,
+      plain: windows,
+      withItems: fromBox,
+      boxHasIt: fromBox && !windows,
+    );
+  } catch (error) {
+    // Its drafts' storage can't be opened: the message goes out all the same.
+    DebugLogger.warning(
+      'sent-words-not-kept',
+      scope: 'chat/drafts',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+    return null;
+  }
+}
+
+/// Runs [send] while [sent] is kept for it, and tells it what became of the
+/// message. With [own] nobody else does.
+Future<void> _whileKept(
+  dynamic ref,
+  SentMessage? sent, {
+  required bool own,
+  required void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
+  required Future<void> Function(
+    void Function(ChatSendPlaceholderHandle handle)
+    onAssistantPlaceholderCreated,
+  )
+  send,
+}) async {
+  ChatSendPlaceholderHandle? handle;
+  // Asked now: a page can be gone once its send is over.
+  final shownIn = sent == null || !own ? null : _shownIn(ref);
+  try {
+    await send((placed) {
+      handle = placed;
+      if (sent != null) placed._keptAs(sent);
+      onAssistantPlaceholderCreated?.call(placed);
+    });
+  } finally {
+    if (own && sent != null) {
+      final placed = handle;
+      // Not placed in the chat, it is still where it was sent from. So is one
+      // that the message box lets go of once it is taken.
+      if (placed == null || sent.boxHasIt && !placed.taken || placed.accepted) {
+        sent.refused();
+      } else {
+        standsFailed(sent, shownIn!);
+      }
+    }
+  }
+}
+
+ProviderContainer _shownIn(dynamic ref) => ref is ProviderContainer
+    ? ref
+    : (ref.read(sentMessagesProvider) as SentMessages).container;
+
+/// [sent] failed, and is seen so in the chat that [shownIn] has on show: it is kept
+/// until that chat is left or closed ([SentMessages.chatClosed]), which puts its
+/// words back into the draft. Taken out of the chat by the user, it is gone.
+void standsFailed(SentMessage sent, ProviderContainer shownIn) {
+  if (!sent.stands(shownIn)) return;
+  late final String? chatId;
+  late final ProviderSubscription<List<ChatMessage>> watch;
+  void look(List<ChatMessage> shown) {
+    if (shown.any((message) => message.id == sent.messageId)) return;
+    watch.close();
+    if (!sent.standsIn(shownIn)) return;
+    final stays =
+        chatId != null && shownIn.read(activeConversationProvider)?.id == chatId;
+    stays ? sent.safe().ignore() : sent.notSent();
+  }
+
+  try {
+    chatId = shownIn.read(activeConversationProvider)?.id;
+    watch = shownIn.listen(chatMessagesProvider, (_, shown) => look(shown));
+  } on StateError {
+    // Closed as it failed.
+    return sent.notSent();
+  }
+  look(shownIn.read(chatMessagesProvider));
+}

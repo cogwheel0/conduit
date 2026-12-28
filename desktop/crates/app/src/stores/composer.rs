@@ -361,6 +361,9 @@ pub struct Along {
     /// A temporary chat's stored draft: its words, back in the box, are stored
     /// no more.
     pub draft: Option<(DraftKey, String)>,
+    /// The draft it goes out from, and the number of that send
+    /// ([`ComposerStore::draft_settled`]).
+    pub sending: Option<(DraftKey, u64)>,
 }
 
 /// What one message uses up ([`ComposerStore::one_shot`]).
@@ -508,6 +511,7 @@ impl OneShot {
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
+                sending: later.along.sending.or(first.along.sending),
             },
             from_outside: later.from_outside,
         };
@@ -5132,9 +5136,9 @@ impl ComposerStore {
         );
     }
 
-    /// The message went out: its draft goes at once. Answers a temporary
-    /// chat's, for [`Self::put_draft_back`].
-    pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Option<(DraftKey, String)> {
+    /// The message goes out: its draft is empty here at once, and where it is
+    /// stored once that is settled ([`Self::draft_settled`]). What it takes along.
+    pub fn clear_draft(&mut self, cx: &mut Context<Self>) -> Along {
         self._draft = None;
         if !self.draft_unknown {
             self._draft_read = None;
@@ -5142,12 +5146,14 @@ impl ComposerStore {
         self.end_draft_read(cx);
         let stored = std::mem::take(&mut self.draft_saved);
         // Unknown, the stored draft is left as it is: never cleared unseen.
-        let key = self.draft.clone()?;
-        if stored.is_empty() || self.draft_unknown {
-            return None;
+        let Some(key) = self.draft.clone().filter(|_| !self.draft_unknown) else {
+            return Along::default();
+        };
+        Along {
+            recordings: None,
+            sending: Some(self.send_draft(&key, !stored.is_empty())),
+            draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
-        self.save_now(&key, "", cx);
-        self.temporary.then_some((key, stored))
     }
 
     /// Takes attachments another window's composer hands over (Quick Ask's
@@ -9191,8 +9197,10 @@ mod tests {
         let saves = daemon.calls::<methods::DraftsSave>();
         assert_eq!(saves.last(), Some(&json!({"chatId": "a", "text": "newer"})));
         cx.run_until_parked();
-        // Sent: its draft goes.
-        store.update(cx, |s, cx| s.clear_draft(cx));
+        // Being sent, it is stored until the message is taken: then it goes.
+        let along = store.update(cx, |s, cx| s.clear_draft(cx));
+        assert_eq!(daemon.calls::<methods::DraftsSave>().len(), saves.len());
+        store.update(cx, |s, cx| s.draft_settled(&along, true, cx));
         assert_eq!(
             daemon.calls::<methods::DraftsSave>().last(),
             Some(&json!({"text": ""}))
