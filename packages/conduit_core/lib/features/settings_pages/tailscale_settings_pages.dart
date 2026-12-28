@@ -148,8 +148,10 @@ SettingsPage buildTailscalePage(
               ? strings.tailscaleEnableDescription
               : strings.tailscaleUnavailableDescription,
           if (status.nativeAvailable) strings.tailscaleRoutingDescription,
-          // The engine's own words, shown as it gave them.
-          status.errorMessage ?? '',
+          if (status.errorMessage case final error? when error.isNotEmpty)
+            // Off, only a sign-out leaves one. On, it is the engine's own
+            // words, shown as it gave them.
+            config.enabled ? error : strings.tailscaleSignOutUnfinished,
         ]),
         rows: [
           SettingsRow(

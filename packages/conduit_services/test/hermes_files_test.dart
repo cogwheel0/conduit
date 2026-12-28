@@ -183,18 +183,22 @@ void main() {
       );
     });
 
-    test('the Hermes limits refuse a file before it is held', () async {
+    test('the Hermes limits refuse a file before it is held, and say '
+        'why', () async {
       start();
-      Matcher refused = throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.invalidParams,
-        ),
+      Matcher refused(String refusal, String name, {String? limit}) => throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.invalidParams)
+            .having((e) => e.args, 'args', {
+              'reason': 'fileRefused',
+              'refusal': refusal,
+              'name': name,
+              'limit': ?limit,
+            }),
       );
       await expectLater(
         files.hold(name: 'empty.txt', bytes: Uint8List(0)),
-        refused,
+        refused('fileEmpty', 'empty.txt'),
       );
       await expectLater(
         files.hold(
@@ -202,18 +206,18 @@ void main() {
           bytes: Uint8List(HermesFilesService.largestFile + 1),
           contentType: 'image/png',
         ),
-        refused,
+        refused('fileTooLarge', 'big.png', limit: '16'),
       );
       await expectLater(
         files.hold(
           name: 'big.txt',
           bytes: Uint8List(HermesFilesService.largestFile + 1),
         ),
-        refused,
+        refused('fileTooLarge', 'big.txt', limit: '16'),
       );
       await expectLater(
         files.hold(name: 'not-a.pdf', bytes: bytes('plain words')),
-        refused,
+        refused('fileUnreadable', 'not-a.pdf'),
       );
     });
 

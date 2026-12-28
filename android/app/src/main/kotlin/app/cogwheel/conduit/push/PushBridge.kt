@@ -61,9 +61,11 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
             PushTaps.stash(tap)
             return
         }
+        val drops = PushTaps.drops
         api.onTap(tap) { result ->
-            // Dart may not listen yet (still starting); keep it for takeLaunchTap.
-            if (result.isFailure) PushTaps.stash(tap)
+            // Dart may not listen yet (still starting); keep it for
+            // takeLaunchTap, unless something was asked for since.
+            if (result.isFailure && PushTaps.drops == drops) PushTaps.stash(tap)
         }
     }
 

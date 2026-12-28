@@ -1106,7 +1106,8 @@ WHERE deleted = 0
     return row == null || row.deleted ? null : row;
   });
 
-  /// The server refused to delete the note: what this device holds of it goes
+  /// The server refused to delete the note, or the user gave up words it never
+  /// got: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
   /// server has it, if the account may still read it. A conflict copy stays as
   /// it was till then: it is the account's own note, and that it is a copy, only

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/adaptive_selection_sheet.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
@@ -855,6 +857,37 @@ void main() {
 
     check(find.byType(SettingsColumns).evaluate()).isEmpty();
     check(rig.router.state.uri.toString()).equals('/profile/page/test-form');
+  });
+
+  testWidgets('a chat that has to be seen closes a list to choose from beside '
+      'the list, and leaves a question there', (tester) async {
+    await _pump(tester, _tablet);
+    await _openBeside(tester, 'test-form');
+    final page = tester.element(find.byType(SettingsDetailPage).last);
+    unawaited(
+      showAdaptiveSelectionSheet<void>(
+        context: page,
+        builder: (_) => const Text('A choice'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    check(find.text('A choice').evaluate()).isNotEmpty();
+    check(NavigationService.closeOverChat()).isTrue();
+    await tester.pumpAndSettle();
+    check(find.text('A choice').evaluate()).isEmpty();
+
+    unawaited(
+      showDialog<void>(
+        context: page,
+        useRootNavigator: false,
+        builder: (_) => const Text('An event being written'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    check(NavigationService.closeOverChat()).isFalse();
+    check(find.text('An event being written').evaluate()).isNotEmpty();
+    Navigator.of(tester.element(find.text('An event being written'))).pop();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('widening leaves a sheet open over a page its own feature '

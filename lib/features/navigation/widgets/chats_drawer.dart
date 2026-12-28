@@ -44,6 +44,7 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
 
 import 'folder_icon.dart';
 import '../providers/conversation_selection_provider.dart';
+import '../utils/new_chat_folder_actions.dart';
 import '../providers/sidebar_search_providers.dart';
 import '../providers/sidebar_tab_scroll_registry.dart';
 
@@ -1334,13 +1335,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         );
       },
     );
-    if (folder.shared) return [newFolderAction];
+    final newChats = newChatFolderContextAction(ref, folder, l10n);
+    if (folder.shared) return [newFolderAction, newChats];
     final moveTargets = _folderMoveTargetEntries(folder, folders);
     final canMove =
         _normalizeParentId(folder.parentId) != null || moveTargets.isNotEmpty;
 
     return [
       newFolderAction,
+      newChats,
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.pencil,
         sfSymbol: 'pencil',
@@ -1505,6 +1508,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     return ThemedSheets.showSurface<_FolderMoveTarget>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (sheetContext) {
         final theme = sheetContext.conduitTheme;

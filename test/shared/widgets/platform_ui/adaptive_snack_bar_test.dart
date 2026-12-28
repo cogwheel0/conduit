@@ -130,6 +130,29 @@ void main() {
     });
   }
 
+  testWidgets('on Android, a notice that means nothing any more goes alone, '
+      'though two scaffolds draw it', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Row(
+          children: [
+            Expanded(child: Scaffold(body: SizedBox.expand())),
+            Expanded(child: Scaffold(body: SizedBox.expand())),
+          ],
+        ),
+      ),
+    );
+    final page = tester.element(find.byType(Row).first);
+    AdaptiveSnackBar.show(page, message: 'Not sent', whileMeant: () => false);
+    AdaptiveSnackBar.show(page, message: 'Lost', whileMeant: () => true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    check(find.text('Lost').evaluate()).length.equals(2);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('on Android, a notice that means nothing any more as its turn '
       'comes is not shown, and the next one is', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;

@@ -25,7 +25,9 @@
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": true,
-  "ownEffortControl": true
+  "ownEffortControl": true,
+  "chatInFolder": false
 }

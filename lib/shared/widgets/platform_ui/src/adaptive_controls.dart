@@ -12,6 +12,7 @@ import 'adaptive_focus_target.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
 import 'sf_symbols.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 /// Native SF Symbol extent for 44-point iOS toolbar and composer controls.
 const double kCupertinoNativeControlSymbolExtent = 20;
@@ -1095,6 +1096,7 @@ class AdaptivePopupMenuButton<T> {
         : null;
     final selected = await showCupertinoModalPopup<int>(
       context: context,
+      routeSettings: const ClosesForChat(),
       anchorPoint: popupAnchorOf(context),
       builder: (sheetContext) => CupertinoActionSheet(
         title: heading != null
@@ -1191,6 +1193,7 @@ class AdaptivePopupMenuButton<T> {
     final flat = _flatEntries<T>(items);
     final selected = await showMenu<int>(
       context: context,
+      routeSettings: const ClosesForChat(),
       position: RelativeRect.fromRect(
         Rect.fromPoints(topLeft, bottomRight),
         Offset.zero & overlay.size,
@@ -1360,6 +1363,7 @@ class _MaterialMenuButtonState<T> extends State<_MaterialMenuButton<T>> {
   @override
   Widget build(BuildContext context) => PopupMenuButton<int>(
     tooltip: widget.tooltip,
+    routeSettings: const ClosesForChat(),
     onSelected: (position) => AdaptivePopupMenuButton._dispatch<T>(
       _shown,
       position,

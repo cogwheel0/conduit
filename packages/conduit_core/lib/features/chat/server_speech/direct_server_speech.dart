@@ -9,6 +9,39 @@ import 'direct_voice_provider_settings.dart';
 import 'server_speech.dart';
 import 'transcription_response.dart';
 
+/// What a Direct or Apple chat has while no Voice provider is set: it does
+/// nothing, and says whose speech is missing.
+final class NoVoiceProvider implements ServerSpeechProvider {
+  const NoVoiceProvider();
+
+  @override
+  ServerSpeechSource get source => ServerSpeechSource.direct;
+
+  @override
+  bool get canTranscribe => false;
+
+  @override
+  bool get canSynthesize => false;
+
+  @override
+  bool get offersVoiceChoice => false;
+
+  @override
+  Future<String> transcribe(
+    Uint8List audio, {
+    required String fileName,
+    required String mimeType,
+    String? language,
+  }) => throw StateError('No Voice provider is set.');
+
+  @override
+  Future<SynthesizedSpeech> synthesize(
+    String text, {
+    String? preferredVoice,
+    double? speed,
+  }) => throw StateError('No Voice provider is set.');
+}
+
 /// Speech through the Voice provider's OpenAI-compatible audio endpoints,
 /// reached with the same client, key, headers and certificates its chats use.
 final class DirectServerSpeech implements ServerSpeechProvider {

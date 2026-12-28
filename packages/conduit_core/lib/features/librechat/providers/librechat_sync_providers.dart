@@ -14,6 +14,8 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -184,11 +186,19 @@ final libreChatPullingProvider = NotifierProvider<LibreChatPulling, bool>(
 );
 
 class LibreChatPulling extends Notifier<bool> {
+  /// Of one account, it is no word on the next. The account can be back before
+  /// a pull it was left with has ended.
   @override
-  bool build() => false;
+  bool build() {
+    ref.watch(primaryAccountProvider);
+    return ref.read(libreChatSyncEngineProvider.exists) && _pulls;
+  }
 
-  void _look() =>
-      state = ref.read(libreChatSyncEngineProvider)?.pulling ?? false;
+  bool get _pulls =>
+      ref.read(primaryAccountProvider).kind == PrimaryAccountKind.libreChat &&
+      (ref.read(libreChatSyncEngineProvider)?.pulling ?? false);
+
+  void _look() => state = _pulls;
 }
 
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.

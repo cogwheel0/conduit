@@ -32,7 +32,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field, field_locked, form_buttons,
+    self, HeaderError, HeaderRow, PemFile, PemLabels, field, field_locked, form_buttons,
     form_error, form_group, header_rows_locked, headers_from_rows, normalize_url,
     pem_picker_locked, pick_pem,
 };
@@ -164,12 +164,7 @@ pub fn choose_pem<V: HasAdvanced>(key: bool, window: &mut Window, cx: &mut Conte
                         s.advanced_changed();
                     }
                     Ok(None) => {}
-                    Err(PemError::NotPem) => s.file_problem(Some(if key {
-                        l10n.mutual_tls_private_key_pem_required()
-                    } else {
-                        l10n.mutual_tls_certificate_pem_required()
-                    })),
-                    Err(PemError::Unreadable(e)) => s.file_problem(Some(e)),
+                    Err(e) => s.file_problem(Some(e.text(key, &l10n))),
                 }
                 cx.notify();
             });

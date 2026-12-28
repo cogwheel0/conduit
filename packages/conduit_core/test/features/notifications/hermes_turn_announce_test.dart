@@ -80,6 +80,9 @@ final class _ScriptedHermesApi extends HermesApiService {
   /// titles a chat at the start of a turn.
   String? titleOnceRun;
   bool _titled = false;
+
+  /// What the run ended with, for a check of it.
+  String? output;
   int listed = 0;
 
   @override
@@ -129,7 +132,11 @@ final class _ScriptedHermesApi extends HermesApiService {
     getRunDelay = Duration.zero;
     return Future<Map<String, dynamic>>.delayed(
       delay,
-      () => <String, dynamic>{'id': runId, 'status': 'completed'},
+      () => <String, dynamic>{
+        'id': runId,
+        'status': 'completed',
+        'output': ?output,
+      },
     );
   }
 
@@ -144,7 +151,10 @@ final class _ScriptedHermesApi extends HermesApiService {
     int? lastEventId,
     void Function(int seq)? onSequence,
   }) {
-    final scripted = events;
+    // Resumed after a drop, the stream has nothing more.
+    final scripted = _titled && events != null
+        ? const <HermesRunEvent>[]
+        : events;
     _titled = true;
     if (scripted != null) return Stream<HermesRunEvent>.fromIterable(scripted);
     final open = StreamController<HermesRunEvent>();
@@ -307,6 +317,35 @@ void main() {
     // The push for this turn keys on the server's turn id.
     check(notification.sharesPushDedupKey).isFalse();
   });
+
+  // A run ends with the agent's last message alone.
+  for (final (how, end) in [
+    ('told by its stream', const [
+      HermesFinalOutput('Low tide is at noon.'),
+      HermesRunDone(),
+    ]),
+    ('read after a lost stream', const <HermesRunEvent>[]),
+  ]) {
+    test('words before a tool stay in the chat and are announced, the end '
+        '$how', () async {
+      final service = _ScriptedHermesApi(<HermesRunEvent>[
+        const HermesTokenDelta('I look it up.'),
+        const HermesToolProgress(toolName: 'web_search', done: false),
+        const HermesToolProgress(toolName: 'web_search', done: true),
+        const HermesTokenDelta('\n\nLow tide'),
+        ...end,
+      ])..output = 'Low tide is at noon.';
+      final container = _container(service);
+      addTearDown(container.dispose);
+
+      final turn = (await _runTurn(container)).single;
+
+      const whole = 'I look it up.\n\nLow tide is at noon.';
+      check(turn.message.content).equals(whole);
+      check(container.read(activeConversationProvider)!.messages.last.content)
+          .equals(whole);
+    });
+  }
 
   // Hermes titles a chat during its turn. A gateway that announces no title
   // still lists it once the turn is over, and the open chat takes it.

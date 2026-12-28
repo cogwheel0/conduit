@@ -112,6 +112,13 @@ abstract class NoteDetail with _$NoteDetail {
     /// keeps the one it was told first knows by a higher [conflictCopyFill]
     /// that a text went into the copy since. Null when the answer doesn't say.
     int? conflictFills,
+
+    /// Words written here that are stored on this device only, as the account
+    /// may no longer edit the note: they are in [ops], and the server gets
+    /// them only if the right comes back. Until then the user can keep them in a
+    /// note of their own (`notes.save` with `draftOf`, which lets go of them
+    /// here) or give them up (`notes.discardDraft`).
+    @Default(false) bool unsentDraft,
   }) = _NoteDetail;
 
   factory NoteDetail.fromJson(Map<String, dynamic> json) =>
@@ -172,6 +179,10 @@ abstract class NoteRecordingDto with _$NoteRecordingDto {
 
     /// The page it was made on, which it is attached to.
     String? pageId,
+
+    /// It failed for the server's address: it takes files at its https one
+    /// only.
+    @Default(false) bool needsHttps,
   }) = _NoteRecordingDto;
 
   factory NoteRecordingDto.fromJson(Map<String, dynamic> json) =>
@@ -279,7 +290,12 @@ abstract class NoteDetach with _$NoteDetach {
 /// the account may no longer edit the note (the text stays in the
 /// editor); `resource.notFound` with `reason: page` when the page was
 /// removed elsewhere. A note deleted elsewhere is not refused: the text
-/// is kept as a new note ([NoteDetail.recoveredFrom]).
+/// is kept as a new note ([NoteDetail.recoveredFrom]). Only when the text is
+/// that of [baseOps] still is there nothing to keep: `resource.notFound` with
+/// `reason: note`.
+///
+/// `draftOf`: with no [id], the note the text was written in, on page
+/// [pageId]. What was not edited since [baseOps] is stored as it stands there.
 ///
 /// `accountId`: the account the editor opened the note under (an account's
 /// id, as [AccountRef.accountId]). When another account is active, the save
@@ -301,6 +317,7 @@ abstract class NoteSave with _$NoteSave {
     String? pageId,
     List<Map<String, dynamic>>? baseOps,
     String? baseTitle,
+    String? draftOf,
     String? accountId,
   }) = _NoteSave;
 

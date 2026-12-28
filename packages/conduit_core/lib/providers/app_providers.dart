@@ -114,6 +114,9 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
     show expandedFoldersProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endVoiceCallsProvider;
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show forgetWaitingMessages, fullSignOutOver;
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMutationOwnerToken,
@@ -170,6 +173,7 @@ import 'package:conduit_core/database/local_conversation_loader.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -191,6 +195,7 @@ part 'app_providers_feature_availability.dart';
 part 'app_providers_mark_read.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
+part 'app_providers_new_chat_folder.dart';
 part 'app_providers_openwebui_ownership.dart';
 part 'app_providers_search.dart';
 part 'app_providers_server_config.dart';

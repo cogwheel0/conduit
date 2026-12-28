@@ -88,6 +88,17 @@ abstract interface class BridgeCallHost {
   /// assistant messages, labeled the way the voice should read them.
   List<Map<String, String>> chatSnapshot();
 
+  /// The user said [words], as input [itemId]: all of them, when more came
+  /// since.
+  void heard(String itemId, String words);
+
+  /// The voice is done with the words of input [itemId], and nothing of them
+  /// goes into the chat.
+  void letGo(String itemId);
+
+  /// The call has ended, and has asked for all it saves.
+  void over();
+
   /// Saves what was said into the chat.
   Future<void> recordExchange(RealtimeVoiceExchange exchange);
 

@@ -1172,6 +1172,111 @@ void main() {
     check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
   });
 
+  for (final gesture in [false, true]) {
+    test('a call ends whatever its chat throws at its last words'
+        '${gesture ? ', left to be answered by a gesture' : ''}', () async {
+      say('item-1', 'Hello there');
+      await pumpEventQueue();
+      replyStarts('r1', {'input_item_id': 'item-1'});
+      if (gesture) {
+        transport.receive({
+          'type': 'response.output_item.done',
+          'response_id': 'r1',
+          'item': {
+            'type': 'function_call',
+            'status': 'completed',
+            'name': 'play_animation',
+            'call_id': 'wave',
+            'arguments': '{}',
+          },
+        });
+        begins('item-2');
+        replyIs('completed', 'r1');
+      } else {
+        speaks('r1', 'said-1', 'Hello to you');
+      }
+      await pumpEventQueue();
+      host.fails = StateError('The chat is gone.');
+      final told = engine.states.drain<void>();
+      await engine.end();
+      await told;
+      check(await transport.closed).isNull();
+      check(audio.stops).equals(1);
+      check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    });
+  }
+
+  group('the host knows', () {
+    test('words from their transcript on, until a reply has nothing to save',
+        () async {
+      say('item-1', 'Hello there');
+      await pumpEventQueue();
+      check(host.words).deepEquals({'item-1': 'Hello there'});
+      replyStarts('r1', {'input_item_id': 'item-1'});
+      await replyEnds('r1');
+      check(host.words).isEmpty();
+      check(host.isOver).isFalse();
+      await engine.end();
+      check(host.isOver).isTrue();
+    });
+
+    test('words still to be written, however long that takes', () {
+      final setUps = (transport, audio, host, engine);
+      fakeAsync((time) {
+        // One of its own: the setup's runs in real time.
+        transport = FakeBridgeTransport();
+        audio = FakeCallAudio();
+        host = FakeCallHost();
+        engine = BridgeCallEngine(
+          transport: transport,
+          audio: audio,
+          host: host,
+        );
+        unawaited(engine.connect(engine.openAudio()));
+        time.elapse(const Duration(milliseconds: 1));
+        final writing = host.recording = Completer<void>();
+        for (final n in ['1', '2']) {
+          say('item-$n', 'Hello $n');
+          time.flushMicrotasks();
+          replyStarts('r$n', {'input_item_id': 'item-$n'});
+          speaks('r$n', 'said-$n', 'Hello to you');
+          replyIs('completed', 'r$n');
+          time.flushMicrotasks();
+          audio.idle();
+          time.flushMicrotasks();
+        }
+        var ended = false;
+        unawaited(engine.end().then((_) => ended = true));
+        time.elapse(const Duration(seconds: 11));
+        check(ended).isTrue();
+        check(host.isOver).isFalse();
+        check(host.words).containsKey('item-2');
+        writing.complete();
+        time.flushMicrotasks();
+        check(host.exchanges).length.equals(2);
+        check(host.isOver).isTrue();
+      });
+      (transport, audio, host, engine) = setUps;
+    });
+
+    test('words said in two goes as one', () async {
+      begins('item-1');
+      transport.receive({
+        'type': 'input_audio_buffer.speech_stopped',
+        'item_id': 'item-1',
+      });
+      begins('item-2');
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'item-1',
+        'transcript': 'How deep',
+      });
+      ends('item-2', 'is the pond?');
+      await pumpEventQueue();
+      check(host.words).deepEquals({'item-2': 'How deep is the pond?'});
+    });
+  });
+
   test('every end waits for the one ending', () async {
     final stopping = audio.stopGate = Completer<void>();
     final first = engine.end();

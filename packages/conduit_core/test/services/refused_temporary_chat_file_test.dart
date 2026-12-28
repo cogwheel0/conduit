@@ -84,6 +84,7 @@ void main() {
   late ProviderContainer container;
   late DirectModelRegistry registry;
   var mayAttach = true;
+  var session = Object();
   late Directory directory;
   late List<String> uploaded;
   void Function()? whileDefaultSettles;
@@ -112,6 +113,7 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         appDatabaseProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
+        openWebUiAuthSessionEpochProvider.overrideWith((_) => session),
         directModelRegistryProvider.overrideWithValue(registry),
         selectedModelProvider.overrideWith(_Selected.new),
         defaultModelProvider.overrideWith((_) async {
@@ -224,6 +226,75 @@ void main() {
     });
   });
 
+  const id = '11111111-2222-4333-8444-555555555555';
+
+  /// An attempt at a native share of two files, as the native side stages them.
+  Future<SharedPayloadProcessResult> Function() sharing(
+    List<List<String>> named,
+  ) {
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    final staging = Directory('${directory.path}/$shareStagingDirectoryName')
+      ..createSync();
+    final share = IncomingShare(
+      id: id,
+      text: 'Which first?',
+      filePaths: [
+        for (final (index, name) in ['tides.txt', 'reeds.txt'].indexed)
+          (File('${staging.path}/$id-$id-$index-$name')
+                ..writeAsStringSync('Hi, $name!'))
+              .path,
+      ],
+    );
+    return () => container.read(shareImportProvider).process(
+      share,
+      attachmentsAvailable: () => true,
+      nativeStagingRootResolver: () async => staging,
+      uploads: () => container.read(_coordinator),
+      onUploadsNotAllowed: named.add,
+    );
+  }
+
+  test('of a share wait once for a server that does not answer', () async {
+    await open(permissions: Completer<Map<String, dynamic>>().future);
+    container.read(isManualModelSelectionProvider.notifier).set(true);
+    var waits = 0;
+    final attempt = sharing([]);
+    // Each wait is over at once.
+    final result = await runZoned(
+      attempt,
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, duration, run) {
+          if (duration != kAccountPermissionsWait) {
+            return parent.createTimer(zone, duration, run);
+          }
+          waits++;
+          return parent.createTimer(zone, Duration.zero, run);
+        },
+      ),
+    );
+    check(result).equals(SharedPayloadProcessResult.processed);
+    check(tray()).length.equals(2);
+    check(waits).equals(1);
+  });
+
+  test('of a share are not refused for an account that comes meanwhile and may '
+      'add none: the share is tried again', () async {
+    await open();
+    addTearDown(() => mayAttach = true);
+    final named = <List<String>>[];
+    final attempt = sharing(named);
+    container.read(_coordinator).beforeItem = (item) {
+      if (item != 1) return;
+      session = Object();
+      mayAttach = false;
+      container
+        ..invalidate(openWebUiAuthSessionEpochProvider)
+        ..invalidate(openWebUiAttachingSwitchedOnProvider);
+    };
+    check(await attempt()).equals(SharedPayloadProcessResult.retry);
+    check(named).isEmpty();
+  });
+
   // The right can go before the share, between two of its files, or between
   // two attempts, of which the first left a file in the queue.
   for (final (gone, taken) in [
@@ -240,30 +311,9 @@ void main() {
         container.invalidate(openWebUiAttachingSwitchedOnProvider);
       }
 
-      const id = '11111111-2222-4333-8444-555555555555';
-      container.read(temporaryChatEnabledProvider.notifier).set(false);
-      final staging = Directory('${directory.path}/$shareStagingDirectoryName')
-        ..createSync();
-      final share = IncomingShare(
-        id: id,
-        text: 'Which first?',
-        filePaths: [
-          for (final (index, name) in ['tides.txt', 'reeds.txt'].indexed)
-            (File('${staging.path}/$id-$id-$index-$name')
-                  ..writeAsStringSync('Hi, $name!'))
-                .path,
-        ],
-      );
       final named = <List<String>>[];
       final uploads = container.read(_coordinator);
-      Future<SharedPayloadProcessResult> attempt() =>
-          container.read(shareImportProvider).process(
-            share,
-            attachmentsAvailable: () => true,
-            nativeStagingRootResolver: () async => staging,
-            uploads: () => uploads,
-            onUploadsNotAllowed: named.add,
-          );
+      final attempt = sharing(named);
       if (gone == 'before it') {
         rightGoes();
       } else if (gone == 'after its first file') {
@@ -355,7 +405,7 @@ void main() {
     check(tray()).isEmpty();
   });
 
-  for (final id in [null, '11111111-2222-4333-8444-555555555555']) {
+  for (final id in [null, id]) {
     test('are left out of a share, which names them and is over '
         '(${id == null ? "the plugin's" : 'native'})', () async {
       await open();

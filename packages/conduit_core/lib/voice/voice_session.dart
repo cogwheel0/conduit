@@ -46,6 +46,10 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// A server should listen, but no Voice Provider is set up to transcribe
+  /// ([VoiceProviderNotSetUpException]).
+  voiceProviderNotSetUp,
+
   /// The device's recognizer does not work.
   onDeviceSttFailed,
 
@@ -103,6 +107,7 @@ ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
   VoiceInputLanguageMissingException() =>
     ChatVoiceModeError.onDeviceSttLanguageMissing,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceProviderNotSetUpException() => ChatVoiceModeError.voiceProviderNotSetUp,
   VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>
     ChatVoiceModeError.speechRecognitionDenied,
@@ -134,6 +139,9 @@ enum VoiceCallRefusal {
 
   /// The Open WebUI server has calls switched off for the account.
   notAllowed,
+
+  /// Something that stays open lies over the chat, on a phone.
+  chatCovered,
 }
 
 /// Something worth telling the user mid-call that does not end it.

@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Odhlásením sa z tohto zariadenia odstránia nastavenia aplikácie a pripojenia Direct a Hermes. Uložené konverzácie a údaje na serveri zostanú bez zmeny.",
+  "signOutOptionsDescription": "Odhlásením sa z tohto zariadenia odstránia nastavenia aplikácie, účty a pripojenia Direct a Hermes. Chaty a údaje na vašich serveroch zostanú bez zmeny.",
+  "signOutDeletesChatsHere": "Chaty uložené iba v tomto zariadení sa odstránia. Nedajú sa obnoviť.",
+  "signOutDeletesChatsAndNotesHere": "Chaty a poznámky uložené iba v tomto zariadení sa odstránia. Nedajú sa obnoviť.",
   "keepServerDetails": "Ponechať údaje servera",
   "keepServerDetailsDescription": "Adresa servera a necitlivé nastavenia pripojenia; tokeny a hlavičky Cookie sa odstránia",
   "defaultModel": "Predvolený model",
@@ -113,6 +115,10 @@
   "noResults": "Žiadne výsledky",
   "@noResults": {
     "description": "Shown when a search returns no matches."
+  },
+  "closeWhatIsOpenFirst": "Niečo je ešte otvorené. Najprv to zatvorte.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
   },
   "searchModels": "Hľadať modely...",
   "@searchModels": {
@@ -884,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Nové chaty do priečinka",
+  "newChatFolderDescription": "Nové chaty sa začínajú v tomto priečinku s jeho predvoleným modelom. Dočasný chat sa tam presunie, keď ho uložíte. Chaty uložené v tomto zariadení, chaty Hermes a chaty účtu LibreChat priečinok nemajú.",
+  "newChatFolderUse": "Použiť pre nové chaty",
+  "newChatFolderOfChat": "Priečinok tohto chatu",
   "more": "Viac",
   "done": "Hotovo",
   "@more": {
@@ -1142,6 +1152,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopírovať s uvažovaním",
   "ttsSkipBackward": "O 15 sekúnd späť",
   "ttsSkipForward": "O 15 sekúnd dopredu",
   "ttsListen": "Vypočuť",
@@ -1712,6 +1723,7 @@
   "voiceProviderTranscriptionModel": "Model prepisu",
   "voiceProviderSpeechModel": "Model syntézy reči",
   "voiceProviderModelsHint": "Použite názvy modelov, ktoré uvádza váš poskytovateľ. Ak pole necháte prázdne, daný smer použije toto zariadenie.",
+  "voiceProviderNotSetUp": "Na prepis na serveri potrebujú chaty Direct a Apple poskytovateľa hlasu s modelom prepisu. Nastavte ho v Nastavenia › Hlas.",
   "voiceProviderRealtimeModel": "Model v reálnom čase",
   "voiceProviderRealtimeInstructions": "Pokyny",
   "voiceProviderRealtimeInstructionsHint": "Nechajte prázdne, aby sa použili pokyny Conduit.",
@@ -1724,6 +1736,7 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebolo dobre rozumieť. Povedzte to, prosím, znova.",
   "voiceCallNoticeReplyIncomplete": "Odpoveď hlasu bola prerušená.",
   "voiceCallNoticeTranscriptNotSaved": "Časť hovoru sa nepodarilo uložiť do chatu.",
+  "voiceCallNoticeWordsWait": "Vaše posledné slová čakajú v čete. Neodošlú sa, kým ich neodošlete.",
   "voiceCallAnsweredByVoice": "Odpovedal hlas. Otázka nebola odovzdaná modelu {model}.",
   "voiceCallModelMissedWords": "Model {model} toto nedostal a ďalej pracuje.",
   "voiceCallStopWork": "Zastaviť prácu",
@@ -8154,6 +8167,7 @@
   "tailscaleSignInUrlCopied": "Prihlasovací odkaz skopírovaný",
   "tailscaleSignOutButton": "Odhlásiť sa a resetovať uzol",
   "tailscaleSignOutConfirmMessage": "Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.",
+  "tailscaleSignOutUnfinished": "Odhlásenie sa nedokončilo: váš tailnet môže toto zariadenie stále uvádzať.",
   "tailscaleRoutingDescription": "Automaticky smeruje *.ts.net, 100.64.0.0/10 a zariadenia tailnetu cez Tailscale.",
   "tailscaleAuthSectionTitle": "Uzol a overenie",
   "tailscaleAuthKeyLabel": "Overovací kľúč (voliteľný)",

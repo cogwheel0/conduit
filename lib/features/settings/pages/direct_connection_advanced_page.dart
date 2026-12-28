@@ -143,7 +143,6 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
         ],
       ),
       NativeSheetSectionConfig(
-        title: l10n.directManualModelIds,
         footer: l10n.directManualModelIdsDescription,
         items: [
           NativeSheetItemConfig(

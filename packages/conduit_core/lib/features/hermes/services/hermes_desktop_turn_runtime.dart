@@ -109,7 +109,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // instead of running it here: only the owner's message.start and
     // message.complete are relayed, so message.complete ends the turn.
     var forwarded = false;
-    final segments = HermesDeltaSegments();
+    final answer = _HermesTurnAnswer();
     var disconnectReconciliationRunning = false;
     // Gap replay. The gateway numbers each session's events (`seq`): on the
     // legacy wire within its process (`gateway.ready`'s `replay_epoch`), on
@@ -240,20 +240,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           (event.type == 'session.info' && payload['running'] == true)) {
         turnStarted = true;
       }
-      if (event.type == 'message.delta') {
-        final text = value('delta').isNotEmpty ? value('delta') : value('text');
-        final fresh = segments.unseen(
-          turnId: payload['turn_id'],
-          segment: payload['segment'],
-          offset: payload['offset'],
-          text: text,
-        );
-        if (fresh == null) return;
-        if (fresh.length != text.length) {
-          controller.add(HermesTokenDelta(fresh));
-          return;
-        }
-      }
+      if (answer.take(event, value: value, add: controller.add)) return;
       if (_projectHermesTurnEvent(
         event,
         add: controller.add,
@@ -290,9 +277,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // A classified failure's text is its error copy, not an answer,
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
-          if (content.isNotEmpty && !errorCopy) {
-            controller.add(HermesFinalOutput(content));
-          }
+          final whole = errorCopy ? null : answer.complete(content);
+          if (whole != null) controller.add(HermesFinalOutput(whole));
           // A queued prompt Hermes settled before it ran (cancelled from
           // another app, or sent into the running turn as a steer) gets
           // only this completion: no idle follows while the turn ahead of
@@ -316,13 +302,17 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           } else if (failed) {
             finish(
               error: interrupted
-                  ? HermesRunError.interrupted(surface: surface)
+                  ? HermesRunError.interrupted(
+                      surface: surface,
+                      before: answer.beforeError,
+                    )
                   : HermesRunError.said(
                       value('error').isEmpty && errorCopy
                           ? content
                           : value('error'),
                       fallback: 'Hermes failed to complete the response.',
                       surface: surface,
+                      before: answer.beforeError,
                     ),
             );
           } else if (forwarded) {

@@ -61,6 +61,10 @@ abstract class RecordingDto with _$RecordingDto {
     /// When [failure] was noted, as a count that only grows: of a draft's
     /// recordings, the one with the largest is the failure to show.
     int? failureNoted,
+
+    /// [failure] is for the server's address: it takes files at its https one
+    /// only.
+    @Default(false) bool failureNeedsHttps,
   }) = _RecordingDto;
 
   factory RecordingDto.fromJson(Map<String, dynamic> json) =>

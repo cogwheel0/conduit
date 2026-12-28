@@ -9778,6 +9778,8 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
   case serverUnavailable
   case whisperNeedsModel
   case transcriptionFailed
+  /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+  case voiceProviderNotSetUp
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9789,6 +9791,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case "serverUnavailable": self = .serverUnavailable
     case "whisperNeedsModel": self = .whisperNeedsModel
     case "transcriptionFailed": self = .transcriptionFailed
+    case "voiceProviderNotSetUp": self = .voiceProviderNotSetUp
     default: self = .unknown(rawValue)
     }
   }
@@ -9802,6 +9805,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case .serverUnavailable: return "serverUnavailable"
     case .whisperNeedsModel: return "whisperNeedsModel"
     case .transcriptionFailed: return "transcriptionFailed"
+    case .voiceProviderNotSetUp: return "voiceProviderNotSetUp"
     case .unknown(let raw): return raw
     }
   }
@@ -17658,9 +17662,19 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model while its connection is there, or else a signed-in Open WebUI
   /// account's. The composer's call button and Start Voice Call follow it.
   public var voiceCall: Bool
+  /// False where the Open WebUI account may not call its models. A call
+  /// that cannot start for another reason ([voiceCall]) leaves this true:
+  /// a composer that says why keeps its button.
+  public var voiceCallAllowed: Bool
   /// False where the Open WebUI account may not dictate to its models: no
   /// microphone then, though this device could listen itself.
   public var dictation: Bool
+  /// Whose Auto-Send sends a finished dictation here (the core's
+  /// `accountAutoSendCounts`): the Open WebUI account's
+  /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+  /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+  /// sent then.
+  public var accountAutoSend: Bool?
   /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
   /// selected model is one, or the chat was started with one or has a
   /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -17671,6 +17685,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// coding agent's, or a `model_controls` entry: `models.controls`), which
   /// takes the place of the app's Reasoning Effort.
   public var ownEffortControl: Bool
+  /// The account keeps a new chat on this model, so it goes in the folder
+  /// it is sent with. False where chats have none: one kept on this device,
+  /// a Hermes or a LibreChat one, and for a chat that is open already.
+  public var chatInFolder: Bool
   /// The machine the chat's folder holds every chat in it to (Open WebUI
   /// 0.13.5), which its turns run on whatever the account selects: the
   /// Terminal section offers no other. Null when the folder fixes none.
@@ -17701,9 +17719,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     compareModels: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
+    voiceCallAllowed: Bool = true,
     dictation: Bool = true,
+    accountAutoSend: Bool? = nil,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
+    chatInFolder: Bool = false,
     folderTerminal: FolderTerminal? = nil
   ) {
     self.placeholderName = placeholderName
@@ -17730,9 +17751,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = compareModels
     self.quickPills = quickPills
     self.voiceCall = voiceCall
+    self.voiceCallAllowed = voiceCallAllowed
     self.dictation = dictation
+    self.accountAutoSend = accountAutoSend
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
+    self.chatInFolder = chatInFolder
     self.folderTerminal = folderTerminal
   }
 
@@ -17761,9 +17785,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case compareModels
     case quickPills
     case voiceCall
+    case voiceCallAllowed
     case dictation
+    case accountAutoSend
     case agentChat
     case ownEffortControl
+    case chatInFolder
     case folderTerminal
   }
 
@@ -17793,9 +17820,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
+    self.voiceCallAllowed = try container.decodeIfPresent(Bool.self, forKey: .voiceCallAllowed) ?? true
     self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
+    self.accountAutoSend = try container.decodeIfPresent(Bool.self, forKey: .accountAutoSend)
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
+    self.chatInFolder = try container.decodeIfPresent(Bool.self, forKey: .chatInFolder) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
   }
 
@@ -17825,9 +17855,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.compareModels, forKey: .compareModels)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
+    try container.encode(self.voiceCallAllowed, forKey: .voiceCallAllowed)
     try container.encode(self.dictation, forKey: .dictation)
+    try container.encodeIfPresent(self.accountAutoSend, forKey: .accountAutoSend)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
+    try container.encode(self.chatInFolder, forKey: .chatInFolder)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
   }
 }
@@ -20168,7 +20201,8 @@ public struct DictationStatus: Codable, Equatable, Sendable {
   /// Whether the target's backend transcribes speech.
   public var serverAvailable: Bool
   /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-  /// `libreChat`; null when there is none.
+  /// `libreChat`; null when there is none. A Direct or Apple chat's is
+  /// `direct` also while no Voice Provider is set up to transcribe.
   public var serverSource: String?
   /// Whether this build transcribes on the device at all: whisper's
   /// library on a computer, the system's recognizer on a phone.
@@ -36343,6 +36377,12 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// keeps the one it was told first knows by a higher [conflictCopyFill]
   /// that a text went into the copy since. Null when the answer doesn't say.
   public var conflictFills: Int?
+  /// Words written here that are stored on this device only, as the account
+  /// may no longer edit the note: they are in [ops], and the server gets
+  /// them only if the right comes back. Until then the user can keep them in a
+  /// note of their own (`notes.save` with `draftOf`, which lets go of them
+  /// here) or give them up (`notes.discardDraft`).
+  public var unsentDraft: Bool
 
   public init(
     summary: NoteSummary,
@@ -36354,7 +36394,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     recoveredFrom: String? = nil,
     conflictCopyId: String? = nil,
     conflictCopyFill: Int? = nil,
-    conflictFills: Int? = nil
+    conflictFills: Int? = nil,
+    unsentDraft: Bool = false
   ) {
     self.summary = summary
     self.ops = ops
@@ -36366,6 +36407,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.conflictCopyId = conflictCopyId
     self.conflictCopyFill = conflictCopyFill
     self.conflictFills = conflictFills
+    self.unsentDraft = unsentDraft
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36379,6 +36421,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case conflictCopyId
     case conflictCopyFill
     case conflictFills
+    case unsentDraft
   }
 
   public init(from decoder: Decoder) throws {
@@ -36393,6 +36436,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
     self.conflictCopyFill = try container.decodeIfPresent(Int.self, forKey: .conflictCopyFill)
     self.conflictFills = try container.decodeIfPresent(Int.self, forKey: .conflictFills)
+    self.unsentDraft = try container.decodeIfPresent(Bool.self, forKey: .unsentDraft) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36407,6 +36451,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
     try container.encodeIfPresent(self.conflictCopyFill, forKey: .conflictCopyFill)
     try container.encodeIfPresent(self.conflictFills, forKey: .conflictFills)
+    try container.encode(self.unsentDraft, forKey: .unsentDraft)
   }
 }
 
@@ -36538,6 +36583,9 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
   public var createdAtMs: Int
   /// The page it was made on, which it is attached to.
   public var pageId: String?
+  /// It failed for the server's address: it takes files at its https one
+  /// only.
+  public var needsHttps: Bool
 
   public init(
     id: String,
@@ -36545,7 +36593,8 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     state: NoteRecordingState = .waiting,
     size: Int = 0,
     createdAtMs: Int = 0,
-    pageId: String? = nil
+    pageId: String? = nil,
+    needsHttps: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -36553,6 +36602,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = size
     self.createdAtMs = createdAtMs
     self.pageId = pageId
+    self.needsHttps = needsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36562,6 +36612,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     case size
     case createdAtMs
     case pageId
+    case needsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -36572,6 +36623,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
     self.createdAtMs = try container.decodeIfPresent(Int.self, forKey: .createdAtMs) ?? 0
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.needsHttps = try container.decodeIfPresent(Bool.self, forKey: .needsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36582,6 +36634,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.size, forKey: .size)
     try container.encode(self.createdAtMs, forKey: .createdAtMs)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.needsHttps, forKey: .needsHttps)
   }
 }
 
@@ -36824,7 +36877,12 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// the account may no longer edit the note (the text stays in the
 /// editor); `resource.notFound` with `reason: page` when the page was
 /// removed elsewhere. A note deleted elsewhere is not refused: the text
-/// is kept as a new note ([NoteDetail.recoveredFrom]).
+/// is kept as a new note ([NoteDetail.recoveredFrom]). Only when the text is
+/// that of [baseOps] still is there nothing to keep: `resource.notFound` with
+/// `reason: note`.
+///
+/// `draftOf`: with no [id], the note the text was written in, on page
+/// [pageId]. What was not edited since [baseOps] is stored as it stands there.
 ///
 /// `accountId`: the account the editor opened the note under (an account's
 /// id, as [AccountRef.accountId]). When another account is active, the save
@@ -36844,6 +36902,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
   public var baseTitle: String?
+  public var draftOf: String?
   public var accountId: String?
 
   public init(
@@ -36854,6 +36913,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
     baseTitle: String? = nil,
+    draftOf: String? = nil,
     accountId: String? = nil
   ) {
     self.id = id
@@ -36863,6 +36923,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.pageId = pageId
     self.baseOps = baseOps
     self.baseTitle = baseTitle
+    self.draftOf = draftOf
     self.accountId = accountId
   }
 
@@ -36874,6 +36935,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case pageId
     case baseOps
     case baseTitle
+    case draftOf
     case accountId
   }
 
@@ -36886,6 +36948,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
     self.baseTitle = try container.decodeIfPresent(String.self, forKey: .baseTitle)
+    self.draftOf = try container.decodeIfPresent(String.self, forKey: .draftOf)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
@@ -36898,6 +36961,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
     try container.encodeIfPresent(self.baseTitle, forKey: .baseTitle)
+    try container.encodeIfPresent(self.draftOf, forKey: .draftOf)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
@@ -39342,6 +39406,9 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   /// When [failure] was noted, as a count that only grows: of a draft's
   /// recordings, the one with the largest is the failure to show.
   public var failureNoted: Int?
+  /// [failure] is for the server's address: it takes files at its https one
+  /// only.
+  public var failureNeedsHttps: Bool
 
   public init(
     id: String,
@@ -39349,7 +39416,8 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     byteCount: Int = 0,
     durationMs: Int = 0,
     failure: RecordingFailure? = nil,
-    failureNoted: Int? = nil
+    failureNoted: Int? = nil,
+    failureNeedsHttps: Bool = false
   ) {
     self.id = id
     self.createdAt = createdAt
@@ -39357,6 +39425,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = durationMs
     self.failure = failure
     self.failureNoted = failureNoted
+    self.failureNeedsHttps = failureNeedsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39366,6 +39435,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     case durationMs
     case failure
     case failureNoted
+    case failureNeedsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -39376,6 +39446,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
     self.failure = try container.decodeIfPresent(RecordingFailure.self, forKey: .failure)
     self.failureNoted = try container.decodeIfPresent(Int.self, forKey: .failureNoted)
+    self.failureNeedsHttps = try container.decodeIfPresent(Bool.self, forKey: .failureNeedsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39386,6 +39457,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.durationMs, forKey: .durationMs)
     try container.encodeIfPresent(self.failure, forKey: .failure)
     try container.encodeIfPresent(self.failureNoted, forKey: .failureNoted)
+    try container.encode(self.failureNeedsHttps, forKey: .failureNeedsHttps)
   }
 }
 
@@ -41677,6 +41749,11 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   public var advancedFeaturesEnabled: Bool
   /// The model new chats start with; null picks one automatically.
   public var defaultModel: String?
+  /// The folder new chats start in, by id; null when they start outside
+  /// every folder. One that is gone, or that the account may only read, is
+  /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+  /// the host puts none there by itself.
+  public var newChatFolder: String?
   /// The model OpenRouter generates images with; null is the default.
   public var openRouterImageGenerationModel: String?
   public var socketTransportMode: String
@@ -41690,6 +41767,9 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// How long a pause ends dictation, in milliseconds.
   public var voiceSilenceDuration: Int
   public var voiceBargeInEnabled: Bool
+  /// Auto-Send in the chats that are not an Open WebUI account's
+  /// (`ComposerOptions.accountAutoSend`).
+  public var voiceAutoSendFinal: Bool
   public var ttsEngine: String
   /// The device voice, by identifier and name.
   public var ttsVoice: String?
@@ -41721,6 +41801,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     citationBackground: Bool = true,
     advancedFeaturesEnabled: Bool = false,
     defaultModel: String? = nil,
+    newChatFolder: String? = nil,
     openRouterImageGenerationModel: String? = nil,
     socketTransportMode: String = "ws",
     voiceCallMode: String = "auto",
@@ -41729,6 +41810,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     sttLanguageCode: String? = nil,
     voiceSilenceDuration: Int = 2000,
     voiceBargeInEnabled: Bool = false,
+    voiceAutoSendFinal: Bool = false,
     ttsEngine: String = "device",
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -41751,6 +41833,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.citationBackground = citationBackground
     self.advancedFeaturesEnabled = advancedFeaturesEnabled
     self.defaultModel = defaultModel
+    self.newChatFolder = newChatFolder
     self.openRouterImageGenerationModel = openRouterImageGenerationModel
     self.socketTransportMode = socketTransportMode
     self.voiceCallMode = voiceCallMode
@@ -41759,6 +41842,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.sttLanguageCode = sttLanguageCode
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
+    self.voiceAutoSendFinal = voiceAutoSendFinal
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -41783,6 +41867,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case citationBackground
     case advancedFeaturesEnabled
     case defaultModel
+    case newChatFolder
     case openRouterImageGenerationModel
     case socketTransportMode
     case voiceCallMode
@@ -41791,6 +41876,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case sttLanguageCode
     case voiceSilenceDuration
     case voiceBargeInEnabled
+    case voiceAutoSendFinal
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -41816,6 +41902,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.citationBackground = try container.decodeIfPresent(Bool.self, forKey: .citationBackground) ?? true
     self.advancedFeaturesEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedFeaturesEnabled) ?? false
     self.defaultModel = try container.decodeIfPresent(String.self, forKey: .defaultModel)
+    self.newChatFolder = try container.decodeIfPresent(String.self, forKey: .newChatFolder)
     self.openRouterImageGenerationModel = try container.decodeIfPresent(String.self, forKey: .openRouterImageGenerationModel)
     self.socketTransportMode = try container.decodeIfPresent(String.self, forKey: .socketTransportMode) ?? "ws"
     self.voiceCallMode = try container.decodeIfPresent(String.self, forKey: .voiceCallMode) ?? "auto"
@@ -41824,6 +41911,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.sttLanguageCode = try container.decodeIfPresent(String.self, forKey: .sttLanguageCode)
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration) ?? 2000
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled) ?? false
+    self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal) ?? false
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine) ?? "device"
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -41849,6 +41937,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.citationBackground, forKey: .citationBackground)
     try container.encode(self.advancedFeaturesEnabled, forKey: .advancedFeaturesEnabled)
     try container.encodeIfPresent(self.defaultModel, forKey: .defaultModel)
+    try container.encodeIfPresent(self.newChatFolder, forKey: .newChatFolder)
     try container.encodeIfPresent(self.openRouterImageGenerationModel, forKey: .openRouterImageGenerationModel)
     try container.encode(self.socketTransportMode, forKey: .socketTransportMode)
     try container.encode(self.voiceCallMode, forKey: .voiceCallMode)
@@ -41857,6 +41946,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.sttLanguageCode, forKey: .sttLanguageCode)
     try container.encode(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encode(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
+    try container.encode(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
     try container.encode(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -41886,6 +41976,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var citationBackground: Bool?
   public var advancedFeaturesEnabled: Bool?
   public var defaultModel: String?
+  public var newChatFolder: String?
   public var openRouterImageGenerationModel: String?
   public var socketTransportMode: String?
   public var voiceCallMode: String?
@@ -41894,6 +41985,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var sttLanguageCode: String?
   public var voiceSilenceDuration: Int?
   public var voiceBargeInEnabled: Bool?
+  public var voiceAutoSendFinal: Bool?
   public var ttsEngine: String?
   public var ttsVoice: String?
   public var ttsVoiceName: String?
@@ -41917,6 +42009,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     citationBackground: Bool? = nil,
     advancedFeaturesEnabled: Bool? = nil,
     defaultModel: String? = nil,
+    newChatFolder: String? = nil,
     openRouterImageGenerationModel: String? = nil,
     socketTransportMode: String? = nil,
     voiceCallMode: String? = nil,
@@ -41925,6 +42018,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     sttLanguageCode: String? = nil,
     voiceSilenceDuration: Int? = nil,
     voiceBargeInEnabled: Bool? = nil,
+    voiceAutoSendFinal: Bool? = nil,
     ttsEngine: String? = nil,
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -41946,6 +42040,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.citationBackground = citationBackground
     self.advancedFeaturesEnabled = advancedFeaturesEnabled
     self.defaultModel = defaultModel
+    self.newChatFolder = newChatFolder
     self.openRouterImageGenerationModel = openRouterImageGenerationModel
     self.socketTransportMode = socketTransportMode
     self.voiceCallMode = voiceCallMode
@@ -41954,6 +42049,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.sttLanguageCode = sttLanguageCode
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
+    self.voiceAutoSendFinal = voiceAutoSendFinal
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -41977,6 +42073,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case citationBackground
     case advancedFeaturesEnabled
     case defaultModel
+    case newChatFolder
     case openRouterImageGenerationModel
     case socketTransportMode
     case voiceCallMode
@@ -41985,6 +42082,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case sttLanguageCode
     case voiceSilenceDuration
     case voiceBargeInEnabled
+    case voiceAutoSendFinal
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -42009,6 +42107,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.citationBackground = try container.decodeIfPresent(Bool.self, forKey: .citationBackground)
     self.advancedFeaturesEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedFeaturesEnabled)
     self.defaultModel = try container.decodeIfPresent(String.self, forKey: .defaultModel)
+    self.newChatFolder = try container.decodeIfPresent(String.self, forKey: .newChatFolder)
     self.openRouterImageGenerationModel = try container.decodeIfPresent(String.self, forKey: .openRouterImageGenerationModel)
     self.socketTransportMode = try container.decodeIfPresent(String.self, forKey: .socketTransportMode)
     self.voiceCallMode = try container.decodeIfPresent(String.self, forKey: .voiceCallMode)
@@ -42017,6 +42116,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.sttLanguageCode = try container.decodeIfPresent(String.self, forKey: .sttLanguageCode)
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration)
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled)
+    self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal)
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine)
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -42041,6 +42141,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.citationBackground, forKey: .citationBackground)
     try container.encodeIfPresent(self.advancedFeaturesEnabled, forKey: .advancedFeaturesEnabled)
     try container.encodeIfPresent(self.defaultModel, forKey: .defaultModel)
+    try container.encodeIfPresent(self.newChatFolder, forKey: .newChatFolder)
     try container.encodeIfPresent(self.openRouterImageGenerationModel, forKey: .openRouterImageGenerationModel)
     try container.encodeIfPresent(self.socketTransportMode, forKey: .socketTransportMode)
     try container.encodeIfPresent(self.voiceCallMode, forKey: .voiceCallMode)
@@ -42049,6 +42150,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.sttLanguageCode, forKey: .sttLanguageCode)
     try container.encodeIfPresent(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encodeIfPresent(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
+    try container.encodeIfPresent(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
     try container.encodeIfPresent(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -43930,6 +44032,9 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
   /// The message read: an answer's id (a version's while one is shown),
   /// or `tts_preview` for Settings' preview.
   public var messageId: String?
+  /// The voice heard without choosing it ([SpeechPreview.voice]), while its
+  /// sample plays or has failed.
+  public var sampleVoice: String?
   public var engine: SpeechEngine?
   /// The sentence being said, or -1.
   public var sentence: Int
@@ -43955,6 +44060,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     reading: Int = 0,
     chatId: String? = nil,
     messageId: String? = nil,
+    sampleVoice: String? = nil,
     engine: SpeechEngine? = nil,
     sentence: Int = -1,
     wordStart: Int? = nil,
@@ -43971,6 +44077,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     self.reading = reading
     self.chatId = chatId
     self.messageId = messageId
+    self.sampleVoice = sampleVoice
     self.engine = engine
     self.sentence = sentence
     self.wordStart = wordStart
@@ -43989,6 +44096,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     case reading
     case chatId
     case messageId
+    case sampleVoice
     case engine
     case sentence
     case wordStart
@@ -44008,6 +44116,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     self.reading = try container.decodeIfPresent(Int.self, forKey: .reading) ?? 0
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.messageId = try container.decodeIfPresent(String.self, forKey: .messageId)
+    self.sampleVoice = try container.decodeIfPresent(String.self, forKey: .sampleVoice)
     self.engine = try container.decodeIfPresent(SpeechEngine.self, forKey: .engine)
     self.sentence = try container.decodeIfPresent(Int.self, forKey: .sentence) ?? -1
     self.wordStart = try container.decodeIfPresent(Int.self, forKey: .wordStart)
@@ -44027,6 +44136,7 @@ public struct SpeechProgress: Codable, Equatable, Sendable {
     try container.encode(self.reading, forKey: .reading)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.messageId, forKey: .messageId)
+    try container.encodeIfPresent(self.sampleVoice, forKey: .sampleVoice)
     try container.encodeIfPresent(self.engine, forKey: .engine)
     try container.encode(self.sentence, forKey: .sentence)
     try container.encodeIfPresent(self.wordStart, forKey: .wordStart)
@@ -44145,28 +44255,37 @@ public struct SpeechSeek: Codable, Equatable, Sendable {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 public struct SpeechPreview: Codable, Equatable, Sendable {
   public var text: String
+  /// A voice of the engine to hear without choosing it (empty: the engine's
+  /// default). Null reads in the voice chosen. A window offers none during
+  /// a call, which has the speech.
+  public var voice: String?
 
   public init(
-    text: String
+    text: String,
+    voice: String? = nil
   ) {
     self.text = text
+    self.voice = voice
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
+    case voice
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decode(String.self, forKey: .text)
+    self.voice = try container.decodeIfPresent(String.self, forKey: .voice)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.voice, forKey: .voice)
   }
 }
 
@@ -55402,6 +55521,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.DeletedResult
   }
 
+  /// Gives up a note's [NoteDetail.unsentDraft], once the server can be read.
+  ///
+  /// `notes.discardDraft`: NoteRef -> NoteResult.
+  public enum NotesDiscardDraft: ConduitMethod {
+    public static let name = "notes.discardDraft"
+    public typealias Params = ConduitProtocol.NoteRef
+    public typealias Result = ConduitProtocol.NoteResult
+  }
+
   /// Pins or unpins a note; answers with it. A state rather than a toggle,
   /// so a second window acting on a stale list cannot undo the first.
   ///
@@ -57502,6 +57630,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "notes.get", params: "NoteOpen", result: "NoteResult"),
   MethodSpec(name: "notes.save", params: "NoteSave", result: "NoteDetail"),
   MethodSpec(name: "notes.delete", params: "NoteRef", result: "DeletedResult"),
+  MethodSpec(name: "notes.discardDraft", params: "NoteRef", result: "NoteResult"),
   MethodSpec(name: "notes.setPinned", params: "NotePin", result: "NoteSummary"),
   MethodSpec(name: "notes.generateTitle", params: "NoteAi", result: "NoteTitle"),
   MethodSpec(name: "notes.enhance", params: "NoteAi", result: "NoteBody"),
@@ -60337,8 +60466,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0x1a65073bd89d, // dto AppSettingsDto
-  0xf730bcef2f24, // dto AppSettingsPatch
+  0x00c271929c60, // dto AppSettingsDto
+  0x8170f15aa0d9, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -60502,7 +60631,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x83a095545aec, // dto ComposerOptions
+  0x54d8957460c3, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -60838,7 +60967,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0x482cdef270c6, // dto NoteDetail
+  0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen
@@ -60846,12 +60975,12 @@ let wireEntries: [UInt64] = [
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
   0xd1571339a730, // dto NoteRecordingAdd
-  0x0b2fe114b316, // dto NoteRecordingDto
+  0xab5feb33137d, // dto NoteRecordingDto
   0xedcd14d1a8c2, // dto NoteRecordingRef
   0x2f4b4a29dbae, // dto NoteRecordings
   0xf1df1ce7f5b0, // dto NoteRef
   0xabbdfc42705b, // dto NoteResult
-  0x72d6a75cc9ee, // dto NoteSave
+  0x09cd116383a7, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
   0x4ef4844b8ec7, // dto NotesChanged
@@ -60902,7 +61031,7 @@ let wireEntries: [UInt64] = [
   0xa839fcf58e35, // dto RatingDetailsDto
   0x8bffa8fe804a, // dto ReasoningOptions
   0x975d1bff6d8c, // dto RecordingChunk
-  0xa4c5bada9a38, // dto RecordingDto
+  0x3280ef462137, // dto RecordingDto
   0xb3f5aad2aa32, // dto RecordingFailureRef
   0x12a02a15c0b1, // dto RecordingList
   0x70d2289f92b8, // dto RecordingRef
@@ -60981,8 +61110,8 @@ let wireEntries: [UInt64] = [
   0x2292161bdeae, // dto SkillList
   0x51b3c5867d86, // dto SkillSummary
   0x292b657a0d61, // dto SpeechCommand
-  0xc88e2968cd0b, // dto SpeechPreview
-  0x71289dfe54bc, // dto SpeechProgress
+  0x1b482879ca31, // dto SpeechPreview
+  0xaeaef44f5af9, // dto SpeechProgress
   0x9b8fe71ce732, // dto SpeechReport
   0x05b02f1b9fc7, // dto SpeechSeek
   0xe9e57bfa421d, // dto SpeechState
@@ -61162,7 +61291,7 @@ let wireEntries: [UInt64] = [
   0xce3a0128714d, // enum BulkChatAction
   0x6a4daabd1943, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
-  0x062555aec0f6, // enum CallListenFailure
+  0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
   0xa863fa3520e9, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase
@@ -61711,6 +61840,7 @@ let wireEntries: [UInt64] = [
   0xdaa245430dfb, // method notes.attach
   0x86b5f288f29b, // method notes.delete
   0x9085d6359bba, // method notes.detach
+  0x9b1229b33420, // method notes.discardDraft
   0x35e4955f0f4f, // method notes.enhance
   0x3013dfb5e895, // method notes.generateTitle
   0xe8acbb4e5dcd, // method notes.get
@@ -62399,6 +62529,7 @@ let wireEntries: [UInt64] = [
   0xeb5302c040f8, // name ConduitMethods.notesAttach
   0xe20622545c5e, // name ConduitMethods.notesDelete
   0xe9c038f8537f, // name ConduitMethods.notesDetach
+  0x9ddd7361bc04, // name ConduitMethods.notesDiscardDraft
   0x601a4d5046c2, // name ConduitMethods.notesEnhance
   0xe4600153d8ba, // name ConduitMethods.notesGenerateTitle
   0x8ddd18dc684e, // name ConduitMethods.notesGet

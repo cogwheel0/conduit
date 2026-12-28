@@ -38,5 +38,15 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dw
 # TestAppContext, for the focus-reveal tests (tests/focus_reveal.rs).
 gpui-kit = { workspace = true, features = ["test-support"] }
 
+# The adapter GPUI gives each window (tests/observed_content_view.rs).
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+accesskit = "0.24"
+accesskit_macos = "0.26"
+
+# AppKit's views are made on the main thread, which the harness doesn't give.
+[[test]]
+name = "observed_content_view"
+harness = false
+
 [lints]
 workspace = true

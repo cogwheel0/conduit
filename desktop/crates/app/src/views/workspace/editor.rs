@@ -77,6 +77,9 @@ pub fn failure_text(e: &RpcError, l: &L10n) -> String {
     if let Some(detail) = e.args.get("detail").filter(|d| !d.trim().is_empty()) {
         return detail.clone();
     }
+    if crate::stores::rpc::file_needs_https(e) {
+        return l.server_takes_files_https_only();
+    }
     match e.code.as_str() {
         "rpc.unauthorized" | "auth.unauthorized" => l.desktop_workspace_denied(),
         "rpc.notFound" | "resource.notFound" => l.desktop_workspace_not_found(),
@@ -528,5 +531,16 @@ mod tests {
     fn lists_split_on_commas_and_drop_blanks() {
         assert_eq!(split_list(" a, b ,,c "), ["a", "b", "c"]);
         assert!(split_list("  ").is_empty());
+    }
+    #[test]
+    fn a_file_refused_for_the_servers_address_says_so() {
+        let l = L10n::new("en");
+        let mut refused = conduit_daemon::protocol::error("rpc.serverError", "redirected");
+        assert_eq!(failure_text(&refused, &l), l.error_message());
+        refused.args.insert("httpsOnly".into(), "true".into());
+        assert_eq!(
+            failure_text(&refused, &l),
+            l.server_takes_files_https_only()
+        );
     }
 }

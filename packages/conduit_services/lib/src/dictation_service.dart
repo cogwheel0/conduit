@@ -164,7 +164,10 @@ final class DictationService {
       throw _accountChanged;
     } on DioException catch (error) {
       if (!_stillSession(began, speech.source)) throw _accountChanged;
-      throw VoiceService.rpcErrorFromDio(error);
+      throw VoiceService.rpcErrorFromDio(
+        error,
+        openWebUi: speech.source == ServerSpeechSource.openWebUi,
+      );
     } on RpcError {
       rethrow;
     } on Object catch (error) {

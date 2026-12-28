@@ -1,8 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:xterm/xterm.dart';
 
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
+import '../../../shared/widgets/conduit_components.dart';
 import 'terminal_key_toolbar.dart';
 
 /// Terminal console body shared by the inline sidebar pane and the full-screen
@@ -18,6 +22,8 @@ class TerminalConsoleSurface extends StatelessWidget {
     required this.controller,
     required this.connected,
     this.overlayMessage,
+    this.overlayLoading = false,
+    this.onOverlayRetry,
     this.autofocus = true,
     this.roundedBottom = true,
   });
@@ -26,6 +32,12 @@ class TerminalConsoleSurface extends StatelessWidget {
   final TerminalController controller;
   final bool connected;
   final String? overlayMessage;
+
+  /// A spinner in place of [overlayMessage].
+  final bool overlayLoading;
+
+  /// Set where [overlayMessage] tells of a failure.
+  final VoidCallback? onOverlayRetry;
   final bool autofocus;
   final bool roundedBottom;
 
@@ -33,6 +45,7 @@ class TerminalConsoleSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final message = overlayMessage;
+    final hasOverlay = message != null || overlayLoading;
 
     Widget content = Column(
       children: [
@@ -63,11 +76,15 @@ class TerminalConsoleSurface extends StatelessWidget {
                   ),
                 ),
               ),
-              if (message != null) _TerminalOverlayMessage(message: message),
+              if (hasOverlay)
+                _TerminalOverlayMessage(
+                  message: overlayLoading ? null : message,
+                  onRetry: onOverlayRetry,
+                ),
             ],
           ),
         ),
-        if (message == null)
+        if (!hasOverlay)
           TerminalKeyToolbar(
             terminal: terminal,
             controller: controller,
@@ -119,13 +136,16 @@ TerminalTheme buildTerminalTheme(BuildContext context) {
 }
 
 class _TerminalOverlayMessage extends StatelessWidget {
-  const _TerminalOverlayMessage({required this.message});
+  const _TerminalOverlayMessage({required this.message, this.onRetry});
 
-  final String message;
+  /// Null while it is not known what to say.
+  final String? message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    final message = this.message;
     return Positioned.fill(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -134,13 +154,29 @@ class _TerminalOverlayMessage extends StatelessWidget {
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(Spacing.lg),
-            child: Text(
-              sanitizeUtf16(message),
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyMediumStyle.copyWith(
-                color: theme.codeText,
-              ),
-            ),
+            child: message == null
+                ? const AdaptiveProgressIndicator()
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        liveRegion: onRetry != null,
+                        child: Text(
+                          sanitizeUtf16(message),
+                          textAlign: TextAlign.center,
+                          style: AppTypography.bodyMediumStyle.copyWith(
+                            color: theme.codeText,
+                          ),
+                        ),
+                      ),
+                      if (onRetry != null)
+                        ConduitTextButton(
+                          text: AppLocalizations.of(context)!.retry,
+                          isPrimary: true,
+                          onPressed: onRetry,
+                        ),
+                    ],
+                  ),
           ),
         ),
       ),

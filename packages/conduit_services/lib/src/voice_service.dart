@@ -20,6 +20,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'https_only_args.dart';
 import 'local_transcriber.dart';
 import 'settled.dart';
 
@@ -461,7 +462,7 @@ final class VoiceService {
       final text = result['text'];
       return VoiceTranscript(text: text is String ? text.trim() : '');
     } on DioException catch (error) {
-      throw _fromDio(error);
+      throw _fromDio(error, recording: true);
     }
   }
 
@@ -552,8 +553,12 @@ final class VoiceService {
   Future<VoiceTranscript> transcribeHere(Uint8List bytes, String type) =>
       _transcribeLocally(bytes, type);
 
-  /// How a server's refusal reads on the wire.
-  static RpcError rpcErrorFromDio(DioException error) => _fromDio(error);
+  /// How a server's refusal of a recording reads on the wire; [openWebUi]
+  /// when it is the account's Open WebUI server's.
+  static RpcError rpcErrorFromDio(
+    DioException error, {
+    required bool openWebUi,
+  }) => _fromDio(error, recording: openWebUi);
 
   ApiService _api() {
     final api = _container.read(apiServiceProvider);
@@ -574,7 +579,7 @@ final class VoiceService {
     _ => 'webm',
   };
 
-  static RpcError _fromDio(DioException error) {
+  static RpcError _fromDio(DioException error, {bool recording = false}) {
     final status = error.response?.statusCode;
     return switch (status) {
       401 => const RpcError(code: ConduitErrorCodes.sessionExpired),
@@ -583,7 +588,10 @@ final class VoiceService {
         code: status == null
             ? ConduitErrorCodes.connectionFailed
             : ConduitErrorCodes.serverError,
-        args: <String, String>{'status': '${status ?? ''}'},
+        args: <String, String>{
+          'status': '${status ?? ''}',
+          if (recording) ...httpsOnlyArgs(error),
+        },
         debugMessage: error.message,
         retryable: true,
       ),

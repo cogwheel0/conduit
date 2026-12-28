@@ -206,6 +206,7 @@ fn a_draft_refused_after_leaving_is_offered_back(cx: &mut gpui_kit::TestAppConte
     let saves = daemon.calls::<methods::NotesSave>();
     assert_eq!(saves.len(), 2, "the refused draft was not offered back");
     assert!(saves[1]["id"].is_null() && saves[1].to_string().contains("Cairn"));
+    assert_eq!(saves[1]["draftOf"], "n1");
 
     // Under another account, a refusal answered late is held: no offer,
     // nothing made under it, until the draft's own account is back.
@@ -1138,4 +1139,32 @@ fn an_upload_outlasts_a_change_of_another_account(cx: &mut gpui_kit::TestAppCont
         vcx.run_until_parked();
         assert_eq!(said.get(), Some(kept), "{after}");
     }
+}
+
+/// The note is gone, and only its title was changed here: nothing is saved,
+/// and the pane says that it is gone rather than trying again.
+#[gpui_kit::test]
+fn a_new_title_of_a_note_that_is_gone_is_not_tried_again(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesSave>(|_| {
+        let mut e = conduit_daemon::protocol::error("resource.notFound", "gone");
+        e.args.insert("reason".into(), "note".into());
+        Err(e)
+    });
+    let pane = bench::pane(&area, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        let focus = p.title.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    vcx.simulate_keystrokes("end");
+    vcx.simulate_input(" two");
+    vcx.executor().advance_clock(SAVE_DELAY);
+    vcx.run_until_parked();
+    vcx.executor().advance_clock(RETRY_DELAY);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(p.load, Load::Missing);
+        assert!(!p.dirty(cx) && !p.is_busy());
+    });
 }

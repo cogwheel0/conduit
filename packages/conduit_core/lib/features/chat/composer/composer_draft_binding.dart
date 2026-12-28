@@ -11,7 +11,9 @@ import 'composer_draft_store.dart'
         CoveredDraft,
         coverDraft,
         draftHolds,
+        draftSays,
         draftWithMessages,
+        draftWithWords,
         joinDrafts,
         takeDraftOut,
         uncoverDraft;
@@ -190,6 +192,14 @@ class MessageBoxes {
   /// in.
   bool get typedInNewChat => _bindings.any(
     (binding) => binding._beginsNewChat && binding._prefill == null,
+  );
+
+  /// Whether a new chat still holds a text put in from outside, edited or not.
+  bool get holdGiven => _bindings.any(
+    (binding) =>
+        binding._beginsNewChat &&
+        binding._draft?.under != null &&
+        !binding._draft!.sent,
   );
 
   /// Whether one hears words now.
@@ -915,9 +925,12 @@ class ComposerDraftBinding {
   /// covered, and is back once the text is sent or emptied. Drops the prefill
   /// if the composer has moved on to another chat. Until it is edited, the text
   /// moves with the input from one new chat to another that [follows] accepts.
+  /// With [below], it goes below what the input holds of a text put in before,
+  /// edited or not.
   Future<bool> applyPrefill(
     ComposerDraftContext target,
     String text, {
+    bool below = false,
     bool Function(ComposerDraftContext current)? matchesTarget,
     bool Function(ComposerDraftContext next)? follows,
   }) async {
@@ -940,15 +953,33 @@ class ComposerDraftBinding {
     if (!matches || asked < _prefillShown) return false;
     _prefillShown = asked;
     _observe();
+    final draft = _draft!;
+    var joined = below && draft.under != null && !draft.sent
+        ? draftWithWords(draft.shown, text)
+        : null;
+    // The same words once, while nobody changed them.
+    if (joined != null && draft.putIn && draftSays(draft.shown, text)) {
+      joined = null;
+    }
     _restoring = true;
     try {
-      _controller.replacePlainText(text);
+      joined == null
+          ? _controller.replacePlainText(text)
+          : _controller.restoreDraft(joined);
       _observed = _controller.snapshotDraft();
     } finally {
       _restoring = false;
     }
-    _draft!.cover(_observed, putIn: true);
-    _prefill = follows == null ? null : (snapshot: _observed, follows: follows);
+    if (joined == null) {
+      draft.cover(_observed, putIn: true);
+    } else {
+      draft
+        ..shown = _observed
+        ..edits += 1;
+    }
+    _prefill = follows == null || !draft.putIn
+        ? null
+        : (snapshot: _observed, follows: follows);
     _revision++;
     _edited = true;
     _loadFailed = false;

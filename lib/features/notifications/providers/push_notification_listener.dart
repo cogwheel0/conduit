@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
@@ -28,6 +30,9 @@ part 'push_notification_listener.g.dart';
 class PushNotificationListener extends _$PushNotificationListener {
   Future<PushTap?>? _launchTap;
   bool _launchTapOpened = false;
+
+  /// Its place among what is asked for: it can wait for a session.
+  FrontRequest? _launchTapAsked;
 
   @override
   void build() {
@@ -121,6 +126,7 @@ class PushNotificationListener extends _$PushNotificationListener {
   Future<void> handleLaunchTap({required bool openWebUiReady}) async {
     final tap = await (_launchTap ??= _takeLaunchTap());
     if (tap == null || _launchTapOpened || !ref.mounted) return;
+    final asked = _launchTapAsked ??= askForFront(ref.read);
     final scope = NotificationScope.tryParse(tap.scope);
     if (scope is OpenWebUiNotificationScope &&
         !openWebUiReady &&
@@ -128,6 +134,7 @@ class PushNotificationListener extends _$PushNotificationListener {
       return;
     }
     _launchTapOpened = true;
+    if (gaveWay(ref.read, asked)) return;
     await _open(tap);
   }
 

@@ -1,6 +1,8 @@
+import 'package:go_router/go_router.dart' show StatefulNavigationShell;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 
 /// Asks whether to throw away unsaved edits. Returns true when the user
@@ -34,7 +36,7 @@ Future<bool> confirmDiscardChanges(
 /// While [busy], as when a save is on its way, nothing pops it and nothing
 /// asks: closing could not stop the request, so back, a barrier tap and a
 /// swipe are ignored until it ends.
-class DiscardChangesScope extends StatelessWidget {
+class DiscardChangesScope extends StatefulWidget {
   const DiscardChangesScope({
     super.key,
     required this.dirty,
@@ -51,18 +53,40 @@ class DiscardChangesScope extends StatelessWidget {
   final Future<bool> Function(BuildContext context)? confirm;
 
   @override
+  State<DiscardChangesScope> createState() => _DiscardChangesScopeState();
+}
+
+class _DiscardChangesScopeState extends State<DiscardChangesScope> {
+  bool get _held => widget.dirty || widget.busy;
+
+  /// A page of a sidebar destination stays as it is when the chat comes up.
+  bool _holds() => _held && StatefulNavigationShell.maybeOf(context) == null;
+
+  @override
+  void initState() {
+    super.initState();
+    NavigationService.unsavedHolders.add(_holds);
+  }
+
+  @override
+  void dispose() {
+    NavigationService.unsavedHolders.remove(_holds);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PopScope<Object?>(
-      canPop: !dirty && !busy,
+      canPop: !_held,
       onPopInvokedWithResult: (didPop, result) async {
-        if (didPop || busy) return;
+        if (didPop || widget.busy) return;
         final navigator = Navigator.of(context);
-        final ask = confirm ?? confirmDiscardChanges;
+        final ask = widget.confirm ?? confirmDiscardChanges;
         if (await ask(context)) {
-          navigator.pop(discardResult);
+          navigator.pop(widget.discardResult);
         }
       },
-      child: child,
+      child: widget.child,
     );
   }
 }

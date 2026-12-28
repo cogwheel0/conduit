@@ -80,6 +80,24 @@ String? joinDrafts(String? above, String? below, {String between = '\n'}) {
   });
 }
 
+/// Whether [draft] is the plain [words] alone.
+bool draftSays(String draft, String words) => switch (_written(draft)) {
+  {'text': final text, 'mentions': final List mentions} =>
+    text == words && mentions.isEmpty,
+  {'text': final text} => text == words,
+  _ => false,
+};
+
+/// [draft] with the plain [words] a blank line below its own, or null when it
+/// has none.
+String? draftWithWords(String draft, String words) => _written(draft) == null
+    ? null
+    : joinDrafts(
+        draft,
+        jsonEncode({'v': 1, 'text': words}),
+        between: '\n\n',
+      );
+
 /// Whether [draft] says what [words] does, or ends with it as [joinDrafts]
 /// joins them. A mention's text does not tell whom it names.
 bool draftHolds(String? draft, String words) {

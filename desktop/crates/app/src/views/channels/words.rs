@@ -13,13 +13,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, WeakEntity, Window};
 
-use conduit_protocol::AccountSummary;
+use conduit_protocol::{AccountSummary, NoticeLevel};
 
+use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::channel::ChannelStore;
-use crate::stores::composer::{ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader};
-use crate::views::chat::composer::ChatComposer;
+use crate::stores::composer::{
+    ComposerEvent, ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader,
+};
+use crate::stores::toasts::ToastStore;
+use crate::views::chat::composer::{ChatComposer, composer_notice, composer_notice_about};
 use crate::views::chat_pane::daemon_uploader;
 
 pub struct ChannelWords {
@@ -75,6 +79,9 @@ impl ChannelWords {
         };
         let composer_store = make_store(cx);
         let thread_store = make_store(cx);
+        for store in [&composer_store, &thread_store] {
+            say_https_only(store, stores.toasts.clone(), cx);
+        }
         let make_composer =
             |store: &Entity<ComposerStore>, window: &mut Window, cx: &mut Context<Self>| {
                 cx.new(|cx| {
@@ -287,6 +294,34 @@ fn person(account: &AccountSummary) -> Option<String> {
     let user = account.user.as_ref()?;
     let email = user.email.as_ref().map(|email| email.to_lowercase());
     email.or_else(|| user.name.clone())
+}
+
+/// Says why the server took no file of `store`'s when that is its address: the
+/// file's chip has no room for it.
+fn say_https_only(
+    store: &Entity<ComposerStore>,
+    toasts: Entity<ToastStore>,
+    cx: &mut Context<ChannelWords>,
+) {
+    cx.subscribe(store, move |_, store, event, cx| {
+        let about = composer_notice_about(store.entity_id(), event);
+        match event {
+            ComposerEvent::FileGone { .. } => {
+                toasts.update(cx, |t, cx| t.dismiss_about(&about, cx))
+            }
+            ComposerEvent::AttachmentFailed {
+                https_only: true, ..
+            } => {
+                if let Some(text) = composer_notice(&cx.l10n().clone(), event) {
+                    toasts.update(cx, |t, cx| {
+                        t.show_about(NoticeLevel::Warning, about, text, cx)
+                    });
+                }
+            }
+            _ => {}
+        }
+    })
+    .detach();
 }
 
 /// `uploader`, which sends nothing while `away`: the file waits in its box

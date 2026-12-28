@@ -48,6 +48,10 @@ internal data class AssistantLaunchAction(
             return action
         }
 
+        /** Whether [intent] holds a request of the assistant's. */
+        fun isIn(intent: Intent): Boolean =
+            extras.any { it != EXTRA_FOCUS_COMPOSER && intent.hasExtra(it) }
+
         private fun read(intent: Intent, cacheDir: File): AssistantLaunchAction? {
             val screenContext = intent.getStringExtra(EXTRA_SCREEN_CONTEXT)
             val screenshotPath = intent.getStringExtra(EXTRA_SCREENSHOT_PATH)
@@ -117,6 +121,11 @@ internal class AssistantLaunchQueue {
     fun startListening(): AssistantLaunchAction? {
         dartListening = true
         return pending.also { pending = null }
+    }
+
+    /** Something was asked for after the request that is held. */
+    fun drop() {
+        pending = null
     }
 
     /** A new Flutter engine has no Dart handler yet. */

@@ -4,5 +4,6 @@
     {
       "insert": "Hello"
     }
-  ]
+  ],
+  "draftOf": "n1"
 }
