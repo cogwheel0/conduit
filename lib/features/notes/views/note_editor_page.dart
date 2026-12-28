@@ -2681,6 +2681,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return _recovery.followGone(_recoverySession, written: written);
         },
         publish: (stored) {
+          // The page says so, over the text that is left to read.
+          if (stored == null && _isGone) return;
           ref.invalidate(noteByIdProvider(id));
           if (resolvedId != id) ref.invalidate(noteByIdProvider(resolvedId));
           var pageRemoved = false;

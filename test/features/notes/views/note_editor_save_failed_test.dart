@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/notes/views/note_editor_page.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
@@ -18,6 +20,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/native.dart';
 import 'package:fleather/fleather.dart';
@@ -36,6 +39,12 @@ class _QuietSyncEngine extends SyncEngine {
 
   @override
   Future<void> drainOutbox() async {}
+
+  @override
+  Future<PullResult?> requestPull({required String reason}) async => null;
+
+  @override
+  Future<void> reconcileNow() async {}
 }
 
 class _Notes extends ApiService {
@@ -223,6 +232,16 @@ void main() {
     await settle(tester);
 
     expect(await db.select(db.notes).get(), isEmpty);
+    expect(find.text('Tide table'), findsOneWidget);
+    expect(shown(tester), 'High at six');
+    expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
+    // Pulled down once more, it is still there to read.
+    unawaited(
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh(),
+    );
+    await settle(tester);
     expect(find.text('Tide table'), findsOneWidget);
     expect(shown(tester), 'High at six');
     expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
