@@ -102,17 +102,11 @@ final class TerminalCoordinator<S extends TerminalScreen>
       _,
       _,
     ) {
-      if (_gateway.isActive) {
-        _syncInBackground();
-      }
+      _syncOnceNew();
     });
     _selectedServerSubscription = listen<AsyncValue<TerminalServerInfo?>>(
       terminalSelectedServerProvider,
-      (_, next) => next.whenData((_) {
-        if (_gateway.isActive) {
-          _syncInBackground();
-        }
-      }),
+      (_, next) => next.whenData((_) => _syncOnceNew()),
     );
     // Other settings of the server: nothing goes on with the old ones. The
     // terminals are listed again, and the sync that follows starts anew.
@@ -184,6 +178,7 @@ final class TerminalCoordinator<S extends TerminalScreen>
 
   bool _started = false;
   bool _disposed = false;
+  bool _syncWaits = false;
 
   bool get loadingFiles => _browserController.loadingFiles;
   bool get loadingPorts => _browserController.loadingPorts;
@@ -207,6 +202,19 @@ final class TerminalCoordinator<S extends TerminalScreen>
     if (_gateway.isActive) {
       _syncInBackground();
     }
+  }
+
+  /// Syncs once all of what changed is new. A listener is called while Riverpod
+  /// still tells the others: opening a chat changes the scope, the terminals
+  /// offered in it and the one picked, and a sync that read the selected one
+  /// before all three are new would have it made twice (as `afterRefresh` says).
+  void _syncOnceNew() {
+    if (_syncWaits) return;
+    _syncWaits = true;
+    scheduleMicrotask(() {
+      _syncWaits = false;
+      if (!_disposed && _gateway.isActive) _syncInBackground();
+    });
   }
 
   /// Syncs without waiting. Parts of a sync run outside its own error
