@@ -18,6 +18,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         HermesConfigController,
+        HermesConnectionSave,
         hermesActiveSessionProvider,
         hermesApiServiceProvider,
         hermesCapabilitiesProvider,
@@ -138,7 +139,7 @@ int hermesSessionDeletes(
 ) => connectionIdentity == null
     ? 0
     : _draftsOf(ref).hermesDeletes(
-        connectionIdentity,
+        _draftIdentityOf(ref, connectionIdentity),
         '$kHermesSessionConversationIdPrefix$sessionId',
       );
 
@@ -154,10 +155,14 @@ bool hermesSessionOpened(
 }) =>
     connectionIdentity == null ||
     _draftsOf(ref).hermesChatIsBack(
-      connectionIdentity,
+      _draftIdentityOf(ref, connectionIdentity),
       '$kHermesSessionConversationIdPrefix$sessionId',
       deletes: deletes,
     );
+
+String _draftIdentityOf(dynamic ref, String connectionIdentity) =>
+    (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+        .draftIdentityOf(connectionIdentity);
 
 ComposerDraftsDao _draftsOf(dynamic ref) =>
     (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao;

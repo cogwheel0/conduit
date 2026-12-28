@@ -8,8 +8,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Clears what is unsent for Hermes connections that are gone, in each storage
-/// that has some as it opens: a connection can be deleted while an account's
-/// isn't open, and deleting can fail.
+/// that has some as it opens: a connection can be deleted, or signed out of,
+/// while an account's isn't open, and deleting can fail.
 ///
 /// The host's start holds it. Nothing else does this: whoever reads or writes
 /// a draft can come in the middle of a change that is taken back.
@@ -19,13 +19,13 @@ final hermesGoneDraftsProvider = Provider<void>((ref) {
     try {
       // Rarely anything is left. Only then are the connections loaded for it:
       // done sooner than the app does, that moves its start around.
-      final saved = HermesConnectionStore.savedIdentities();
+      final saved = HermesConnectionStore.savedDraftIdentities();
       if (saved == null) return;
       final held = await storage.composerDraftsDao.hermesIdentities();
       if (!ref.mounted || saved.containsAll(held)) return;
       await ref
           .read(hermesConfigProvider.notifier)
-          .withSavedIdentities(
+          .withSavedDraftIdentities(
             (saved) => storage.trackComposerDraftWrite(
               () => storage.composerDraftsDao.keepHermesOf(saved),
             ),

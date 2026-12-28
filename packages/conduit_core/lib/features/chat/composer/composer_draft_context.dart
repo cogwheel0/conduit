@@ -110,7 +110,7 @@ ComposerDraftContext resolveComposerDraftContext(
       : null;
   final hermesIdentity = hermesProfile == null
       ? null
-      : HermesConfigController.connectionIdentityFor(hermesProfile);
+      : HermesConnectionStore.draftIdentity(hermesProfile);
   final ComposerDraftOwner owner = hermes
       ? (
           backend: 'hermes',
@@ -201,7 +201,7 @@ Future<void> bringHermesNewChatDrafts(
   required void Function() atWrite,
 }) async {
   final folder = draft.scope.substring('new'.length);
-  final saved = HermesConnectionStore.savedIdentities();
+  final saved = HermesConnectionStore.savedDraftIdentities();
   if (saved == null) return;
   await draft.store?.bring(
     where: (scope) {
@@ -264,8 +264,7 @@ ComposerDraftStore? newChatDraftStore(
       ? read(hermesConnectionsProvider).any(
           (profile) =>
               profile.id == owner.account &&
-              HermesConfigController.connectionIdentityFor(profile) ==
-                  owner.principal,
+              HermesConnectionStore.draftIdentity(profile) == owner.principal,
         )
       : owner == _accountDraftOwner(read);
   if (!stands) return null;

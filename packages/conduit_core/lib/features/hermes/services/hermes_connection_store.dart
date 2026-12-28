@@ -36,11 +36,24 @@ final class HermesConnectionStore {
         PreferencesStore.getString(PreferenceKeys.hermesConnections),
       );
 
-  /// The identity of each saved connection
-  /// ([HermesLocalDocumentTrustStore.connectionIdentity]). Null unless all of
-  /// them can be told: one that can't be read, or that is without its address
-  /// while it is changed, is not one that is gone.
-  static Set<String>? savedIdentities() {
+  /// Whose the drafts of [profile]'s chats are: its identity
+  /// ([HermesLocalDocumentTrustStore.connectionIdentity]), and another one after
+  /// each sign-out. Its chats are the same connection's as before, but what was
+  /// unsent in them is not the next person's. Null without a usable address.
+  static String? draftIdentity(HermesConnectionProfile profile) {
+    final endpoint = HermesConfig.connectionEndpoint(profile.baseUrl);
+    if (endpoint == null) return null;
+    final identity = HermesLocalDocumentTrustStore.connectionIdentity(
+      endpointIdentity: endpoint,
+      principalId: profile.documentTrustPrincipalId,
+    );
+    return profile.signOuts == 0 ? identity : '$identity.${profile.signOuts}';
+  }
+
+  /// The [draftIdentity] of each saved connection. Null unless all of them can
+  /// be told: one that can't be read, or that is without its address while it
+  /// is changed, is not one that is gone.
+  static Set<String>? savedDraftIdentities() {
     final source = PreferencesStore.getString(PreferenceKeys.hermesConnections);
     final document = HermesConnectionsDocument.decode(source);
     if (document == null) return null;
@@ -48,17 +61,12 @@ final class HermesConnectionStore {
     if (rows.length != document.connections.length) return null;
     final identities = <String>{};
     for (final (index, profile) in document.connections.indexed) {
-      final endpoint = HermesConfig.connectionEndpoint(profile.baseUrl);
+      final identity = draftIdentity(profile);
       final principal = (rows[index] as Map)['document_trust_principal_id'];
-      if (endpoint == null || principal != profile.documentTrustPrincipalId) {
+      if (identity == null || principal != profile.documentTrustPrincipalId) {
         return null;
       }
-      identities.add(
-        HermesLocalDocumentTrustStore.connectionIdentity(
-          endpointIdentity: endpoint,
-          principalId: profile.documentTrustPrincipalId,
-        ),
-      );
+      identities.add(identity);
     }
     return identities;
   }

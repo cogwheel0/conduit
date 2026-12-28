@@ -142,28 +142,37 @@ final class HermesCopiedHistoryStore {
   /// another endpoint or principal. Unreachable, they would still count
   /// toward [maxCopies] and push out copies a connection can still open.
   ///
-  /// What its chats hold unsent goes with them, as unreachable.
+  /// What its chats hold unsent goes with them, as unreachable: that of the
+  /// draft identity [unsent] (`HermesConnectionStore.draftIdentity`).
   ///
   /// A save still in flight for this identity stores nothing afterwards.
   /// That relies on identities never being reused: deleted connections'
   /// ids are not, and an endpoint or principal change mints a new trust
   /// principal (see `HermesConfigController.saveConnection`), so editing a
   /// connection back to an earlier endpoint still gives a new identity.
-  Future<void> forgetConnection(String connectionIdentity) async {
+  Future<void> forgetConnection(
+    String connectionIdentity, {
+    required String? unsent,
+  }) async {
     final connection = connectionIdentity.trim();
     if (connection.isEmpty) return;
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
-    final account = _account?.call();
     // Each on its own: what fails keeps nothing of the others.
     await Future.wait([
       _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix)),
-      for (final database in {_database, ?account})
-        database.composerDraftsDao.forgetHermesConnection(connection),
+      if (unsent != null) forgetUnsent(unsent),
     ]);
   }
 
-  /// The connection [identity] goes on as [renewed], with what its chats hold
+  /// Drops what the chats of the draft identity [identity] hold unsent, new ones
+  /// too.
+  Future<void> forgetUnsent(String identity) => Future.wait([
+    for (final database in {_database, ?_account?.call()})
+      database.composerDraftsDao.forgetHermesConnection(identity),
+  ]);
+
+  /// The draft identity [identity] goes on as [renewed], with what its chats hold
   /// unsent. To be done before [forgetConnection], which drops the rest.
   Future<void> renewConnection(String identity, String renewed) => Future.wait([
     for (final database in {_database, ?_account?.call()})

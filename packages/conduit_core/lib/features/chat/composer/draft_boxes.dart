@@ -29,6 +29,10 @@ abstract interface class DraftBoxesWatcher {
   void moved(String from, String to);
   void forgotten(String scopedId);
 
+  /// The drafts of Hermes connection [identity]
+  /// (`HermesConnectionStore.draftIdentity`), which are not stored any more.
+  Iterable<BoxDraft> forgottenHermes(String identity);
+
   /// The boxes are about to be emptied, though nobody took anything out.
   void leaving();
 
@@ -187,6 +191,20 @@ class DraftBoxes {
       box._forget(scopedId);
     }
     watcher?.forgotten(scopedId);
+  }
+
+  /// The user signed out of Hermes connection [id]: what waits in the boxes of
+  /// its chats, new ones too, goes with their drafts, which are [identity]'s.
+  void forgetHermes(String id, String identity) {
+    final drafts = {
+      for (final box in _boxes)
+        for (final draft in [...box._aside.keys, ?box._shown])
+          if (draft.newChat.startsWith('${DraftBox._hermes}$id\n')) draft,
+      ...?watcher?.forgottenHermes(identity),
+    };
+    for (final box in _boxes) {
+      drafts.forEach(box._forgetDraft);
+    }
   }
 
   /// [forget] for a chat asked for by [id], scoped or not: one without a
@@ -378,9 +396,11 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     state = [...items, ...state];
   }
 
-  void _forget(String scopedId) {
-    final items = [...?_aside.remove(_draftOf(scopedId))];
-    if (_shown?.chat == scopedId) {
+  void _forget(String scopedId) => _forgetDraft(_draftOf(scopedId));
+
+  void _forgetDraft(BoxDraft draft) {
+    final items = [...?_aside.remove(draft)];
+    if (_shown == draft) {
       items.addAll(state);
       state = const [];
     }

@@ -56,6 +56,7 @@ import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
@@ -763,7 +764,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       if (!cleared) {
         throw StateError('Hermes dashboard cookies could not be cleared.');
       }
-      await _persistDesktopCredentials(connectionId, null);
+      final forgetUnsent = await _signOutOf(connectionId, ref);
       // Only once signed out: a sign-in finishing meanwhile queued its save
       // behind this, and must not be saved. After a sign-out that failed, a
       // refresh of the tokens still stored must be.
@@ -775,6 +776,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       state = _withState(desktopCredentials: null);
       _releaseRuntimeSession();
       ref.read(hermesConnectionGenerationProvider.notifier).bump();
+      await forgetUnsent();
     });
   });
 
@@ -1080,6 +1082,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       tailscaleRouting: nextTailscaleRouting,
       plainHttpConsentOrigin: nextPlainHttpConsent,
       documentTrustPrincipalId: nextPrincipal,
+      signOuts: previousProfile?.signOuts ?? 0,
       lastUsedAt: target.runtime
           ? DateTime.now().toUtc()
           : previousProfile?.lastUsedAt,
@@ -1252,13 +1255,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
           authKindChanged ||
           profileChanged ||
           sessionKeyChanged)) {
-        await _keepUnsent(
-          copies,
-          previousProfile,
-          nextProfile,
-          previousCredentials.desktop,
-          nextCredentials.desktop,
-        );
+        await _keepUnsent(copies, previousProfile, nextProfile);
       }
       if (target.runtime) {
         if (endpointChanged || identityChanged) {
@@ -1544,7 +1541,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
         'deleted-connection-copied-history-cleanup-failed',
         () => ref
             .read(hermesCopiedHistoryStoreProvider)
-            .forgetConnection(identity),
+            .forgetConnection(
+              identity,
+              unsent: HermesConnectionStore.draftIdentity(profile),
+            ),
       );
     }
     await attempt(
@@ -3846,7 +3846,7 @@ class HermesSessionsController
     if (connectionIdentity != null) {
       try {
         await draftDatabase!.composerDraftsDao.forgetHermesChat(
-          connectionIdentity,
+          configController.draftIdentityOf(connectionIdentity),
           'local:hermes_$id',
         );
       } catch (error) {

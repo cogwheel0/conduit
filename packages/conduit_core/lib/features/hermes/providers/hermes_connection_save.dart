@@ -16,24 +16,17 @@ extension HermesConnectionSave on HermesConfigController {
   }
 
   /// Moves what is unsent in the chats of [previous] to [next], the same
-  /// connection with another API key, gateway token or access headers. Nobody
-  /// can tell whose key it is, but it is the same connection in the same app. A
-  /// new sign-in can be another person's: then it goes ([_forgetPrevious]).
+  /// connection with another API key, gateway token, sign-in or access headers.
+  /// Nobody can tell whose key it is, but it is the same connection in the same
+  /// app, and nobody signed out of it ([_signOutOf]).
   Future<void> _keepUnsent(
     HermesCopiedHistoryStore Function() store,
     HermesConnectionProfile? previous,
     HermesConnectionProfile next,
-    HermesDesktopCredentials? before,
-    HermesDesktopCredentials? after,
   ) async {
-    final (tokens, renewed) = (before?.nativeTokens, after?.nativeTokens);
-    if (previous == null ||
-        tokens?.accessToken != renewed?.accessToken ||
-        tokens?.refreshToken != renewed?.refreshToken) {
-      return;
-    }
-    final from = HermesConfigController.connectionIdentityFor(previous);
-    final to = HermesConfigController.connectionIdentityFor(next);
+    if (previous == null) return;
+    final from = HermesConnectionStore.draftIdentity(previous);
+    final to = HermesConnectionStore.draftIdentity(next);
     if (from == null || to == null || from == to) return;
     try {
       await store().renewConnection(from, to);
@@ -61,7 +54,10 @@ extension HermesConnectionSave on HermesConfigController {
       return;
     }
     try {
-      await store().forgetConnection(identity);
+      await store().forgetConnection(
+        identity,
+        unsent: HermesConnectionStore.draftIdentity(previous),
+      );
     } catch (error) {
       DebugLogger.warning(
         'copied-history-cleanup-failed',
@@ -71,13 +67,63 @@ extension HermesConnectionSave on HermesConfigController {
     }
   }
 
-  /// Runs [action] with the identities of all saved connections, unless they
+  /// Deletes the credentials of [connectionId], which the user signs out of: the
+  /// next one who signs in can be another person, so its drafts are of another
+  /// identity from now on ([HermesConnectionStore.draftIdentity]). What its
+  /// message boxes hold goes at once, before one can be stored under the new
+  /// identity. The answer deletes what is stored, on the device and in the open
+  /// account; an account that isn't open is cleared as it opens
+  /// (`hermesGoneDraftsProvider`).
+  Future<Future<void> Function()> _signOutOf(
+    String connectionId,
+    Ref ref,
+  ) async {
+    final signedIn = _profile(connectionId);
+    if (signedIn == null) {
+      await _persistDesktopCredentials(connectionId, null);
+      return () async {};
+    }
+    // First, as either may fail: then nothing is lost.
+    await _writeProfiles(
+      _replacing(signedIn.copyWith(signOuts: signedIn.signOuts + 1)),
+    );
+    try {
+      await _persistDesktopCredentials(connectionId, null);
+    } catch (_) {
+      await _writeProfiles(_replacing(signedIn));
+      rethrow;
+    }
+    final identity = HermesConnectionStore.draftIdentity(signedIn);
+    if (identity == null) return () async {};
+    ref.read(draftBoxesProvider).forgetHermes(connectionId, identity);
+    return () async {
+      try {
+        await ref.read(hermesCopiedHistoryStoreProvider).forgetUnsent(identity);
+      } catch (error) {
+        DebugLogger.warning(
+          'unsent-not-cleared',
+          scope: 'hermes/config',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+    };
+  }
+
+  /// Whose the drafts of the saved connection [connectionIdentity] are
+  /// ([HermesConnectionStore.draftIdentity]).
+  String draftIdentityOf(String connectionIdentity) {
+    final saved = connectionForIdentity(connectionIdentity);
+    return (saved == null ? null : HermesConnectionStore.draftIdentity(saved)) ??
+        connectionIdentity;
+  }
+
+  /// Runs [action] with the draft identities of all saved connections, unless they
   /// can't all be told. In turn with the changes of connections: one under way
   /// can still be taken back.
-  Future<void> withSavedIdentities(
+  Future<void> withSavedDraftIdentities(
     Future<void> Function(Set<String> saved) action,
   ) => _serializeMutation(() async {
-    final saved = HermesConnectionStore.savedIdentities();
+    final saved = HermesConnectionStore.savedDraftIdentities();
     if (saved != null) await action(saved);
   });
 

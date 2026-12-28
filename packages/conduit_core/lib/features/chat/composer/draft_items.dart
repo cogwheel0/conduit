@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -254,6 +256,23 @@ class DraftItems implements DraftBoxesWatcher {
       );
     }
     unawaited(sweep());
+  }
+
+  @override
+  Iterable<BoxDraft> forgottenHermes(String identity) {
+    bool own(ComposerDraftContext context) =>
+        ComposerDraftsDao.hermesIdentityOf(context.scope) == identity;
+    final drafts = {
+      for (final MapEntry(key: box, value: draft) in _drafts.entries)
+        if (own(draft.context)) box,
+      for (final MapEntry(key: box, value: reading) in _reading.entries)
+        if (own(reading.context)) box,
+    };
+    for (final box in drafts) {
+      _drafts.remove(box)?.gone = true;
+      _reading.remove(box)?.over = true;
+    }
+    return drafts;
   }
 
   @override

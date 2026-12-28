@@ -50,6 +50,7 @@ final class HermesConnectionProfile {
     this.allowSelfSignedCertificates = false,
     this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.plainHttpConsentOrigin,
+    this.signOuts = 0,
     this.lastUsedAt,
   });
 
@@ -71,6 +72,10 @@ final class HermesConnectionProfile {
   /// this connection. Rotated whenever the endpoint or credential identity
   /// changes; never derived from credentials.
   final String documentTrustPrincipalId;
+
+  /// How often the user signed out of it. What was unsent before that is not
+  /// the next person's (`HermesConnectionStore.draftIdentity`).
+  final int signOuts;
 
   final DateTime? lastUsedAt;
 
@@ -128,6 +133,7 @@ final class HermesConnectionProfile {
     ServerTailscaleRouting? tailscaleRouting,
     Object? plainHttpConsentOrigin = _unset,
     String? documentTrustPrincipalId,
+    int? signOuts,
     DateTime? lastUsedAt,
   }) => HermesConnectionProfile(
     id: id,
@@ -145,6 +151,7 @@ final class HermesConnectionProfile {
         : plainHttpConsentOrigin as String?,
     documentTrustPrincipalId:
         documentTrustPrincipalId ?? this.documentTrustPrincipalId,
+    signOuts: signOuts ?? this.signOuts,
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
   );
 
@@ -163,6 +170,7 @@ final class HermesConnectionProfile {
     // asked, and keeps working (see [fromJson]).
     'plain_http_consent_origin': plainHttpConsentOrigin,
     'document_trust_principal_id': documentTrustPrincipalId,
+    if (signOuts > 0) 'sign_outs': signOuts,
     if (lastUsedAt != null)
       'last_used_at': lastUsedAt!.toUtc().toIso8601String(),
   };
@@ -222,6 +230,10 @@ final class HermesConnectionProfile {
           rawPrincipal is String && isValidPrincipalId(rawPrincipal)
           ? rawPrincipal
           : const Uuid().v4(),
+      signOuts: switch (value['sign_outs']) {
+        final int count when count > 0 => count,
+        _ => 0,
+      },
       lastUsedAt: DateTime.tryParse(value['last_used_at']?.toString() ?? '')
           ?.toUtc(),
     );

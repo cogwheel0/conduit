@@ -7,6 +7,14 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
@@ -17,11 +25,13 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show currentUserProvider2;
+    show authTokenProvider3, currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/host_ports.dart' show cookieJarProvider;
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -167,7 +177,10 @@ void main() {
     await device.customStatement(
       'DROP TABLE ${device.composerItems.actualTableName}',
     );
-    await check(store.forgetConnection(scope.split(':')[2])).throws<Object>();
+    final identity = scope.split(':')[2];
+    await check(
+      store.forgetConnection(identity, unsent: identity),
+    ).throws<Object>();
     check(await _scopes(account)).isEmpty();
     // Deleting can fail here too: its words are not New Chat's all the same.
     await account.customStatement(
@@ -177,11 +190,186 @@ void main() {
     check(await _newChatOfAnyModel(container)).isNull();
   });
 
-  final signIn = HermesDesktopTokenSet(
-    accessToken: 'access-1',
-    refreshToken: 'refresh-1',
-    expiresAt: DateTime.utc(2030),
-  );
+  test('what is unsent for a Hermes connection stays over a renewed token and '
+      'over another sign-in, and goes as the user signs out', () async {
+    final (:container, :account, :device) = await start();
+    final config = container.read(hermesConfigProvider.notifier);
+    await _asGateway(config);
+    container.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    String newChat() => container.read(composerDraftContextProvider).scope;
+    String chats() => newChat().substring('new:'.length).split(':').take(2)
+        .join(':');
+    const chat = 'local:hermes_s1';
+    Future<void> write(String words) async {
+      await _keep(account, newChat(), words);
+      await _keep(account, '${newChat()}local:atlas', words);
+      await ComposerDraftStore(device).save(chats(), chat, words);
+      await device.composerRecordingsDao.create(
+        id: words,
+        scope: chats(),
+        chatId: chat,
+        createdAt: 1,
+      );
+    }
+
+    Future<List<Object?>> unsent() async => [
+      await ComposerDraftStore(account).read(newChat(), ''),
+      await ComposerDraftStore(account).readItems(newChat(), ''),
+      await ComposerDraftStore(account).read('${newChat()}local:atlas', ''),
+      await ComposerDraftStore(device).read(chats(), chat),
+      await device.composerRecordingsDao.savedIds(chats(), chat),
+    ];
+    List<Object?> all(String words) => [
+      words,
+      ['{}'],
+      words,
+      words,
+      [words],
+    ];
+    const nothing = [null, <String>[], null, null, <String>[]];
+
+    await _signIn(config, 'one');
+    await write('Half a thought');
+    await _keep(account, _newChat(_beta), 'The other one');
+    await config.credentialsWriterFor(container.read(hermesConfigProvider))(
+      HermesDesktopCredentials(nativeTokens: _tokens('two')),
+    );
+    check(await unsent()).deepEquals(all('Half a thought'));
+    // The server refuses the session, and the user signs in again.
+    await config.credentialsWriterFor(container.read(hermesConfigProvider))(
+      HermesDesktopCredentials(),
+    );
+    await _signIn(config, 'three');
+    check(await unsent()).deepEquals(all('Half a thought'));
+
+    final (before, beforeChats) = (newChat(), chats());
+    final identity = container
+        .read(hermesConfigProvider.notifier)
+        .connections
+        .map(HermesConfigController.connectionIdentityFor)
+        .toList();
+    await config.signOutDesktop();
+    check(newChat()).not((it) => it.equals(before));
+    check(await _scopes(account)).deepEquals({_newChat(_beta)});
+    check(await _scopes(device)).isEmpty();
+    // It is the same connection: its chats and their copies stay its own.
+    check(
+      config.connections
+          .map(HermesConfigController.connectionIdentityFor)
+          .toList(),
+    ).deepEquals(identity);
+    // A box that still has the words can't store them any more.
+    for (final (storage, scope, id) in [
+      (account, before, ''),
+      (device, beforeChats, chat),
+    ]) {
+      await check(
+        ComposerDraftStore(storage).save(scope, id, 'Half a thought'),
+      ).throws<StateError>();
+    }
+    check(await _scopes(account)).deepEquals({_newChat(_beta)});
+
+    await _signIn(config, 'another person');
+    check(await unsent()).deepEquals(nothing);
+    await write('Of the next one');
+    // Its sign-outs are remembered through other changes, and a restart.
+    await config.saveConnection(
+      connectionId: _alpha,
+      baseUrl: _address(_alpha),
+      name: 'Harbour',
+    );
+    check(await unsent()).deepEquals(all('Of the next one'));
+    await _clearGone(container);
+    check(await unsent()).deepEquals(all('Of the next one'));
+    // One of its chats is deleted, and is back with a later answer.
+    final own = HermesConfigController.connectionIdentityFor(
+      config.connections.first,
+    )!;
+    final chatDrafts = ComposerDraftStore(device);
+    await device.composerDraftsDao.forgetHermesChat(
+      config.draftIdentityOf(own),
+      chat,
+    );
+    check(await chatDrafts.read(chats(), chat)).isNull();
+    await check(chatDrafts.save(chats(), chat, 'Too late')).throws<StateError>();
+    final deletes = hermesSessionDeletes(container, own, 's1');
+    check(deletes).equals(1);
+    check(hermesSessionOpened(container, own, 's1', deletes: deletes)).isTrue();
+    await chatDrafts.save(chats(), chat, 'Once more');
+  });
+
+  test('files in a message box go as the user signs out of their Hermes '
+      'connection, and no other box\'s', () async {
+    final (:container, :account, :device) = await start();
+    final config = container.read(hermesConfigProvider.notifier);
+    await _asGateway(config);
+    await _signIn(config, 'one');
+    final items = container.read(draftItemsProvider);
+    final box = container.read(contextAttachmentsProvider.notifier);
+    List<String> held() => [
+      for (final item in container.read(contextAttachmentsProvider))
+        item.displayName,
+    ];
+    void add(String name) => box.addNote(
+      noteId: name,
+      displayName: name,
+    );
+    final select = container.read(selectedModelProvider.notifier).set;
+    final open = container.read(activeConversationProvider.notifier);
+    add('For the account');
+    select(hermesSyntheticModel());
+    await items.settled;
+    add('For Hermes');
+    await items.settled;
+    container.read(draftBoxesProvider).opening(_session);
+    open.set(_session);
+    await items.settled;
+    add('In the chat');
+    await items.settled;
+    check(held()).deepEquals(['In the chat']);
+    check(await _scopes(device)).length.equals(1);
+
+    await config.signOutDesktop();
+    check(held()).isEmpty();
+    await items.settled;
+    check(await _scopes(device)).isEmpty();
+    open.clear();
+    await items.settled;
+    check(held()).isEmpty();
+    add('Of the next one');
+    await items.settled;
+    check(held()).deepEquals(['Of the next one']);
+    select(const Model(id: 'wren', name: 'Wren'));
+    await items.settled;
+    check(held()).contains('For the account');
+  });
+
+  test('a sign-out that fails keeps what is unsent', () async {
+    final cookies = _GatedCookieJar()..release.complete(false);
+    final (:container, :account, device: _) = await start(cookies: cookies);
+    final config = container.read(hermesConfigProvider.notifier);
+    await _asGateway(config);
+    container.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    final scope = container.read(composerDraftContextProvider).scope;
+    await _keep(account, scope, 'Half a thought');
+    await check(config.signOutDesktop()).throws<StateError>();
+    check(container.read(composerDraftContextProvider).scope).equals(scope);
+    check(await _scopes(account)).deepEquals({scope});
+  });
+
+  test('an account opened after the user signed out of a Hermes connection '
+      'keeps nothing unsent of it', () async {
+    final (:container, :account, device: _) = await start(open: false);
+    final config = container.read(hermesConfigProvider.notifier);
+    // Kept while the account was open last.
+    await _keep(account, _newChat(_alpha), 'Half a thought');
+    await _keep(account, _newChat(_beta), 'The other one');
+    await config.signOutDesktop();
+    container.read(_accountIsOpen.notifier).set(true);
+    await _clearGone(container);
+    check(await _scopes(account)).deepEquals({_newChat(_beta)});
+  });
+
   for (final (what, before, after, stays) in [
     ('another API key', null, (apiKey: 'key-2', session: null, desktop: null), true),
     ('another session key', null, (apiKey: null, session: 'mine', desktop: null), false),
@@ -200,16 +388,6 @@ void main() {
         desktop: HermesDesktopCredentials(legacyToken: 'token-2'),
       ),
       true,
-    ),
-    (
-      'a new sign-in',
-      HermesDesktopCredentials(),
-      (
-        apiKey: null,
-        session: null,
-        desktop: HermesDesktopCredentials(nativeTokens: signIn),
-      ),
-      false,
     ),
     (
       'other access headers',
@@ -368,6 +546,35 @@ void main() {
   }
 }
 
+HermesDesktopTokenSet _tokens(String who) => HermesDesktopTokenSet(
+  accessToken: 'access-$who',
+  refreshToken: 'refresh-$who',
+  expiresAt: DateTime.utc(2030),
+);
+
+/// As the sign-in in the browser ends: with the writer it was given as it began.
+Future<void> _signIn(HermesConfigController config, String who) =>
+    config.nativeCredentialsWriter()(
+      HermesDesktopCredentials(nativeTokens: _tokens(who)),
+    );
+
+Future<void> _asGateway(HermesConfigController config) => config.saveConnection(
+  connectionId: _alpha,
+  baseUrl: _address(_alpha),
+  mode: HermesBackendMode.desktopGateway,
+  desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+);
+
+final _session = markNativeHermesConversation(
+  Conversation(
+    id: 'local:hermes_s1',
+    title: 'Harbour',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+    metadata: const {'backend': 'hermes', 'hermesSessionId': 's1'},
+  ),
+);
+
 /// Holds what the host's start holds, until it has gone through the storages
 /// that are open.
 Future<void> _clearGone(ProviderContainer container) async {
@@ -382,7 +589,7 @@ Future<void> _clearGone(ProviderContainer container) async {
   await pumpEventQueue();
   await container
       .read(hermesConfigProvider.notifier)
-      .withSavedIdentities((_) async {});
+      .withSavedDraftIdentities((_) async {});
 }
 
 /// What this account's New Chat holds, as the Mac's reads it for any model.
@@ -406,6 +613,16 @@ final class _AccountIsOpen extends Notifier<bool> {
   bool build() => _first;
 
   void set(bool open) => state = open;
+}
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => null;
+}
+
+final class _Settings extends AppSettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings();
 }
 
 final class _GatedCookieJar extends NullCookieJarPort {
@@ -462,6 +679,14 @@ start({
       cookieJarProvider.overrideWithValue(cookies),
       activeServerProvider.overrideWith((_) async => null),
       currentUserProvider2.overrideWithValue(null),
+      isAuthenticatedProvider2.overrideWithValue(true),
+      storedFileNamesProvider.overrideWithValue(() async => {}),
+      authTokenProvider3.overrideWithValue(null),
+      apiServiceProvider.overrideWithValue(null),
+      attachmentUploadQueueProvider.overrideWithValue(null),
+      appSettingsProvider.overrideWith(_Settings.new),
+      selectedModelProvider.overrideWith(_Selected.new),
+      temporaryChatEnforcedProvider.overrideWithValue(false),
       primaryAccountKindProvider.overrideWithValue(
         PrimaryAccountKind.openWebUi,
       ),
