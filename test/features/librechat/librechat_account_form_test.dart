@@ -115,33 +115,100 @@ void main() {
         : tester.widget<Text>(finder).data;
   }
 
-  testWidgets('a password held back from an http address says where it can be '
-      'used', (tester) async {
-    fake.addUser();
-    fake.on(
-      'GET',
-      '/api/auth/login',
-      (request, match) => FakeLibreChatResponse(301, headers: const {'location': 'https://chat.example.com:3443/api/auth/login'}),
-    );
-    await pumpForm(tester);
-    await type(
-      tester,
-      'librechat-server-field',
-      'http://chat.example.com:3080',
-    );
-    await tapKey(tester, 'librechat-continue');
-    await type(tester, 'librechat-email-field', 'dev@example.com');
-    await type(tester, 'librechat-password-field', 'devpassword');
-    await tapKey(tester, 'librechat-sign-in');
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a password held back goes on at the https address with what '
+        'was typed, on ${platform.name}', (tester) async {
+      fake.addUser();
+      fake.on(
+        'GET',
+        '/api/auth/login',
+        (request, match) => request.uri.isScheme('https')
+            ? FakeLibreChatResponse(404)
+            : FakeLibreChatResponse(
+                301,
+                headers: const {
+                  'location': 'https://chat.example.com:3443/api/auth/login',
+                },
+              ),
+      );
+      await pumpForm(tester, platform: platform);
+      await type(
+        tester,
+        'librechat-server-field',
+        'http://chat.example.com:3080',
+      );
+      await tapKey(tester, 'librechat-continue');
+      await type(tester, 'librechat-email-field', 'dev@example.com');
+      await type(tester, 'librechat-password-field', 'devpassword');
+      await tapKey(tester, 'librechat-sign-in');
 
-    check(issue(tester)).equals(
-      lookupAppLocalizations(
+      final needed = lookupAppLocalizations(
         const Locale('en'),
-      ).signInHttpsNeeded('https://chat.example.com:3443'),
-    );
-    check(signedIn).isEmpty();
-    check(fake.requests.where((request) => request.method == 'POST')).isEmpty();
-  });
+      ).signInHttpsNeeded('https://chat.example.com:3443');
+      check(find.text(needed).evaluate()).length.equals(1);
+      check(
+        find.byKey(const Key('librechat-password-field')).evaluate(),
+      ).isEmpty();
+      Iterable<Uri> posts() => fake.requests
+          .where((request) => request.method == 'POST')
+          .map((request) => request.uri);
+      check(posts()).isEmpty();
+
+      await tapKey(tester, 'librechat-use-https');
+      check(find.text(needed).evaluate()).isEmpty();
+      await tapKey(tester, 'librechat-sign-in');
+
+      check(signedIn.single.server.baseUrl)
+          .equals('https://chat.example.com:3443');
+      check(posts().every((uri) => uri.isScheme('https'))).isTrue();
+    });
+  }
+
+  for (final yes in [true, false]) {
+    testWidgets('an address that leads to https is offered there: '
+        '${yes ? 'Use https' : 'Keep http'}', (tester) async {
+      fake.on(
+        'GET',
+        '/api/config',
+        (request, match) => request.uri.isScheme('https')
+            ? FakeLibreChatResponse.json(fake.startupConfig)
+            : FakeLibreChatResponse(
+                301,
+                headers: const {
+                  'location': 'https://chat.example.com:3443/api/config',
+                },
+              ),
+      );
+      await pumpForm(tester);
+      await type(
+        tester,
+        'librechat-server-field',
+        'http://chat.example.com:3080',
+      );
+      await tapKey(tester, 'librechat-continue');
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      check(find.text(l10n.serverHttpsOfferTitle).evaluate()).isNotEmpty();
+      // Asked once, for whether a server answers there.
+      int atHttps() => fake.requests
+          .where((request) => request.uri.isScheme('https'))
+          .length;
+      check(atHttps()).equals(1);
+
+      await tester.tap(
+        find.text(
+          yes ? l10n.serverHttpsOfferAccept : l10n.serverHttpsOfferDecline,
+        ),
+      );
+      await tester.pumpAndSettle();
+      check(
+        find.byKey(const Key('librechat-email-field')).evaluate(),
+      ).length.equals(yes ? 1 : 0);
+      check(issue(tester)).equals(
+        yes ? null : l10n.signInHttpsNeeded('https://chat.example.com:3443'),
+      );
+      check(atHttps()).equals(yes ? 2 : 1);
+    });
+  }
 
   testWidgets('signs in with a password and saves the account', (
     tester,
@@ -265,6 +332,13 @@ void main() {
       }
       await tapKey(tester, 'librechat-change-server');
       await tapKey(tester, 'librechat-continue');
+      // Declined, and typed by hand after all.
+      await tester.tap(
+        find.text(
+          lookupAppLocalizations(const Locale('en')).serverHttpsOfferDecline,
+        ),
+      );
+      await tester.pumpAndSettle();
       await type(tester, 'librechat-server-field', https);
 
       TailscaleServerRoutingSelector selector() => tester.widget(

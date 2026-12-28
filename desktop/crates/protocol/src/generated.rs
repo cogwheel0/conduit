@@ -14787,12 +14787,17 @@ pub struct MessageCopyRef {
     /// itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<i64>,
+    /// An answer's thinking too, each stretch of it a quote where it stands
+    /// (Copy with Thinking).
+    #[serde(default)]
+    pub with_thinking: bool,
 }
 
 /// Reply to `messages.copyText`: the text Copy and Share give, read from the
 /// transcript `chats.get` answers with. A question's words as typed; an
 /// answer's, or a grouped response's joined, cleaned for the clipboard (no
-/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+/// tool calls, and no reasoning unless `MessageCopyRef.withThinking` asks for
+/// it; entities decoded). Empty when nothing is left.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageCopyText {
@@ -35193,7 +35198,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
     0x6630b521bcc4, // dto MessageBlockDto
-    0x9021171d04b4, // dto MessageCopyRef
+    0xcdc1981f8dda, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
     0xb33bfeb4a4c0, // dto MessageStatusDto

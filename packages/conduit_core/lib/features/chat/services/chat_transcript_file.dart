@@ -4,7 +4,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         AnswerPartKind,
         answerParts,
         picturesByName,
-        readableThinking;
+        readableThinking,
+        semanticDetailsAt;
 import 'package:html_unescape/html_unescape.dart';
 
 import '../../../models/chat_comparison.dart';
@@ -189,9 +190,18 @@ String _section(
 /// when there is nothing to read in it.
 String quotedThinking(AnswerPart part) {
   final body = readableThinking(part);
-  return body.isEmpty
-      ? ''
-      : _quote(part.title.isEmpty ? 'Thinking' : part.title, body);
+  return body.isEmpty ? '' : _quote(_thinkingLabel(part), body);
+}
+
+/// The label a server gave [part], unless it gave none, or left the one of
+/// thinking that goes on where it is over.
+String _thinkingLabel(AnswerPart part) {
+  final title = part.title;
+  if (title.isEmpty) return 'Thinking';
+  if (title != 'Thinking…' && title != 'Thinking...') return title;
+  final goesOn =
+      semanticDetailsAt(part.source, 0)?.attributes['done'] == 'false';
+  return goesOn ? title : 'Thinking';
 }
 
 /// [body], as a quote under its [title].

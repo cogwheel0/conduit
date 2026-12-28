@@ -19,7 +19,9 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/reveal_on_show.dart';
 import '../../../shared/widgets/utility/utility_presentation.dart';
+import '../../auth/services/https_address_question.dart' show offerHttps;
 import '../../auth/widgets/auth_grouped_form.dart';
+import '../../auth/widgets/https_sign_in.dart';
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import '../controllers/librechat_sign_in_controller.dart';
 import 'librechat_sso_page.dart';
@@ -186,7 +188,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       field.addListener(_typed);
     }
     final initial = widget.initialServer;
-    if (initial != null) unawaited(_controller.startAt(initial));
+    if (initial != null) unawaited(_probe(at: initial));
   }
 
   void _typed() {
@@ -262,6 +264,38 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     await _finish(await _controller.signIn());
   }
 
+  /// Checks the address, or [at], and asks before going on at the https one it
+  /// leads to.
+  Future<void> _probe({String? at}) async {
+    await (at == null ? _controller.probe() : _controller.startAt(at));
+    final address = _controller.httpsAddress;
+    if (!mounted ||
+        address == null ||
+        _controller.issue != LibreChatSignInIssue.needsHttps) {
+      return;
+    }
+    if (await offerHttps(context, address) == true && mounted) {
+      await _controller.useHttps();
+    }
+  }
+
+  /// Where a password held back at the server found can be used.
+  String? get _heldFor => _controller.step == LibreChatSignInStep.methods
+      ? _controller.httpsAddress
+      : null;
+
+  /// Why a step could not go on, but for what [HttpsSignInNotice] says.
+  String? _issueBeside(AppLocalizations l10n) =>
+      _heldFor != null && _controller.issue == LibreChatSignInIssue.needsHttps
+      ? null
+      : _issueText(l10n);
+
+  Widget _useHttps(bool busy) => HttpsSignInButton(
+    key: const Key('librechat-use-https'),
+    busy: busy,
+    onPressed: _controller.useHttps,
+  );
+
   Future<void> _verify() async => _finish(await _controller.verifyCode());
 
   /// Back to the address, from the ways to sign in or from two-step
@@ -327,7 +361,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
             LibreChatSignInStep.twoFactor => _twoFactorStep(l10n, busy),
           };
     // On iOS errors are footers of the groups they belong to.
-    final issue = cupertino ? null : _issueText(l10n);
+    final issue = cupertino ? null : _issueBeside(l10n);
     final issueText = issue == null
         ? const <Widget>[]
         : [
@@ -397,7 +431,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
               autofocus: widget.autofocus && widget.initialServer == null,
               readOnly: busy,
               autofillHints: const [AutofillHints.url],
-              onSubmitted: (_) => _controller.probe(),
+              onSubmitted: (_) => _probe(),
             ),
             AuthGroupedRow(
               key: const Key('librechat-advanced'),
@@ -426,7 +460,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         busy: busy,
         onPressed: _controller.address.text.trim().isEmpty
             ? null
-            : _controller.probe,
+            : _probe,
       ),
       after: const <Widget>[],
     );
@@ -435,14 +469,19 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
   _Step _cupertinoMethodsStep(AppLocalizations l10n, bool busy) {
     final info = _controller.info!;
     final password = info.passwordSignInEnabled;
-    final issue = busy ? null : _issueText(l10n);
+    final issue = busy ? null : _issueBeside(l10n);
+    final held = _heldFor;
     // Without a password group, single sign-on's group says everything.
-    final singleSignOnIssue = !password || _singleSignOnTried;
+    final singleSignOnIssue =
+        held == null && (!password || _singleSignOnTried);
     final username = info.ldapUsesUsername;
     return (
       body: [
         _cupertinoServerRow(l10n, busy),
-        if (password) ...[
+        if (held != null) ...[
+          const SizedBox(height: _groupGap),
+          HttpsSignInNotice(address: held, error: issue),
+        ] else if (password) ...[
           const SizedBox(height: _groupGap),
           AuthGroupedSection(
             key: const Key('librechat-password-section'),
@@ -499,7 +538,9 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       ],
       // On the page the step's title says Sign In; the button goes on
       // rather than repeat it, as the Open WebUI sign-in's does.
-      action: password
+      action: held != null
+          ? _useHttps(busy)
+          : password
           ? AuthPrimaryButton(
               key: const Key('librechat-sign-in'),
               label: l10n.continueButton,
@@ -665,7 +706,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
             textInputAction: TextInputAction.go,
             autocorrect: false,
             autofocus: widget.autofocus && widget.initialServer == null,
-            onSubmitted: (_) => _controller.probe(),
+            onSubmitted: (_) => _probe(),
             isRequired: true,
           ),
         ]),
@@ -700,7 +741,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         isFullWidth: true,
         onPressed: busy || _controller.address.text.trim().isEmpty
             ? null
-            : _controller.probe,
+            : _probe,
       ),
       after: const <Widget>[],
     );
@@ -710,6 +751,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     final info = _controller.info!;
     final server = _controller.server!;
     final host = Uri.parse(server.baseUrl).host;
+    final held = _heldFor;
     return (
       body: [
         ..._notice(),
@@ -717,7 +759,9 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           info.appTitle == 'LibreChat' ? host : '${info.appTitle} · $host',
         ),
         const SizedBox(height: Spacing.lg),
-        if (info.passwordSignInEnabled)
+        if (held != null)
+          HttpsSignInNotice(address: held)
+        else if (info.passwordSignInEnabled)
           _materialFields([
             AccessibleFormField(
               key: const Key('librechat-email-field'),
@@ -758,7 +802,9 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
         else
           _intro(l10n.libreChatPasswordSignInOff),
       ],
-      action: info.passwordSignInEnabled
+      action: held != null
+          ? _useHttps(busy)
+          : info.passwordSignInEnabled
           ? ConduitButton(
               key: const Key('librechat-sign-in'),
               text: l10n.signIn,

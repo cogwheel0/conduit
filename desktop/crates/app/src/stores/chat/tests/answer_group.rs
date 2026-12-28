@@ -383,6 +383,73 @@ fn a_continued_owners_live_row_keeps_its_answers_parts(cx: &mut TestAppContext) 
     );
 }
 
+/// Copy with Thinking is offered where the core lists it, or where the
+/// earlier version shown holds thinking, and the core is asked for the whole
+/// answer, or for that version.
+#[gpui_kit::test]
+fn an_answer_is_copied_with_its_thinking_whole_or_as_shown(cx: &mut TestAppContext) {
+    let thinking = |body: &str| MessageBlockDto {
+        body: Some(body.into()),
+        ..empty_block(MessageBlockKind::Reasoning)
+    };
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    // The thinking is the first part's; the core lists it on the last.
+    messages[3].blocks.insert(0, thinking("Which gauge?"));
+    messages[5].answer = Some(listed(&["copy", "copy-with-thinking"]));
+    // Not listed: nothing in it can be read once cleaned.
+    messages[1]
+        .blocks
+        .insert(0, thinking("[unused]: https://example.test"));
+    messages[1].answer = Some(listed(&["copy"]));
+    messages[1].versions = serde_json::from_value(json!([
+        {"id": "a0-first", "content": "Closed.", "timestampMs": 1},
+        {"id": "a0", "content": "Shut.", "timestampMs": 2},
+    ]))
+    .unwrap();
+    // The first's provider keeps its thinking to itself; the second is one of
+    // a Direct answer, which keeps the answer's own id.
+    messages[1].versions[0].blocks = vec![thinking(" ")];
+    messages[1].versions[1].blocks = vec![thinking("Is it?")];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.returns::<methods::MessagesCopyText>(conduit_protocol::MessageCopyText {
+        text: "> **Thinking**".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    assert!(!item(&store, 1, cx).thinking);
+    for (version, holds) in [(0, false), (1, true)] {
+        store.update(cx, |s, cx| s.show_version("a0", version, cx));
+        assert_eq!(item(&store, 1, cx).thinking, holds);
+    }
+    store.update(cx, |s, _| s.versions.clear());
+    let whole = item(&store, 5, cx);
+    assert!(whole.thinking);
+
+    let first = item(&store, 1, cx).key;
+    store.update(cx, |s, cx| {
+        s.answer_copy("a3", whole.group.parts(), true, cx).detach();
+        s.answer_copy(&first, &[], true, cx).detach();
+        s.versions.insert(first.clone(), 0);
+        s.answer_copy(&first, &[], true, cx).detach();
+    });
+    cx.run_until_parked();
+    let asked: Vec<_> = (daemon.calls::<methods::MessagesCopyText>().iter())
+        .map(|p| (p["messageIds"].clone(), p["version"].as_i64()))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            (json!(["a1", "a2", "a3"]), None),
+            (json!([first]), None),
+            (json!([first]), Some(0)),
+        ]
+    );
+    assert!(
+        (daemon.calls::<methods::MessagesCopyText>().iter())
+            .all(|p| p["withThinking"] == json!(true))
+    );
+}
+
 /// A regenerate that writes its new answer under the first part's own id,
 /// as Hermes does, is an answer of its own while it streams: Copy Last
 /// Answer gives its words alone, not joined with the parts it replaces.
