@@ -353,12 +353,13 @@ impl NotePane {
                     this.editor.update(cx, |e, cx| e.append_cards(&links, cx));
                     this.playable_changed(cx);
                 }
-                if https_only {
-                    let text = this.l(cx).server_takes_files_https_only();
-                    this.toast(NoticeLevel::Error, text, cx);
-                }
                 for name in failed {
                     let text = this.l(cx).desktop_attachment_failed(&name);
+                    this.toast(NoticeLevel::Error, text, cx);
+                }
+                // Last: only the newest notices stay when there are many.
+                if https_only {
+                    let text = this.l(cx).server_takes_files_https_only();
                     this.toast(NoticeLevel::Error, text, cx);
                 }
                 cx.notify();

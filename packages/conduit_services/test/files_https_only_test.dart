@@ -2,9 +2,11 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -23,8 +25,11 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import 'support/core.dart' show startTestCore, testDaemonPaths;
 
 const _server = ServerConfig(
   id: 'home',
@@ -33,10 +38,11 @@ const _server = ServerConfig(
 );
 
 /// What each answer says of a file for a server that takes files at its https
-/// address only. `/upload` is `composer_test`'s, a note's recording
-/// `note_recording_refused_test`'s.
+/// address only. A note's recording is `note_recording_refused_test`'s, and
+/// what `/upload` says of trying again `composer_test`'s.
 void main() {
   late ApiService api;
+  late List<Override> overrides;
   late ProviderContainer container;
 
   setUp(() async {
@@ -49,31 +55,31 @@ void main() {
     addTearDown(api.dispose);
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
-    container = ProviderContainer(
-      overrides: [
-        apiServiceProvider.overrideWith((ref) => api),
-        appDatabaseProvider.overrideWith((ref) => database),
-        activeServerProvider.overrideWith((ref) async => _server),
-        backendConfigProvider.overrideWith(_Config.new),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: 'user-1',
-            username: 'ren',
-            email: 'ren@example.com',
-            role: 'user',
-          ),
+    overrides = [
+      apiServiceProvider.overrideWith((ref) => api),
+      appDatabaseProvider.overrideWith((ref) => database),
+      activeServerProvider.overrideWith((ref) async => _server),
+      backendConfigProvider.overrideWith(_Config.new),
+      currentUserProvider2.overrideWithValue(
+        const User(
+          id: 'user-1',
+          username: 'ren',
+          email: 'ren@example.com',
+          role: 'user',
         ),
-        authTokenProvider3.overrideWithValue('token'),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        modelsProvider.overrideWith(_Models.new),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.openWebUi,
-        ),
-        selectedModelProvider.overrideWith(_NoModel.new),
-        terminalServiceProvider.overrideWith((ref) => _Terminals(api)),
-      ],
-    );
+      ),
+      authTokenProvider3.overrideWithValue('token'),
+      authStateManagerProvider.overrideWith(_SignedIn.new),
+      isAuthenticatedProvider2.overrideWithValue(true),
+      modelsProvider.overrideWith(_Models.new),
+      openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+      primaryAccountKindProvider.overrideWithValue(
+        PrimaryAccountKind.openWebUi,
+      ),
+      selectedModelProvider.overrideWith(_NoModel.new),
+      terminalServiceProvider.overrideWith((ref) => _Terminals(api)),
+    ];
+    container = ProviderContainer(overrides: overrides);
     addTearDown(container.dispose);
     await container.read(activeServerProvider.future);
   });
@@ -104,6 +110,61 @@ void main() {
       }
     },
   );
+
+  test('each route that takes a file for the server hands it on', () async {
+    final folder = Directory.systemTemp.createTempSync('https-only');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final runtime = await startTestCore(folder, overrides: overrides);
+    addTearDown(runtime.dispose);
+    final services = ProtocolServices(
+      events: EventBus(),
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) {},
+      ),
+      ports: ProtocolHostPorts(window: runtime.window),
+    );
+    addTearDown(services.dispose);
+    addTearDown(services.closeTransports);
+    addTearDown(runtime.beginShutdown);
+    services.attach(runtime.container);
+    final media = MediaService(ownServer: () async => null);
+    addTearDown(media.close);
+    final routes = ProtocolByteRoutes(services: () => services, media: media);
+    final terminal = await services.terminals!.attach(
+      const TerminalAttach(serverId: 'box'),
+    );
+    for (final (target, headers) in <(String, Map<String, String>)>[
+      ('upload', {'x-conduit-filename': 'tides.txt'}),
+      (
+        'terminal-upload',
+        {
+          'x-conduit-filename': 'tides.txt',
+          'x-conduit-terminal': terminal.handle,
+          'x-conduit-directory': '/srv/',
+        },
+      ),
+      // A dictation, and a recording in a note.
+      ('transcribe?engine=server&model=heron', {'content-type': 'audio/wav'}),
+      ('transcribe?engine=server&note=true', {'content-type': 'audio/wav'}),
+    ]) {
+      final answer = await routes.handle(
+        ByteRequest(
+          method: 'POST',
+          url: Uri.parse(target),
+          headers: headers,
+          read: () => Stream.value(const [1, 2]),
+        ),
+      )!;
+      check(because: target, answer.status).equals(502);
+      check(
+        because: target,
+        (jsonDecode(answer.body! as String) as Map)['args'],
+      ).isA<Map<String, dynamic>>()['httpsOnly'].equals('true');
+    }
+  });
 
   test("Knowledge's Add Text", () async {
     await refused(
@@ -168,6 +229,12 @@ final class _HttpsOnly implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _SignedIn extends AuthStateManager {
+  @override
+  Future<AuthState> build() async =>
+      const AuthState(status: AuthStatus.authenticated, token: 'token');
 }
 
 final class _Config extends BackendConfigNotifier {
