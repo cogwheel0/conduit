@@ -305,6 +305,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         for (final queued in _commands) {
           if (_inputs[queued['item_id']] case final earlier?) {
             input.takeOver(earlier);
+            _host
+              ..letGo(earlier.itemId)
+              ..heard(input.itemId, input.text);
           }
         }
       }
@@ -519,6 +522,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       spokenAt,
       whileChatOwes: whileChatOwes,
     );
+    _host.heard(itemId, text);
     _heardAt = max(_heardAt, spokenAt);
     _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
@@ -626,11 +630,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       );
     }
     // Stopped while it waited for that.
-    if (turn.finished) return;
+    if (turn.finished) return _host.letGo(input.itemId);
     // The chat model's history must hold what was said before this request.
     input.persisted = true;
     await _writes;
-    if (_ended || turn.finished) return;
+    if (turn.finished) return _host.letGo(input.itemId);
+    if (_ended) return;
     _pending = turn;
     _update(_state.copyWith(working: true, approval: false, ownReply: false));
     final handle = await _host.delegate(
@@ -852,7 +857,12 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   /// The voice is done with the words [response] answered.
   void _repliedTo(_Response? response) {
     final input = _inputs[response?.inputId];
-    if (input != null) _repliedAt = max(_repliedAt, input.spokenAt);
+    if (input == null) return;
+    _repliedAt = max(_repliedAt, input.spokenAt);
+    if (!input.persisted &&
+        !_calls.values.any((turn) => turn.inputId == input.itemId)) {
+      _host.letGo(input.itemId);
+    }
   }
 
   /// Files what a reply said: into its delegated turn's answer, or into the
@@ -940,15 +950,13 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final handle = pending?.handle;
     final running = pending != null && !pending.finished && handle != null;
     _writes = _writes
-        .then((_) async {
+        .then<void>((_) async {
           if (running && !await _settles(handle)) return;
           for (final exchange in held) {
             await _host.recordExchange(exchange);
           }
         })
-        .catchError((Object _) {
-          _host.notice(ChatVoiceModeNotice.transcriptNotSaved);
-        });
+        .catchError(_notSaved);
   }
 
   Future<bool> _settles(DelegatedTurn handle) async {
@@ -966,10 +974,14 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   }
 
   void _write(Future<void> Function() write) {
-    _writes = _writes.then((_) => write()).catchError((Object _) {
-      _host.notice(ChatVoiceModeNotice.transcriptNotSaved);
-    });
+    _writes = _writes.then((_) => write()).catchError(_notSaved);
   }
+
+  /// A chat that is gone may refuse the notice, too: the writes go on.
+  Future<void> _notSaved(Object _) => _quietly(
+    'not-saved-notice',
+    () async => _host.notice(ChatVoiceModeNotice.transcriptNotSaved),
+  );
 
   Map<String, Object?> _userVoice(_Input input) => {
     'call_id': callId,
@@ -1129,15 +1141,21 @@ final class BridgeCallEngine implements RealtimeCallEngine {
 
   Future<void> _end() async {
     _ended = true;
-    if (_connected) {
-      _stopSpeaking();
-      // A reply cut off by the end of the call is saved as far as it got.
-      for (final response in _responses.values) {
-        if (!response.done) _saveSpeech(response);
+    // Whatever becomes of it, the audio and the connection close below.
+    try {
+      if (_connected) {
+        _stopSpeaking();
+        // A reply cut off by the end of the call is saved as far as it got.
+        for (final response in _responses.values) {
+          if (!response.done) _saveSpeech(response);
+        }
       }
+      _connected = false;
+      _saveHeldExchanges();
+    } catch (error, stackTrace) {
+      _logFailed('last-words', error, stackTrace);
     }
     _connected = false;
-    _saveHeldExchanges();
     _pingTimer?.cancel();
     _transcriptTimer?.cancel();
     for (final subscription in _subscriptions) {
@@ -1167,6 +1185,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       _quietly('close', _transport.close),
     ]);
     await _writes.timeout(const Duration(seconds: 10), onTimeout: () {});
+    await _quietly('words-over', () async => _host.over());
     await _states.close();
   }
 
@@ -1179,14 +1198,17 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     try {
       await step();
     } catch (error, stackTrace) {
+      _logFailed(what, error, stackTrace);
+    }
+  }
+
+  static void _logFailed(String what, Object error, StackTrace stackTrace) =>
       DebugLogger.error(
         '$what-failed',
         scope: 'realtime/bridge',
         error: error,
         stackTrace: stackTrace,
       );
-    }
-  }
 
   static String _string(Object? value) {
     if (value is String) return value;

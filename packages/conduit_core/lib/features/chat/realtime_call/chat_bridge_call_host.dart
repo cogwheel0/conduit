@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:meta/meta.dart';
@@ -6,17 +7,27 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/added_draft_words.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
+    show joinDrafts;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show uiRequestPortProvider;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -24,9 +35,54 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 
 import 'bridge_call_host.dart';
+import 'call_words.dart';
 
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart'
     show stopAnswerWait;
+
+/// Whether this host keeps a composer's draft as its plain text, not as the
+/// app's own input snapshot.
+final draftsArePlainTextProvider = Provider<bool>((_) => false);
+
+/// Where the words of a call go that its chat doesn't get, and how the user is
+/// told: read while the call's account is there.
+typedef _Box = ({
+  ComposerDraftContext draft,
+  AddedDraftWords added,
+  bool plain,
+  UiRequestPort person,
+  CoreStrings strings,
+});
+
+/// One send of the call's words, from before it is asked for.
+final class _WordsSend implements CallWordsSend {
+  final _stored = Completer<bool>();
+  ChatSendPlaceholderHandle? _handle;
+  bool _takenBack = false;
+
+  @override
+  Future<bool> get stored => _stored.future;
+
+  @override
+  bool withdraw() => _handle?.withdraw() ?? (_takenBack = true);
+
+  void placed(ChatSendPlaceholderHandle handle) {
+    _handle = handle;
+    if (_takenBack) handle.withdraw();
+    unawaited(handle.whenTaken.then((_) => ended(stored: true)));
+  }
+
+  void follow(Future<void> send) =>
+      unawaited(send.then((_) => over(), onError: (Object _) => over()));
+
+  /// The send has ended. How says nothing: the chat can have taken the words
+  /// before it failed, and one that failed on the way can end as any other.
+  void over() => ended(stored: _handle?.taken ?? false);
+
+  void ended({required bool stored}) {
+    if (!_stored.isCompleted) _stored.complete(stored);
+  }
+}
 
 /// The chat a bridge call talks in: the one open when the call started, or
 /// the one its first send creates.
@@ -42,7 +98,9 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     this._account,
     this._firstTurn,
   }) : _onNotice = onNotice,
-       _chat = _ref.read(activeConversationProvider);
+       _chat = _ref.read(activeConversationProvider) {
+    _account?.atGone(_accountLeft);
+  }
 
   final Ref _ref;
   final void Function(ChatVoiceModeNotice) _onNotice;
@@ -67,6 +125,97 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       _chat == null &&
       chat != null &&
       chat.messages.any((message) => _sentMessageIds.contains(message.id));
+
+  final _words = CallWords();
+  _Box? _box;
+
+  /// Completes once the chat has every word of the ended call it is to get, or
+  /// their sends have failed: until then the account they are for matters.
+  Future<void> get wordsOver => _over.future;
+  final _over = Completer<void>();
+
+  @override
+  void heard(String itemId, String words) {
+    if (!_inCallChat) return;
+    _words.heard(itemId, words);
+    try {
+      _box = (
+        draft: resolveComposerDraftContext(
+          _ref.read,
+          active: _chat,
+          selected: _ref.read(selectedModelProvider),
+          pendingFolderId: _ref.read(pendingFolderIdProvider),
+          temporaryEnabled: openChatIsTemporary(_ref.read),
+        ),
+        added: _ref.read(addedDraftWordsProvider),
+        plain: _ref.read(draftsArePlainTextProvider),
+        person: _ref.read(uiRequestPortProvider),
+        strings: _ref.read(coreStringsProvider),
+      );
+    } on Object catch (error) {
+      // The call goes on without a place to keep them.
+      DebugLogger.warning(
+        'call-box-unknown',
+        scope: 'realtime/host',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  @override
+  void letGo(String itemId) => _words.letGo(itemId);
+
+  @override
+  void over() => _words.over().then((_) {
+    if (!_over.isCompleted) _over.complete();
+  });
+
+  /// The call's account is gone: words the chat does not get go into the
+  /// message box of its chat, below what is there. Said by the app, not by the
+  /// call, which is over, as its chat can be.
+  void _accountLeft({required bool deleted}) {
+    final box = _box;
+    unawaited(
+      _words.leave(
+        keep: deleted ? null : (words) => _keep(box, words),
+        tell: ({required kept}) => box?.person.notify(
+          UiNoticeLevel.warning,
+          kept
+              ? box.strings.voiceCallNoticeWordsKeptAsDraft
+              : box.strings.voiceCallNoticeTranscriptNotSaved,
+        ),
+      ),
+    );
+  }
+
+  static Future<bool> _keep(_Box? box, String words) async {
+    final draft = box?.draft;
+    final store = draft?.store;
+    if (box == null || draft == null || store == null) return false;
+    try {
+      final saving = store.saveOver(
+        draft.scope,
+        draft.chatId,
+        (row) => box.plain
+            ? [if (row.isNotEmpty) row, words].join('\n')
+            : joinDrafts(row, jsonEncode({'v': 1, 'text': words}))!,
+      );
+      if (box.plain) box.added.add(draft, words);
+      await saving;
+      return true;
+    } on Object catch (error) {
+      if (box.plain) box.added.take(draft);
+      DebugLogger.warning(
+        'call-words-not-kept',
+        scope: 'realtime/host',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
+  }
+
+  static String _itemOf(Map<String, Object?> userVoice) =>
+      '${userVoice['input_item_id'] ?? userVoice['delegation_id']}';
 
   /// Follows the call's chat to [chat]: the one its send created, or the
   /// same chat under its server id.
@@ -125,18 +274,28 @@ final class ChatBridgeCallHost implements BridgeCallHost {
 
   @override
   Future<void> recordExchange(RealtimeVoiceExchange exchange) async {
-    if (!_inCallChat) throw StateError("The call's chat is not open.");
-    if (_ref.read(isChatStreamingProvider)) {
-      _held = _held
-          .then((_) => _afterRunningAnswer())
-          .then((_) => _saveExchange(exchange))
-          .catchError((Object _) {
-            _onNotice(ChatVoiceModeNotice.transcriptNotSaved);
-          });
-      return;
+    final send = _WordsSend();
+    _words.sending(_itemOf(exchange.userVoice), send);
+    var heldBack = false;
+    try {
+      if (!_inCallChat) throw StateError("The call's chat is not open.");
+      if (_ref.read(isChatStreamingProvider)) {
+        final held = _held
+            .then((_) => _afterRunningAnswer())
+            .then((_) => _saveExchange(exchange, send));
+        send.follow(held);
+        heldBack = true;
+        _held = held.catchError((Object _) {
+          notice(ChatVoiceModeNotice.transcriptNotSaved);
+        });
+        return;
+      }
+      await _held;
+      await _saveExchange(exchange, send);
+    } finally {
+      // One held back is followed to its own end.
+      if (!heldBack) send.over();
     }
-    await _held;
-    await _saveExchange(exchange);
   }
 
   /// Asked right before words go out: the call's own chat is open, and whose
@@ -153,7 +312,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     return yes;
   }
 
-  Future<void> _saveExchange(RealtimeVoiceExchange exchange) async {
+  Future<void> _saveExchange(
+    RealtimeVoiceExchange exchange,
+    _WordsSend send,
+  ) async {
     _requireMaySpeak();
     await _ref.read(chatVoiceSendProvider)(
       _ref,
@@ -167,7 +329,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
           voice: exchange.replyVoice,
         ),
       ),
-      onAssistantPlaceholderCreated: _sent,
+      onAssistantPlaceholderCreated: (handle) {
+        _sent(handle);
+        send.placed(handle);
+      },
       agreed: _takeFirstTurn(),
     );
   }
@@ -177,6 +342,30 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     String text, {
     required Map<String, Object?> userVoice,
     String? spokenContext,
+  }) async {
+    final send = _WordsSend();
+    _words.sending(_itemOf(userVoice), send);
+    try {
+      final turn = await _delegate(
+        text,
+        send,
+        userVoice: userVoice,
+        spokenContext: spokenContext,
+      );
+      // The voice asks for them again.
+      if (turn is _DeferredTurn) send.ended(stored: false);
+      return turn;
+    } on Object {
+      send.over();
+      rethrow;
+    }
+  }
+
+  Future<DelegatedTurn> _delegate(
+    String text,
+    _WordsSend send, {
+    required Map<String, Object?> userVoice,
+    required String? spokenContext,
   }) async {
     if (!_inCallChat) throw StateError("The call's chat is not open.");
     // A turn the call did not start is still answering; this one waits.
@@ -201,11 +390,13 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       ),
       onAssistantPlaceholderCreated: (handle) {
         _sent(handle);
+        send.placed(handle);
         placeholder = handle;
         if (!placed.isCompleted) placed.complete(handle.assistantMessageId);
       },
       agreed: _takeFirstTurn(),
     );
+    send.follow(sending);
     unawaited(
       sending.then(
         (_) {
@@ -297,7 +488,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   }
 
   @override
-  void notice(ChatVoiceModeNotice notice) => _onNotice(notice);
+  void notice(ChatVoiceModeNotice notice) {
+    // What became of the words then is told by [_accountLeft].
+    if (_ref.mounted && !_accountGone) _onNotice(notice);
+  }
 }
 
 /// The chat as a realtime voice reads it: the user's words, and each answer

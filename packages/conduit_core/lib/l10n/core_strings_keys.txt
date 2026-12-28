@@ -306,3 +306,5 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+voiceCallNoticeTranscriptNotSaved
+voiceCallNoticeWordsKeptAsDraft

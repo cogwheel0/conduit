@@ -284,6 +284,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   final _starting = <VoiceCallAccount>{};
   VoiceCallAccount? _account;
 
+  /// Those of ended calls whose words are still on their way into a chat.
+  final _accountsOwed = <VoiceCallAccount>{};
+
   /// What the person asked for, and what the call is doing: all the
   /// microphone and the speech go by. Setting any of it makes both look.
   late final MicrophoneFacts _facts = MicrophoneFacts(() {
@@ -399,7 +402,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _realtimeChatSub = null;
       realtimeChatSub?.close();
       _account?.close();
-      for (final account in _starting) {
+      for (final account in {..._starting, ..._accountsOwed}) {
         account.close();
       }
       // The voice's microphone and connection end with the provider; the
@@ -1051,6 +1054,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     } else if (readiness != null && !readiness.isCompleted) {
       readiness.complete();
     }
+  }
+
+  /// The host closes the call's chat under it, which it can do before the
+  /// account is seen to go: what the chat still owes is taken at once.
+  Future<void> chatCloses() {
+    if (!_disposed) _account?.leave();
+    return stop();
   }
 
   Future<void> stop() {
@@ -2334,12 +2344,23 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _realtimeSub = null;
     _realtimeChatSub = null;
     realtimeChatSub?.close();
-    _account?.close();
+    final account = _account;
     _account = null;
     // Its ending is this teardown's own; nothing listens for it any more.
     unawaited(realtimeSub?.cancel());
     // Ends the realtime voice and saves what it had not saved yet.
     final realtimeEnded = realtime?.end();
+    // Words on their way into the chat are the account's until they are there.
+    if (realtime != null && realtimeHost != null) {
+      if (account != null) _accountsOwed.add(account);
+      unawaited(
+        realtimeHost.wordsOver.then((_) {
+          if (_accountsOwed.remove(account)) account?.close();
+        }),
+      );
+    } else {
+      account?.close();
+    }
     elapsedTimer?.cancel();
     backgroundKeepAliveTimer?.cancel();
     selectedModelSub?.close();

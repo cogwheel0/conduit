@@ -469,6 +469,7 @@
   "voiceCallNoticeTranscriptionFailed": "Das war schwer zu verstehen. Bitte sag es noch einmal.",
   "voiceCallNoticeReplyIncomplete": "Die Antwort der Stimme wurde vorzeitig abgebrochen.",
   "voiceCallNoticeTranscriptNotSaved": "Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.",
+  "voiceCallNoticeWordsKeptAsDraft": "Deine letzten Worte kamen nicht mehr in den Chat. Sie stehen im Nachrichtenfeld.",
   "voiceCallAnsweredByVoice": "Von der Stimme beantwortet. {model} wurde nicht gefragt.",
   "voiceCallModelMissedWords": "Das ging nicht an {model}. Die Arbeit läuft weiter.",
   "voiceCallStopWork": "Arbeit stoppen",

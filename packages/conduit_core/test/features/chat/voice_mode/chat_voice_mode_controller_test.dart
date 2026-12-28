@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -12,6 +13,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/added_draft_words.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
@@ -48,6 +52,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -68,6 +73,7 @@ import 'package:dio/dio.dart'
         RequestOptions,
         Response,
         ResponseBody;
+import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
@@ -82,6 +88,7 @@ part 'chat_voice_mode_earlier_cases.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_fake_input.dart';
 part 'chat_voice_mode_filler_cases.dart';
+part 'chat_voice_mode_kept_words_cases.dart';
 part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
@@ -1993,6 +2000,7 @@ void main() {
   _muteTests();
   group('the account a call is in', _accountCases);
   group('a call that should end', _accountEndCases);
+  group('words said to a voice as the account goes', _keptWordsCases);
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [

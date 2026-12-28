@@ -157,7 +157,7 @@ final class CallsService {
       // Its scope can stay a while, for an answer to stop: the call itself is
       // over at once. Its microphone closes before the call lets go of it, or
       // nothing tells the window to.
-      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(controller.chatCloses().catchError((Object _) {}));
       unawaited(_ports.input.stopListening());
       _ended(call);
     };

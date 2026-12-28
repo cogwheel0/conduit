@@ -149,6 +149,19 @@ final class _Host implements BridgeCallHost {
   @override
   List<Map<String, String>> chatSnapshot() => const [];
 
+  /// The user's words the call has not let go of.
+  final words = <String, String>{};
+  var isOver = false;
+
+  @override
+  void heard(String itemId, String said) => words[itemId] = said;
+
+  @override
+  void letGo(String itemId) => words.remove(itemId);
+
+  @override
+  void over() => isOver = true;
+
   @override
   Future<void> recordExchange(RealtimeVoiceExchange exchange) async {}
 
@@ -336,6 +349,30 @@ void main() {
       await engine.end();
     },
   );
+
+  test('the host knows the user\'s words from hearing them, each once, until a '
+      'request or the voice is done with them', () {
+    fakeAsync((time) {
+      unawaited(start());
+      time.elapse(const Duration(milliseconds: 1));
+      says('Plan my ');
+      says('day');
+      time.flushMicrotasks();
+      check(host.words).deepEquals({'unasked': 'Plan my day'});
+      delegates('del-1');
+      time.flushMicrotasks();
+      check(host.words).deepEquals({'del-1': 'Plan my day'});
+      says(' and the evening');
+      time.flushMicrotasks();
+      check(host.words)
+          .deepEquals({'del-1': 'Plan my day', 'unasked': 'and the evening'});
+      time.elapse(const Duration(seconds: 4));
+      check(host.words.keys).deepEquals(['del-1']);
+      unawaited(engine.end());
+      check(host.isOver).isTrue();
+      time.elapse(const Duration(seconds: 20));
+    });
+  });
 
   test('every event carries its own id', () async {
     await start();

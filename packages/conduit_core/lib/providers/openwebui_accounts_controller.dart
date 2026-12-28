@@ -488,7 +488,7 @@ class OpenWebUiAccountsController {
     final activeId = await _activeAccountId();
     final isActive = activeId == accountId;
     if (isActive) {
-      if (!_mayLeaveActiveAccount(force)) {
+      if (!_mayLeaveActiveAccount(force, deletes: true)) {
         return OpenWebUiAccountChangeResult.blockedByActiveReply;
       }
       await _ref.read(replyStopsProvider).answered();
@@ -686,9 +686,12 @@ class OpenWebUiAccountsController {
 
   /// Whether the active account may be left now. If so its replies are stopped
   /// and its voice calls end.
-  bool _mayLeaveActiveAccount(bool force) {
+  bool _mayLeaveActiveAccount(bool force, {bool deletes = false}) {
     if (!force && _ref.read(accountChangeReplyGuardProvider)()) return false;
-    _ref.read(endAccountCallsProvider)(AccountChange.openWebUiSession);
+    _ref.read(endAccountCallsProvider)(
+      AccountChange.openWebUiSession,
+      deletes: deletes,
+    );
     if (force) {
       try {
         _ref.read(accountChangeStopRepliesProvider)();

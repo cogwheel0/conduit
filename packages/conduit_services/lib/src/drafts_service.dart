@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/added_draft_words.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
@@ -57,15 +58,22 @@ final class DraftsService {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
-    return Draft(text: await store.read(context.scope, context.chatId) ?? '');
+    final text = await store.read(context.scope, context.chatId) ?? '';
+    _container.read(addedDraftWordsProvider).read(context, text);
+    return Draft(text: text);
   }
 
   Future<Draft> save(DraftSave request) async {
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
     if (store == null) return Draft(text: request.text, stored: false);
+    // The window's text is from before these were added.
+    final added = _container.read(addedDraftWordsProvider).unread(context);
+    final text = added == null || request.text.endsWith(added)
+        ? request.text
+        : [if (request.text.isNotEmpty) request.text, added].join('\n');
     try {
-      await store.save(context.scope, context.chatId, request.text);
+      await store.save(context.scope, context.chatId, text);
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -75,7 +83,7 @@ final class DraftsService {
       // The chat was deleted, here or elsewhere: nothing to keep it under.
       return Draft(text: request.text, stored: false);
     }
-    return Draft(text: request.text);
+    return Draft(text: text);
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what

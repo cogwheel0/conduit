@@ -250,7 +250,9 @@ void main() {
             onStop?.call();
           },
         ),
-        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
+        endAccountCallsProvider.overrideWithValue(
+          (_, {deletes = false}) => callsEnded++,
+        ),
         hermesConfigProvider.overrideWith(_Hermes.new),
         pushCoordinatorProvider.overrideWith(() => push),
       ],

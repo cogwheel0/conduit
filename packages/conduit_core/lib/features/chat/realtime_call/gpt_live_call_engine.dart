@@ -307,6 +307,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     } else {
       _fragments.add(_Fragment(user, delta, _clock()));
     }
+    if (user) _hearUnasked();
     _update(
       user
           ? _state.copyWith(
@@ -331,11 +332,26 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (!user) {
       // What it was already saying goes on first.
       if (begins) _resultWaits = false;
+      _asked = '';
     } else if (begins) {
       _spoken++;
       _wentToNobody = !_resultWaits && !_works;
     }
     _awaitQuiet();
+  }
+
+  /// The user's latest words, for the host, while no request has them.
+  static const _unasked = 'unasked';
+
+  /// What the latest request took of them.
+  var _asked = '';
+
+  void _hearUnasked() {
+    final words = _latestRequest();
+    final rest = words.startsWith(_asked)
+        ? words.substring(_asked.length).trim()
+        : words;
+    if (rest.isNotEmpty) _host.heard(_unasked, rest);
   }
 
   void _awaitQuiet() {
@@ -344,6 +360,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (_ended) return;
       // Also when the voice said nothing to them: nobody else heard them.
       _answered = _spoken;
+      _host.letGo(_unasked);
       final own = _wentToNobody && !_fragments.last.user;
       _update(_state.copyWith(ownReply: own ? true : null));
     });
@@ -398,6 +415,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (_ended) return;
     _wentToNobody = false;
     final request = _latestRequest();
+    _asked = request;
+    _host.letGo(_unasked);
+    if (request.isNotEmpty) _host.heard(delegationId, request);
     final previous = _running;
     final delegation = _running = _Delegation(delegationId, _spoken);
     _update(_state.copyWith(ownReply: false));
@@ -412,8 +432,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (identical(stopping, _stopping)) break;
     }
     // A newer request came while the older one stopped; this one is over.
-    if (delegation.settled) return;
+    if (delegation.settled) return _host.letGo(delegationId);
     if (_ended || request.isEmpty) {
+      _host.letGo(delegationId);
       _settle(delegation, "I didn't catch the request. Ask me again.");
       return;
     }
@@ -722,6 +743,16 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _ended = true;
     _speechTimer?.cancel();
     _quietTimer?.cancel();
+    try {
+      _host.over();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'words-over-failed',
+        scope: 'realtime/gpt-live',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     // Nothing more is heard, either way, while the session confirms its
     // close: that can take all of [closeTimeout].
     _media.setMicrophoneEnabled(false);

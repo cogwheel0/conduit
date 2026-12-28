@@ -1172,6 +1172,72 @@ void main() {
     check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
   });
 
+  for (final gesture in [false, true]) {
+    test('a call ends whatever its chat throws at its last words'
+        '${gesture ? ', left to be answered by a gesture' : ''}', () async {
+      say('item-1', 'Hello there');
+      await _settle();
+      replyStarts('r1', {'input_item_id': 'item-1'});
+      if (gesture) {
+        transport.receive({
+          'type': 'response.output_item.done',
+          'response_id': 'r1',
+          'item': {
+            'type': 'function_call',
+            'status': 'completed',
+            'name': 'play_animation',
+            'call_id': 'wave',
+            'arguments': '{}',
+          },
+        });
+        begins('item-2');
+        replyIs('completed', 'r1');
+      } else {
+        speaks('r1', 'said-1', 'Hello to you');
+      }
+      await _settle();
+      host.fails = StateError('The chat is gone.');
+      final told = engine.states.drain<void>();
+      await engine.end();
+      await told;
+      check(await transport.closed).isNull();
+      check(audio.stops).equals(1);
+      check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    });
+  }
+
+  group('the host knows', () {
+    test('words from their transcript on, until a reply has nothing to save',
+        () async {
+      say('item-1', 'Hello there');
+      await _settle();
+      check(host.words).deepEquals({'item-1': 'Hello there'});
+      replyStarts('r1', {'input_item_id': 'item-1'});
+      await replyEnds('r1');
+      check(host.words).isEmpty();
+      check(host.isOver).isFalse();
+      await engine.end();
+      check(host.isOver).isTrue();
+    });
+
+    test('words said in two goes as one', () async {
+      begins('item-1');
+      transport.receive({
+        'type': 'input_audio_buffer.speech_stopped',
+        'item_id': 'item-1',
+      });
+      begins('item-2');
+      transport.receive({
+        'type': 'conversation.item.input_audio_transcription.completed',
+        'item_id': 'item-1',
+        'transcript': 'How deep',
+      });
+      ends('item-2', 'is the pond?');
+      await _settle();
+      check(host.words).deepEquals({'item-2': 'How deep is the pond?'});
+    });
+  });
+
   test('every end waits for the one ending', () async {
     final stopping = audio.stopGate = Completer<void>();
     final first = engine.end();

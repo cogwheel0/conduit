@@ -288,6 +288,7 @@ void main() {
   var replyInProgress = false;
   var repliesStopped = 0;
   var callsEnded = 0;
+  bool? callsLoseTheirChats;
   var activeId = 'a';
   var accounts = <OpenWebUiAccountEntry>[];
 
@@ -322,7 +323,10 @@ void main() {
         accountChangeStopRepliesProvider.overrideWithValue(
           () => repliesStopped++,
         ),
-        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
+        endAccountCallsProvider.overrideWithValue((_, {deletes = false}) {
+          callsEnded++;
+          callsLoseTheirChats = deletes;
+        }),
       ],
     );
     addTearDown(container.dispose);
@@ -337,6 +341,7 @@ void main() {
     replyInProgress = false;
     repliesStopped = 0;
     callsEnded = 0;
+    callsLoseTheirChats = null;
     activeId = 'a';
     accounts = [];
     when(
@@ -362,7 +367,9 @@ void main() {
     check(callsEnded).equals(0);
 
     await controller.switchTo('b', force: true);
+    check(callsLoseTheirChats).equals(false);
     await controller.signOut('a', force: true);
+    check(callsLoseTheirChats).equals(true);
     check(before).deepEquals([0, 1, 2]);
   });
 

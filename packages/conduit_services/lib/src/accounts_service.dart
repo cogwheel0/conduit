@@ -586,7 +586,7 @@ final class AccountsService {
     final inCharge =
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
-    if (inCharge && !await _mayLeave(force: force)) {
+    if (inCharge && !await _mayLeave(force: force, deletes: true)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     await _container
@@ -859,7 +859,7 @@ final class AccountsService {
     await _requireAccount(request.accountId);
     final activeId = _container.read(settledActiveAccountIdProvider);
     if (activeId == request.accountId &&
-        !await _mayLeave(force: request.force)) {
+        !await _mayLeave(force: request.force, deletes: true)) {
       return _result(AccountChangeOutcome.blockedByActiveReply);
     }
     final outcome = await _container
@@ -893,7 +893,7 @@ final class AccountsService {
   /// daemon's are stopped first, their words kept. An answer in a chat kept
   /// on this device runs on through the change and is not asked about. The
   /// controller asks the same of the root's own chat and of the chat scopes.
-  Future<bool> _mayLeave({required bool force}) async {
+  Future<bool> _mayLeave({required bool force, bool deletes = false}) async {
     final running = turns?.answersAnAccountChangeEnds ?? false;
     if (!force) {
       if (running) return false;
@@ -904,7 +904,10 @@ final class AccountsService {
       }
     }
     // Before the wait for the answers: a call listens on meanwhile.
-    _container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    _container.read(endAccountCallsProvider)(
+      AccountChange.chatsAccount,
+      deletes: deletes,
+    );
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
   }
