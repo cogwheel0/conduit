@@ -753,10 +753,25 @@ void main() {
       ),
     );
 
-    // Sign Out drops what the sign-in recorded.
+    // Sign Out drops what the sign-in recorded, and what is unsent in a chat.
+    // The connection goes by another name then: windows read their drafts again.
+    final drafts = DraftsService(
+      runtime.container,
+      temporary: TemporaryChats(),
+      items: DraftItemsService(runtime.container),
+    );
+    const chat = DraftRef(chatId: 'local:hermes_s1');
+    await drafts.save(DraftSave(chatId: chat.chatId, text: 'Half a thought'));
+    expect((await drafts.get(chat)).text, 'Half a thought');
+    final before = (await admin.connections()).connection;
     await hermes.signOut();
     expect(runtime.dashboardCookies.cookies, isEmpty);
-    expect(row(await admin.connections(), id).dashboardSignedIn, isFalse);
+    final after = await admin.connections();
+    expect(row(after, id).dashboardSignedIn, isFalse);
+    expect(after.connection, isNot(before));
+    final draft = await drafts.get(chat);
+    expect((draft.text, draft.stored), ('', true));
+    expect(draft.items, isEmpty);
   });
 
   const goodSession = [

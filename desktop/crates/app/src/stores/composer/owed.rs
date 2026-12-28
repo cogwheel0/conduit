@@ -4,9 +4,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use conduit_protocol::DraftItemDto;
+
 use super::aside::NEW_CHAT;
-use super::lasting::Held;
+use super::lasting::{Held, same_things};
 use super::*;
+use crate::stores::areas::is_hermes_chat;
 
 /// Whose message something is. In New Chat what came from outside has the box
 /// beside the draft ([`aside`]).
@@ -525,6 +528,81 @@ impl ComposerStore {
             self.let_go_left(used, cx);
         }
         self.lasting.deleted(of_it);
+    }
+
+    /// The Hermes connection in use changed. Once the user signed out of it, or
+    /// another is in use, the daemon has other drafts for its chats: what is held
+    /// or shown for one goes then, and the box starts from the stored one. With
+    /// another key they are the same, and all of it stays, also what isn't
+    /// stored yet.
+    pub(super) fn hermes_drafts_again(&mut self, cx: &mut Context<Self>) {
+        // Asked for before the change.
+        let asked = self.draft.clone().filter(|_| self.draft_reading.is_some());
+        let held = self.owed.unsent.keys().map(|home| &home.draft);
+        let known: HashSet<_> = (self.lasting.drafts().chain(held).chain(&self.draft))
+            .filter(|key| key.chat_id.as_deref().is_some_and(is_hermes_chat))
+            .cloned()
+            .collect();
+        for key in known {
+            if asked.as_ref() == Some(&key) {
+                self.start_from_stored(&key, cx);
+                continue;
+            }
+            let before = self.stored_of(&key);
+            let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
+                chat_id: key.chat_id.clone(),
+                folder_id: None,
+            });
+            let scope = self.scope;
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                // One that isn't stored, or can't be read now, says nothing.
+                let Some(now) = call.await.ok().filter(|draft| draft.stored) else {
+                    return;
+                };
+                let _ = this.update(cx, |s, cx| {
+                    let same = |(text, items): &(Option<String>, Option<Vec<DraftItemDto>>)| {
+                        text.as_ref().is_none_or(|text| *text == now.text)
+                            && (items.as_ref().zip(now.items.as_ref()))
+                                .is_none_or(|(items, now)| same_things(items, now))
+                    };
+                    // It can have been stored while it was asked for.
+                    if s.scope == scope && !same(&before) && !same(&s.stored_of(&key)) {
+                        s.start_from_stored(&key, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// What is stored of `key` as far as this app knows: its words while it is
+    /// shown, and what is beside them.
+    fn stored_of(&self, key: &DraftKey) -> (Option<String>, Option<Vec<DraftItemDto>>) {
+        let shown = self.draft.as_ref() == Some(key) && !self.draft_unknown;
+        (
+            shown.then(|| self.draft_saved.clone()),
+            self.lasting.stored(key).cloned(),
+        )
+    }
+
+    /// `key`'s stored draft is another one than this app had: nothing of that is
+    /// kept, and the stored one is read when the chat is open.
+    fn start_from_stored(&mut self, key: &DraftKey, cx: &mut Context<Self>) {
+        self.owed.drafts.remove(key);
+        self.owed.below.remove(key);
+        self.lasting.deleted(|other| other == key);
+        if let Some(used) = self.owed.unsent.remove(&Home::from(key.clone())) {
+            self.let_go_left(used, cx);
+        }
+        if self.draft.as_ref() != Some(key) {
+            return;
+        }
+        (self._draft, self._draft_read) = (None, None);
+        self.end_draft_read(cx);
+        (self.draft_saved, self.draft_unknown) = (String::new(), false);
+        self.start_over(cx);
+        cx.emit(ComposerEvent::DraftSwitched);
+        self.read_draft(key.clone(), cx);
     }
 
     /// [`Self::let_go`] for a message whose files may be on their way: those are
