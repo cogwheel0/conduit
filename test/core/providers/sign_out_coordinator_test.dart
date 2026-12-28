@@ -449,6 +449,7 @@ void main() {
     (FullAppDataClearOutcome.localDataClearedSessionCleanupIncomplete, true),
     (FullAppDataClearOutcome.incomplete, false),
     (FullAppDataClearOutcome.ownershipYielded, false),
+    (FullAppDataClearOutcome.clearedThenOwnershipYielded, false),
   ]) {
     test('a sign-out that ends ${outcome.name} '
         '${revokes ? 'revokes' : 'keeps'} the browser sign-in refresh '

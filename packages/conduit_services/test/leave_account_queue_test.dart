@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
@@ -38,12 +39,32 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
 
+/// Says when all of it is deleted, as a sign-out of everything does. That
+/// sign-out then waits for the browser's cookies, which [holdsCookies] holds.
+final class _Secrets extends InMemorySecureKeyValueStore {
+  final deleted = Completer<void>();
+  Completer<void>? holdsCookies;
+
+  @override
+  Future<void> deleteAll() async {
+    await super.deleteAll();
+    if (!deleted.isCompleted) deleted.complete();
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (key == kHermesDashboardCookiesKey) await holdsCookies?.future;
+    return super.write(key: key, value: value);
+  }
+}
+
 /// A message that waits behind an answer, as that answer is stopped to leave
 /// the account. Leaving can take a while from there (another server is asked
 /// for a sign-in), with the account still in charge.
 void main() {
   const chatId = 'chat-kitchen';
   late CoreRuntime runtime;
+  late _Secrets secrets;
   late FakeOwuiAuthServer owui;
   late EventBus events;
   late TurnsService turns;
@@ -76,7 +97,8 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('leave-account');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    secrets = _Secrets();
+    runtime = await startTestCore(temporary, secureStore: secrets);
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -341,6 +363,29 @@ void main() {
           [for (final draft in queue.drafts) draft.text].join(),
         ),
     ]).deepEquals([(true, true, 'And the lid?')]);
+  });
+
+  test("in the app's own chat, it does not come back when signing in overtook "
+      'a sign-out of everything that had deleted all by then', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    cookies.complete();
+    await signingOut;
+    await inCharge((await accounts.list()).activeAccountId!);
+    await openChat();
+    await pumpEventQueue();
+    check(app.read(currentUserProvider2)?.id).equals('user-ada');
+    check(app.read(chatDraftQueueProvider)).isEmpty();
   });
 
   test("in a window's chat, too", () async {

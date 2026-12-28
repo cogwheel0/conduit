@@ -175,7 +175,12 @@ enum FullAppDataClearOutcome {
   cleared,
   localDataClearedSessionCleanupIncomplete,
   incomplete,
+
+  /// A newer sign-in won before the clear went through: it was given up.
   ownershipYielded,
+
+  /// A newer sign-in won, but only after the clear went through.
+  clearedThenOwnershipYielded,
 }
 
 /// [credentials] with [token] in them, where a commit saves it, replaced by
@@ -5112,6 +5117,10 @@ class AuthStateManager extends _$AuthStateManager {
     var fullAppDataClearAttempted = false;
     var completeLocalCleanup = false;
     var finalizationYieldedOwnership = false;
+    var appDataCleared = false;
+    FullAppDataClearOutcome yielded() => appDataCleared
+        ? FullAppDataClearOutcome.clearedThenOwnershipYielded
+        : FullAppDataClearOutcome.ownershipYielded;
     Object? terminalFailure;
     // Tailscale writes node keys from its own thread: it is stopped before
     // the wipe, and started again if the wipe does not happen.
@@ -5224,6 +5233,7 @@ class AuthStateManager extends _$AuthStateManager {
           }
         }
         if (!cleared) return false;
+        appDataCleared = true;
 
         await _waitForNewerAuthAttemptToSettle(
           attemptRevision,
@@ -5304,7 +5314,7 @@ class AuthStateManager extends _$AuthStateManager {
       durableAuthDataCleared = await clearAuthDataForCurrentOwnership();
       if (!durableAuthDataCleared) {
         DebugLogger.auth('Logout cleanup yielded to a committed newer session');
-        return FullAppDataClearOutcome.ownershipYielded;
+        return yielded();
       }
       await tellServerOnce();
 
@@ -5328,7 +5338,7 @@ class AuthStateManager extends _$AuthStateManager {
             DebugLogger.auth(
               'Logout retry yielded to a committed newer session',
             );
-            return FullAppDataClearOutcome.ownershipYielded;
+            return yielded();
           }
           await tellServerOnce();
         } catch (clearError) {
@@ -5442,7 +5452,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
     }
     if (finalizationYieldedOwnership) {
-      return FullAppDataClearOutcome.ownershipYielded;
+      return yielded();
     }
     return classifyFullAppDataClearOutcome(
       completeLocalCleanup: completeLocalCleanup,

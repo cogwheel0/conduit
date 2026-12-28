@@ -267,7 +267,11 @@ final class SignOutCoordinator {
           // Direct profiles hidden, and must be durable before returning.
           await directProfiles.revokeRuntimeAfterIncompleteAppDataClear();
           notifyHostSignedOut(_ref, null);
-        case FullAppDataClearOutcome.ownershipYielded:
+        case FullAppDataClearOutcome.ownershipYielded ||
+            FullAppDataClearOutcome.clearedThenOwnershipYielded:
+          if (outcome == FullAppDataClearOutcome.clearedThenOwnershipYielded) {
+            forgetWaitingMessages(_ref.container);
+          }
           await disarmIncompleteAppDataClearMarker();
           resumeGlobalAdmission();
           directProfiles.resumeMutationsAfterAppDataClearAbort();
