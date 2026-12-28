@@ -276,6 +276,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     final chosen = waits ? await _modelOnceChosen(filePath, inflight) : null;
     if (chosen != null) chat = chosen.chat;
     final selectedModel = chosen?.model ?? known;
+    inflight.askedOf = selectedModel?.id;
     final place = attachedForNow(_ref.read, selectedModel);
     if ((inflight.attachedFor ??= place) != place) {
       throw OtherModelFileException(fileName);
