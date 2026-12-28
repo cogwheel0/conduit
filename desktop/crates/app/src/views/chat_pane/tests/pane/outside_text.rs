@@ -249,6 +249,41 @@ fn a_second_shared_text_keeps_the_draft_and_what_was_edited(cx: &mut TestAppCont
     }
 }
 
+/// The text that came last is there once, whatever was put beside it since, or
+/// changed before it came; one further up can be meant again.
+#[gpui_kit::test]
+fn the_last_shared_text_again_is_there_once(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    shared_over_a_draft(true, false, &stores, &pane, vcx);
+    let photo = |pane: &Entity<ChatPane>, name: &str, vcx: &mut VisualTestContext| {
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |s, cx| s.adopt_attachments(vec![uploaded(name)], cx))
+        });
+        wait_past_saves(vcx);
+    };
+    photo(&pane, "photo.png", vcx);
+    share(SHARED, true, &pane, vcx);
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(attachment_names(&pane, vcx), ["photo.png"]);
+
+    let both = format!("{SHARED}\n\nA second note");
+    share("A second note", true, &pane, vcx);
+    share("A second note", true, &pane, vcx);
+    assert_eq!(text_of(&pane, vcx), both);
+    share(SHARED, true, &pane, vcx);
+    let three = format!("{both}\n\n{SHARED}");
+    assert_eq!(text_of(&pane, vcx), three);
+
+    // Changed since, it is another request.
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    vcx.simulate_input("!");
+    let changed = text_of(&pane, vcx);
+    share(SHARED, true, &pane, vcx);
+    assert_eq!(text_of(&pane, vcx), format!("{changed}\n\n{SHARED}"));
+}
+
 /// The request opens New Chat, where the first text still is: that one stays,
 /// and New Chat asked for by the user then brings the draft back, as for one.
 #[gpui_kit::test]

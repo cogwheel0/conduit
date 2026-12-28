@@ -816,9 +816,16 @@ void main() {
     expect(controller.text, 'Tides');
     await binding.applyPrefill(chat, 'Lamps', below: true);
     expect(controller.text, 'Tides\n\nLamps');
+    // The last one again is there once; one further up can be meant.
+    await binding.applyPrefill(chat, 'Lamps', below: true);
+    expect(controller.text, 'Tides\n\nLamps');
+    await binding.applyPrefill(chat, 'Tides', below: true);
+    expect(controller.text, 'Tides\n\nLamps\n\nTides');
 
     controller.text = 'Tides, changed';
     await tick();
+    await binding.applyPrefill(chat, 'Nets', below: true);
+    expect(controller.text, 'Tides, changed\n\nNets');
     await binding.applyPrefill(chat, 'Nets', below: true);
     expect(controller.text, 'Tides, changed\n\nNets');
 

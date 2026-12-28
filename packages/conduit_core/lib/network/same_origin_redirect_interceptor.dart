@@ -15,6 +15,7 @@ const _redirectStatusCodes = {
 const _maximumHops = 5;
 const _hopExtraKey = 'conduit.sameOriginRedirectHops';
 const _startExtraKey = 'conduit.sameOriginRedirectStart';
+const _dataExtraKey = 'conduit.sameOriginRedirectStart-data';
 
 int _effectiveHttpPort(Uri uri) {
   if (uri.hasPort) return uri.port;
@@ -72,6 +73,7 @@ RequestOptions? nextSameOriginRedirectRequest({
     headers: Map<String, dynamic>.of(options.headers),
   );
   if (convertsToGet) {
+    redirected.extra.putIfAbsent(_dataExtraKey, () => options.data);
     redirected.method = 'GET';
     redirected.data = null;
     redirected.headers.removeWhere((name, _) {
@@ -148,6 +150,10 @@ Uri sameOriginRedirectStart(RequestOptions options) {
   final start = options.extra[_startExtraKey];
   return (start is String ? Uri.tryParse(start) : null) ?? options.uri;
 }
+
+/// What [options] carried before a redirect made it a read; null when none did.
+Object? dataBeforeRedirect(RequestOptions options) =>
+    options.extra[_dataExtraKey];
 
 /// The http origins seen sending a request on to https, for every client there
 /// is and will be: an account saved again, or routed another way, gets a new

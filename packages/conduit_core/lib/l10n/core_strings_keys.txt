@@ -327,5 +327,6 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+answerErrorLibreChatHttpsOnly
 voiceCallNoticeTranscriptNotSaved
 voiceCallNoticeWordsWait

@@ -8,6 +8,9 @@ import 'outbox_dao.dart';
 /// has no column for why an op waits.
 const String kHttpsOnlyError = 'ServerTakesHttpsOnly';
 
+/// The same of a file for a LibreChat server.
+const String kLibreChatHttpsOnlyError = 'LibreChatTakesHttpsOnly';
+
 extension OutboxHttpsOnlyRelease on OutboxDao {
   /// Makes due the pending ops that met such a redirect, and no other: the
   /// server may be reached at another address now.

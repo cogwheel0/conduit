@@ -257,14 +257,7 @@ ComposerDraftStore? newChatDraftStore(
   if (draft.temporary || draft.chatId.isNotEmpty) return null;
   final owner = draft.owner;
   final hermes = owner.backend == 'hermes';
-  final stands = hermes
-      ? read(hermesConnectionsProvider).any(
-          (profile) =>
-              profile.id == owner.account &&
-              HermesConnectionStore.draftOwner(profile) == owner.principal,
-        )
-      : owner == _accountDraftOwner(read);
-  if (!stands) return null;
+  if (!draftOwnerStands(read, owner)) return null;
   final database = _newChatDatabase(
     read,
     hermes: hermes,
@@ -277,6 +270,17 @@ ComposerDraftStore? newChatDraftStore(
   );
   return database == null ? null : read(_composerDraftStoreProvider(database));
 }
+
+/// Whether drafts of [owner] are still of who uses the app now: the account that
+/// has the chats, or a saved Hermes connection.
+bool draftOwnerStands(ComposerDraftRead read, ComposerDraftOwner owner) =>
+    owner.backend == 'hermes'
+    ? read(hermesConnectionsProvider).any(
+        (profile) =>
+            profile.id == owner.account &&
+            HermesConnectionStore.draftOwner(profile) == owner.principal,
+      )
+    : owner == _accountDraftOwner(read);
 
 bool _accountsSettled(ComposerDraftRead read) {
   final server = read(activeServerProvider);
