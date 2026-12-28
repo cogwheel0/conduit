@@ -13773,7 +13773,7 @@
   },
   "toolCallFailed": "Failed {name}",
   "@toolCallFailed": {
-    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "description": "Says that a tool the model or a Hermes agent used failed: the title of its sheet, and its line in the answer; {name} is the tool's name.",
     "placeholders": {
       "name": {
         "type": "String"

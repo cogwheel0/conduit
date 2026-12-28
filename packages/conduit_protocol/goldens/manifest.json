@@ -745,6 +745,7 @@
   "messagePairAdded": "MessagePairAdded",
   "messageStatus": "MessageStatusDto",
   "messageStatusSources": "MessageStatusDto",
+  "messageStatusToolFailed": "MessageStatusDto",
   "messagesDeleted": "MessagesDeleted",
   "messagesDeletedDryRun": "MessagesDeleted",
   "modelControl": "ModelControlDto",

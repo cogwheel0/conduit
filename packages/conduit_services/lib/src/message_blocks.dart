@@ -342,8 +342,11 @@ final class MessageBlocks {
                 StatusPhrase.sourcesRetrieved,
               ChatStatusPhrase.hermesSavedMessage =>
                 StatusPhrase.hermesSavedMessage,
+              ChatStatusPhrase.hermesToolFailed =>
+                StatusPhrase.hermesToolFailed,
               ChatStatusPhrase.processing => StatusPhrase.processing,
             },
+            tool: line.tool,
             count: line.count,
             query: line.query,
             action: line.action,

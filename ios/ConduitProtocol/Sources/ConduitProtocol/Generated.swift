@@ -7872,6 +7872,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// Hermes saved the message during a restart and runs it later: it must
   /// not be sent again.
   case hermesSavedMessage
+  /// "Failed write_file", with [MessageStatusDto.tool]. The description goes on
+  /// with ": " and the error, for a window that doesn't draw the details.
+  case hermesToolFailed
   case processing
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
@@ -7883,6 +7886,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "querying": self = .querying
     case "sourcesRetrieved": self = .sourcesRetrieved
     case "hermesSavedMessage": self = .hermesSavedMessage
+    case "hermesToolFailed": self = .hermesToolFailed
     case "processing": self = .processing
     default: self = .unknown(rawValue)
     }
@@ -7896,6 +7900,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .querying: return "querying"
     case .sourcesRetrieved: return "sourcesRetrieved"
     case .hermesSavedMessage: return "hermesSavedMessage"
+    case .hermesToolFailed: return "hermesToolFailed"
     case .processing: return "processing"
     case .unknown(let raw): return raw
     }
@@ -7918,6 +7923,8 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   /// When [description] is core's own wording rather than Open WebUI's:
   /// which, for the window to word in its own language.
   public var phrase: StatusPhrase?
+  /// The tool `hermesToolFailed` names.
+  public var tool: String?
   /// How many sources `sourcesRetrieved` found.
   public var count: Int?
   /// What `knowledgeSearch` searched for.
@@ -7938,6 +7945,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   public init(
     description: String,
     phrase: StatusPhrase? = nil,
+    tool: String? = nil,
     count: Int? = nil,
     query: String? = nil,
     action: String? = nil,
@@ -7948,6 +7956,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   ) {
     self.description = description
     self.phrase = phrase
+    self.tool = tool
     self.count = count
     self.query = query
     self.action = action
@@ -7960,6 +7969,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case description
     case phrase
+    case tool
     case count
     case query
     case action
@@ -7973,6 +7983,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.description = try container.decode(String.self, forKey: .description)
     self.phrase = try container.decodeIfPresent(StatusPhrase.self, forKey: .phrase)
+    self.tool = try container.decodeIfPresent(String.self, forKey: .tool)
     self.count = try container.decodeIfPresent(Int.self, forKey: .count)
     self.query = try container.decodeIfPresent(String.self, forKey: .query)
     self.action = try container.decodeIfPresent(String.self, forKey: .action)
@@ -7986,6 +7997,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.description, forKey: .description)
     try container.encodeIfPresent(self.phrase, forKey: .phrase)
+    try container.encodeIfPresent(self.tool, forKey: .tool)
     try container.encodeIfPresent(self.count, forKey: .count)
     try container.encodeIfPresent(self.query, forKey: .query)
     try container.encodeIfPresent(self.action, forKey: .action)
@@ -60796,7 +60808,7 @@ let wireEntries: [UInt64] = [
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
-  0x78476b972057, // dto MessageStatusDto
+  0xb33bfeb4a4c0, // dto MessageStatusDto
   0xd8795b8c4dc1, // dto MessagesDeleted
   0x0398210f1c51, // dto ModelControlDto
   0xaa6b02eb6b77, // dto ModelControlList
@@ -61242,7 +61254,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0x7cc18b4bf8cf, // enum StatusPhrase
+  0xc77ca7a6fdd3, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen

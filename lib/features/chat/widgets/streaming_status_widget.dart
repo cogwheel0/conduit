@@ -705,6 +705,9 @@ String _statusText(BuildContext context, ChatStatusUpdate update) {
     ChatStatusPhrase.sourcesRetrieved => l10n.chatStatusSources(update.count!),
     ChatStatusPhrase.processing => l10n.chatStatusProcessing,
     ChatStatusPhrase.hermesSavedMessage => l10n.answerErrorHermesSavedMessage,
+    ChatStatusPhrase.hermesToolFailed => l10n.toolCallFailed(
+      failedHermesTool(update)!,
+    ),
     null => resolveStatusDescription(update),
   };
 }
