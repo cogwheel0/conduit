@@ -25,7 +25,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show accountChangeStopRepliesProvider, openWebUiAccountsControllerProvider;
+    show accountChangeStopRepliesProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -295,15 +295,18 @@ void main() {
     );
   });
 
-  test("in the app's own chat, it does not come back after a sign-out",
-      () async {
+  test("in the app's own chat, it does not come back after a sign-out that "
+      'keeps the server', () async {
     final app = runtime.container;
+    final answer = owui.chats.holdStream!;
     await ask();
     app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
-    await app
-        .read(openWebUiAccountsControllerProvider)
-        .signOut(ada, force: true);
-    await signIn('ada');
+    answer.complete();
+    await app.read(signOutCoordinatorProvider).signOut(keepServerDetails: true);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
     await openChat();
     await pumpEventQueue();
     check(app.read(activeChatDraftQueueProvider)).isNull();
