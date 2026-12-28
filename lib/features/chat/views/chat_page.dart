@@ -2346,12 +2346,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _handleFileAttachment() async {
     final owner = _captureAttachOwner();
     if (_refuseHermesFilesHere()) return;
-    // Check if selected model supports file upload
-    final fileUploadCapableModels = ref.read(fileUploadCapableModelsProvider);
-    if (fileUploadCapableModels.isEmpty) {
-      if (!mounted) return;
-      return;
-    }
+    if (!composerTakesPickedFiles(ref.read)) return;
 
     if (_nativePageCovers) {
       _presentNativePicker(
@@ -2464,12 +2459,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final owner = _captureAttachOwner();
     if (_refuseHermesFilesHere()) return;
 
-    // Check if selected model supports vision
-    final visionCapableModels = ref.read(visionCapableModelsProvider);
-    if (visionCapableModels.isEmpty) {
-      if (!mounted) return;
-      return;
-    }
+    if (!composerTakesPickedImages(ref.read)) return;
 
     if (_nativePageCovers) {
       _presentNativePicker(
