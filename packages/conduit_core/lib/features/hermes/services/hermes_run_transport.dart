@@ -423,6 +423,7 @@ Future<bool> dispatchHermesTurn({
           // A partial answer, or a failure without a card, keeps its text.
           if (gotContent && surface != null && !surface.partial) {
             gotContent = false;
+            finalOutput = null;
             streamedText.clear();
             replaceContent?.call(before);
           }

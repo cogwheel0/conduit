@@ -821,14 +821,16 @@ void main() {
           .equals('Synthetic half answer');
     });
 
-    for (final (partial, tool) in [
-      (false, false),
-      (true, false),
-      (false, true),
+    for (final (partial, tool, round) in [
+      (false, false, false),
+      (true, false, false),
+      (false, true, false),
+      (false, false, true),
     ]) {
       test(
         'keeps ${partial ? 'a partial' : 'no error as its'} answer when it was '
-        'interrupted${tool ? ', but the words before a tool' : ''}',
+        'interrupted${tool ? ', but the words before a tool' : ''}'
+        '${round ? ', but the answer that ended before it, once' : ''}',
         () async {
           final gateway = _Gateway();
           final service = _service(gateway);
@@ -863,6 +865,12 @@ void main() {
               ..emit('message.delta', const {'text': 'I look it up.'})
               ..emit('tool.start', const {'name': 'terminal'});
           }
+          if (round) {
+            gateway
+              ..emit('message.delta', const {'text': 'I look it up.'})
+              ..emit('message.complete', const {'text': 'I look it up.'})
+              ..emit('message.start', const {});
+          }
           gateway
             ..emit('message.delta', const {'text': 'Synthetic words'})
             ..emit('message.complete', {
@@ -877,7 +885,7 @@ void main() {
           check(message.content).equals(
             partial
                 ? 'Synthetic words'
-                : tool
+                : tool || round
                 ? 'I look it up.'
                 : '',
           );
