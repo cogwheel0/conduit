@@ -2,12 +2,15 @@
 /// once the right is back.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -20,6 +23,7 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 const _t1 = 1718000000000000000;
@@ -257,6 +261,55 @@ void main() {
     check(decodeNoteData(row!.data)['content'])
         .isA<Map>()
         .deepEquals({'md': 'Two ropes.'});
+  });
+
+  test('nor do words that are being kept in a note of one\'s own as the right '
+      'comes back', () async {
+    await refused();
+    final container = ProviderContainer(
+      overrides: [noteLocksProvider.overrideWithValue(locks)],
+    );
+    addTearDown(container.dispose);
+    final making = Completer<void>();
+    final made = Completer<void>();
+    final keeping = takeNoteWordsOut<void>(container, db, _id, () async {
+      making.complete();
+      await made.future;
+      return (
+        null,
+        (
+          pageId: kNoteMainPageId,
+          texts: ['Two ropes. A lamp.'],
+          titles: const <String>[],
+        ),
+      );
+    });
+    await making.future;
+    share(write: true);
+    // As a note is opened: it doesn't wait for the note's lock.
+    await db.notesDao.mergeServerNote(
+      serverRaw: server.getNoteById(_id)!,
+      readerId: _me,
+    );
+    var sent = false;
+    final sending = NotePushSync(
+      client: client,
+      db: db,
+      noteLocks: locks,
+      remapper: remapper,
+      currentAccountId: () => _me,
+    ).pushNoteUpdate(_id, const {}).whenComplete(() => sent = true);
+    await pumpEventQueue();
+    check(sent).isFalse();
+    made.complete();
+    await keeping;
+    await sending;
+    await cycle();
+
+    check(client.saves).equals(0);
+    check(there()).equals('Two ropes.');
+    check((await db.notesDao.getNote(_id))!.dirtyData).isFalse();
+    check(await db.select(db.outboxOps).get()).isEmpty();
   });
 
   test('the right went only as they were sent', () async {

@@ -48,7 +48,9 @@ String picturesByName(
 /// A line that says where a reference leads, with its title, which may be on
 /// the next one.
 final _definition = RegExp(
-  r'''^[ \t>]{0,8}(\[)((?:[^\[\]\\]|\\.)+)\]:[ \t]*\n?[ \t]*(<[^>\n]*>|[^\s<]\S*)(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$''',
+  r'^[ \t>]{0,8}(\[)'
+  '$notAFootnote'
+  r'''((?:[^\[\]\\]|\\.)+)\]:[ \t]*\n?[ \t]*(<[^>\n]*>|[^\s<]\S*)(?:(?:[ \t]+|[ \t]*\n[ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$''',
   multiLine: true,
 );
 

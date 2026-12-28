@@ -8,8 +8,9 @@
 // the platform UI seam, the file length cap, the native screens' styling, the
 // package boundaries and the ARB checks when their inputs changed; the analyzer
 // for each workspace member that changed and for every member that depends on
-// one; the test files beside the changed files, or the whole suite of a member
-// whose tests sit beside no source file; the protocol's generated Rust and
+// one; the test files beside the changed files, those that read the app's ARB
+// files when one changed, or the whole suite of a member whose tests sit
+// beside no source file; the protocol's generated Rust and
 // Swift, the palettes' generated Swift and the iOS and core strings generated
 // from the ARBs; and the format and build checks of the relay and of the
 // desktop app's Cargo workspace.
@@ -316,7 +317,7 @@ bool _reachesAnalyzer(String path) {
 /// Picks the checks for [changed], the changed paths from the repository
 /// root. [exists] says whether a path is still there; deleted files count as
 /// changes but have no test to run. [base] is the commit the branch is
-/// compared with.
+/// compared with. [arbTests] are the test files that read the app's ARB files.
 Plan planChecks(
   List<String> changed, {
   required Workspace workspace,
@@ -324,6 +325,7 @@ Plan planChecks(
   required String base,
   DesktopWorkspace? desktopWorkspace,
   ImportGraph? importGraph,
+  Set<String> arbTests = const {},
 }) {
   bool any(bool Function(String path) test) => changed.any(test);
   final steps = <Step>[];
@@ -498,7 +500,14 @@ Plan planChecks(
   final members = workspace.dependencies.keys.toList()
     ..sort((a, b) => _order(a).compareTo(_order(b)));
   final transitiveTests = importGraph?.affectedTests(changed);
+  final arbChanged = any(RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch);
   for (final member in members) {
+    final arbReaders = {
+      if (arbChanged)
+        for (final path in arbTests)
+          if (workspace.memberOf(path) == member)
+            member == appMember ? path : path.substring(member.length + 1),
+    };
     if (wholeSuiteMembers.contains(member)) {
       final graphSelected = transitiveTests?[member]?.isNotEmpty ?? false;
       if (graphSelected ||
@@ -513,8 +522,9 @@ Plan planChecks(
       continue;
     }
     if (transitiveTests != null) {
-      final files = transitiveTests[member];
-      if (files == null || files.isEmpty) continue;
+      final files = {...?transitiveTests[member], ...arbReaders}.toList()
+        ..sort();
+      if (files.isEmpty) continue;
       final totalInMember = importGraph!.testsByMember[member]?.length ?? 0;
       // Above 24 files, compiling separate test entrypoints is slower than
       // running the member's sharded suite (which is a strict superset).
@@ -535,7 +545,7 @@ Plan planChecks(
       }
       continue;
     }
-    final tests = <String>{};
+    final tests = {...arbReaders};
     for (final path in changed) {
       if (workspace.memberOf(path) != member) continue;
       final relative = member == appMember
@@ -719,6 +729,7 @@ Plan planChecks(
     if (any(
       (path) =>
           path.startsWith('packages/conduit_protocol/') ||
+          path.startsWith('packages/conduit_services/test/fixtures/') ||
           path.startsWith('ios/ConduitProtocol/'),
     ))
       'Protocol Swift (swift test)',
@@ -914,6 +925,7 @@ Future<void> main(List<String> args) async {
         : null,
     exists: (path) => File(path).existsSync(),
     base: base,
+    arbTests: _arbTests(),
   );
 
   stdout.writeln(
@@ -1117,6 +1129,14 @@ Future<bool> _installed(
 String? _git(List<String> args) {
   final result = Process.runSync('git', ['-c', 'core.quotepath=off', ...args]);
   return result.exitCode == 0 ? (result.stdout as String).trim() : null;
+}
+
+/// The test files that name the app's ARB files. The tools' own tests name
+/// them, too, without reading them.
+Set<String> _arbTests() {
+  const files = ['*_test.dart', ':!test/tool'];
+  final found = _git(['grep', '-lF', '--untracked', 'lib/l10n/', '--', ...files]);
+  return _lines(found ?? '').toSet();
 }
 
 Iterable<String> _lines(String text) =>

@@ -171,6 +171,12 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
 
   void _enqueueEvent(_QuickActionEvent event) {
     if (!_seenEventIds.add(event.id)) return;
+    // Nothing comes of it, so nothing gives way to it.
+    if (event.type != _quickActionNewChat &&
+        event.type != _quickActionVoiceCall) {
+      DebugLogger.info('Unknown quick action: ${event.type}');
+      return;
+    }
     // One before it that still waits gives way, and so does it to a later one.
     _pendingEvents.addLast((event: event, request: askForFront(ref.read)));
     unawaited(_maybeProcessPendingActions());
@@ -237,7 +243,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
         try {
           await ref
               .read(appIntentCoordinatorProvider.notifier)
-              .startVoiceCallFromExternal();
+              .startVoiceCallFromExternal(asked: request);
         } catch (error, stackTrace) {
           DebugLogger.error(
             'quick-actions-voice',
@@ -246,16 +252,18 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
             stackTrace: stackTrace,
           );
           if (error is VoiceCallStartException && error.chatCovered) return;
-          await ref
+          final chat = await ref
               .read(appIntentCoordinatorProvider.notifier)
-              .openChatFromExternal(focusComposer: true, resetChat: true);
+              .openChatFromExternal(
+                asked: request,
+                focusComposer: true,
+                resetChat: true,
+              );
+          if (chat == null) return;
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
           sayVoiceCallNotStarted(context, error);
         }
-        return;
-      default:
-        DebugLogger.info('Unknown quick action: $type');
         return;
     }
   }

@@ -23,6 +23,15 @@ final class LibreChatProbeFound extends LibreChatProbeResult {
   final LibreChatServerInfo info;
 }
 
+/// The http address asked leads to [address], its https one at another port,
+/// where a LibreChat server answered. That was asked without what the server
+/// asked is reached with: it goes there once the user has agreed to [address].
+final class LibreChatProbeNeedsHttps extends LibreChatProbeResult {
+  const LibreChatProbeNeedsHttps(this.address);
+
+  final String address;
+}
+
 /// Something answered, but not LibreChat. [looksLikeOpenWebUi] says when it
 /// was Open WebUI, which the app can point the user to instead.
 final class LibreChatProbeNotLibreChat extends LibreChatProbeResult {
@@ -48,7 +57,9 @@ final class LibreChatProbeUnreachable extends LibreChatProbeResult {
 /// https. Nothing works at such an http address: no sign-in or renewal
 /// follows the redirect, and a password would go out before it. [toHttps]
 /// is given [server] at https and says how to reach it there: as it is saved
-/// at that address (`LibreChatRegistry.asSaved`), or as given.
+/// at that address (`LibreChatRegistry.asSaved`), or as given. One sent on to
+/// another port is not checked there but offered
+/// ([LibreChatProbeNeedsHttps]).
 Future<LibreChatProbeResult> probeLibreChatServer(
   LibreChatServer server, {
   HttpClientAdapter? adapter,
@@ -87,6 +98,25 @@ Future<LibreChatProbeResult> probeLibreChatServer(
         cancelToken: cancelToken,
         routerFor: routerFor,
       );
+    }
+    if (toHttps != null && sameAddressAtHttps(error.response)) {
+      final to = Uri.parse(error.response!.headers.value('location')!);
+      final address = Uri.parse(server.baseUrl)
+          .replace(scheme: 'https', port: to.port)
+          .toString();
+      final there = await probeLibreChatServer(
+        LibreChatServer(
+          baseUrl: address,
+          allowSelfSignedCertificates: server.allowSelfSignedCertificates,
+          tailscaleRouting: server.tailscaleRouting,
+        ),
+        adapter: adapter,
+        cancelToken: cancelToken,
+        routerFor: routerFor,
+      );
+      return there is LibreChatProbeFound
+          ? LibreChatProbeNeedsHttps(address)
+          : there;
     }
     final status = error.response?.statusCode;
     // A busy or failing server says nothing about what it is.

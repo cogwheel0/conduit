@@ -6268,7 +6268,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "ldap": true,
     "ldapUsesUsername": true,
     "ssoProviders": []
-  }
+  },
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatSignIn': r'''
@@ -6341,7 +6342,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSignInResult': r'''
 {
   "outcome": "twoFactorRequired",
-  "flowId": "flow-1"
+  "flowId": "flow-1",
+  "httpsAddress": "https://chat.example.org:3443"
 }''',
 
   'libreChatComposerTarget': r'''
@@ -7134,10 +7136,76 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": "Half a thought"
 }''',
 
+  'draftSaveItems': r'''
+{
+  "folderId": "folder-1",
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 2048,
+        "kept": "5b1c-tides.csv",
+        "destination": "openWebUi",
+        "account": "srv-1",
+        "failed": true,
+        "error": "No answer"
+      }
+    }
+  ],
+  "account": "srv-1"
+}''',
+
   'draft': r'''
 {
   "text": "Half a thought",
   "stored": true
+}''',
+
+  'draftItems': r'''
+{
+  "text": "Half a thought",
+  "stored": true,
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 0,
+        "fileId": "file-2",
+        "failed": false
+      }
+    },
+    {
+      "context": {
+        "id": "note-1",
+        "kind": "note",
+        "name": "Harbour"
+      }
+    }
+  ]
+}''',
+
+  'draftItemDto': r'''
+{
+  "file": {
+    "name": "tides.csv",
+    "size": 0,
+    "kept": "5b1c-tides.csv",
+    "failed": false
+  }
+}''',
+
+  'draftFileDto': r'''
+{
+  "name": "tides.csv",
+  "size": 2048,
+  "fileId": "file-2",
+  "destination": "openWebUi",
+  "failed": false
+}''',
+
+  'keptDraftFile': r'''
+{
+  "name": "5b1c-tides.csv"
 }''',
 
   'draftUnstored': r'''
@@ -9821,7 +9889,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "count": 3,
   "stored": 2,
   "messages": 12,
-  "index": 1
+  "index": 1,
+  "deletedIds": [
+    "chat-1",
+    "chat-2"
+  ]
 }''',
 
   'messageBlockAlert': r'''

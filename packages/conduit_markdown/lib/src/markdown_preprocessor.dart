@@ -43,7 +43,9 @@ class ConduitMarkdownPreprocessor {
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
   static final _linkWithTrailingSpaces = RegExp(r'\[[^\]]+\]\([^\)]+\)\s{2,}$');
   static final _linkReferenceDefinition = RegExp(
-    r'^[ ]{0,3}\[([^\]\r\n]+)\]:[ \t]*(<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+("[^"\r\n]*"|'
+    r'^[ ]{0,3}\['
+    '$notAFootnote'
+    r'([^\]\r\n]+)\]:[ \t]*(<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+("[^"\r\n]*"|'
     r"'[^'\r\n]*'|\([^)]+\)))?[ \t]*$",
     multiLine: true,
     caseSensitive: false,
@@ -1065,7 +1067,7 @@ class ConduitMarkdownPreprocessor {
         .replaceAllMapped(_inlineCode, (m) => m[1] ?? '')
         .transform(_linksAsTheirText)
         // A footnote's words are text, its number is not.
-        .replaceAll(RegExp(r'^\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
+        .replaceAll(RegExp(r'^[ \t]*\[\^[^\]]*\]:[ \t]*', multiLine: true), '')
         .replaceAll(_heading, '')
         .replaceAll(_listMarker, '')
         .replaceAll(RegExp(r'^\s*>[> ]*', multiLine: true), '')

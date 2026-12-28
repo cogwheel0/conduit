@@ -11,7 +11,7 @@ use conduit_protocol::MessageBlockKind;
 use gpui_kit::{App, ElementId};
 
 use super::actions::{MessageAction, RowCommand};
-use super::rows::{RowHost, RowSink, copy_text, whole_markdown};
+use super::rows::{RowHost, RowSink, action_command, whole_markdown};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::RowItem;
 
@@ -62,10 +62,14 @@ pub(super) fn buttons(
             ))
         }
         _ => {
-            let (text, pane) = (item.text.clone(), host.pane.clone());
+            let (host, item) = (host.clone(), item.clone());
             button("copy", IconName::Copy, l10n.desktop_copy_answer())
                 .tooltip(l10n.copy())
-                .on_click(Rc::new(move |_, _, cx| copy_text(&text, &pane, cx)))
+                .on_click(Rc::new(move |e: &gpui_kit::ClickEvent, window, cx| {
+                    let at = host.context(&item, e.position());
+                    let copy = action_command(MessageAction::Copy, &item);
+                    super::actions::run(at, copy, window, cx);
+                }))
         }
     })
     .collect()

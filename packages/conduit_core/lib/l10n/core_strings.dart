@@ -1334,6 +1334,11 @@ abstract base class CoreStrings {
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
 
+  /// The voice call couldn't continue.
+  ///
+  /// Generic error shown when a voice call fails for a reason with no specific message.
+  String get voiceCallFailed;
+
   /// The model didn't get {name} from earlier in the chat.
   ///
   /// Shown quietly at an answer. An attachment from earlier in the chat was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.
@@ -2247,6 +2252,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
 
   @override
+  String get voiceCallFailed => 'The voice call couldn\'t continue.';
+
+  @override
   String attachmentLeftOut(Object name) => 'The model didn\'t get $name from earlier in the chat.';
 
   @override
@@ -3107,6 +3115,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohl pokračovat.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal soubor $name, který byl v chatu dříve.';
@@ -3971,6 +3982,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
 
   @override
+  String get voiceCallFailed => 'Der Sprachanruf konnte nicht fortgesetzt werden.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Das Modell hat $name von weiter oben im Chat nicht erhalten.';
 
   @override
@@ -4831,6 +4845,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
+
+  @override
+  String get voiceCallFailed => 'La llamada de voz no pudo continuar.';
 
   @override
   String attachmentLeftOut(Object name) => 'El modelo no recibió $name, enviado antes en el chat.';
@@ -5695,6 +5712,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
 
   @override
+  String get voiceCallFailed => 'L\'appel vocal n\'a pas pu continuer.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Le modèle n\'a pas reçu $name, joint plus tôt dans le chat.';
 
   @override
@@ -6555,6 +6575,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
+
+  @override
+  String get voiceCallFailed => 'La chiamata vocale non può continuare.';
 
   @override
   String attachmentLeftOut(Object name) => 'Il modello non ha ricevuto $name, inviato in precedenza nella chat.';
@@ -7419,6 +7442,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
 
   @override
+  String get voiceCallFailed => '音声通話を続行できませんでした。';
+
+  @override
   String attachmentLeftOut(Object name) => 'このチャットの前のほうにある $name はモデルに送られませんでした。';
 
   @override
@@ -8279,6 +8305,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
+
+  @override
+  String get voiceCallFailed => '음성 통화를 계속할 수 없습니다.';
 
   @override
   String attachmentLeftOut(Object name) => '이 채팅의 앞부분에 있는 $name 파일은 모델에 전달되지 않았습니다.';
@@ -9143,6 +9172,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
 
   @override
+  String get voiceCallFailed => 'Het spraakgesprek kon niet worden voortgezet.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Het model heeft $name van eerder in de chat niet gekregen.';
 
   @override
@@ -10003,6 +10035,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
+
+  @override
+  String get voiceCallFailed => 'Nie można kontynuować połączenia głosowego.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nie otrzymał pliku $name, wysłanego wcześniej na czacie.';
@@ -10867,6 +10902,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
 
   @override
+  String get voiceCallFailed => 'Не удалось продолжить голосовой вызов.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Модель не получила файл $name, отправленный ранее в чате.';
 
   @override
@@ -11727,6 +11765,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
+
+  @override
+  String get voiceCallFailed => 'Hlasový hovor nemohol pokračovať.';
 
   @override
   String attachmentLeftOut(Object name) => 'Model nedostal súbor $name, ktorý bol v chate skôr.';
@@ -12591,6 +12632,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
 
   @override
+  String get voiceCallFailed => '语音通话无法继续。';
+
+  @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
 
   @override
@@ -13451,6 +13495,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String get voiceCallFailed => '語音通話無法繼續。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';

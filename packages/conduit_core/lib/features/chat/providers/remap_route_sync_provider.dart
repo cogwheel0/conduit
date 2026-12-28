@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -89,6 +90,9 @@ void remapRouteSync(Ref ref) {
         toId: event.toId,
       );
     } else if (event.entityKind == 'note') {
+      for (final path in [Routes.notePath, Routes.chatNotePath]) {
+        navigator.renamed(path(event.fromId), path(event.toId));
+      }
       goRemappedRoute(
         remappedNoteRouteForTesting(
           navigator.currentRoute,

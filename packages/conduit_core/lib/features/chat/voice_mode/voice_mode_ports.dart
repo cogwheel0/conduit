@@ -125,8 +125,9 @@ abstract interface class VoiceModeSpeech {
   /// Feeds the accumulated reply; complete sentences start speaking.
   Future<void> feedStreamingText(String accumulatedText);
 
-  /// Flushes the rest of the reply; [TtsCompleted] follows once spoken.
-  Future<void> finishStreamingTts({String? finalText});
+  /// The reply is over, and [finalText] is all of it: what the feeds held
+  /// back is only said from there. [TtsCompleted] follows once spoken.
+  Future<void> finishStreamingTts({required String finalText});
 
   Future<void> stopStreamingTts();
   Future<void> pause();

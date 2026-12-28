@@ -222,8 +222,8 @@ void main() {
         server: server,
         activate: false,
         stillCurrent: () {
-          // The third time it is asked, it has the accounts to itself.
-          if (++asked == 3 && signInFirst) {
+          // The fourth time it is asked, it has the accounts to itself.
+          if (++asked == 4 && signInFirst) {
             removed = accounts.removeUnread(unread.id);
           }
           return true;

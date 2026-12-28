@@ -7,14 +7,14 @@ import io.flutter.plugin.common.MethodChannel
 private const val CONDUIT_SCHEME = "conduit"
 
 /** What a link may open. The manifest's filter names the same. */
-private val LINK_HOSTS = setOf("chat", "new")
+internal val LINK_HOSTS = setOf("chat", "new")
 
 /**
  * Hands Dart the `conduit://` links Android opens the app with, as they were
  * written: a parsed address has `..` resolved into another one that looks
  * valid. Dart reads and checks them (`parseConduitLink`).
  */
-internal class ConduitLinks {
+internal class ConduitLinks(private val onTaken: () -> Unit = {}) {
     /** Kept until Dart asks, as a link can be what starts the app. */
     private var waiting: String? = null
     private var channel: MethodChannel? = null
@@ -47,17 +47,11 @@ internal class ConduitLinks {
         if (!link?.scheme.equals(CONDUIT_SCHEME, ignoreCase = true)) return intent
         val opensAgain = isRecreated ||
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (!opensAgain && opens(intent)) {
+        if (!opensAgain && link?.host in LINK_HOSTS) {
+            onTaken()
             waiting = intent.dataString
             channel?.invokeMethod("linkWaiting", null)
         }
         return Intent(Intent.ACTION_MAIN).setComponent(intent.component).setFlags(intent.flags)
-    }
-
-    companion object {
-        /** Whether [intent]'s address is a link that opens something here. */
-        fun opens(intent: Intent): Boolean =
-            intent.data?.scheme.equals(CONDUIT_SCHEME, ignoreCase = true) &&
-                intent.data?.host in LINK_HOSTS
     }
 }

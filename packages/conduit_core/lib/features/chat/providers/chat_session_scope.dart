@@ -261,8 +261,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   // One Open WebUI prompt at a time per chat: a confirmation or question
   // raised in one chat must not replace another chat's.
   openWebUiLivePromptProvider.overrideWith(OpenWebUiLivePromptNotifier.new),
-  // A form sent again after a reconnect reaches the app's own chat, never a
-  // scope's: a window's form ends with its connection.
+  // A scope holds its own chat's prompt alone: nothing steps aside in it.
   openWebUiFormsRejoinProvider.overrideWithValue(false),
   selectedModelControlStatesProvider.overrideWith(_selectedModelControlStates),
   terminalAgentScopeProvider.overrideWith(_terminalAgentScope),

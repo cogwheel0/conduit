@@ -104,6 +104,7 @@ async fn scenario(
     let ctx = RowContext {
         store: store.downgrade(),
         pane: cx.update(pane).map(|p| p.downgrade()),
+        quick_ask: None,
         key: answer.key.clone(),
         target: answer.key.clone(),
         parts: vec![],
@@ -150,6 +151,7 @@ async fn scenario(
     let ctx = RowContext {
         store: store.downgrade(),
         pane: cx.update(pane).map(|p| p.downgrade()),
+        quick_ask: None,
         key: second.key.clone(),
         target: second.key.clone(),
         parts: vec![],

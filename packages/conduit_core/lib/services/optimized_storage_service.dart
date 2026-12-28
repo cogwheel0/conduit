@@ -5764,19 +5764,18 @@ class OptimizedStorageService {
   /// When [preserveServerDetails] is true, only sanitized Open WebUI
   /// connection settings are restored after the broad wipe. Authentication
   /// artifacts, app preferences, Direct profiles, and Hermes credentials are
-  /// always removed.
+  /// always removed. For [onClear] and [onCleared] see [_clearAllFramed].
   Future<bool> clearAllIf({
     required bool Function() canClear,
     required bool preserveServerDetails,
+    Future<void> Function()? onClear,
+    Future<void> Function({required bool whole})? onCleared,
   }) async {
     try {
       final cleared = await _authStateLock.synchronized(
         () => _serverConfigsLock.synchronized(() async {
           if (!canClear()) return false;
-          await _clearAllUnlocked(
-            preserveServerDetails: preserveServerDetails,
-            preserveLogoutFence: true,
-          );
+          await _clearAllFramed(preserveServerDetails, onClear, onCleared);
           return true;
         }),
       );
@@ -5801,6 +5800,7 @@ class OptimizedStorageService {
   Future<void> _clearAllUnlocked({
     required bool preserveServerDetails,
     required bool preserveLogoutFence,
+    bool databaseGoes = false,
   }) async {
     Object? firstError;
     StackTrace? firstStackTrace;
@@ -5852,7 +5852,7 @@ class OptimizedStorageService {
 
     try {
       await attempt(
-        () => _withDatabase<void>(
+        () async => databaseGoes ? null : await _withDatabase<void>(
           (database) => Future.wait([
             database.appCacheDao.deleteKeys(_allCacheKeys),
             database.attachmentQueueDao.clearAll(),
@@ -5866,6 +5866,7 @@ class OptimizedStorageService {
             PreferenceKeys.hiveToPrefsMigrationV1,
             PreferenceKeys.persistenceMigrationV1,
             if (preserveLogoutFence) PreferenceKeys.incompleteLogoutFence,
+            ...PreferenceKeys.pendingDatabaseWipes,
           },
         ),
       );

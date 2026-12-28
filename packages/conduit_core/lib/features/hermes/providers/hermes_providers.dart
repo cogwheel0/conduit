@@ -1736,7 +1736,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     );
     await _mutationQueue;
     _runAdmissionBlocked = true;
-    await _cancelActiveRuns();
+    await _stopRunsForAppDataClear();
   }
 
   /// Restores mutation and run admission if the app-data wipe loses ownership
@@ -2858,7 +2858,7 @@ class HermesTranscriptPaging extends Notifier<HermesTranscriptPagingState?> {
 
 /// Earlier messages of REST copies of other apps' chats, saved on this device.
 final hermesCopiedHistoryStoreProvider = Provider<HermesCopiedHistoryStore>(
-  (ref) => HermesCopiedHistoryStore(ref.watch(directLocalDatabaseProvider)),
+  HermesCopiedHistoryStore.of,
 );
 
 final hermesSessionNavigationEpochProvider =
@@ -3846,18 +3846,10 @@ class HermesSessionsController
       return false;
     }
     await service.deleteSession(id);
-    try {
-      await HermesSetAsideSessionStore.forget(
-        scope: hermesSetAsideScope(service.config),
-        sessionId: id,
-      );
-    } catch (_) {
-      // A leftover record is dropped once its lookup finds no session.
-    }
     if (connectionIdentity != null) {
       try {
-        await draftDatabase!.composerDraftsDao.deleteDraft(
-          'hermes:$connectionIdentity',
+        await draftDatabase!.composerDraftsDao.forgetHermesChat(
+          connectionIdentity,
           'local:hermes_$id',
         );
       } catch (error) {
@@ -3881,6 +3873,14 @@ class HermesSessionsController
           data: {'errorType': error.runtimeType.toString()},
         );
       }
+    }
+    try {
+      await HermesSetAsideSessionStore.forget(
+        scope: hermesSetAsideScope(service.config),
+        sessionId: id,
+      );
+    } catch (_) {
+      // A leftover record is dropped once its lookup finds no session.
     }
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {

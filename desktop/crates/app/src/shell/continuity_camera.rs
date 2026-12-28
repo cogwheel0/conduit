@@ -54,16 +54,16 @@ impl Imported {
 }
 
 /// The ticket a + menu session takes for what devices send through it: the
-/// account scope (its `scope_key`; `None`, no account, is a scope too), the
-/// composer's draft and which composition of it (its `draft_round`). Each
-/// session's requestor holds its own, and every photo it hands over carries
-/// it ([`Imported::target`]); a photo is attached only while all three are
-/// still the composer's, and dropped otherwise (another account, another
-/// chat, or the composition replaced, as Send Text replaces it).
+/// account scope (its `scope_key`; `None`, no account, is a scope too) and the
+/// composer's composition (its `draft_round`). Each session's requestor holds
+/// its own, and every photo it hands over carries it ([`Imported::target`]); a
+/// photo is attached only while both are still the composer's, and dropped
+/// otherwise (another account, another chat, or the composition replaced, as
+/// Send Text replaces it). Not the draft's key: a composition keeps its photo as
+/// Temporary Chat is turned on, or as its chat is saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportTarget {
     pub scope: Option<String>,
-    pub draft: Option<crate::stores::composer::DraftKey>,
     pub round: u64,
 }
 

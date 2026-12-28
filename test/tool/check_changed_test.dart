@@ -284,6 +284,10 @@ void main() {
       'Screens Swift (swift test)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
+    // The services' are read by the Swift protocol package's tests.
+    check(
+      _plan(['packages/conduit_services/test/fixtures/x.json']).leftToCi,
+    ).contains('Protocol Swift (swift test)');
 
     // The core's code is built into conduitd, which the bundle carries.
     check(
@@ -431,6 +435,29 @@ members = ["crates/components", "crates/gallery", "crates/protocol", "crates/dae
         base: 'abc123',
       ).steps.where((step) => step.command.contains('test')),
     ).isEmpty();
+  });
+
+  test('a changed ARB file of the app runs the tests that read them', () {
+    List<List<String>> tests(List<String> changed) => [
+      for (final step in planChecks(
+        changed,
+        workspace: _workspace,
+        exists: (_) => true,
+        base: 'abc123',
+        arbTests: {
+          'test/polish_test.dart',
+          'packages/conduit_core/test/words_test.dart',
+        },
+      ).steps)
+        if (step.command[1] == 'test')
+          [step.directory, ...step.command.skip(2)],
+    ];
+    check(tests(['lib/l10n/app_pl.arb'])).deepEquals([
+      ['packages/conduit_core', 'test/words_test.dart'],
+      ['.', 'test/polish_test.dart'],
+    ]);
+    // They don't read the Mac app's own strings.
+    check(tests(['lib/l10n/desktop/desktop_pl.arb'])).isEmpty();
   });
 
   test('importGraph selects transitively affected tests across packages', () {

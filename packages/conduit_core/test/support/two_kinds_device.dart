@@ -56,7 +56,11 @@ final class TwoKindsDevice {
 
   /// Drift's setting before the device was opened.
   final bool _warned;
-  final _secure = InMemorySecureKeyValueStore();
+  final _secure = _Secrets();
+
+  /// Has the next clear of the device stop half-way for good, as when the app
+  /// ends there. Completes once it does.
+  Future<void> clearStops() => (_secure.stopped = Completer<void>()).future;
   final libreChat = FakeLibreChatServer()
     ..addUser()
     ..on(
@@ -288,6 +292,19 @@ final class TwoKindsProcess {
   void backToChats() {
     visited.clear();
     location = Routes.chat;
+  }
+}
+
+final class _Secrets extends InMemorySecureKeyValueStore {
+  Completer<void>? stopped;
+
+  @override
+  Future<void> deleteAll() {
+    final stopped = this.stopped;
+    if (stopped == null) return super.deleteAll();
+    this.stopped = null;
+    stopped.complete();
+    return Completer<void>().future;
   }
 }
 

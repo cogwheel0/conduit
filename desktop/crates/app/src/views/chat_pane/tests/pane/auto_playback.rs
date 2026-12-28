@@ -485,3 +485,81 @@ fn a_finished_answer_waits_for_its_read_past_the_next_turn(cx: &mut TestAppConte
     vcx.run_until_parked();
     assert_eq!(read_aloud(&daemon), ["a1"]);
 }
+
+/// Auto-Copy leaves out what an answer thought before its words; one with
+/// none of that is copied as written, not as drawn.
+#[gpui_kit::test]
+fn auto_copy_leaves_the_thinking_out(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+        available: true,
+        response_auto_copy: true,
+        ..Default::default()
+    });
+    stores.interface.update(vcx, |s, cx| s.refresh(cx));
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([asked("u1", 1)])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    let block = |kind| crate::stores::chat::empty_block(kind);
+    let thinking = block(conduit_protocol::MessageBlockKind::Reasoning);
+    let section = conduit_protocol::MessageBlockDto {
+        summary: Some("Tools".into()),
+        body: Some("A rake, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Details)
+    };
+    let peas = conduit_protocol::MessageBlockDto {
+        markdown: Some("Peas, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Text)
+    };
+    let thought = "<details type=\"reasoning\">\n&gt; Which?\n</details>\n";
+    let tools = "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.";
+    for (id, text, blocks, copied) in [
+        (
+            "a1",
+            "Seeds cost $5.".to_string(),
+            vec![peas.clone()],
+            "Seeds cost $5.",
+        ),
+        (
+            "a2",
+            format!("{thought}Peas."),
+            vec![thinking.clone(), peas.clone()],
+            "Peas, drawn.",
+        ),
+        (
+            "a3",
+            tools.to_string(),
+            vec![section.clone(), peas.clone()],
+            tools,
+        ),
+        (
+            "a4",
+            format!("{thought}{tools}"),
+            vec![thinking, section, peas],
+            "<details>\n<summary>Tools</summary>\n\nA rake, drawn.\n</details>\n\nPeas, drawn.",
+        ),
+    ] {
+        store.update(vcx, |s, cx| {
+            s.on_event(&turn_started("chat-a", id, &[]), cx);
+            s.on_event(
+                &conduit_protocol::Event::TurnBlocks(conduit_protocol::TurnBlocks {
+                    open_web_ui_links: None,
+                    artifacts: vec![],
+                    chat_id: "chat-a".into(),
+                    message_id: id.into(),
+                    blocks,
+                    tasks: None,
+                    change: None,
+                }),
+                cx,
+            );
+        });
+        completes(&store, id, &text, vcx);
+        assert_eq!(
+            vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some(copied)
+        );
+    }
+}

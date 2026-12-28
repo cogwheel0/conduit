@@ -6,6 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_commands.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:test/test.dart';
@@ -89,10 +90,15 @@ void main() {
         id: 'server',
         name: 'Home',
         url: 'https://owui.example/sub/',
-        customHeaders: {'CF-Access-Client-Id': 'id', 'Host': 'evil'},
+        customHeaders: {
+          'CF-Access-Client-Id': 'id',
+          'X-Gate': 'gate-4711-tide',
+          'Host': 'evil',
+        },
       ),
       token: 'jwt',
       modelId: modelId,
+      strings: CoreStrings.of('de'),
       chatId: chatId,
       terminalId: terminalId,
       connect: socket.connect,
@@ -172,26 +178,39 @@ void main() {
       transport.events.listen(events.add);
       socket.receive({'type': 'bridge.pong'});
       socket.receive({'type': 'input_audio_buffer.speech_started'});
+      // One command refused ends no call.
+      socket.receive({
+        'type': 'bridge.error',
+        'message': 'Invalid audio truncation request',
+        'fatal': false,
+      });
       transport.send(BridgeCommands.ping);
       await _settle();
 
+      check(socket.closed).isFalse();
       check(events.map((event) => event['type']))
           .deepEquals(['bridge.pong', 'input_audio_buffer.speech_started']);
       check(socket.sent.last).deepEquals(BridgeCommands.ping);
     });
 
-    test("the server's refusal ends the call with its message", () async {
+    test("the server's refusal ends the call in the app's language, with what "
+        'it said', () async {
       final socket = _Socket();
       final transport = bridge(socket);
       final ready = transport.open();
       await _settle();
       socket.receive({
         'type': 'bridge.error',
-        'message': 'Call permission denied',
+        // With a header of the account's own.
+        'message': 'Call permission denied for gate-4711-tide',
       });
 
       await check(ready).throws<RealtimeBridgeException>();
-      check(await transport.closed).equals('Call permission denied');
+      final german = CoreStrings.of('de');
+      check(await transport.closed).equals(
+        '${german.voiceCallFailed}\n'
+        '${german.answerErrorServerSays('Home', 'Call permission denied for [REDACTED]')}',
+      );
       check(transport.endKind).equals(ChatVoiceModeError.message);
       check(socket.closed).isTrue();
     });

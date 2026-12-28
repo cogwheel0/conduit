@@ -55,7 +55,6 @@ fn an_answer_of_several_messages_has_one_row_on_its_last_part(cx: &mut TestAppCo
         item(&store, 5, cx).group,
         AnswerGroup::Owner {
             ids: vec!["a1".into(), "a2".into(), "a3".into()],
-            text: WHOLE.into(),
             markdown: WHOLE.into(),
         }
     );
@@ -159,6 +158,7 @@ fn regenerate_keeps_a_report_inside_the_answer(cx: &mut TestAppContext) {
         let ctx = RowContext {
             store: store.downgrade(),
             pane: None,
+            quick_ask: None,
             key: "a3".into(),
             target: "a3".into(),
             parts: parts.clone(),
@@ -337,6 +337,8 @@ fn copying_while_the_last_part_is_continued_keeps_the_other_parts(cx: &mut TestA
             }),
             cx,
         );
+        let drawn = text_block("Low water at six, and rising.");
+        s.on_event(&blocks("c1", "a3", vec![drawn]), cx);
     });
     store.read_with(cx, |s, _| {
         assert_eq!(
@@ -367,14 +369,16 @@ fn a_continued_owners_live_row_keeps_its_answers_parts(cx: &mut TestAppContext) 
     store.update(cx, |s, cx| {
         s.on_event(&turn_started("a3", &[]), cx);
         s.on_event(&delta("a3", "Low water at six, and rising."), cx);
+        let drawn = text_block("Low water at six, and rising.");
+        s.on_event(&blocks("c1", "a3", vec![drawn]), cx);
     });
     let live = store.read_with(cx, |s, _| s.item(Row::Live).unwrap());
-    let AnswerGroup::Owner { ids, text, .. } = live.group else {
+    let AnswerGroup::Owner { ids, markdown } = live.group else {
         panic!("not its answer's owner");
     };
     assert_eq!(ids, ["a1", "a2", "a3"]);
     assert_eq!(
-        text,
+        markdown,
         "Reading the gauge.\n\nHigh water at noon.\n\nLow water at six, and rising."
     );
 }
@@ -402,6 +406,8 @@ fn copying_while_an_answer_is_regenerated_under_its_first_part_gives_the_new_wor
         store.update(cx, |s, cx| {
             s.on_event(&turn_started("a1", &[]), cx);
             s.on_event(&delta("a1", "The gauge reads high water at one."), cx);
+            let drawn = text_block("The gauge reads high water at one.");
+            s.on_event(&blocks("c1", "a1", vec![drawn]), cx);
         });
         store.read_with(cx, |s, _| {
             assert_eq!(
@@ -433,14 +439,11 @@ fn joined_parts_keep_their_first_lines_indentation(cx: &mut TestAppContext) {
     });
     let (store, _) = open(&daemon, "c1", cx);
     const CODE: &str = "    let tide = 6;\n    let gauge = 2;";
-    let AnswerGroup::Owner { text, markdown, .. } = item(&store, 5, cx).group else {
+    let AnswerGroup::Owner { markdown, .. } = item(&store, 5, cx).group else {
         panic!("not an answer's owner");
     };
     let whole = format!("{CODE}\n\nHigh water at noon.\n\nLow water at six.");
-    assert_eq!(
-        (text.as_str(), markdown.as_str()),
-        (whole.as_str(), whole.as_str())
-    );
+    assert_eq!(markdown, whole);
 
     let parts: Vec<String> = ["a1", "a2", "a3"].map(String::from).to_vec();
     let copied = Rc::new(RefCell::new(None));
@@ -587,7 +590,6 @@ fn a_hovered_row_that_changes_answer_moves_its_hover() {
     };
     let owner = AnswerGroup::Owner {
         ids: vec![],
-        text: String::new(),
         markdown: String::new(),
     };
     // Alone, then the answer grows past it: on, for its new owner.

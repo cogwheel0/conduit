@@ -365,6 +365,15 @@ void main() {
     await controller.disconnect();
     check(said.skip(1)).isNotEmpty();
     check(said.skip(1).toSet()).deepEquals({(false, null)});
+
+    // Off is saved, and the rest is refused.
+    await controller.connect();
+    check(said.last.$2).isNotNull();
+    said.clear();
+    PreferencesStore.debugOverride(_RefusesControlUrlWrites());
+    await check(controller.disconnect()).throws<StateError>();
+    check(said).isNotEmpty();
+    check(said.toSet()).deepEquals({(false, null)});
   });
 
   for (final (what, prefs) in <(String, InMemoryKeyValueStore Function())>[

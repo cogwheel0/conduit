@@ -398,26 +398,6 @@ Future<void> _refreshUnknownNoteAccess(
   );
 }
 
-/// Lets go of the words in note [id] that its server doesn't take
-/// ([noteRowHoldsUnsentDraft]): the stored note goes, and the server's takes
-/// its place, now when it is [there], else as it is read next. Nothing goes
-/// once the right is back.
-Future<void> dropUnsentNoteDraft(
-  dynamic ref,
-  AppDatabase db, {
-  required String id,
-  required String? accountId,
-  Map<String, dynamic>? there,
-}) => (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
-  final row = await db.notesDao.getNote(id);
-  if (row == null || !noteRowHoldsUnsentDraft(row, accountId: accountId)) {
-    return;
-  }
-  await db.notesDao.dropRefusedDelete(id);
-  if (there == null) return;
-  await db.notesDao.mergeServerNote(serverRaw: there, readerId: accountId);
-});
-
 /// Durable note title/data edit. Returns the note as this write left it, or
 /// `null` if the row no longer exists (e.g. concurrently deleted) or
 /// the session changed before the write, in which case nothing was written.
