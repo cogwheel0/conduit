@@ -54,7 +54,7 @@ class FakeChannelSocket implements SocketService {
   bool get isConnected => true;
 
   @override
-  String? get signedInUserId => 'me';
+  String? signedInUserId = 'me';
 
   void channel(Map<String, dynamic> event) {
     for (final (channelId, handler) in List.of(_channel)) {

@@ -163,8 +163,11 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     final socket = ref.read(socketServiceProvider);
     if (heard == null && _isInRooms(socket)) {
       final ref = this.ref;
+      final connection = socket!.sessionId;
       Timer.run(() {
-        if (ref.mounted && identical(ref.read(socketServiceProvider), socket)) {
+        if (ref.mounted &&
+            identical(ref.read(socketServiceProvider), socket) &&
+            socket.sessionId == connection) {
           heard = hearing(channelId);
         }
       });

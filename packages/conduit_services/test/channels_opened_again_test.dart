@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
@@ -15,6 +16,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import 'support/channel_fakes.dart';
@@ -35,6 +37,12 @@ final class _Posts extends ApiService {
 
   /// Holds the next pages until completed, or fails them.
   Completer<void>? held;
+
+  /// The status the pages are refused with.
+  int? refused;
+
+  /// Holds a message read by its id until completed.
+  Completer<void>? heldMessage;
 
   Map<String, dynamic> post(String channelId, String id, {String? thread}) {
     final list = posts[thread == null ? channelId : '$channelId/$thread'] ??=
@@ -62,6 +70,14 @@ final class _Posts extends ApiService {
     asked.add(key);
     final page = [...?posts[key]?.skip(skip).take(limit)];
     await held?.future;
+    if (refused case final status?) {
+      final request = RequestOptions(path: key);
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status),
+      );
+    }
     return page;
   }
 
@@ -70,6 +86,15 @@ final class _Posts extends ApiService {
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
   }) async => <String, dynamic>{'id': channelId, 'name': channelId};
+
+  @override
+  Future<Map<String, dynamic>?> getChannelMessage(
+    String channelId,
+    String messageId,
+  ) async {
+    await heldMessage?.future;
+    return posts[channelId]!.firstWhere((post) => post['id'] == messageId);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
@@ -117,7 +142,13 @@ void main() {
         api = _Posts()..post('c1', 'm1');
         if (thread != null) api.post('c1', 'r1', thread: thread);
         socket = FakeChannelSocket();
-        container = ProviderContainer(overrides: account());
+        container = ProviderContainer(
+          // What is tried again by itself is, but later than any test ends.
+          retry: (count, error) => daemonProviderRetry(count, error) == null
+              ? null
+              : const Duration(days: 1),
+          overrides: account(),
+        );
         addTearDown(container.dispose);
         heard = <EventEnvelope>[];
         final events = EventBus()
@@ -152,6 +183,15 @@ void main() {
               change,
       ];
 
+      /// The ids of the messages the window was told of, new or gone.
+      List<String> posted() => [
+        for (final change in changes())
+          for (final message in change.upserts) message.id,
+      ];
+      List<String> removed() => [
+        for (final change in changes()) ...change.removed,
+      ];
+
       test('shows what was posted while another was open', () async {
         final first = await open('c1');
         await open('c2');
@@ -161,13 +201,13 @@ void main() {
 
         // What was known at once, then what was missed.
         final held = api.held = Completer<void>();
-        expect(await open('c1'), first);
+        check(await open('c1')).deepEquals(first);
         held.complete();
         await pumpEventQueue();
-        expect(changes().single.full, isFalse);
-        expect(changes().single.upserts.map((m) => m.id), ['missed']);
-        expect(changes().single.removed, isEmpty);
-        expect(await open('c1'), ['missed', ...first]);
+        check(changes()).single.has((c) => c.full, 'full').isFalse();
+        check(posted()).deepEquals(['missed']);
+        check(removed()).isEmpty();
+        check(await open('c1')).deepEquals(['missed', ...first]);
       });
 
       test('keeps what was known when it cannot be read, and reads it the next '
@@ -176,15 +216,15 @@ void main() {
         await open('c2');
         api.post('c1', 'missed', thread: thread);
         final held = api.held = Completer<void>();
-        expect(await open('c1'), first);
+        check(await open('c1')).deepEquals(first);
         await pumpEventQueue();
         held.completeError(TimeoutException('the page'));
         await pumpEventQueue();
         api.held = null;
 
-        expect(await open('c1'), first);
+        check(await open('c1')).deepEquals(first);
         await pumpEventQueue();
-        expect(await open('c1'), ['missed', ...first]);
+        check(await open('c1')).deepEquals(['missed', ...first]);
       });
 
       test('shows nothing the account before had read', () async {
@@ -207,7 +247,7 @@ void main() {
           again.then((_) => answered = true, onError: (_) => answered = false),
         );
         await pumpEventQueue();
-        expect(answered, isFalse);
+        check(answered).isFalse();
       });
 
       test(
@@ -224,7 +264,7 @@ void main() {
           await other;
           await open('c1');
           await pumpEventQueue();
-          expect(await open('c1'), contains('missed'));
+          check(await open('c1')).contains('missed');
         },
       );
 
@@ -243,7 +283,7 @@ void main() {
 
         await open('c1');
         await pumpEventQueue();
-        expect(changes().single.upserts.map((m) => m.id), ['missed']);
+        check(posted()).deepEquals(['missed']);
       });
 
       test('shows what was posted while it was left, and it was opened again '
@@ -265,7 +305,7 @@ void main() {
         api.held!.complete();
         await [first, other, again].wait;
         await pumpEventQueue();
-        expect(changes().expand((c) => c.upserts).map((m) => m.id), ['missed']);
+        check(posted()).deepEquals(['missed']);
       });
 
       test(
@@ -290,23 +330,117 @@ void main() {
           );
           await pumpEventQueue();
           page.complete();
-          expect((await older).messages, hasLength(72));
+          check((await older).messages).length.equals(72);
           await pumpEventQueue();
-          expect(await open('c1'), hasLength(72));
+          check(await open('c1')).length.equals(72);
         },
       );
 
+      test('gives the older ones that are asked for though it cannot be read '
+          'again', () async {
+        for (var i = 0; i < 70; i++) {
+          api.post('c1', 'p$i', thread: thread);
+        }
+        await open('c1');
+        await open('c2');
+        final page = api.held = Completer<void>();
+        await open('c1');
+        await pumpEventQueue();
+        api.held = null;
+        List<ChannelMessageDto>? older;
+        unawaited(
+          channels
+              .messages(
+                ChannelMessagesQuery(
+                  channelId: 'c1',
+                  parentId: thread,
+                  older: true,
+                ),
+              )
+              .then((read) => older = read.messages),
+        );
+        await pumpEventQueue();
+        page.completeError(TimeoutException('the page'));
+        // Long before the page is tried again.
+        await pumpEventQueue();
+        check(older).isNotNull().length.equals(71);
+      });
+
+      test('tells of no older ones as removed when it starts over from the '
+          'newest page', () async {
+        for (var i = 0; i < 70; i++) {
+          api.post('c1', 'p$i', thread: thread);
+        }
+        await open('c1');
+        await channels.messages(
+          ChannelMessagesQuery(channelId: 'c1', parentId: thread, older: true),
+        );
+        await open('c2');
+        socket.channel(api.post('c1', 'missed', thread: thread));
+        heard.clear();
+        check(await open('c1')).length.equals(71);
+        await pumpEventQueue();
+        check(removed()).isEmpty();
+        check(changes()).single.has((c) => c.full, 'full').isTrue();
+        check(await open('c1')).length.equals(50);
+      });
+
+      test('gives out nothing kept once the server has refused it', () async {
+        await open('c1');
+        await open('c2');
+        api.refused = 403;
+        await open('c1');
+        await pumpEventQueue();
+        await check(open('c1')).throws<DioException>();
+        api.refused = null;
+        check(await open('c1')).isNotEmpty();
+      });
+
+      test(
+        'shows what was posted before the connection was in the rooms',
+        () async {
+          socket.signedInUserId = null;
+          await open('c1');
+          api.post('c1', 'missed', thread: thread);
+          heard.clear();
+          socket.signedInUserId = 'me';
+          container.read(channelsListProvider.notifier).onRoomsJoined();
+          await pumpEventQueue();
+          check(posted()).deepEquals(['missed']);
+        },
+      );
+
+      if (thread != null) {
+        test(
+          'is answered before what was missed follows, however long its first '
+          'message takes',
+          () async {
+            // Older than the channel's page: read by its id.
+            for (var i = 0; i < 60; i++) {
+              api.post('c1', 'p$i');
+            }
+            await open('c1');
+            await open('c2');
+            socket.channel(api.post('c1', 'missed', thread: thread));
+            heard.clear();
+            final root = api.heldMessage = Completer<void>();
+            final again = open('c1');
+            await pumpEventQueue();
+            check(posted()).isEmpty();
+            root.complete();
+            await again;
+            await pumpEventQueue();
+            check(posted()).deepEquals(['missed']);
+          },
+        );
+      }
+
       test('asks for nothing more once the account is another', () async {
         api.held = Completer<void>();
-        final before = expectLater(
-          open('c1'),
-          throwsA(
-            isA<RpcError>().having(
-              (e) => e.code,
-              'code',
-              ConduitErrorCodes.sessionExpired,
-            ),
-          ),
+        final before = check(open('c1')).throws<RpcError>(
+          (error) => error
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
         );
         await pumpEventQueue();
         final held = api.held!;
@@ -318,8 +452,8 @@ void main() {
         held.complete();
         await before;
         await pumpEventQueue();
-        expect(api.asked, isEmpty);
-        expect(changes(), isEmpty);
+        check(api.asked).isEmpty();
+        check(changes()).isEmpty();
       });
 
       test('is not read again when it was listened to all along', () async {
@@ -328,9 +462,9 @@ void main() {
         api.asked.clear();
         socket.channel(api.post('c1', 'heard', thread: thread));
         await pumpEventQueue();
-        expect(await open('c1'), contains('heard'));
+        check(await open('c1')).contains('heard');
         await pumpEventQueue();
-        expect(api.asked, isNot(contains(key)));
+        check(api.asked).not((it) => it.contains(key));
       });
     });
   }

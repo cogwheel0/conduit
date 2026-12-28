@@ -15,6 +15,8 @@ import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart'
+    show refusesChannel;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
@@ -33,7 +35,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart';
@@ -77,6 +79,7 @@ final class ChannelsService {
       // Another account's messages, under what can be the same ids.
       _container.listen<Object>(openWebUiAuthSessionEpochProvider, (_, _) {
         _snapshots.clear();
+        _pages.clear();
         _roots.clear();
       }),
     );
@@ -186,6 +189,9 @@ final class ChannelsService {
   /// What each watched list held when last announced.
   final Map<String, List<ChannelMessage>> _snapshots =
       <String, List<ChannelMessage>>{};
+
+  /// How often each list had started over by then ([LiveMessages.pagesRead]).
+  final Map<String, int> _pages = <String, int>{};
 
   /// The message each thread read hangs off, by `channelId/parentId`: in no
   /// list when it is older than the channel's page. [_changeRoot] is the one
@@ -433,13 +439,13 @@ final class ChannelsService {
       _subscribe(channelId);
       final provider = channelMessagesProvider(channelId);
       _watch(channelId, null, provider, () {
-        return _container.read(provider.notifier).hasMore();
+        return _container.read(provider.notifier);
       });
       final (messages, hasOlder) = await _readList(
         session,
         channelId,
         _container.read(provider.notifier),
-        _container.read(provider),
+        provider,
         provider.future,
         older: query.older,
       );
@@ -452,15 +458,19 @@ final class ChannelsService {
     final provider = threadMessagesProvider(channelId, parentId);
     final key = '$channelId/$parentId';
     _watch(channelId, parentId, provider, () {
-      return _container.read(provider.notifier).hasMore();
+      return _container.read(provider.notifier);
     });
+    ChannelMessageDto? parent;
     final (messages, hasOlder) = await _readList(
       session,
       key,
       _container.read(provider.notifier),
-      _container.read(provider),
+      provider,
       provider.future,
       older: query.older,
+      beside: query.older
+          ? null
+          : () async => parent = await _threadRoot(channelId, parentId),
     );
     return ChannelMessages(
       channelId: channelId,
@@ -472,7 +482,7 @@ final class ChannelsService {
           if (message.id != parentId) _message(message),
       ],
       hasOlder: hasOlder,
-      parent: query.older ? null : await _threadRoot(channelId, parentId),
+      parent: parent,
     );
   }
 
@@ -1147,7 +1157,7 @@ final class ChannelsService {
     String channelId,
     String? parentId,
     ProviderListenable<AsyncValue<List<ChannelMessage>>> provider,
-    bool Function() hasOlder,
+    LiveMessages Function() list,
   ) {
     if (_disposed) return;
     final key = parentId == null ? channelId : '$channelId/$parentId';
@@ -1158,7 +1168,7 @@ final class ChannelsService {
         next,
       ) {
         if (next.isLoading || !next.hasValue) return;
-        _announce(key, channelId, parentId, next.requireValue, hasOlder);
+        _announce(key, channelId, parentId, next.requireValue, list);
       }),
     );
   }
@@ -1169,19 +1179,30 @@ final class ChannelsService {
     String channelId,
     String? parentId,
     List<ChannelMessage> next,
-    bool Function() hasOlder,
+    LiveMessages Function() list,
   ) {
     final events = _events;
     final before = _snapshots[key];
     _snapshots[key] = next;
     if (events == null) return;
     bool? older;
+    // Read anew, the list ends before the older ones it had loaded: those are
+    // not gone.
+    var startsOver = false;
     try {
-      older = hasOlder();
+      final messages = list();
+      older = messages.hasMore();
+      startsOver =
+          messages.pagesRead != _pages[key] &&
+          older &&
+          before != null &&
+          before.isNotEmpty &&
+          next.every((message) => message.id != before.last.id);
+      _pages[key] = messages.pagesRead;
     } on Object {
       older = null;
     }
-    if (before == null || _reloaded.remove(key)) {
+    if (before == null || _reloaded.remove(key) || startsOver) {
       events.emit(
         ConduitEventSpecs.channelsMessage,
         ChannelMessagesChanged(

@@ -42,14 +42,12 @@ void main() {
       container.read(shownChannelsProvider.notifier).show('page', id);
 
   /// As a channel's page does while it is there: it reads the messages, and
-  /// begins to listen in the turn after.
+  /// begins to listen before they can have come.
   void watch() {
-    Timer.run(
-      () => container.read(channelSocketHandlerProvider.notifier).subscribe('c1'),
-    );
     addTearDown(
       container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
     );
+    container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
   }
 
   /// As a channel page's load does.
@@ -110,6 +108,22 @@ void main() {
       check(server.unread).equals(0);
     });
   }
+
+  test('a page asked for over one connection is not heard over the next, though '
+      'its channel is listened to right after', () async {
+    server.socket
+      ..inRooms = true
+      ..sessionId = 'first';
+    final listener = container.read(channelSocketHandlerProvider.notifier);
+    for (final renewed in [false, true]) {
+      listener.unsubscribe();
+      final heard = listener.hearingFromNow('c1');
+      if (renewed) server.socket.sessionId = 'second';
+      listener.subscribe('c1');
+      await pumpEventQueue();
+      check(because: 'renewed: $renewed', heard() == null).equals(renewed);
+    }
+  });
 
   test('messages that come once the channel is left are not read', () async {
     server.page = Completer<void>();
@@ -733,6 +747,8 @@ class _Socket implements SocketService {
 
   final _Server _server;
   bool inRooms = false;
+  @override
+  String? sessionId;
   bool _connected = true;
   int _held = 0;
 

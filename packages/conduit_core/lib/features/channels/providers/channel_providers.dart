@@ -379,6 +379,11 @@ mixin LiveMessages {
 
   Object? get _hearing => _listener.hearing(channelId);
 
+  int _pagesRead = 0;
+
+  /// How often the newest page was read: each time the list starts over.
+  int get pagesRead => _pagesRead;
+
   /// Whether a message may have been missed since the page was read.
   bool get mayHaveMissed {
     final heard = _heard?.call();
@@ -529,6 +534,7 @@ class ChannelMessages extends _$ChannelMessages with LiveMessages {
       if (messages.length < _pageSize) _hasMore = false;
       _whole = true;
       _heard = heard;
+      _pagesRead += 1;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
@@ -781,6 +787,10 @@ class ThreadMessages extends _$ThreadMessages with LiveMessages {
     String channelId,
     String parentMessageId,
   ) async {
+    // As the channel's own messages.
+    ref.listen(channelRoomsJoinedProvider, (_, _) {
+      if (canCatchUp) ref.invalidateSelf();
+    });
     final roots = ref.read(loadedThreadRootsProvider);
     (roots[channelId] ??= <String>{}).add(parentMessageId);
     ref.onDispose(() => roots[channelId]?.remove(parentMessageId));
@@ -813,6 +823,7 @@ class ThreadMessages extends _$ThreadMessages with LiveMessages {
         _hasMore = false;
       }
       _heard = heard;
+      _pagesRead += 1;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
