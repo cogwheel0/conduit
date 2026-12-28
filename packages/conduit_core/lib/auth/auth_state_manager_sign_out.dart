@@ -93,7 +93,7 @@ extension _SignOut on AuthStateManager {
     final storage = _ref.read(optimizedStorageServiceProvider);
     final fence = _ref.read(incompleteLogoutFenceProvider.notifier);
     _updateApiServiceToken(null);
-    _setIncompleteLogoutFenceInMemory(true);
+    _tellSignOutHold();
     String? inUse;
     try {
       // Read under the lock a sign-out holds while its marker is set: one that
@@ -112,7 +112,10 @@ extension _SignOut on AuthStateManager {
         final purged = await _ref.read(cookieJarProvider).completePendingClear();
         if (_authAttemptSuperseded(attemptRevision)) return null;
         if (purged) {
-          await fence.persist(false, publishState: false, accounts: accounts);
+          await fence.retire(
+            cleared: UnfinishedSignOuts(accounts: accounts),
+            publishState: false,
+          );
         }
       }
     } catch (error) {
@@ -124,15 +127,8 @@ extension _SignOut on AuthStateManager {
       _logAuthenticationFailure('sign-out-accounts-read-failed', error);
     }
     if (_authAttemptSuperseded(attemptRevision)) return null;
-    if (fence.left.hold(inUse)) return false;
-    _letOthersGoOn(fence);
-    return true;
-  }
-
-  void _letOthersGoOn(IncompleteLogoutFence fence) {
-    if (fence.left.all) return;
-    fence.letOthersGoOn();
-    _setIncompleteLogoutFenceInMemory(false);
+    _tellSignOutHold();
+    return !fence.left.hold(inUse);
   }
 
   /// Signs [accountId]'s session out: off this device first, then at its
@@ -162,14 +158,20 @@ extension _SignOut on AuthStateManager {
     final storage = _ref.read(optimizedStorageServiceProvider);
     final fence = _ref.read(incompleteLogoutFenceProvider.notifier);
     // Whose sign-out the marker says it is; with nobody known, everybody's.
-    Future<bool> mark([Set<String> also = const {}]) => fence.persist(
-      true,
+    Future<bool> mark([Set<String> also = const {}]) => fence.mark(
       publishState: false,
       accounts: accountId == null ? null : {accountId, ...also},
     );
     final NamedSignOut? named = accountId == null
         ? null
-        : (left: () => fence.left, add: mark);
+        : (
+            left: () => fence.left,
+            add: mark,
+            retire: (cleared) => fence.retire(
+              cleared: UnfinishedSignOuts(accounts: cleared),
+              publishState: false,
+            ),
+          );
     // The bearer is being ended from here on, before anything is awaited: a
     // sign-in that commits it again meanwhile (a server that issues the same
     // token) is refused at publication, and is never a newer session that
@@ -274,8 +276,8 @@ extension _SignOut on AuthStateManager {
             ),
         markIncomplete: mark,
         named: named,
-        retireMarker: () => fence.persist(false, publishState: false),
-        markerFound: AuthStateManager._incompleteSignOutMarkerStored,
+        retireMarker: () => fence.retire(publishState: false),
+        markerFound: () => fence.left.any,
         webViewPurge: webViewDataClear,
       );
     } catch (error) {
@@ -377,8 +379,8 @@ extension _SignOut on AuthStateManager {
           byIdIfNotFound: false,
           markIncomplete: mark,
           named: named,
-          retireMarker: () => fence.persist(false, publishState: false),
-          markerFound: AuthStateManager._incompleteSignOutMarkerStored,
+          retireMarker: () => fence.retire(publishState: false),
+          markerFound: () => fence.left.any,
         );
         ending.observe(again.token);
         othersWiped.addAll(again.othersWiped);
@@ -424,11 +426,11 @@ extension _SignOut on AuthStateManager {
       // What this sign-out left undone, the marker holds.
     } else if (!complete && !cleared.inUse) {
       // Another account is in use: it goes on, and the marker holds this one.
-      _letOthersGoOn(fence);
+      _tellSignOutHold();
       if (!superseded) await refresh();
     } else if (!complete &&
         (!superseded ||
-            AuthStateManager._incompleteSignOutMarkerStored())) {
+            fence.left.any)) {
       // As a sign-out that could not finish always has ended: signed out,
       // the marker kept for the crash recovery, and told so. One a later
       // attempt has superseded whose marker is gone (a later sign-out or

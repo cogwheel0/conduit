@@ -191,8 +191,14 @@ final class SignOutDevice {
 
   /// An earlier version's sign-out, or a full one, left unfinished: whose it
   /// was isn't said.
-  Future<void> markUnfinishedForAll() =>
-      PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+  Future<void> markUnfinishedForAll() async {
+    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+    for (final process in _processes) {
+      await process
+          .read(incompleteLogoutFenceProvider.notifier)
+          .mark(publishState: false);
+    }
+  }
 
   /// The app ends, for good, as it is about to make the write after the next
   /// [writes], to the keychain or the preferences. Completes once it does. It

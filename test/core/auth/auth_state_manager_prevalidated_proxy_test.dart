@@ -246,7 +246,7 @@ void main() {
       check(
         await container
             .read(incompleteLogoutFenceProvider.notifier)
-            .persist(true),
+            .mark(),
       ).isTrue();
       final preLoginApi = container.read(apiServiceProvider);
       check(preLoginApi).isNotNull();
@@ -2773,7 +2773,7 @@ void main() {
           check(
             await container
                 .read(incompleteLogoutFenceProvider.notifier)
-                .persist(true),
+                .mark(),
           ).isTrue();
           PreferencesStore.debugOverride(
             preferences,
@@ -2874,7 +2874,7 @@ void main() {
         check(
           await container
               .read(incompleteLogoutFenceProvider.notifier)
-              .persist(true),
+              .mark(),
         ).isTrue();
 
         PreferencesStore.debugOverride(

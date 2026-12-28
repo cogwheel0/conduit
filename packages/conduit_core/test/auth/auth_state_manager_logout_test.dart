@@ -1034,7 +1034,7 @@ void main() {
     await device.twoAccounts();
     final process = await device.start();
     // A sign-out before this one could not finish.
-    await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+    await device.markUnfinishedForAll();
 
     final signingOut = process.auth.logout();
     await device.server.asked.future;

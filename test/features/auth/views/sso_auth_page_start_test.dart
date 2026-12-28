@@ -313,7 +313,7 @@ void main() {
     final (rig, actions) = await open(tester, left: opened);
     await wait(tester);
     clearInteractions(rig.storage);
-    await rig.preferences.setBool(PreferenceKeys.incompleteLogoutFence, true);
+    await rig.leaveSignOutUnfinished();
     when(rig.storage.getServerConfigsStrict).thenAnswer(
       (_) async => [opened.copyWith(url: 'https://moved.example')],
     );

@@ -12,11 +12,12 @@ typedef SignOutSessionResult = ({
   List<({ServerConfig config, String token})> othersWiped,
 });
 
-/// The marker of sign-outs that say whose they are: what is stored of it, and
-/// more accounts for the one under way.
+/// The marker of sign-outs that say whose they are: what it says, more accounts
+/// for the one under way, and taking off those that were cleared.
 typedef NamedSignOut = ({
   UnfinishedSignOuts Function() left,
   Future<bool> Function(Set<String> accounts) add,
+  Future<bool> Function(Set<String> cleared) retire,
 });
 
 /// Storage's side of signing out of one Open WebUI session
@@ -188,6 +189,7 @@ extension _SignOutSession on OptimizedStorageService {
     // which this sign-out ends itself. Its account is the one in use when none
     // is named.
     var collected = false;
+    var everybodyCleared = false;
     Future<void> wipe({required String? ending}) async {
       final accounts = clears();
       if (!collected) {
@@ -205,6 +207,7 @@ extension _SignOutSession on OptimizedStorageService {
       await (accounts == null
           ? _clearAuthDataUnlocked(dropped)
           : _clearSignedOutAccountsUnlocked(accounts, dropped));
+      everybodyCleared |= accounts == null;
     }
 
     final SignOutSessionResult result;
@@ -271,7 +274,11 @@ extension _SignOutSession on OptimizedStorageService {
               ended: ended,
             );
           }
-          if (!await twice(retireMarker)) {
+          if (!await twice(
+            named == null || everybodyCleared
+                ? retireMarker
+                : () => named.retire({...earlier, ...alsoHeld, ?accountId}),
+          )) {
             // A failed clear may already have dropped the marker from the
             // preferences held in memory: set it again before the wipe, so
             // what the wipe cannot delete is still recovered at the next

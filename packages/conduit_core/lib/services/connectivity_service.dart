@@ -733,10 +733,9 @@ final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
         server,
         suppressCustomCookieHeader: () {
           try {
-            return ref.read(incompleteLogoutFenceProvider) ||
-                ref
-                    .read(incompleteLogoutFenceProvider.notifier)
-                    .desiredSuppressed;
+            return ref
+                .read(incompleteLogoutFenceProvider.notifier)
+                .holdsInUse;
           } catch (_) {
             // A request racing provider teardown cannot safely reattach a
             // configured proxy session cookie.

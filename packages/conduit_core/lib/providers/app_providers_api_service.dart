@@ -42,10 +42,9 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
   final session = ref.read(apiAuthTokenMirrorProvider.notifier);
   final activeServer = ref.watch(activeServerProvider);
   final workerManager = ref.watch(workerManagerProvider);
-  final liveFence = ref.watch(incompleteLogoutFenceProvider);
+  ref.watch(incompleteLogoutFenceProvider);
   final suppressCookieHeader =
-      liveFence ||
-      ref.read(incompleteLogoutFenceProvider.notifier).desiredSuppressed;
+      ref.read(incompleteLogoutFenceProvider.notifier).holdsInUse;
 
   return activeServer.maybeWhen(
     data: (server) {

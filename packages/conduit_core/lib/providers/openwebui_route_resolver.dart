@@ -94,8 +94,7 @@ bool Function() logoutFenceSuppressesCookies(
   T Function<T>(ProviderListenable<T> provider) read,
 ) => () {
   try {
-    return read(incompleteLogoutFenceProvider) ||
-        read(incompleteLogoutFenceProvider.notifier).desiredSuppressed;
+    return read(incompleteLogoutFenceProvider.notifier).holdsInUse;
   } catch (_) {
     return true;
   }

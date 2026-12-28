@@ -450,12 +450,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     return _ref.mounted ? renewedFrom(_current.token) : null;
   }
 
-  /// Whether a sign-out is unfinished on this device: until it is finished,
-  /// no proxy cookie is sent.
+  /// Whether an unfinished sign-out holds the account in use: until it is
+  /// finished, no proxy cookie of it is sent.
   bool get signOutUnfinished =>
-      _ref.read(incompleteLogoutFenceProvider.notifier).desiredSuppressed ||
-      _ref.read(incompleteLogoutFenceProvider) ||
-      AuthStateManager._incompleteSignOutMarkerStored();
+      _ref.read(incompleteLogoutFenceProvider.notifier).holdsInUse;
+
+  /// [signOutUnfinished], for account [id].
+  bool signOutUnfinishedFor(String id) =>
+      _ref.read(incompleteLogoutFenceProvider.notifier).left.hold(id);
 
   /// Finishes the sign-out an earlier try left unfinished on this device:
   /// what is left of the sign-ins it is for goes, as at the next start, and only
@@ -533,6 +535,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     _FinishingSignOut run,
     bool Function() mine,
   ) async {
+    final fence = _ref.read(incompleteLogoutFenceProvider.notifier);
+    var left = fence.left;
     var began = false;
     try {
       // Asked under the lock every sign-in commits in.
@@ -540,8 +544,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           .read(optimizedStorageServiceProvider)
           .clearAuthDataIf(
             canClear: () => began = mine(),
-            whose: () =>
-                _ref.read(incompleteLogoutFenceProvider.notifier).left.whose,
+            whose: () => (left = fence.left).whose,
           );
     } finally {
       run.storageAnswered = !began;
@@ -565,24 +568,25 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // Every write of the marker waits for the one before, a sign-in's own too.
     // Done late, this one is still true: all it stood for is cleared.
     run.storageAnswered = false;
-    await _releaseFinishedSignOut(
-      _ref.read(incompleteLogoutFenceProvider.notifier),
-    );
+    await _releaseFinishedSignOut(fence, left);
     run.storageAnswered = true;
   }
 
-  Future<void> _releaseFinishedSignOut(IncompleteLogoutFence fence) async {
-    final clearing = fence.persist(false, publishState: false);
+  Future<void> _releaseFinishedSignOut(
+    IncompleteLogoutFence fence,
+    UnfinishedSignOuts cleared,
+  ) async {
+    final clearing = fence.retire(cleared: cleared, publishState: false);
     final request = fence.requestGeneration;
     try {
       await clearing;
     } catch (_) {
       // A refused write may have dropped the marker from memory: set again.
-      if (fence.ownsRequest(request)) await fence.restore();
+      if (fence.ownsRequest(request)) await fence.restore(cleared);
       rethrow;
     }
-    if (!_ref.mounted || fence.desiredSuppressed) return;
-    _setIncompleteLogoutFenceInMemory(false);
+    if (!_ref.mounted || fence.holdsInUse) return;
+    _tellSignOutHold();
     if (_current.status == AuthStatus.unauthenticated) {
       _update((current) => current.copyWith(clearError: true));
     }
