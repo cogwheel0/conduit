@@ -117,6 +117,7 @@ final class PreferenceKeys {
   static const String voiceSilenceDuration = 'voice_silence_duration';
   static const String androidAssistantTrigger = 'android_assistant_trigger';
   static const String temporaryChatByDefault = 'temporary_chat_by_default';
+  static const String newChatFolder = 'new_chat_folder';
 
   /// Device-local disclosure switch for additional chat tools and settings.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';
