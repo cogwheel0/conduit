@@ -53,6 +53,7 @@ mod approval;
 mod aside;
 mod comparison;
 mod kind;
+mod lasting;
 mod model_lines;
 mod new_chat;
 mod no_model;
@@ -61,6 +62,7 @@ mod pins;
 mod search;
 mod settings;
 pub use aside::RequestTicket;
+pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
@@ -1099,6 +1101,7 @@ pub struct ComposerStore {
     /// How many fresh requests came in ([`Self::await_content`]).
     fresh_requests: u64,
     owed: owed::Owed,
+    lasting: lasting::Lasting,
     /// The user's own choice for the new chat shown, by its switch or the
     /// setting: temporary. None: a chat was opened, or nothing is shown yet.
     asked_temporary: Option<bool>,
@@ -1268,6 +1271,7 @@ impl ComposerStore {
             rounds: 0,
             fresh_requests: 0,
             owed: owed::Owed::default(),
+            lasting: Default::default(),
             asked_temporary: None,
             temporary: true,
             aside: None,
@@ -1515,6 +1519,7 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
+        self.ask_copies_again(cx);
         self.save_owed(cx);
         self.hold_gateway_files_again();
         self.forget_models();
@@ -3615,6 +3620,18 @@ impl ComposerStore {
     }
 
     fn push(&mut self, name: String, size: u64, content_type: Option<String>) -> u64 {
+        let file = self.new_attachment(name, size, content_type);
+        let id = file.local_id;
+        self.attachments.push(file);
+        id
+    }
+
+    fn new_attachment(
+        &mut self,
+        name: String,
+        size: u64,
+        content_type: Option<String>,
+    ) -> Attachment {
         // Accepted for where the next message goes now: the read or the
         // conversion that follows cannot send it anywhere else.
         // A message known to go to Hermes takes the file for the gateway
@@ -3630,9 +3647,8 @@ impl ComposerStore {
         };
         let added_for = self.intended_model();
         self.next_id += 1;
-        let id = self.next_id;
-        self.attachments.push(Attachment {
-            local_id: id,
+        Attachment {
+            local_id: self.next_id,
             name,
             size,
             content_type,
@@ -3653,8 +3669,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_by: None,
-        });
-        id
+        }
     }
 
     /// The attachment `id`, shown or parked with a draft taken.
@@ -4177,6 +4192,9 @@ impl ComposerStore {
 
     /// Try Again on a failed upload: from the first try.
     pub fn retry_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
+        if self.read_copy_again(local_id, cx) {
+            return;
+        }
         let Some(a) = self.get(local_id) else {
             return;
         };
@@ -4806,6 +4824,7 @@ impl ComposerStore {
         }
         self.draft_saved = stored.to_string();
         self.draft_unknown = false;
+        self.lasting.begun(&key);
         self.draft = Some(key);
         // The list, the options and the `@` model's question were New
         // Chat's: the chat's own are asked (opening it finds its key taken).
@@ -4820,6 +4839,8 @@ impl ComposerStore {
     /// moved the chat's pick with it).
     pub fn rekey_chat(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         self.owed.rekey(from, to);
+        let owed = &self.owed;
+        self.lasting.moved(|key| owed.now(key));
         self.saved_aside(from, to, cx);
         // A followed chat (Quick Ask's) moves the same way.
         if self.draft.is_none() && self.followed_chat.as_deref() == Some(from) {
@@ -4985,6 +5006,9 @@ impl ComposerStore {
         self.end_draft_read(cx);
         self.draft_saved = String::new();
         self.draft_unknown = false;
+        if let Some(key) = &key {
+            self.owed.is_back(key);
+        }
         self.draft = key.clone();
         self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
@@ -9118,6 +9142,7 @@ mod tests {
         daemon.returns::<methods::DraftsGet>(Draft {
             text: "kept".into(),
             stored: true,
+            items: None,
         });
         daemon.returns::<methods::DraftsSave>(Draft::default());
         let store = store(&daemon, Arc::default(), cx);
@@ -10921,6 +10946,7 @@ mod tests {
     }
 
     mod approval;
+    mod lasting;
     mod left;
     mod routing;
 }

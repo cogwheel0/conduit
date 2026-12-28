@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -201,6 +202,16 @@ String terminalProxySessionId(String value) {
     return id;
   }
   return 'local:$id';
+}
+
+/// The account's terminals where Open WebUI's own could not be read: only those
+/// it connects to itself, which may be none.
+final class HalfReadTerminalServers
+    extends UnmodifiableListView<TerminalServerInfo> {
+  HalfReadTerminalServers(super.source, this.failure);
+
+  /// Where the other half failed.
+  final StackTrace failure;
 }
 
 class TerminalFileEntry {

@@ -2,12 +2,13 @@ part of 'hermes_service.dart';
 
 /// What a list read must not undo, taken as it begins: each session's count
 /// of changes made here, the sessions shown again so far and the count of
-/// shows then, and the sessions archived.
+/// shows then, the sessions archived, and the count of deletes.
 typedef _ListBegan = ({
   Map<String, int> changes,
   Map<String, int> shownAgain,
   int shows,
   Set<String> archived,
+  int deletes,
 });
 
 /// What a change to a session the gateway made answers with
@@ -27,6 +28,7 @@ extension HermesServiceSessionChanges on HermesService {
       return const HermesSessions();
     }
     final generation = _generationNow;
+    final deletes = _deletes;
     _container.invalidate(hermesHiddenSessionsProvider);
     final hidden = await readSettled(
       _container,
@@ -36,7 +38,8 @@ extension HermesServiceSessionChanges on HermesService {
     return HermesSessions(
       sessions: <HermesSessionDto>[
         for (final session in hidden)
-          if (!_deleted.contains(session.id))
+          if (!_deleted.contains(session.id) &&
+              !_deletedSince(session.id, deletes))
             _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
       ],
     );
@@ -126,13 +129,14 @@ extension HermesServiceSessionChanges on HermesService {
       for (final MapEntry(:key, :value) in _known.entries)
         if (value.archived) key,
     },
+    deletes: _deletes,
   );
 
   /// The windows' lists from [read], the connection in use's: its rows,
   /// and the sessions opened past its page ([_opened]) as [_known] has
   /// them now, through the same filter. A session a change here landed on
   /// since the read [began] keeps the row the change left, listed once, and
-  /// one deleted here is not listed: what was read may be older.
+  /// one deleted here since is not listed: what was read may be older.
   HermesSessions _listed(
     ({
       List<HermesSessionSummary> sessions,
@@ -153,7 +157,7 @@ extension HermesServiceSessionChanges on HermesService {
     final kept = <String>{};
     for (final (rows, inArchived) in [(sessions, false), (archived, true)]) {
       for (final session in rows) {
-        if (_deleted.contains(session.id)) continue;
+        if (!_isBack(session.id, began.deletes)) continue;
         _onPage[session.id] = inArchived;
         // In the gateway's page now: listed as any other.
         _opened.remove(session.id);

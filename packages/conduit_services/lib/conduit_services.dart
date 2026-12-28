@@ -49,6 +49,7 @@ export 'src/handoff_service.dart';
 export 'src/in_process_host.dart';
 export 'src/intents_service.dart';
 export 'src/ports/handoff.dart';
+export 'src/draft_items_service.dart';
 export 'src/drafts_service.dart';
 export 'src/composer_wire.dart';
 export 'src/redact.dart';

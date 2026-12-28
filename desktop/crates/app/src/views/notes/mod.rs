@@ -155,11 +155,13 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
         page_id: None,
     });
     let toasts = stores.toasts.clone();
+    let turn = crate::copy_turn::CopyTurn::begin(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
             let l = cx.l10n().clone();
             match result {
+                Ok(_) if !turn.may_write(cx) => {}
                 Ok(found) => {
                     let markdown = found.note.map(|n| n.markdown).unwrap_or_default();
                     cx.write_to_clipboard(ClipboardItem::new_string(markdown));

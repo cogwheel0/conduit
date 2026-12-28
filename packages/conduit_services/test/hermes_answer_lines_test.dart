@@ -18,7 +18,8 @@ import 'support/window.dart';
 
 /// Hermes writes lines for its own app's widgets into an answer. A window gets
 /// them readable wherever it takes the answer from, and Hermes gets its own
-/// words back.
+/// words back. What Hermes thought stands before the words it led to, as the
+/// thinking of any other backend.
 void main() {
   test(
     'a question Hermes writes reads as one, from the first word on',
@@ -106,6 +107,26 @@ void main() {
       );
       await ended.future;
       check('${server.runRequests.last}').contains('Echo: $line');
+
+      ended = Completer<TurnCompleted>();
+      await turns.send(
+        SendTurn(text: 'think: tides', model: model, chatId: sent.chatId),
+      );
+      final whole = (await ended.future).text;
+      check(whole.indexOf('The moon decides.'))
+          .isLessThan(whole.indexOf('Echo: think: tides'));
+      check(whole).contains('The moon decides.');
+      await turns.settled(sent.chatId);
+      final thought = (await chats.get(sent.chatId))!.messages.last;
+      check([for (final block in thought.blocks) block.kind]).deepEquals([
+        MessageBlockKind.reasoning,
+        MessageBlockKind.text,
+      ]);
+      check(
+        (await chats.copyText(
+          MessageCopyRef(chatId: sent.chatId, messageIds: [thought.id]),
+        )).text,
+      ).equals('Echo: think: tides');
     },
   );
 }

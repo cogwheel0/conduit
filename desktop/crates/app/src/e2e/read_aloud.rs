@@ -78,6 +78,7 @@ fn last_answer(cx: &mut App) -> Option<(String, RowContext)> {
         RowContext {
             store: store.downgrade(),
             pane: Some(pane.downgrade()),
+            quick_ask: None,
             key: item.key.clone(),
             target,
             parts: vec![],

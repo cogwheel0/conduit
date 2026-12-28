@@ -340,6 +340,11 @@ void main() {
     await _waitUntil(() => navigator.went.isNotEmpty);
 
     check(navigator.went).deepEquals(['/notes/srv-note-2?mode=edit']);
+    // Told for each address a note has, wherever they are written down.
+    check(navigator.renames).deepEquals([
+      ('/notes/local:n2', '/notes/srv-note-2'),
+      ('/chat/note/local:n2', '/chat/note/srv-note-2'),
+    ]);
   });
 
   test('a navigator that rejects the route does not break the remap', () async {
@@ -493,6 +498,11 @@ class _RecordingNavigator implements RouteNavigatorPort {
 
   final bool rejectsNavigation;
   final went = <String>[];
+
+  final renames = <(String, String)>[];
+
+  @override
+  void renamed(String from, String to) => renames.add((from, to));
 
   @override
   void go(String location) {

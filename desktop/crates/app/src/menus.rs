@@ -218,7 +218,7 @@ impl Default for ZoomState {
 /// View › Actual Size, Zoom In and Zoom Out (the message text size) and
 /// Chat › Stop Speaking (the reading), on the root of a window that shows
 /// chat text: the main window, Settings (Appearance shows the size change,
-/// Audio's preview reads) and Quick Ask. Each only while it would act, by
+/// Voice's preview reads) and Quick Ask. Each only while it would act, by
 /// the rule its item is built with ([`ZoomState`], `SpeechStore::is_active`
 /// in [`menu_state`]), so AppKit greys it otherwise.
 pub fn app_commands<E: InteractiveElement + FluentBuilder>(

@@ -847,30 +847,55 @@ void main() {
 
     /// Expects the whole sentence about the Voice Provider above the controls:
     /// its end says where to set it up.
-    Future<void> expectVoiceProviderSaidWhole(
+    /// The error about the Voice Provider, and why a server took no call, with
+    /// what it said. Of longer words what fits is shown, and the controls keep
+    /// their place.
+    Future<void> expectLongErrorsSaidWhole(
       WidgetTester tester,
       AppLocalizations l10n,
       _TestVoiceModeController controller,
     ) async {
-      controller.update(
-        const ChatVoiceModeSnapshot(
-          phase: ChatVoiceModePhase.error,
-          errorMessage: 'synthetic',
-          errorKind: ChatVoiceModeError.voiceProviderNotSetUp,
+      String refused(String words) =>
+          '${l10n.voiceCallFailed}\n'
+          '${l10n.answerErrorServerSays('Harbour', words)}';
+      for (final (kind, text, whole) in [
+        (
+          ChatVoiceModeError.voiceProviderNotSetUp,
+          l10n.voiceProviderNotSetUp,
+          true,
         ),
-      );
-      await tester.pumpAndSettle();
-      final sentence = find.text(l10n.voiceProviderNotSetUp);
-      expect(
-        tester.renderObject<RenderParagraph>(
-          find.descendant(of: sentence, matching: find.byType(RichText)),
-        ).didExceedMaxLines,
-        isFalse,
-      );
-      expect(
-        tester.getRect(sentence).bottom,
-        lessThanOrEqualTo(tester.getRect(action(l10n.voiceCallEnd)).top),
-      );
+        (
+          ChatVoiceModeError.message,
+          // Short, as the test font is far wider than the app's.
+          refused('Chat not found'),
+          true,
+        ),
+        (ChatVoiceModeError.message, refused('tide ' * 100), false),
+      ]) {
+        controller.update(
+          ChatVoiceModeSnapshot(
+            phase: ChatVoiceModePhase.error,
+            errorMessage: text,
+            errorKind: kind,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final sentence = find.text(text);
+        if (whole) {
+          expect(
+            tester.renderObject<RenderParagraph>(
+              find.descendant(of: sentence, matching: find.byType(RichText)),
+            ).didExceedMaxLines,
+            isFalse,
+            reason: text,
+          );
+        }
+        expect(
+          tester.getRect(sentence).bottom,
+          lessThanOrEqualTo(tester.getRect(action(l10n.voiceCallEnd)).top),
+          reason: text,
+        );
+      }
     }
 
     testWidgets(
@@ -911,7 +936,7 @@ void main() {
           expect(floatingIslandGlass(tester), panel);
           expectErrorFitsWithoutCallText(tester, l10n);
         }
-        await expectVoiceProviderSaidWhole(tester, l10n, controller);
+        await expectLongErrorsSaidWhole(tester, l10n, controller);
         expect(floatingIslandGlass(tester), panel);
         controller.update(speaking);
         await tester.pumpAndSettle();
@@ -972,7 +997,7 @@ void main() {
         expect(tester.state(find.byType(CNFloatingIsland)), same(island));
         expect(floatingIsland(tester).expandedHeight, greaterThan(height));
         expectErrorFitsWithoutCallText(tester, l10n);
-        await expectVoiceProviderSaidWhole(
+        await expectLongErrorsSaidWhole(
           tester,
           l10n,
           container.read(chatVoiceModeControllerProvider.notifier)

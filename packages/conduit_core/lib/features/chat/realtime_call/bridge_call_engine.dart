@@ -183,7 +183,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
         ..add(
           // Without its audio, the call has none that could fail.
           _audio.failures.listen((message) {
-            if (!_state.held) _fail(message, ChatVoiceModeError.message);
+            if (!_state.held) _fail(message);
           }),
         );
       unawaited(
@@ -609,10 +609,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _delegation = _delegation
         .then((_) => _runTurn(turn, input))
         .catchError(
-          (Object _) => _fail(
-            'Could not hand the request to the chat. Check the chat for it.',
-            ChatVoiceModeError.message,
-          ),
+          (Object _) => _fail('Could not hand the request to the chat.'),
         );
   }
 

@@ -24,6 +24,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show noteLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/notes_service.dart';
 import 'package:dio/dio.dart';
@@ -74,12 +75,15 @@ final class _Api extends ApiService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
     Map<String, dynamic>? accessControl,
-  }) async => {
-    ..._there(write: true),
-    'id': 'own',
-    'user_id': _ren.id,
-    'data': data,
-  };
+  }) async {
+    await onCreate?.call();
+    return {
+      ..._there(write: true),
+      'id': 'own',
+      'user_id': _ren.id,
+      'data': data,
+    };
+  }
 
   /// What a read of the note is answered with; null while nothing answers.
   int? status = 200;
@@ -87,8 +91,12 @@ final class _Api extends ApiService {
   /// Whether the server lets Ren edit the note.
   bool write = false;
 
+  void Function()? onRead;
+  Future<void> Function()? onCreate;
+
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    onRead?.call();
     if (status == 200) return _there(write: write);
     final options = RequestOptions(path: '/api/v1/notes/$id');
     throw DioException(
@@ -100,6 +108,9 @@ final class _Api extends ApiService {
     );
   }
 }
+
+String noteDataMarkdown(NoteRow row) =>
+    notePageMarkdown(decodeNoteData(row.data), kNoteMainPageId);
 
 void main() {
   late AppDatabase db;
@@ -154,6 +165,12 @@ void main() {
     );
   });
 
+  /// The shared note has been read again, which nobody waits for: it had the
+  /// note's lock before this.
+  Future<void> readAgain() => container
+      .read(noteLocksProvider)
+      .runExclusive('rope-list', () async {});
+
   test('words stored before the right to edit went are told of, and only as '
       'long as it is gone', () async {
     final held = (await notes.get('rope-list'))!;
@@ -178,12 +195,48 @@ void main() {
       );
       check(own.markdown).equals('Three ropes');
       check(own.summary.canEdit).isTrue();
+      // It stays with the notes here, before the server is asked, or without it.
+      final row = await db.notesDao.getNote('rope-list');
+      check(row).isNotNull();
+      check(row!.dirtyData || row.dirtyTitle).isFalse();
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
       final there = (await notes.get('rope-list'))!;
       check(there.unsentDraft).isFalse();
       check(there.markdown).equals('Two ropes');
       check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
     },
   );
+
+  test('kept as one\'s own, the other note stays readable without a connection, '
+      'and goes once it may not be read', () async {
+    const own = NoteSave(
+      title: 'Rope list',
+      markdown: 'Three ropes',
+      draftOf: 'rope-list',
+    );
+    api.status = null;
+    await notes.save(own);
+    await readAgain();
+    final row = (await db.notesDao.getNote('rope-list'))!;
+    check(row.dirtyData || row.dirtyTitle).isFalse();
+    check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    // The next sync takes the server's.
+    await db.notesDao.mergeServerNote(serverRaw: _there(), readerId: 'ren');
+    check(noteDataMarkdown((await db.notesDao.getNote('rope-list'))!))
+        .equals('Two ropes');
+
+    await (db.update(db.notes)..where((note) => note.id.equals('rope-list')))
+        .write(
+          NotesCompanion(
+            data: Value(jsonEncode({'content': {'md': 'Three ropes'}})),
+            dirtyData: const Value(true),
+          ),
+        );
+    api.status = 403;
+    await notes.save(own);
+    await readAgain();
+    check(await db.notesDao.getNote('rope-list')).isNull();
+  });
 
   test('given up, they make way for the server\'s text, or for none where the '
       'account may no longer read it', () async {
@@ -213,6 +266,179 @@ void main() {
     check((await db.notesDao.getNote('rope-list'))!.dirtyData).isFalse();
   });
 
+  for (final kept in [true, false]) {
+    test('they don\'t go to the shared note when the right comes back as they '
+        'are ${kept ? 'kept as a note of one\'s own' : 'given up'}', () async {
+      Future<void>? back;
+      void rightIsBack() => back ??= db.notesDao.mergeServerNote(
+        serverRaw: _there(write: true),
+        readerId: 'ren',
+      );
+
+      api
+        ..onRead = kept ? null : rightIsBack
+        ..onCreate = kept ? () async => rightIsBack() : null;
+      if (kept) {
+        await notes.save(
+          const NoteSave(
+            title: 'Rope list',
+            markdown: 'Three ropes',
+            draftOf: 'rope-list',
+          ),
+        );
+      } else {
+        await notes.discardDraft('rope-list');
+      }
+      check(back).isNotNull();
+      await back;
+      await readAgain();
+      final row = await db.notesDao.getNote('rope-list');
+      check(row?.dirtyData ?? false).isFalse();
+      check(row?.data ?? '').not((it) => it.contains('Three ropes'));
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    });
+  }
+
+  test('given up, they go, too, when the right is back before their turn, but '
+      'not what another window stored since', () async {
+    for (final later in [null, 'Five ropes']) {
+      final syncing = Completer<void>();
+      unawaited(
+        container
+            .read(noteLocksProvider)
+            .runExclusive('rope-list', () => syncing.future),
+      );
+      final givingUp = notes.discardDraft('rope-list');
+      await pumpEventQueue();
+      api.write = true;
+      await db.notesDao.mergeServerNote(
+        serverRaw: _there(write: true),
+        readerId: 'ren',
+      );
+      final held = (await db.notesDao.getNote('rope-list'))!;
+      check(held.dirtyData).isTrue();
+      if (later != null) {
+        await db.notesDao.keepUnsentOnly(
+          held,
+          title: false,
+          text: true,
+          data: {
+            'content': {'md': later},
+          },
+        );
+      }
+      syncing.complete();
+      await givingUp;
+      final row = (await db.notesDao.getNote('rope-list'))!;
+      check(noteDataMarkdown(row)).equals(later ?? 'Two ropes');
+      check(row.dirtyData).equals(later != null);
+      if (later == null) {
+        check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+        // As it was: written, then refused.
+        await notes.save(
+          const NoteSave(
+            id: 'rope-list',
+            title: 'Rope list',
+            markdown: 'Three ropes',
+          ),
+        );
+        await db.notesDao.storeNoteAccessProjection(
+          'rope-list',
+          writeAccess: false,
+        );
+        api.write = false;
+      }
+    }
+  });
+
+  test('they are not kept in another account that came meanwhile', () async {
+    final syncing = Completer<void>();
+    unawaited(
+      container
+          .read(noteLocksProvider)
+          .runExclusive('rope-list', () => syncing.future),
+    );
+    final saving = check(
+      notes.save(
+        const NoteSave(
+          title: 'Rope list',
+          markdown: 'Three ropes',
+          draftOf: 'rope-list',
+        ),
+      ),
+    ).throws<RpcError>();
+    await pumpEventQueue();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    syncing.complete();
+    await saving;
+    final row = await db.select(db.notes).getSingle();
+    check(row.id).equals('rope-list');
+    check(noteDataMarkdown(row)).equals('Three ropes');
+    check(row.dirtyData).isTrue();
+  });
+
+  test('a page that was kept is marked no more, also where another title '
+      'stays', () async {
+    Map<String, dynamic> page(String id, String md) => {
+      'id': id,
+      'title': id,
+      'content': {'md': md},
+      'revision': 1,
+    };
+    await db.notesDao.purgeReconciledNote('rope-list');
+    final pages = [page('main', 'Two ropes'), page('p2', 'Three hooks')];
+    await db
+        .into(db.notes)
+        .insert(
+          serverToNoteRow(_there()).copyWith(
+            title: const Value('Another title'),
+            data: Value(
+              jsonEncode({
+                'content': {'md': noteCombinedMarkdown(pages)},
+                'pages': pages,
+                kNoteDirtyPagesKey: ['p2'],
+              }),
+            ),
+            dirtyData: const Value(true),
+            dirtyTitle: const Value(true),
+          ),
+        );
+    await notes.save(
+      const NoteSave(
+        title: 'Rope list',
+        markdown: 'Three hooks',
+        draftOf: 'rope-list',
+        pageId: 'p2',
+      ),
+    );
+    final row = (await db.notesDao.getNote('rope-list'))!;
+    check(row.dirtyTitle).isTrue();
+    check(row.dirtyData).isFalse();
+    check(noteDirtyPageIds(decodeNoteData(row.data))).isEmpty();
+  });
+
+  test('kept as a note of one\'s own, what another window has stored since '
+      'stays', () async {
+    NoteSave own({List<Map<String, dynamic>>? baseOps, String? baseTitle}) =>
+        NoteSave(
+          title: 'Rope list',
+          markdown: 'Four ropes',
+          baseOps: baseOps,
+          baseTitle: baseTitle,
+          draftOf: 'rope-list',
+        );
+    // This window shows an older text, or what is stored with more typed on.
+    for (final (shown, stays) in [('Two ropes', true), ('Three ropes', false)]) {
+      if (shown == 'Three ropes') await notes.get('rope-list');
+      await notes.save(own(baseOps: quillOpsFromMarkdown(shown)));
+      final row = await db.notesDao.getNote('rope-list');
+      check(because: shown, row?.dirtyData ?? false).equals(stays);
+      if (stays) {
+        check(noteDataMarkdown(row!)).equals('Three ropes');
+      }
+    }
+  });
+
   test('of a note with several pages, they are let go of once the only page '
       'that holds some is kept', () async {
     Map<String, dynamic> page(String id, String md) => {
@@ -232,9 +458,10 @@ void main() {
       (null, true, false),
     ]) {
       await db.notesDao.purgeReconciledNote('rope-list');
+      final pages = [page('main', 'Two ropes'), page('p2', 'Three hooks')];
       final data = {
-        'content': {'md': ''},
-        'pages': [page('main', 'Two ropes'), page('p2', 'Three hooks')],
+        'content': {'md': noteCombinedMarkdown(pages)},
+        'pages': pages,
         kNoteDirtyPagesKey: ?dirty,
       };
       await db
@@ -255,11 +482,29 @@ void main() {
           pageId: 'p2',
         ),
       );
+      await readAgain();
       final row = await db.notesDao.getNote('rope-list');
       check(
         because: '$dirty, seen: $seen',
         (row?.dirtyData ?? false) || (row?.dirtyTitle ?? false),
       ).equals(stays);
+      if (dirty case ['main', 'p2']) {
+        // The page that was kept is no more sent there, and is read anew.
+        final left = decodeNoteData(row!.data);
+        check(noteDirtyPageIds(left)).deepEquals(['main']);
+        final there = {
+          ..._there(write: true),
+          'data': {
+            'content': {'md': ''},
+            'pages': [page('main', 'One rope'), page('p2', 'One hook')],
+          },
+        };
+        await db.notesDao.mergeServerNote(serverRaw: there, readerId: 'ren');
+        final merged = await db.notesDao.getNote('rope-list');
+        final now = decodeNoteData(merged!.data);
+        check(notePageMarkdown(now, 'p2')).equals('One hook');
+        check(notePageMarkdown(now, 'main')).equals('Two ropes');
+      }
     }
   });
 
@@ -316,6 +561,13 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
     await opened('Another list');
     check((await kept()).markdown).startsWith('- One');
+  });
+
+  test('nothing is given up once somebody else is signed in, the same server '
+      'answering', () async {
+    api.onRead = () => container.invalidate(openWebUiAuthSessionEpochProvider);
+    await check(notes.discardDraft('rope-list')).throws<RpcError>();
+    check((await db.notesDao.getNote('rope-list'))!.dirtyData).isTrue();
   });
 
   test('nothing is given up while the server can\'t be asked', () async {

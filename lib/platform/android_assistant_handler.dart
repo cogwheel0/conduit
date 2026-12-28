@@ -275,7 +275,7 @@ class AndroidAssistantHandler {
       if (gaveWay(_ref.read, request)) return;
       await _ref
           .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: true);
+          .launch(startNewConversation: true, asked: request);
 
       DebugLogger.log('Voice call page launched', scope: 'assistant');
     } catch (error, stackTrace) {
@@ -286,6 +286,7 @@ class AndroidAssistantHandler {
         stackTrace: stackTrace,
       );
       if (error is VoiceCallStartException && error.chatCovered) return;
+      if (gaveWay(_ref.read, request)) return;
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;

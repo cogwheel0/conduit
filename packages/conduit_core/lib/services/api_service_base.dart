@@ -1224,6 +1224,19 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
+  /// [servesMachines], and whether the server lists its own terminals at all.
+  /// Each is null when its version, asked for once, cannot be told.
+  Future<({bool? machines, bool? any})> servesTerminals() async {
+    await _readServerVersionIfUnknown();
+    return (
+      machines: _servesMachines,
+      any: ServerVersionCompat.knownAtLeast(
+        _saidVersion,
+        ServerVersionCompat.terminalsVersion,
+      ),
+    );
+  }
+
   /// Whether the server calls a reply still running a run (Open WebUI 0.14.0
   /// and later), reading its version when no read has told it. False while
   /// the version cannot be told: the request then goes as to an older server.
@@ -2406,9 +2419,8 @@ abstract class _ApiServiceBase {
 
   /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
-    ?authToken,
     ..._authInterceptor.sentTokens,
-    ...headerSecrets(serverConfig.customHeaders.values),
+    ...serverSentSecrets(authToken, serverConfig.customHeaders),
   };
 
   ServerSaid? said(String? raw, {Iterable<String> typed = const []}) =>

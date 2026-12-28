@@ -45,8 +45,9 @@ use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
 use super::pace::Pace;
+use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows};
+use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows, words_of};
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
@@ -64,6 +65,18 @@ pub enum RowSink {
 }
 
 impl RowSink {
+    /// The window an action ran in.
+    pub(super) fn of(
+        pane: &Option<WeakEntity<ChatPane>>,
+        quick_ask: &Option<WeakEntity<QuickAskView>>,
+    ) -> Self {
+        match (pane, quick_ask) {
+            (Some(p), _) => Self::Pane(p.clone()),
+            (None, Some(q)) => Self::QuickAsk(q.clone()),
+            (None, None) => Self::None,
+        }
+    }
+
     /// Something was copied.
     pub fn copied(&self, cx: &mut App) {
         match self {
@@ -72,6 +85,20 @@ impl RowSink {
             }
             Self::QuickAsk(q) => {
                 let _ = q.update(cx, |q, cx| q.notify_copied(cx));
+            }
+            Self::None => {}
+        }
+    }
+
+    /// There was nothing to copy.
+    fn nothing_to_copy(&self, cx: &mut App) {
+        match self {
+            Self::Pane(p) => {
+                let _ = p.update(cx, |p, cx| p.notify_nothing_to_copy(cx));
+            }
+            Self::QuickAsk(q) => {
+                let words = cx.l10n().desktop_nothing_to_copy();
+                let _ = q.update(cx, |q, cx| q.say(words, cx));
             }
             Self::None => {}
         }
@@ -243,21 +270,16 @@ pub fn register_actions(cx: &mut App) {
         super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
     });
     cx.on_action(|a: &CopyAnswerMarkdown, cx| {
-        let sink = match (&a.pane, &a.quick_ask) {
-            (Some(p), _) => RowSink::Pane(p.clone()),
-            (None, Some(q)) => RowSink::QuickAsk(q.clone()),
-            (None, None) => RowSink::None,
-        };
+        let sink = RowSink::of(&a.pane, &a.quick_ask);
         let Some((store, target)) = &a.stored else {
             copy_text(&a.markdown, &sink, cx);
             return;
         };
-        let turn = take_copy_turn(cx);
+        let turn = CopyTurn::begin(cx);
         let markdown = a.markdown.clone();
         super::actions::with_stored_text(store, target, &a.parts, markdown, cx, move |text, cx| {
             cx.update(|cx| {
-                // A copy made while these words were read is the newer one.
-                if cx.default_global::<CopyTurn>().0 == turn {
+                if turn.may_write(cx) {
                     write_copy(&text, &sink, cx);
                 }
             });
@@ -265,22 +287,9 @@ pub fn register_actions(cx: &mut App) {
     });
 }
 
-/// An answer as Markdown: its text blocks as written (no reasoning, tool
-/// calls or sources), else its stored text.
+/// An answer as Markdown: its words as drawn ([`words_of`]).
 pub fn answer_markdown(item: &RowItem) -> String {
-    let parts: Vec<&str> = item
-        .blocks
-        .iter()
-        .filter(|b| b.kind == MessageBlockKind::Text)
-        .filter_map(|b| b.markdown.as_deref())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
-    if parts.is_empty() {
-        item.text.trim().to_string()
-    } else {
-        parts.join("\n\n")
-    }
+    words_of(&item.text, &item.blocks)
 }
 
 /// The Markdown of the whole answer `item`'s row acts on: every part's,
@@ -506,10 +515,7 @@ fn action_label(
 /// What choosing `a` does for `item`.
 pub(super) fn action_command(a: MessageAction, item: &RowItem) -> RowCommand {
     match a {
-        MessageAction::Copy => RowCommand::Copy(match &item.group {
-            AnswerGroup::Owner { text, .. } => text.clone(),
-            _ => item.text.clone(),
-        }),
+        MessageAction::Copy => RowCommand::Copy(whole_markdown(item)),
         MessageAction::ReadAloud => RowCommand::ReadAloud,
         MessageAction::Regenerate => RowCommand::Regenerate(None),
         MessageAction::RetryWithoutEffort => RowCommand::RetryWithoutEffort,
@@ -577,6 +583,10 @@ impl RowHost {
                 RowSink::Pane(p) => Some(p.clone()),
                 _ => None,
             },
+            quick_ask: match &self.pane {
+                RowSink::QuickAsk(q) => Some(q.clone()),
+                _ => None,
+            },
             key: item.key.clone(),
             target,
             parts: item.group.parts().to_vec(),
@@ -600,27 +610,60 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
 }
 
 pub(super) fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
-    take_copy_turn(cx);
+    CopyTurn::begin(cx);
     write_copy(text, pane, cx);
 }
 
+/// Puts `text` on the clipboard, or says that there is nothing to copy.
 fn write_copy(text: &str, pane: &RowSink, cx: &mut App) {
+    if text.trim().is_empty() {
+        pane.nothing_to_copy(cx);
+        return;
+    }
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     pane.copied(cx);
 }
 
-/// The latest copy a message action began: one whose words are still being
-/// read writes them only while no later copy has begun.
-#[derive(Default)]
-struct CopyTurn(u64);
+/// Copies answer `key`'s words as [`with_copied_words`] reads them.
+pub(super) fn copy_answer(
+    store: &WeakEntity<ChatStore>,
+    key: &str,
+    parts: &[String],
+    shown: String,
+    sink: RowSink,
+    cx: &mut App,
+) {
+    with_copied_words(store, key, parts, shown, cx, move |text, cx| {
+        write_copy(&text, &sink, cx);
+    });
+}
 
-impl gpui_kit::Global for CopyTurn {}
-
-/// Begins a copy, which is now the latest.
-pub(super) fn take_copy_turn(cx: &mut App) -> u64 {
-    let turn = &mut cx.default_global::<CopyTurn>().0;
-    *turn += 1;
-    *turn
+/// Hands answer `key`'s words (every part's, of an answer of several `parts`)
+/// to `then` as the core copies them, or `shown`, what is drawn, where it can't
+/// say: only while the copy may still write ([`CopyTurn`]).
+pub(crate) fn with_copied_words(
+    store: &WeakEntity<ChatStore>,
+    key: &str,
+    parts: &[String],
+    shown: String,
+    cx: &mut App,
+    then: impl FnOnce(String, &mut App) + 'static,
+) {
+    let turn = CopyTurn::begin(cx);
+    let read = store.update(cx, |s, cx| s.answer_copy(key, parts, cx)).ok();
+    cx.spawn(async move |cx| {
+        let copied = match read {
+            Some(read) => read.await,
+            None => None,
+        };
+        let text = super::actions::stored_or_shown(copied, shown);
+        cx.update(|cx| {
+            if turn.may_write(cx) {
+                then(text, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// A question as it reads: Open WebUI's mention tokens (`<@U:id|Riley>`,

@@ -17,12 +17,16 @@ final class NativeProfileRoot {
   const NativeProfileRoot({
     required this.account,
     required this.pages,
+    required this.retryProfile,
     required this.api,
     required this.userId,
   });
 
   final NativeProfileRootAccount? account;
   final NativeProfileSheetPages? pages;
+
+  /// Reads the account's profile again, for its page and the editors.
+  final Future<void> Function()? retryProfile;
   final Object? api;
   final String? userId;
 }

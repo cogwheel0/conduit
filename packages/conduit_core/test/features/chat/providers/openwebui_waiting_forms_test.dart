@@ -33,6 +33,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
 
+part 'openwebui_form_holder_cases.dart';
+
 const _ada = User(
   id: 'user-ada',
   username: 'ada',
@@ -199,6 +201,101 @@ void main() {
     ]);
     check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
   });
+
+  group('a form in a window\'s chat', () {
+    late ProviderContainer app;
+    late ChatSessionScope window;
+    late ({SocketService service, List<io.Socket> sockets}) socket;
+    late List<Object?> replies;
+
+    /// Open WebUI sends the form of chat-1, with nobody streaming its answer.
+    void sent() => socket.service.debugHandleChatEvent(<String, dynamic>{
+      'chat_id': 'chat-1',
+      'message_id': 'answer-1',
+      'data': <String, dynamic>{
+        'type': 'request:elicitation',
+        'data': _form('i-1'),
+      },
+    }, replies.add);
+
+    setUp(() {
+      replies = <Object?>[];
+      socket = _socketService();
+      addTearDown(socket.service.dispose);
+      app = container(
+        socket: socket.service,
+        overrides: [openWebUiLeftQuestionsProvider.overrideWithValue(false)],
+      );
+      app.read(openWebUiWaitingFormsProvider);
+      window = ChatSessionScope.open(app);
+      addTearDown(window.dispose);
+      final first = _socketService();
+      window.container
+          .read(openWebUiLivePromptProvider.notifier)
+          .handleSocketRequest(
+            conversationId: 'chat-1',
+            type: 'request:elicitation',
+            data: _form('i-1'),
+            acknowledge: replies.add,
+            socket: first.service,
+          );
+      first.service.dispose();
+    });
+
+    test('waits for the next connection, and is answered over it', () async {
+      await pumpEventQueue();
+      OpenWebUiLivePromptState? held() =>
+          window.container.read(openWebUiLivePromptProvider);
+      final identity = held()!.prompt.identity;
+      check(held()!.reconnecting).isTrue();
+      check(app.read(awaitingApprovalChatIdsProvider)).contains('chat-1');
+
+      sent();
+      check(held()!.reconnecting).isFalse();
+      check(held()!.prompt.identity).equals(identity);
+      check(app.read(openWebUiLivePromptProvider)).isNull();
+      window.container
+          .read(openWebUiLivePromptProvider.notifier)
+          .respondElicitation(identity, const {'action': 'decline'});
+      check(replies).deepEquals([
+        {'action': 'decline'},
+      ]);
+      check(app.read(openWebUiWaitingFormsProvider)).isEmpty();
+    });
+
+    test('goes on in the app\'s own once the window\'s chat closes', () async {
+      await pumpEventQueue();
+      sent();
+      window.dispose();
+      await pumpEventQueue();
+      check(replies).isEmpty();
+      final held = app.read(openWebUiLivePromptProvider);
+      check(held?.conversationId).equals('chat-1');
+      app
+          .read(openWebUiLivePromptProvider.notifier)
+          .respondElicitation(held!.prompt.identity, const {
+            'action': 'decline',
+          });
+      check(replies).deepEquals([
+        {'action': 'decline'},
+      ]);
+    });
+
+    test('is left unanswered, and its chat kept, as the app closes', () async {
+      await pumpEventQueue();
+      sent();
+      window.dispose();
+      app.dispose();
+      await pumpEventQueue();
+      check(replies).isEmpty();
+      check(
+        jsonDecode(prefs.getString(PreferenceKeys.openWebUiWaitingForms)!)
+            as Map,
+      ).keys.deepEquals(['chat-1']);
+    });
+  });
+
+  _holderCases(container);
 
   test('a form not sent again within a minute of its connection going is '
       'let go', () {

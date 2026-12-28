@@ -2,7 +2,7 @@
 //! (`settings.setInterface`), in the panes they belong to: Chat
 //! (auto-generation, scrolling, messages, attachments, default parameters),
 //! Appearance (chat bubbles, widescreen, your name, text direction) and
-//! Audio (auto-playback, auto-send). Shown only while an Open WebUI account
+//! Voice (auto-playback, auto-send). Shown only while an Open WebUI account
 //! is signed in: they are kept in its settings on the server.
 //!
 //! Each switch shows at once what it asked for and the daemon's answer

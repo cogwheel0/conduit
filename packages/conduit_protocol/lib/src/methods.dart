@@ -957,7 +957,7 @@ abstract final class ConduitMethods {
   static const String settingsSetApp = 'settings.setApp';
 
   /// Core's `AppSettings` (the Chats, Personalization, Data & Connection,
-  /// Audio and Voice Provider settings); `settings.changed` follows them.
+  /// Voice and Voice Provider settings); `settings.changed` follows them.
   static const String settingsGet = 'settings.get';
 
   /// Patches them; null fields keep their value, `clear` resets nullable
