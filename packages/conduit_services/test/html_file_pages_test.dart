@@ -18,6 +18,7 @@ void main() {
     String name = 'tides.html',
     String type = '',
     bool withPage = true,
+    String? rule = '',
   }) => htmlFileDocument(
     HtmlFileQuery(
       name: name,
@@ -26,12 +27,30 @@ void main() {
       withPage: withPage,
     ),
     workers,
+    serverRule: () async => rule ?? (throw StateError('not known')),
   );
+
+  test("the server's rule is asked for a page alone", () async {
+    expect(
+      await page('notes', name: 'notes.txt', rule: null),
+      const HtmlFileDocument(),
+    );
+    expect(
+      (await page('a' * (kHtmlFilePageMaxLength + 1), rule: null)).tooLong,
+      isTrue,
+    );
+    expect((await page('<p>a</p>', withPage: false, rule: null)).html, isNull);
+    await expectLater(page('<p>a</p>', rule: null), throwsStateError);
+  });
 
   test('an HTML file is a page that reaches nothing', () async {
     const text = '<h1>High water</h1><a href="https://tides.example">More</a>';
     final file = await page(text);
-    expect(file.html, htmlFilePage(text).document);
+    expect(file.html, htmlFilePage((html: text, serverRule: '')).document);
+    expect(
+      (await page(text, rule: "script-src 'none'")).html,
+      contains('script-src &amp;#39;none&amp;#39;'),
+    );
     expect(file.html, contains("default-src 'none'"));
     expect(file.html, contains('sandbox="allow-scripts'));
     expect(file.html, isNot(contains('allow-same-origin')));

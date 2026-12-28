@@ -172,6 +172,15 @@ fn in_charge(list: &AccountList) -> Option<&str> {
     }
 }
 
+/// [`AccountsStore::scope_key`] as `list` has it.
+pub fn scope_of(list: &AccountList) -> Option<String> {
+    let id = in_charge(list)?;
+    Some(match list.primary {
+        PrimaryAccount::LibreChat => format!("librechat:{id}"),
+        _ => id.to_string(),
+    })
+}
+
 /// The notice for `change`'s `result`, given the list before it. `None` for
 /// `blockedByActiveReply`, which asks rather than tells.
 pub fn describe(
@@ -370,12 +379,7 @@ impl AccountsStore {
     /// WebUI account, or the LibreChat account in use while LibreChat owns
     /// the chats. Another scope means nothing chosen carries over.
     pub fn scope_key(&self) -> Option<String> {
-        let list = self.list.as_ref()?;
-        let id = in_charge(list)?;
-        Some(match list.primary {
-            PrimaryAccount::LibreChat => format!("librechat:{id}"),
-            _ => id.to_string(),
-        })
+        scope_of(self.list.as_ref()?)
     }
 
     /// [Self::scope_key] once the list is loaded; `None` while it is not

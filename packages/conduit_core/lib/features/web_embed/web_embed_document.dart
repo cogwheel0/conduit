@@ -15,7 +15,7 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'html_tags.dart' show leadingDoctype;
+import '../../models/backend_config.dart' show unreadableEmbedRule;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -148,13 +148,15 @@ String webEmbedBaseUrl(String source) =>
 /// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
 /// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
 /// given [argsText] as `window.args`. Null for an address that names no
-/// page ([resolveRemoteWebEmbedUri]). [dark] as [wrapSandboxedHtmlDocument]'s.
+/// page ([resolveRemoteWebEmbedUri]). [dark] and [serverRule] as
+/// [wrapSandboxedHtmlDocument]'s: a page at an address is under neither.
 String? webEmbedPage(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
   bool? dark,
+  String serverRule = '',
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
@@ -163,6 +165,7 @@ String? webEmbedPage(
       network: network,
       onAppGround: true,
       dark: dark,
+      serverRule: serverRule,
       fillAvailableHeight: fillAvailableHeight,
     );
   }
@@ -560,24 +563,28 @@ String webEmbedGroundScript(bool? dark) =>
       })();
 ''';
 
-/// [source] with [script] before anything of its own.
-String _withFirstScript(String source, String script) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  return source.replaceRange(
-    start,
-    start,
+/// The page [source] of a frame (`srcdoc`), under the policy [rule] too, if there
+/// is one.
+///
+/// The app's own part goes first of all, before a doctype too: a frame's page is
+/// laid out by the standards with one, without one, and with one that comes late.
+/// A page loaded by itself is not: there a doctype of the app's comes before this.
+String withWebEmbedServerRule(String source, String rule) => rule.isEmpty
+    ? source
+    : '<meta http-equiv="Content-Security-Policy" '
+          'content="${escapeHtmlAttribute(rule)}">$source';
+
+/// [source] with [script] before anything of its own ([withWebEmbedServerRule]).
+String _withFirstScript(String source, String script) =>
     '<script nonce="$kPageScriptNonce">'
-    '${script.replaceAll('</', r'<\/')}</script>',
-  );
-}
+    '${script.replaceAll('</', r'<\/')}</script>$source';
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
 /// part of it scroll there ([pageLinksFunction]). Others reach the host's
 /// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
 String _withPartLinks(String source) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
   final script = _partLinksScript.replaceAll('</', r'<\/');
-  return source.replaceRange(start, start, '<script>$script</script>');
+  return '<script>$script</script>$source';
 }
 
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
@@ -592,6 +599,10 @@ $webEmbedAllFrameBootstrapScript
 /// `<head>` or `<html>`) in a sandboxed srcdoc iframe. [onAppGround], its text is
 /// to be read on the app's ground, [dark] or light, or as the web view's own look
 /// where that is not given. Else its host gives it a white one.
+///
+/// [serverRule] is a policy it is under besides, before anything of its own
+/// (`webEmbedServerRuleProvider`). It holds for the page alone: Conduit's own
+/// scripts in the frame come before it, and tell the page's height under any.
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
@@ -599,8 +610,14 @@ String wrapSandboxedHtmlDocument(
   bool fillAvailableHeight = false,
   bool onAppGround = false,
   bool? dark,
+  String serverRule = '',
 }) {
-  final own = _injectSandboxBootstrap(source, argsText: argsText);
+  // Without scripts a page can still send itself elsewhere.
+  if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
+  final own = withWebEmbedServerRule(
+    _injectSandboxBootstrap(source, argsText: argsText),
+    serverRule,
+  );
   final sandboxedSource = onAppGround
       ? _withFirstScript(own, webEmbedTextScript)
       : own;

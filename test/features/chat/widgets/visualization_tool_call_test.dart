@@ -5,6 +5,8 @@ import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/assistant_detail_header.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -18,6 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/visualizations/visualization_libraries.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/structured_output.dart';
@@ -31,6 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/web_view_features.dart';
+import '../../../support/rule_waits.dart';
 
 /// Plays the web view plugin: records each web view the view builds.
 final class _WebViews extends InAppWebViewPlatform {
@@ -212,11 +216,20 @@ class _Active extends ActiveConversationNotifier {
   Conversation? build() => _chat;
 }
 
+final _said = NotifierProvider<_Said, String?>(_Said.new);
+
+class _Said extends Notifier<String?> {
+  @override
+  String? build() => '';
+  void set(String? rule) => state = rule;
+}
+
 Widget _harness({
   required Widget child,
   required List<String> fetched,
   bool Function()? serverHasLibraries,
   Conversation? chat,
+  RuleWaits? waits,
 }) => ProviderScope(
   overrides: [
     visualizationLibrariesProvider.overrideWithValue(
@@ -228,6 +241,7 @@ Widget _harness({
         return '/* $path */';
       }),
     ),
+    webEmbedServerRuleWaitProvider.overrideWithValue(waits ?? RuleWaits()),
     if (chat != null)
       activeConversationProvider.overrideWith(() => _Active(chat)),
   ],
@@ -444,6 +458,134 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       }
     });
+
+    testWidgets("draws only once the server's rule is known, and under it", (
+      tester,
+    ) async {
+      final webViews = _installWebViews();
+      final waits = RuleWaits();
+      Future<void> under(String? rule) async {
+        await tester.pumpWidget(
+          _harness(
+            fetched: [],
+            waits: waits,
+            child: ProviderScope(
+              key: ValueKey(rule),
+              overrides: [
+                webEmbedServerRuleProvider.overrideWith((ref) => rule),
+                activeServerProvider.overrideWithValue(
+                  const AsyncData(
+                    ServerConfig(
+                      id: 'harbour',
+                      name: 'Harbour',
+                      url: 'https://chat.example.test',
+                    ),
+                  ),
+                ),
+              ],
+              child: WebEmbedServerScope(
+                playsMedia: true,
+                underRule: true,
+                server: 'harbour',
+                child: _visualization(
+                  arguments: _arguments('<svg><rect width="4"/></svg>'),
+                  result: _accepted,
+                  status: 'completed',
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var frame = 0; frame < 4; frame++) {
+          await tester.pump();
+        }
+      }
+
+      await under(null);
+      expect(webViews.built, isEmpty);
+      expect(waits.pages, 1);
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(l10n.weCouldntReachServer), findsOneWidget);
+      expect(find.text('tool row'), findsOneWidget);
+      await under("img-src 'none'");
+      expect(waits.pages, 0);
+      expect(
+        tester
+            .widget<InAppWebView>(find.byType(InAppWebView))
+            .platform
+            .params
+            .initialData!
+            .data,
+        contains('img-src &amp;#39;none&amp;#39;'),
+      );
+    });
+
+    for (final next in ["img-src 'none'", null]) {
+      testWidgets('a rule that ${next == null ? 'is gone' : 'changes'} while it '
+          'is opened holds for it', (tester) async {
+        final webViews = _installWebViews();
+        final purifier = Completer<String>();
+        await tester.pumpWidget(
+          _harness(
+            fetched: [],
+            child: ProviderScope(
+              overrides: [
+                visualizationLibrariesProvider.overrideWithValue(
+                  VisualizationLibraries((_) => purifier.future),
+                ),
+                webEmbedServerRuleProvider.overrideWith(
+                  (ref) => ref.watch(_said),
+                ),
+                activeServerProvider.overrideWithValue(
+                  const AsyncData(
+                    ServerConfig(
+                      id: 'harbour',
+                      name: 'Harbour',
+                      url: 'https://chat.example.test',
+                    ),
+                  ),
+                ),
+              ],
+              child: WebEmbedServerScope(
+                playsMedia: true,
+                underRule: true,
+                server: 'harbour',
+                child: _visualization(
+                  arguments: _arguments('<svg><rect width="4"/></svg>'),
+                  result: _accepted,
+                  status: 'completed',
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump();
+        }
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(VisualizationToolCall)),
+        );
+        scope.read(_said.notifier).set(next);
+        await tester.pump();
+        purifier.complete('/* purifier */');
+        for (var frame = 0; frame < 5; frame++) {
+          await tester.pump();
+        }
+        if (next == null) {
+          expect(webViews.built, isEmpty);
+          return;
+        }
+        expect(
+          tester
+              .widget<InAppWebView>(find.byType(InAppWebView))
+              .platform
+              .params
+              .initialData!
+              .data,
+          contains('img-src &amp;#39;none&amp;#39;'),
+        );
+      });
+    }
 
     testWidgets('is not made once the chart is gone', (tester) async {
       final answers = Completer<void>();

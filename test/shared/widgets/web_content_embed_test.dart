@@ -9,6 +9,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit/shared/widgets/web_embed_media_player.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
@@ -458,7 +459,7 @@ void main() {
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS])
     testWidgets('every frame of a page is told what a tapped link does '
         '(${platform.name})', (tester) async {
-      installPages();
+      _installPages();
       debugDefaultTargetPlatformOverride = platform;
       try {
         await tester.pumpWidget(_buildHarness(source: '<p>x</p>', open: true));
@@ -487,7 +488,7 @@ void main() {
 
   testWidgets('a page the Tailscale rule kept shut opens once the rule is '
       'set', (tester) async {
-    installPages();
+    _installPages();
     var fails = true;
     holdEmbedsAsAtStart(fails: () => fails)();
     await tester.pumpWidget(
@@ -528,7 +529,7 @@ void main() {
 
   testWidgets('a page asks for a part of it to be shown only once for each tap '
       'on it, and only for one within it', (tester) async {
-    final webViews = installPages()..nextHeight = 500;
+    final webViews = _installPages()..nextHeight = 500;
     final asked = <double>[];
     await tester.pumpWidget(
       NotificationListener<PagePartNotification>(
@@ -581,7 +582,7 @@ void main() {
   testWidgets('a page in a chat has a swipe only where it says so', (
     tester,
   ) async {
-    final webViews = installPages()..nextHeight = 500;
+    final webViews = _installPages()..nextHeight = 500;
     HorizontalDragGestureRecognizer? drags;
     final chat = ScrollController();
     addTearDown(chat.dispose);
@@ -1191,8 +1192,9 @@ Widget _buildServerHarness(
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SingleChildScrollView(
-          child: WebEmbedServerMediaScope(
-            enabled: openWebUi,
+          child: WebEmbedServerScope(
+            playsMedia: openWebUi,
+            underRule: false,
             child: WebContentEmbed(source: source),
           ),
         ),
@@ -1403,4 +1405,15 @@ final class _FakeAudioPlayer extends AudioPlayerPlatform {
   Future<SetShuffleModeResponse> setShuffleMode(
     SetShuffleModeRequest request,
   ) async => SetShuffleModeResponse();
+}
+
+/// Plays the web view plugin until the test is over.
+PagesOfHeight _installPages() {
+  final webViews = PagesOfHeight();
+  final previous = InAppWebViewPlatform.instance;
+  InAppWebViewPlatform.instance = webViews;
+  addTearDown(() {
+    if (previous != null) InAppWebViewPlatform.instance = previous;
+  });
+  return webViews;
 }

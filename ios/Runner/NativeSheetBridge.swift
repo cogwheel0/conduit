@@ -2133,17 +2133,17 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         ) { _ in }
     }
 
-    private func sendEditProfileCommitted(_ payload: [String: Any]) {
-        guard let name = payload["name"] as? String,
-              let profileImageUrl = payload["profileImageUrl"] as? String
-        else { return }
+    /// What an editor changed, and only that: the sheet's copy of the rest can be
+    /// older than what the server has.
+    private func sendEditProfileCommitted(_ changes: [String: String]) {
+        guard !changes.isEmpty else { return }
         flutterApi?.commitEditProfile(
             event: PlatformNativeEditProfileCommittedEvent(
-                name: name,
-                profileImageUrl: profileImageUrl,
-                bio: payload["bio"] as? String ?? "",
-                gender: payload["gender"] as? String,
-                dateOfBirth: payload["dateOfBirth"] as? String
+                name: changes["name"],
+                profileImageUrl: changes["profileImageUrl"],
+                bio: changes["bio"],
+                gender: changes["gender"],
+                dateOfBirth: changes["dateOfBirth"]
             )
         ) { _ in }
     }
@@ -3384,23 +3384,6 @@ private func nativeParseBirthDateIso(_ raw: String) -> Date? {
     return Calendar(identifier: .gregorian).date(from: dc)
 }
 
-private func nativeProfileCommitPayload(
-    profile: NativeSheetProfile,
-    name: String? = nil,
-    profileImageUrl: String? = nil,
-    bio: String? = nil,
-    gender: String? = nil,
-    dateOfBirth: String? = nil
-) -> [String: Any] {
-    [
-        "name": name ?? profile.displayName,
-        "profileImageUrl": profileImageUrl ?? profile.savedProfileImageUrl ?? "",
-        "bio": bio ?? profile.bio,
-        "gender": gender ?? profile.gender,
-        "dateOfBirth": dateOfBirth ?? profile.dateOfBirth ?? "",
-    ]
-}
-
 final class NativeAvatarSelectionGeneration {
     private let lock = NSLock()
     private var generation: UInt64 = 0
@@ -3437,7 +3420,7 @@ private final class NativeProfilePhotoEditorViewController: UIViewController, Na
 
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
-    private let onCommit: ([String: Any]) -> Void
+    private let onCommit: ([String: String]) -> Void
     private let avatarView: NativeAvatarView
     private let clearButton = UIButton(type: .system)
     private let avatarSelectionGeneration = NativeAvatarSelectionGeneration()
@@ -3449,7 +3432,7 @@ private final class NativeProfilePhotoEditorViewController: UIViewController, Na
     init(
         profile: NativeSheetProfile,
         copy: NativeEditProfileSheetCopy,
-        onCommit: @escaping ([String: Any]) -> Void
+        onCommit: @escaping ([String: String]) -> Void
     ) {
         self.profile = profile
         self.copy = copy
@@ -3574,7 +3557,7 @@ private final class NativeProfilePhotoEditorViewController: UIViewController, Na
             imageUrl = "/user.png"
         }
         NativeSheetHaptics.success()
-        onCommit(nativeProfileCommitPayload(profile: profile, profileImageUrl: imageUrl))
+        onCommit(["profileImageUrl": imageUrl])
         dismiss(animated: true)
     }
 
@@ -3651,13 +3634,13 @@ private final class NativeProfilePhotoEditorViewController: UIViewController, Na
 private final class NativeProfileNameEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
-    private let onCommit: ([String: Any]) -> Void
+    private let onCommit: ([String: String]) -> Void
     private let textField = UITextField()
 
     init(
         profile: NativeSheetProfile,
         copy: NativeEditProfileSheetCopy,
-        onCommit: @escaping ([String: Any]) -> Void
+        onCommit: @escaping ([String: String]) -> Void
     ) {
         self.profile = profile
         self.copy = copy
@@ -3709,7 +3692,7 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
             return
         }
         NativeSheetHaptics.success()
-        onCommit(nativeProfileCommitPayload(profile: profile, name: name))
+        onCommit(name == profile.displayName ? [:] : ["name": name])
         dismiss(animated: true)
     }
 }
@@ -3717,13 +3700,13 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
 private final class NativeProfileAboutEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
-    private let onCommit: ([String: Any]) -> Void
+    private let onCommit: ([String: String]) -> Void
     private let textView = UITextView()
 
     init(
         profile: NativeSheetProfile,
         copy: NativeEditProfileSheetCopy,
-        onCommit: @escaping ([String: Any]) -> Void
+        onCommit: @escaping ([String: String]) -> Void
     ) {
         self.profile = profile
         self.copy = copy
@@ -3782,7 +3765,8 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
 
     @objc private func saveTapped() {
         NativeSheetHaptics.success()
-        onCommit(nativeProfileCommitPayload(profile: profile, bio: textView.text ?? ""))
+        let bio = textView.text ?? ""
+        onCommit(bio == profile.bio ? [:] : ["bio": bio])
         dismiss(animated: true)
     }
 }
@@ -3790,7 +3774,7 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
 private final class NativeProfileDetailsEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
-    private let onCommit: ([String: Any]) -> Void
+    private let onCommit: ([String: String]) -> Void
     private let genderButton = UIButton(type: .system)
     private let customGenderField = UITextField()
     private let customGenderContainer = UIStackView()
@@ -3802,7 +3786,7 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
     init(
         profile: NativeSheetProfile,
         copy: NativeEditProfileSheetCopy,
-        onCommit: @escaping ([String: Any]) -> Void
+        onCommit: @escaping ([String: String]) -> Void
     ) {
         self.profile = profile
         self.copy = copy
@@ -3972,11 +3956,16 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
             return
         }
         NativeSheetHaptics.success()
-        onCommit(nativeProfileCommitPayload(
-            profile: profile,
-            gender: resolvedGenderPayload(),
-            dateOfBirth: birthIso.trimmingCharacters(in: .whitespacesAndNewlines)
-        ))
+        var changes: [String: String] = [:]
+        let gender = resolvedGenderPayload()
+        if gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines) {
+            changes["gender"] = gender
+        }
+        let birth = birthIso.trimmingCharacters(in: .whitespacesAndNewlines)
+        if birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" {
+            changes["dateOfBirth"] = birth
+        }
+        onCommit(changes)
         dismiss(animated: true)
     }
 }

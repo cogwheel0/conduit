@@ -16,10 +16,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, SharedString, Task, WeakEntity, Window};
 
 use crate::stores::accounts::InSession;
+use crate::stores::chat::AccountMark;
 use crate::views::chat::embed::{PageMessage, page_message};
 use crate::views::chat::inline_web::{InlineWebView, inline_web};
 use crate::views::chat::link_question::LinkQuestion;
 use crate::views::chat::preview;
+use crate::views::chat::server_rule;
 
 const HEIGHT: f32 = 440.;
 
@@ -41,6 +43,11 @@ pub struct HtmlPage {
     side: Side,
     /// It could not be shown, or not be held to no host.
     failed: bool,
+    /// The rule of the server's admin it is under; the source stands alone
+    /// while it isn't known.
+    rule: Option<String>,
+    account: AccountMark,
+    _asks: Option<Task<()>>,
     web: Option<Rc<InlineWebView>>,
     question: LinkQuestion,
     /// The app's own message handler and UI delegate on `web`.
@@ -64,6 +71,9 @@ impl HtmlPage {
             file,
             side: Side::Page,
             failed: !InlineWebView::HELD,
+            rule: server_rule::of_account(cx),
+            account: AccountMark::now(cx),
+            _asks: None,
             web: None,
             question: LinkQuestion::new(began),
             #[cfg(target_os = "macos")]
@@ -72,9 +82,34 @@ impl HtmlPage {
             _messages: None,
             _held: None,
         };
+        if let Some(state) = cx.try_global::<crate::AppState>() {
+            let session = state.stores.session.clone();
+            cx.observe_in(&session, window, |page, _, window, cx| {
+                // Another account's rule is none for it.
+                if page.account != AccountMark::now(cx) {
+                    page._asks = None;
+                    return;
+                }
+                let rule = server_rule::of_account(cx);
+                if rule != page.rule {
+                    page.rule = rule;
+                    page.ask_for_rule(cx);
+                    page.drop_view(cx);
+                    page.make(window, cx);
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        page.ask_for_rule(cx);
         page.make(window, cx);
         cx.on_release(|page, cx| page.question.close(cx)).detach();
         page
+    }
+
+    /// Has the rule asked for while the page waits for it.
+    fn ask_for_rule(&mut self, cx: &mut Context<Self>) {
+        self._asks = self.waits().then(|| server_rule::wait(cx)).flatten();
     }
 
     /// What is shown now: the source alone where there is no page.
@@ -88,7 +123,12 @@ impl HtmlPage {
 
     /// Whether there is a page to choose beside the source.
     pub fn offers_page(&self) -> bool {
-        !self.file.too_long && !self.failed
+        !self.file.too_long && !self.failed && self.rule.is_some()
+    }
+
+    /// Whether the page waits for the server's rule.
+    pub fn waits(&self) -> bool {
+        !self.file.too_long && !self.failed && self.rule.is_none()
     }
 
     pub fn too_long(&self) -> bool {
@@ -128,10 +168,13 @@ impl HtmlPage {
         if self.side() == Side::Source {
             return;
         }
+        let Some(rule) = self.rule.clone() else {
+            return;
+        };
         let text = self.text.clone();
         // The paper a browser puts behind a page that names no colour of its
         // own, in the dark too, as on the phones.
-        let document = cx.background_spawn(async move { preview::file_document(&text) });
+        let document = cx.background_spawn(async move { preview::file_document(&text, &rule) });
         self._made = Some(cx.spawn_in(window, async move |this, cx| {
             let document = document.await;
             this.update_in(cx, |page, window, cx| page.load(&document, window, cx))

@@ -4639,6 +4639,13 @@ pub struct Capabilities {
     /// Null otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libre_chat: Option<LibreChatFeatures>,
+    /// The content security policy the admin of the account's Open WebUI server
+    /// set for pages made of someone else's HTML in its chats and terminals: a
+    /// tool's, a preview of code, a file. It stands beside the page's own, before
+    /// anything of the page. Empty for none. Null while it isn't known: such a
+    /// page is not shown then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_rule: Option<String>,
 }
 
 /// What the signed-in LibreChat user may use: the server's interface
@@ -34773,7 +34780,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5347c96dd772, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
-    0x56e688bba5f4, // dto Capabilities
+    0xeb304071343e, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto

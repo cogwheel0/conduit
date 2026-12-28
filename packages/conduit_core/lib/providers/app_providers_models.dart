@@ -17,9 +17,11 @@ enum _ListRead {
 }
 
 /// For Sync Now, and pulling a list down on the phones: reads the account's
-/// rights and the models again too, where anything shows them.
+/// rights and the models again too, where anything shows them, and the admin's
+/// rule a page waits for.
 void readOffersAgain(ProviderContainer container) {
   readRightsAgain(container, asked: true);
+  container.read(webEmbedServerRuleWaitProvider).askNow();
   if (!container.read(modelsProvider.exists)) return;
   unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
 }
