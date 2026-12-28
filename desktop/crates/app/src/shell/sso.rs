@@ -59,7 +59,48 @@ pub enum SsoOutcome {
     /// The user closed the window.
     Cancelled,
     TimedOut,
+    /// No page: a list of saved servers could not be read.
+    ServersUnread,
     Failed(String),
+}
+
+impl SsoOutcome {
+    /// What a form says of a window that failed: that the saved servers can't be
+    /// read, else its own words, `otherwise`.
+    pub fn why(&self, otherwise: String, l10n: &crate::l10n::L10n) -> String {
+        match self {
+            Self::ServersUnread => l10n.desktop_embed_servers_unread(),
+            _ => otherwise,
+        }
+    }
+}
+
+/// Why a sign-in window is not opened, or ends, before its page shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoPage {
+    /// A list of saved servers could not be read, so no page may load: one of
+    /// them may be set to always use Tailscale.
+    ServersUnread,
+    /// The Tailscale rule could not be read, or attached.
+    Rule(String),
+}
+
+impl From<NoPage> for SsoOutcome {
+    fn from(why: NoPage) -> Self {
+        match why {
+            NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::Rule(why) => Self::Failed(why),
+        }
+    }
+}
+
+impl From<NoPage> for DashboardOutcome {
+    fn from(why: NoPage) -> Self {
+        match why {
+            NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::Rule(why) => Self::Failed(why),
+        }
+    }
 }
 
 /// By hand: what was captured is a session, and is never printed.
@@ -69,6 +110,7 @@ impl std::fmt::Debug for SsoOutcome {
             Self::Captured { .. } => f.write_str("Captured(<redacted>)"),
             Self::Cancelled => f.write_str("Cancelled"),
             Self::TimedOut => f.write_str("TimedOut"),
+            Self::ServersUnread => f.write_str("ServersUnread"),
             Self::Failed(why) => f.debug_tuple("Failed").field(why).finish(),
         }
     }
@@ -204,6 +246,8 @@ pub enum DashboardOutcome {
     /// The user closed the window.
     Cancelled,
     TimedOut,
+    /// As [`SsoOutcome::ServersUnread`].
+    ServersUnread,
     Failed(String),
 }
 
@@ -552,7 +596,7 @@ mod macos {
             SsoOutcome::Cancelled,
             cx,
             move |rule, cx| run_with_proxy(target, title, proxy, rule, cx),
-            SsoOutcome::Failed,
+            SsoOutcome::from,
         )
     }
 
@@ -588,7 +632,7 @@ mod macos {
         let left = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (left_seen, nav_origin) = (left.clone(), origin.clone());
         let (closed_tx, closed) = oneshot::channel::<()>();
-        let (refuse, refused) = oneshot::channel::<String>();
+        let (refuse, refused) = oneshot::channel::<super::NoPage>();
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -645,7 +689,7 @@ mod macos {
                 cx.background_executor().timer(SSO_TIMEOUT),
                 refused,
                 SsoOutcome::TimedOut,
-                SsoOutcome::Failed,
+                SsoOutcome::from,
             )
             .fuse();
             futures::pin_mut!(ended);
@@ -786,7 +830,7 @@ mod macos {
             SsoOutcome::Cancelled,
             cx,
             move |rule, cx| run_librechat_with_proxy(plan, routing, title, attempt, rule, cx),
-            SsoOutcome::Failed,
+            SsoOutcome::from,
         )
     }
 
@@ -803,7 +847,7 @@ mod macos {
 
         let (signals_tx, mut signals) = mpsc::unbounded::<LibreChatSignal>();
         let (closed_tx, closed) = oneshot::channel::<()>();
-        let (refuse, refused) = oneshot::channel::<String>();
+        let (refuse, refused) = oneshot::channel::<super::NoPage>();
         let returned = Arc::new(AtomicBool::new(false));
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
@@ -892,7 +936,7 @@ mod macos {
                 cx.background_executor().timer(SSO_TIMEOUT),
                 refused,
                 SsoOutcome::TimedOut,
-                SsoOutcome::Failed,
+                SsoOutcome::from,
             )
             .fuse();
             futures::pin_mut!(ended);
@@ -996,7 +1040,7 @@ mod macos {
                     cx,
                 )
             },
-            DashboardOutcome::Failed,
+            DashboardOutcome::from,
         )
     }
 
@@ -1024,7 +1068,7 @@ mod macos {
 
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         let (closed_tx, closed) = oneshot::channel::<()>();
-        let (refuse, refused) = oneshot::channel::<String>();
+        let (refuse, refused) = oneshot::channel::<super::NoPage>();
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -1099,7 +1143,7 @@ mod macos {
                 cx.background_executor().timer(SSO_TIMEOUT),
                 refused,
                 DashboardOutcome::TimedOut,
-                DashboardOutcome::Failed,
+                DashboardOutcome::from,
             )
             .fuse();
             futures::pin_mut!(ended);

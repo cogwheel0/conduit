@@ -78,6 +78,8 @@ pub struct ShellStore {
     pub login: LoginState,
     /// The last time changing the login item failed: the system's reason.
     pub login_error: Option<String>,
+    /// What the login item was last switched to, until macOS has answered.
+    pub login_wanted: Option<bool>,
     /// The menu-bar item is installed.
     pub menu_bar_item: bool,
     /// The Quick Ask window is on screen.
@@ -133,6 +135,23 @@ impl ShellStore {
         self.login = state;
         self.login_error = error;
         cx.notify();
+    }
+
+    pub fn set_login_wanted(&mut self, wanted: Option<bool>, cx: &mut Context<Self>) {
+        self.login_wanted = wanted;
+        cx.notify();
+    }
+
+    /// Whether the switch stands on: where it was put, or as macOS has it.
+    pub fn login_shown_on(&self) -> bool {
+        self.login_wanted.unwrap_or_else(|| self.login.is_on())
+    }
+
+    /// Whether macOS has still to answer: what the login item is, first of
+    /// all, or a change. The switch can't be used until then.
+    pub fn login_waits(&self) -> bool {
+        self.login_wanted.is_some()
+            || (cfg!(target_os = "macos") && self.login == LoginState::Unknown)
     }
 
     pub fn set_menu_bar_item(&mut self, installed: bool, cx: &mut Context<Self>) {

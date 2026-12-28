@@ -1459,6 +1459,11 @@ abstract base class CoreStrings {
   /// On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.
   String signInHttpsNeeded(Object address);
 
+  /// This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.
+  ///
+  /// Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does.
+  String get answerErrorLibreChatHttpsOnly;
+
   /// Part of the call could not be saved to the chat.
   ///
   /// Toast in a realtime call when what was said could not be saved.
@@ -2332,6 +2337,9 @@ final class _CoreStringsEn extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'This server sends the app on to $address. A password can only be used there, where it is encrypted on the way.';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
 
   @override
@@ -3198,6 +3206,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server přesměruje aplikaci na $address. Heslo lze použít jen tam, kde se přenáší šifrovaně.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
@@ -4068,6 +4079,9 @@ final class _CoreStringsDe extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'Dieser Server leitet die App an $address weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'Dieser Server nimmt Nachrichten, Änderungen und Dateien nur unter seiner https-Adresse an. Melde dich dort noch einmal an, unter Einstellungen › Konten › Konto hinzufügen.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
 
   @override
@@ -4934,6 +4948,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Este servidor redirige la app a $address. Solo ahí se puede usar una contraseña, que viaja cifrada.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Este servidor solo acepta mensajes, cambios y archivos en su dirección https. Vuelve a iniciar sesión allí en Ajustes › Cuentas › Añadir cuenta.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
@@ -5804,6 +5821,9 @@ final class _CoreStringsFr extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'Ce serveur redirige l\'application vers $address. Un mot de passe ne peut être utilisé que là, où il est chiffré pendant le transfert.';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'Ce serveur n\'accepte les messages, les modifications et les fichiers qu\'à son adresse https. Reconnectez-vous à cette adresse dans Réglages › Comptes › Ajouter un compte.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
 
   @override
@@ -6670,6 +6690,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Questo server reindirizza l\'app a $address. Una password si può usare solo lì, dove viaggia crittografata.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
@@ -7540,6 +7563,9 @@ final class _CoreStringsJa extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'このサーバーはアプリを $address に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
 
   @override
@@ -8406,6 +8432,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '이 서버는 앱을 $address 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '이 서버는 https 주소에서만 메시지, 변경 내용, 파일을 받습니다. 설정 › 계정 › 계정 추가에서 그 주소로 다시 로그인하세요.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
@@ -9276,6 +9305,9 @@ final class _CoreStringsNl extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'Deze server stuurt de app door naar $address. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'Deze server neemt berichten, wijzigingen en bestanden alleen aan op zijn https-adres. Log daar opnieuw in via Instellingen › Accounts › Account toevoegen.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
 
   @override
@@ -10142,6 +10174,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ten serwer przekierowuje aplikację na adres $address. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
@@ -11012,6 +11047,9 @@ final class _CoreStringsRu extends CoreStrings {
   String signInHttpsNeeded(Object address) => 'Этот сервер перенаправляет приложение на адрес $address. Пароль можно использовать только там, где он передаётся в зашифрованном виде.';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => 'Этот сервер принимает сообщения, изменения и файлы только по своему адресу https. Войдите там ещё раз: Настройки › Аккаунты › Добавить аккаунт.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
 
   @override
@@ -11878,6 +11916,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server presmeruje aplikáciu na $address. Heslo možno použiť len tam, kde sa prenáša šifrovane.';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => 'Tento server prijíma správy, zmeny a súbory len na svojej adrese https. Prihláste sa tam znova v Nastavenia › Účty › Pridať účet.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
@@ -12748,6 +12789,9 @@ final class _CoreStringsZh extends CoreStrings {
   String signInHttpsNeeded(Object address) => '此服务器会将应用转到 $address。密码只能在该地址使用，并会加密传输。';
 
   @override
+  String get answerErrorLibreChatHttpsOnly => '此服务器只在其 https 地址接收消息、更改和文件。请在“设置 › 账户 › 添加账户”中用该地址重新登录。';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
 
   @override
@@ -13614,6 +13658,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此伺服器會將應用程式轉到 $address。密碼只能在該位址使用，並會加密傳輸。';
+
+  @override
+  String get answerErrorLibreChatHttpsOnly => '此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';

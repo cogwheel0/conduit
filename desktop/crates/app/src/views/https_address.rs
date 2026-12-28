@@ -7,7 +7,7 @@ use conduit_protocol::{
     ServerAddressChangeOutcome, ServerAddressConfirmation, ServerAddressSaveResult,
     ServerHttpsOfferRequest, ServerUseHttpsRequest, methods,
 };
-use gpui_kit::AsyncWindowContext;
+use gpui_kit::{App, AsyncWindowContext};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -63,14 +63,8 @@ pub async fn choose_https(
         }
     };
     let ask = cx.update(|window, cx| {
-        let l10n = cx.l10n().clone();
         offered.map(|address| {
-            let spec = SheetSpec::new(
-                l10n.server_https_offer_title(),
-                l10n.server_https_offer_message(&privacy::host(&address, cx)),
-                l10n.server_https_offer_accept(),
-                l10n.server_https_offer_decline(),
-            );
+            let spec = offer_spec(&address, cx);
             (present_sheet(window, spec, cx), address)
         })
     });
@@ -86,6 +80,17 @@ pub async fn choose_https(
         Ok(()) if agreed => Chosen::Https(address),
         Ok(()) => Chosen::AsTyped,
     }
+}
+
+/// The sheet asking whether to go on at `address`, a server's `https` one.
+pub fn offer_spec(address: &str, cx: &App) -> SheetSpec {
+    let l10n = cx.l10n();
+    SheetSpec::new(
+        l10n.server_https_offer_title(),
+        l10n.server_https_offer_message(&privacy::host(address, cx)),
+        l10n.server_https_offer_accept(),
+        l10n.server_https_offer_decline(),
+    )
 }
 
 /// What moving a saved address to `https` came to.

@@ -500,8 +500,14 @@ impl EmbedView {
             self._rule = Some(cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                     if let Err(e) = asking.await {
-                        log::warn!("embed: no Tailscale rule, not loaded: {e}");
-                        let _ = this.update(cx, |s, cx| s.failed(cx));
+                        log::warn!("embed: not loaded: {e:?}");
+                        let _ = this.update(cx, |s, cx| {
+                            s.failed(cx);
+                            if e == crate::shell::sso::NoPage::ServersUnread {
+                                let why = cx.l10n().desktop_embed_servers_unread();
+                                s.state = State::Failed(why);
+                            }
+                        });
                     }
                 },
             ));
@@ -539,18 +545,12 @@ impl EmbedView {
         use crate::shell::sso::tailscale_proxy;
         #[cfg(target_os = "macos")]
         if !target.is_empty()
-            && let Some(rule) = rule
+            && rule
                 .as_ref()
-                .filter(|rule| tailscale_proxy::refuses(rule, target))
+                .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
         {
-            // Only a rule for saved servers not read names no host.
-            let why = if rule.match_domains.is_empty() {
-                cx.l10n().desktop_embed_servers_unread()
-            } else {
-                cx.l10n().desktop_embed_needs_tailscale()
-            };
             self.stop_app(cx);
-            self.state = State::Failed(why);
+            self.state = State::Failed(cx.l10n().desktop_embed_needs_tailscale());
             cx.notify();
             return;
         }
@@ -1061,6 +1061,7 @@ mod tests {
         let page = "https://board.tailnet-example.test/view";
         let refusing = TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: true,
             host: "127.0.0.1".into(),
             port: 1,
@@ -1069,9 +1070,9 @@ mod tests {
             match_domains: vec!["board.tailnet-example.test".into()],
             excluded_domains: vec![],
         };
-        // While a saved-server list can't be read, the rule names no host.
         let list_unread = TailscaleWebViewProxyDto {
             match_domains: vec![],
+            servers_unread: true,
             ..refusing.clone()
         };
         let url_embed = serde_json::json!({"kind": "url", "source": page});

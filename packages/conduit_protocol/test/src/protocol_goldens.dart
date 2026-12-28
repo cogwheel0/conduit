@@ -1219,7 +1219,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnCompare': r'''
@@ -1240,7 +1241,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "temporary": false,
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnAgreed': r'''
@@ -1260,6 +1262,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "temporary": false,
   "openChat": false,
   "followUp": false,
+  "fromDraft": false,
   "earlierMessages": "account local:harbour msg-1"
 }''',
 
@@ -1278,7 +1281,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'sendTurnFollowUp': r'''
@@ -1297,7 +1301,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": [],
   "temporary": false,
   "openChat": true,
-  "followUp": true
+  "followUp": true,
+  "fromDraft": false
 }''',
 
   'sendTurnShownTray': r'''
@@ -1320,7 +1325,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "file:/staging/7f3a/harbor.png",
     "context:5b1e0c2a"
   ],
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'steerTurn': r'''
@@ -2158,7 +2164,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "127.0.0.1",
     "::1"
   ],
-  "pageScript": ""
+  "pageScript": "",
+  "serversUnread": false
 }''',
 
   'settingsValueFlag': r'''
@@ -11136,7 +11143,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "seed": 42
   },
   "openChat": false,
-  "followUp": false
+  "followUp": false,
+  "fromDraft": false
 }''',
 
   'folderSummaryIcon': r'''
@@ -11818,7 +11826,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1",
     "msg-a2"
-  ]
+  ],
+  "withThinking": false
 }''',
 
   'messageCopyRefVersion': r'''
@@ -11827,7 +11836,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageIds": [
     "msg-a1"
   ],
-  "version": 0
+  "version": 0,
+  "withThinking": true
 }''',
 
   'messageCopyText': r'''

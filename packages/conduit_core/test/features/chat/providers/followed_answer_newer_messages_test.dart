@@ -120,6 +120,8 @@ class _Reads extends QueryInterceptor {
   }
 }
 
+/// The turns of [messages], the first this account's and any after it another
+/// person's, who may reply in the shared chat.
 Map<String, Object?> _history(List<(String, bool)> messages) => {
   'title': 'Birds',
   'history': {
@@ -133,6 +135,7 @@ Map<String, Object?> _history(List<(String, bool)> messages) => {
           'role': index.isEven ? 'user' : 'assistant',
           'content': content,
           if (index.isOdd) 'done': done,
+          'user_id': index < 2 ? FakeOpenWebUiServer.userId : 'wren',
           'timestamp': index + 1,
         },
     },
@@ -166,7 +169,8 @@ class _Page {
   void save(List<(String, bool)> messages) =>
       server.saveFromTask(_chat, _history(messages));
 
-  static Future<_Page> open() async {
+  /// Opens the chat as the store has it; the server has [later] by then.
+  static Future<_Page> open({List<(String, bool)>? later}) async {
     final server =
         FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
           ..seedChat(
@@ -215,6 +219,7 @@ class _Page {
       ..listen(syncEngineProvider, (_, _) {})
       ..listen(chatMessagesProvider, (_, _) {});
     await page.pull();
+    if (later != null) page.save(later);
     container
         .read(activeConversationProvider.notifier)
         .set(
@@ -338,5 +343,42 @@ void main() {
     check(page.messages.last.error).isNull();
     check(page.client.updateChatCalls).equals(0);
     check(await page.db.outboxDao.pendingForChat(_chat)).isEmpty();
+  });
+
+  test('an answer opened again is written on beside another person\'s that '
+      'came after it', () {
+    return onFakeTime(() async {
+      List<(String, bool)> turns(String own, {bool done = false}) => [
+        ('Robin?', true),
+        (own, done),
+        ('Wren?', true),
+        ('wr', false),
+      ];
+      final page = await _Page.open(later: turns('robi'));
+      try {
+        check(texts(page)).deepEquals(['Robin?', 'robi']);
+        page.save(turns('robin an'));
+        // The page counts the time between two reads with the real clock.
+        page.container
+            .read(chatMessagesProvider.notifier)
+            .debugPrimeReopenedSnapshotAttempt();
+        await Future<void>.delayed(const Duration(seconds: 10));
+        check(texts(page)).deepEquals(['Robin?', 'robin an']);
+        page.save(turns('robin and wren', done: true));
+        page.server.endTask(_chat, 'task-1');
+        await Future<void>.delayed(const Duration(seconds: 30));
+        check([
+          for (final message in page.messages)
+            (message.content, message.isStreaming),
+        ]).deepEquals([
+          ('Robin?', false),
+          ('robin and wren', false),
+          ('Wren?', false),
+          ('wr', true),
+        ]);
+      } finally {
+        await page.close();
+      }
+    });
   });
 }

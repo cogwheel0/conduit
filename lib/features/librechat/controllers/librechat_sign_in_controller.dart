@@ -114,12 +114,12 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInIssue? issue;
   String? serverMessage;
 
-  /// Where [LibreChatSignInIssue.needsHttps] says to sign in.
+  /// Where [LibreChatSignInIssue.needsHttps] says to sign in: offered until a
+  /// server is found, or left for another address.
   String? httpsAddress;
 
   /// The http address that led to each https one when it was checked last. Only
-  /// that: how its server is
-  /// reached is looked up whenever it is needed.
+  /// that: how its server is reached is looked up whenever it is needed.
   final Map<String, String> _ledFrom = {};
 
   /// The http address that led to the one at [baseUrl], if one did.
@@ -194,10 +194,10 @@ class LibreChatSignInController extends ChangeNotifier {
         if (server.baseUrl != baseUrl) _ledFrom[server.baseUrl] = baseUrl;
         this.server = server;
         this.info = info;
+        httpsAddress = null;
         step = LibreChatSignInStep.methods;
       case LibreChatProbeNeedsHttps(:final address):
         _offer(address, from: baseUrl);
-        issue = LibreChatSignInIssue.needsHttps;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         issue = looksLikeOpenWebUi
             ? LibreChatSignInIssue.isOpenWebUi
@@ -206,6 +206,14 @@ class LibreChatSignInController extends ChangeNotifier {
         issue = _refused(error) ?? LibreChatSignInIssue.unreachable;
     }
   });
+
+  /// Goes on at [httpsAddress], once the user has agreed to it.
+  Future<void> useHttps() async {
+    final offered = httpsAddress;
+    if (offered == null || busy) return;
+    address.text = offered;
+    await probe();
+  }
 
   /// Signs in with the typed email (or LDAP username) and password.
   /// Returns the saved account, or null when another step is needed or it
@@ -324,6 +332,7 @@ class LibreChatSignInController extends ChangeNotifier {
       step = LibreChatSignInStep.server;
       server = null;
       info = null;
+      httpsAddress = null;
     }
     _notify();
   }
@@ -346,6 +355,7 @@ class LibreChatSignInController extends ChangeNotifier {
   void _offer(String address, {required String from}) {
     httpsAddress = address;
     _ledFrom[address] = from;
+    issue = LibreChatSignInIssue.needsHttps;
   }
 
   /// The server at [baseUrl] as it is reached now: as it is saved, else as the
@@ -387,8 +397,9 @@ class LibreChatSignInController extends ChangeNotifier {
     try {
       await action();
     } on LibreChatSignInNeedsHttps catch (error) {
+      // What was typed for it can be used there.
+      if (step == LibreChatSignInStep.twoFactor) back();
       _offer(error.address, from: server!.baseUrl);
-      issue = LibreChatSignInIssue.needsHttps;
     } on LibreChatApiException catch (error) {
       if (_refused(error) case final refused?) {
         issue = refused;

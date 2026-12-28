@@ -67,15 +67,22 @@ final class TemporaryChats {
   Conversation? conversation(String chatId) =>
       _chats[chatId]?.copyWith(messages: transcript(chatId));
 
-  /// Whose [chatId] is, with [messages] in it now. A chat in which only this
-  /// device's models answered is the device's, however it is kept; any other
-  /// is decided as the open chat is ([chatOwnerOf]).
-  ChatOwner ownerOf(String chatId, Iterable<ChatMessage> messages) {
-    final chat = _held(chatId).copyWith(messages: List.of(messages));
-    return temporaryChatIsTheDevices(messages) && !accountAnsweredIn(chat)
-        ? ChatOwner.device
-        : chatOwnerOf(chat);
-  }
+  /// Whose [chatId] is, with [messages] in it now ([ownerOfChat]).
+  ChatOwner ownerOf(String chatId, Iterable<ChatMessage> messages) =>
+      ownerOfChat(_held(chatId).copyWith(messages: List.of(messages)));
+
+  /// Whose [chat] is, with what is in it now if it is a [temporary] one.
+  ChatOwner ownerNow(Conversation chat, {required bool temporary}) => temporary
+      ? ownerOfChat(conversation(chat.id) ?? chat)
+      : chatOwnerOf(chat);
+
+  /// Whose the temporary [chat] is. One in which only this device's models
+  /// answered is the device's, however it is kept; any other is decided as the
+  /// open chat is ([chatOwnerOf]).
+  static ChatOwner ownerOfChat(Conversation chat) =>
+      temporaryChatIsTheDevices(chat.messages) && !accountAnsweredIn(chat)
+      ? ChatOwner.device
+      : chatOwnerOf(chat);
 
   /// [chatId] as it is kept, whether a scope has held it or not.
   Conversation _held(String chatId) {
