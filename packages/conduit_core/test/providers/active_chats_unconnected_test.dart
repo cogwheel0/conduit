@@ -164,6 +164,23 @@ void main() {
     });
   });
 
+  test('with one, a chat whose answer ended here is asked for until the '
+      'server lists none in it', () {
+    onFakeTime(() async {
+      socket.isConnected = true;
+      final app = await answering();
+      app.chats
+        ..setActive('c2')
+        ..answerEnded('c1');
+      await pass(10);
+      check(app.marked()).deepEquals({'c1', 'c2'});
+      api.running = {};
+      await pass(4);
+      check(app.marked()).deepEquals({'c2'});
+      check(api.asked.toSet()).deepEquals({'c1'});
+    });
+  });
+
   test('a server out of reach says nothing of the answer', () {
     onFakeTime(() async {
       final app = await answering();

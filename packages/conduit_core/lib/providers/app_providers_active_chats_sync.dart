@@ -57,11 +57,21 @@ class ActiveChatIds extends _$ActiveChatIds {
   final Map<String, int> _activationToken = {};
   final Map<String, int> _changedAt = {};
 
+  /// The marked chats where an answer of this account's ended here. The server
+  /// says that nothing runs in a chat only once nobody's answer does, and in a
+  /// shared chat it then tells the person whose answer was the last.
+  Set<String> get endedHere => _endedHere.intersection(state);
+  final Set<String> _endedHere = {};
+
+  /// An answer of this account's in [chatId] ended here; another may still run.
+  void answerEnded(String chatId) => _endedHere.add(chatId);
+
   /// Mark a chat as active (background task running).
   /// A delayed task receipt must respect any socket update since the request.
   void setActive(String chatId, {int? since}) {
     if (since != null && (_changedAt[chatId] ?? 0) > since) return;
     _activationToken[chatId] = _changedAt[chatId] = ++_seq;
+    _endedHere.remove(chatId);
     if (state.contains(chatId)) return;
     state = {...state, chatId};
   }
@@ -70,6 +80,7 @@ class ActiveChatIds extends _$ActiveChatIds {
   void setInactive(String chatId) {
     _changedAt[chatId] = ++_seq;
     _activationToken.remove(chatId);
+    _endedHere.remove(chatId);
     if (!state.contains(chatId)) return;
     state = {...state}..remove(chatId);
   }
@@ -453,6 +464,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   /// Ends the mark of each chat the server runs nothing in, as `chat:active`
   /// would, where no live connection brings that, and once more when one comes.
+  /// With one, only those whose answer ended here ([ActiveChatIds.endedHere]).
   /// A chat marked again since it was asked for stays, and so does one the
   /// server says nothing of, which keeps no other from being asked for.
   Future<void> _askUnconnected([Duration waited = _askEvery]) async {
@@ -461,12 +473,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     final api = ref.read(apiServiceProvider);
     final connected = _socket?.isConnected == true;
     if (!connected) _unheard = true;
+    final chats = ref.read(activeChatIdsProvider.notifier);
+    final due = _unheard ? ref.read(activeChatIdsProvider) : chats.endedHere;
     if (api != null &&
-        _unheard &&
+        due.isNotEmpty &&
         ref.read(appLifecycleProvider).current?.isBackground != true) {
-      final chats = ref.read(activeChatIdsProvider.notifier);
       var (answered, failed) = (false, false);
-      for (final id in ref.read(activeChatIdsProvider)) {
+      for (final id in due) {
         // One not made on the server yet, of which it can say nothing. A
         // temporary chat it knows by its session.
         if (isTemporaryChat(id) && temporaryChatSessionOf(id) == null) continue;

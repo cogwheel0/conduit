@@ -581,10 +581,13 @@ void main() {
       ]);
       await pumpEventQueue();
       check(shown().stop).isTrue();
+      final marked = container.read(activeChatIdsProvider.notifier)
+        ..setActive('c1');
 
       await container.read(stop)();
 
       check(await requests()).deepEquals({'a1': true});
+      check(marked.endedHere).deepEquals({'c1'});
       check({
         for (final message in container.read(chatMessagesProvider))
           if (message.role == 'assistant') message.id: message.isStreaming,
