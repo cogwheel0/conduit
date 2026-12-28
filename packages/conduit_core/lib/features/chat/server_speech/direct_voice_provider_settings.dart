@@ -17,7 +17,7 @@ enum DirectVoiceProviderField {
   realtimeInstructions,
 }
 
-/// The Voice provider: one Direct connection, chosen in Audio settings, that
+/// The Voice provider: one Direct connection, chosen in Voice settings, that
 /// does the speaking and listening for Direct and Apple chats.
 ///
 /// Only ids and model names live here. The connection's address, key and

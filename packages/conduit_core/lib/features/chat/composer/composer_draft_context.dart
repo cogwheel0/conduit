@@ -80,7 +80,7 @@ final composerDraftContextProvider = Provider<ComposerDraftContext>(
     ref.watch,
     active: ref.watch(activeConversationProvider),
     selected: ref.watch(selectedModelProvider),
-    pendingFolderId: ref.watch(pendingFolderIdProvider),
+    pendingFolderId: ref.watch(newChatDraftFolderProvider),
     temporaryEnabled: openChatIsTemporary(ref.watch),
   ),
 );

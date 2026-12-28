@@ -334,13 +334,17 @@ void main() {
     late List<String> ended;
 
     var callsEnded = 0;
+    bool? callsLoseTheirChats;
     ProviderContainer newContainer() {
       final created = ProviderContainer(
         overrides: [
           hostNotificationScopeEndedProvider.overrideWithValue(ended.add),
           secureStorageProvider.overrideWithValue(secure),
           libreChatHttpAdapterProvider.overrideWithValue(fake),
-          endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
+          endAccountCallsProvider.overrideWithValue((_, {deletes = false}) {
+            callsEnded++;
+            callsLoseTheirChats = deletes;
+          }),
           databaseOpenerProvider.overrideWithValue(opener),
         ],
         retry: (_, _) => null,
@@ -551,6 +555,7 @@ void main() {
       await accounts.signOut(account.id);
       await pumpEventQueue();
       check(before).deepEquals([1]);
+      check(callsLoseTheirChats).equals(true);
     });
 
     // The other account's server is set to Always, so the list left still

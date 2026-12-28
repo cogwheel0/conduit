@@ -47,7 +47,7 @@ final class HermesCopiedHistoryStore {
   /// Earlier messages one copy may keep.
   static const int maxCopyMessages = 1000;
 
-  static const String _keyPrefix = 'hermes.copiedHistory.v1:';
+  static const String keyPrefix = 'hermes.copiedHistory.v1:';
 
   final AppDatabase _database;
   final DateTime Function() _clock;
@@ -87,7 +87,7 @@ final class HermesCopiedHistoryStore {
         bounded.json,
         updatedAt: _clock().millisecondsSinceEpoch,
       );
-      final keys = await dao.keysWithPrefix(_keyPrefix);
+      final keys = await dao.keysWithPrefix(keyPrefix);
       if (keys.length > maxCopies) {
         await dao.deleteKeys(keys.sublist(maxCopies));
       }
@@ -171,7 +171,7 @@ final class HermesCopiedHistoryStore {
   }
 
   static String _connectionPrefix(String connection) =>
-      '$_keyPrefix${_digest(connection)}:';
+      '$keyPrefix${_digest(connection)}:';
 
   static String _digest(String value) =>
       sha256.convert(utf8.encode(value)).toString();

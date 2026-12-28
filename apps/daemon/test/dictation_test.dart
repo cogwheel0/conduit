@@ -95,7 +95,7 @@ void main() {
   AppSettingsNotifier settings() =>
       runtime.container.read(appSettingsProvider.notifier);
 
-  test('the engine and language follow Settings › Audio', () async {
+  test('the engine and language follow Settings › Voice', () async {
     await settings().setSttPreference(SttPreference.deviceOnly);
     await settings().setSttLanguageCode('de');
     await settings().setVoiceSilenceDuration(1200);

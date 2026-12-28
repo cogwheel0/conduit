@@ -115,8 +115,8 @@ pub fn error_text(store: &CallStore, l10n: &L10n) -> String {
         Some(CallErrorKind::NoSpeech) => l10n.voice_call_no_speech(),
         Some(CallErrorKind::CallCutOff) => l10n.answer_error_call_cut_off(),
         Some(CallErrorKind::CallRefused) => l10n.answer_error_call_refused(),
-        // Core's refusals in this language; other messages (the server's
-        // reply error) as they came.
+        // Core's refusals in this language; other messages as they came (why
+        // the reply failed is in this language already).
         Some(CallErrorKind::Message) => state
             .refusal
             .and_then(|r| refusal_text(r, l10n))

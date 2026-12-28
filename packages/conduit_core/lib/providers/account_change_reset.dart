@@ -76,7 +76,6 @@ void resetOpenWebUiAccountState(dynamic ref) {
     channelTypingUsersProvider,
     // Selections that name the previous account's folders, prompts, notes
     // or chats.
-    pendingFolderIdProvider,
     folderDraftModelNoticeProvider,
     folderDraftComparisonProvider,
     folderDraftComparisonNoticeProvider,
@@ -89,6 +88,7 @@ void resetOpenWebUiAccountState(dynamic ref) {
   ]) {
     ref.invalidate(provider);
   }
+  (ref.read(pendingFolderIdProvider.notifier) as PendingFolderId).reset();
   (ref.read(knowledgeCacheProvider.notifier) as KnowledgeCacheNotifier)
       .clearAllCaches();
 }

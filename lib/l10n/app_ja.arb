@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "サインアウトすると、このデバイスのアプリ設定と Direct／Hermes 接続が消去されます。保存済みの会話とサーバー上のデータには影響しません。",
+  "signOutOptionsDescription": "サインアウトすると、このデバイスのアプリ設定、アカウント、Direct／Hermes 接続が消去されます。サーバー上のチャットとデータには影響しません。",
+  "signOutDeletesChatsHere": "このデバイスにのみ保存されているチャットは削除されます。元に戻すことはできません。",
+  "signOutDeletesChatsAndNotesHere": "このデバイスにのみ保存されているチャットとノートは削除されます。元に戻すことはできません。",
   "keepServerDetails": "サーバー情報を保持",
   "keepServerDetailsDescription": "サーバーアドレスと機密性のない接続設定（トークンと Cookie ヘッダーは削除されます）",
   "defaultModel": "既定のモデル",
@@ -888,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "新しいチャットの保存先",
+  "newChatFolderDescription": "新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。",
+  "newChatFolderUse": "新しいチャットに使用",
+  "newChatFolderOfChat": "このチャットのフォルダー",
   "more": "その他",
   "done": "完了",
   "@more": {
@@ -1730,6 +1736,7 @@
   "voiceCallNoticeTranscriptionFailed": "うまく聞き取れませんでした。もう一度話してください。",
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
+  "voiceCallNoticeWordsWait": "最後の言葉はチャットで待機しています。送信するまで送られません。",
   "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
   "voiceCallModelMissedWords": "{model} には伝わっていません。作業は続いています。",
   "voiceCallStopWork": "作業を停止",

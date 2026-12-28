@@ -4118,7 +4118,7 @@ pub enum CallNotice {
     Unknown,
 }
 
-/// Why a call is Standard although Settings › Audio chose Realtime: the
+/// Why a call is Standard although Settings › Voice chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime
 /// audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4321,7 +4321,7 @@ pub enum CallCommandKind {
     /// answered with `CallReport.value`.
     #[serde(rename = "permission")]
     Permission,
-    /// Listen as dictation does (Settings › Audio's engine and pause), for
+    /// Listen as dictation does (Settings › Voice's engine and pause), for
     /// listen `CallCommand.listen`, reporting words, the meter and the end.
     /// `CallCommand.continuous`: after each pause, listen again until
     /// stopped, so the user can talk over the answer (barge-in).
@@ -7798,6 +7798,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    #[serde(default)]
+    pub chat_in_folder: bool,
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
@@ -7837,6 +7842,7 @@ impl Default for ComposerOptions {
             account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
+            chat_in_folder: Default::default(),
             folder_terminal: None,
         }
     }
@@ -8781,7 +8787,7 @@ pub enum LocalTranscriptionUnavailable {
 #[serde(rename_all = "camelCase")]
 pub struct DictationStatus {
     /// `device` (this computer's own speech recognition), `server`, or
-    /// `local` (whisper on this computer): Settings › Audio's choice.
+    /// `local` (whisper on this computer): Settings › Voice's choice.
     #[serde(default = "default_dictation_status_engine")]
     pub engine: String,
     /// Whether the target's backend transcribes speech.
@@ -13708,6 +13714,11 @@ pub enum LibreChatProbeOutcome {
     /// The address is not one a server can be reached at.
     #[serde(rename = "invalidAddress")]
     InvalidAddress,
+    /// The http address leads to `LibreChatProbeResult.httpsAddress`, at another
+    /// port, where a LibreChat server answers. Asked for that address, the check
+    /// goes on there.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13774,6 +13785,9 @@ pub struct LibreChatProbeResult {
     /// Set when `outcome` is `LibreChatProbeOutcome.found`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<LibreChatServerDto>,
+    /// Set when `outcome` is `LibreChatProbeOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.signIn`: an email (or LDAP username) and password.
@@ -13942,6 +13956,11 @@ pub enum LibreChatSignInOutcome {
     /// Something else failed, such as saving the session.
     #[serde(rename = "failed")]
     Failed,
+    /// Nothing was sent: the server's http address leads to
+    /// `LibreChatSignInResult.httpsAddress`, where a password or a code can be
+    /// used. `LibreChatSignInResult.serverMessage` says so.
+    #[serde(rename = "needsHttps")]
+    NeedsHttps,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -13966,6 +13985,9 @@ pub struct LibreChatSignInResult {
     /// The accounts after the step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accounts: Option<AccountList>,
+    /// For `LibreChatSignInOutcome.needsHttps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub https_address: Option<String>,
 }
 
 /// Params for `librechat.composer`.
@@ -17673,6 +17695,12 @@ pub struct AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     /// The model OpenRouter generates images with; null is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
@@ -17742,6 +17770,7 @@ impl Default for AppSettingsDto {
             citation_background: default_app_settings_dto_citation_background(),
             advanced_features_enabled: Default::default(),
             default_model: None,
+            new_chat_folder: None,
             open_router_image_generation_model: None,
             socket_transport_mode: default_app_settings_dto_socket_transport_mode(),
             voice_call_mode: default_app_settings_dto_voice_call_mode(),
@@ -17835,6 +17864,8 @@ pub struct AppSettingsPatch {
     pub advanced_features_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -18676,6 +18707,10 @@ pub struct SpeechProgress {
     /// or `tts_preview` for Settings' preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// The voice heard without choosing it (`SpeechPreview.voice`), while its
+    /// sample plays or has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_voice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<SpeechEngine>,
     /// The sentence being said, or -1.
@@ -18715,6 +18750,7 @@ impl Default for SpeechProgress {
             reading: Default::default(),
             chat_id: None,
             message_id: None,
+            sample_voice: None,
             engine: None,
             sentence: default_speech_progress_sentence(),
             word_start: None,
@@ -18771,12 +18807,17 @@ pub struct SpeechSeek {
     pub ms: Option<i64>,
 }
 
-/// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// Params for `speech.preview`: Settings › Voice's sample, in the chosen
+/// engine and speed. Pressing it again stops it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechPreview {
     pub text: String,
+    /// A voice of the engine to hear without choosing it (empty: the engine's
+    /// default). Null reads in the voice chosen. A window offers none during
+    /// a call, which has the speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 /// What `speech.command` asks the window's speech engine to do.
@@ -20012,9 +20053,10 @@ pub struct SendTurn {
     /// to that Direct connection, Private Cloud Compute or Hermes, which has not
     /// been sent it. Not on Apple's on-device model, which sends nothing. The
     /// refusal's args are what to ask the person: `server`, the name of the
-    /// account's server or of the connection; `serverHost`, where another one has
-    /// that name too; `model`; `documents`, where the chat has some, whose text
-    /// stays on this device; `documentsSent`, where their text goes along;
+    /// account's server or of the connection; `serverHost`, where another one or
+    /// the model has that name too; `model`; `documents`, where the chat has some,
+    /// whose text stays on this device; `documentsSent`, where their text goes
+    /// along;
     /// `hermesKeeps`, where Hermes answers, which keeps the question and the
     /// answer in a session of its own until somebody deletes it there;
     /// `staysHere`, where nothing said before goes along and that is all there is
@@ -25711,7 +25753,7 @@ pub mod methods {
         type Result = super::SpeechState;
     }
 
-    /// Settings › Audio's sample, or stops it.
+    /// Settings › Voice's sample, or stops it.
     ///
     /// `speech.preview`: SpeechPreview -> SpeechState.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -34564,8 +34606,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0xce39f7e59429, // dto AppSettingsDto
-    0x699436733881, // dto AppSettingsPatch
+    0x00c271929c60, // dto AppSettingsDto
+    0x8170f15aa0d9, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34729,7 +34771,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x212a8a0759c4, // dto ComposerOptions
+    0x54d8957460c3, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -34989,12 +35031,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x92e2e37f954e, // dto LibreChatMemoryRef
     0x42d783dd90d8, // dto LibreChatMemoryToggle
     0x900a84ba62db, // dto LibreChatProbe
-    0x234d478e0425, // dto LibreChatProbeResult
+    0x6f24059b0a16, // dto LibreChatProbeResult
     0x88dfc4de566a, // dto LibreChatServerDto
     0xccd0c69f053b, // dto LibreChatSetRouting
     0x0659d43128a8, // dto LibreChatSetRoutingResult
     0x6ebb1fd833f1, // dto LibreChatSignIn
-    0xf465ec9bb83d, // dto LibreChatSignInResult
+    0xff1fd8d11a7a, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
@@ -35208,8 +35250,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2292161bdeae, // dto SkillList
     0x51b3c5867d86, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
-    0xc88e2968cd0b, // dto SpeechPreview
-    0x71289dfe54bc, // dto SpeechProgress
+    0x1b482879ca31, // dto SpeechPreview
+    0xaeaef44f5af9, // dto SpeechProgress
     0x9b8fe71ce732, // dto SpeechReport
     0x05b02f1b9fc7, // dto SpeechSeek
     0xe9e57bfa421d, // dto SpeechState
@@ -35442,10 +35484,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5dc8a3e75355, // enum HermesSettingOutcome
     0x6cc1d754a01e, // enum HermesSettingReason
     0xf3aa7dbba99a, // enum HostNamespace
-    0x32531e304c97, // enum LibreChatProbeOutcome
+    0x5f53bccc004c, // enum LibreChatProbeOutcome
     0x08ac1cb66fcf, // enum LibreChatSessionPhase
     0x181cd63a694a, // enum LibreChatSetRoutingOutcome
-    0x7c798a9f3873, // enum LibreChatSignInOutcome
+    0x3cf05b529740, // enum LibreChatSignInOutcome
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
     0x46e870e9663d, // enum LocationPermission

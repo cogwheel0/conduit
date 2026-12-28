@@ -134,10 +134,10 @@ void main() {
     check(container.read(activeConversationProvider)).isNull();
     check(box.last).equals('First, the tide list.\n\nSecond, the lamp list.');
 
-    // One shared later, on its own, has a new chat of its own.
+    // One shared later joins them, as nothing was sent.
     await share(tester, 'Third, the net list.');
     await tester.pump(const Duration(seconds: 1));
-    check(box.last).equals('Third, the net list.');
+    check(box.last).endsWith('Second, the lamp list.\n\nThird, the net list.');
   });
 
   testWidgets('a share that has to be tried again keeps its place meanwhile', (

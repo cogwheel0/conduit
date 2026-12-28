@@ -26,7 +26,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
@@ -52,6 +55,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -236,6 +240,7 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
+  queueOutlivesAccountProvider.overrideWithValue(false),
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
@@ -395,6 +400,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           drafts: [draft],
           kind: kind,
           account: chatDraftQueueAccount(ref.read, kind),
+          person: _personOf(ref.read, kind),
           temporary: _temporary(ref.read, active, kind),
           answerUnseen: true,
         ),
@@ -525,6 +531,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           database: from.database,
           api: from.api,
           authSessionEpoch: from.authSessionEpoch,
+          person: from.person,
           drafts: [draft],
           kind: from.kind,
           account: from.account,
@@ -950,6 +957,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
 
   /// The chats that went on under another id, by the old one: a draft removed
   /// before that is put back in the chat as it is now ([restoreDraft]).
+  @override
   final Map<String, String> _movedChats = <String, String>{};
 
   /// Whose a chat became as it took a temporary one's place ([_movedChats]).
@@ -1025,6 +1033,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   }
 
   Future<void> _drainActive() async {
+    _comeBack();
     final queue = _active;
     if (queue == null ||
         queue.drafts.isEmpty ||

@@ -7,7 +7,7 @@
 //!   one. `calls.changed` says where it is; every action is a `calls.*` call
 //!   whose answer replaces what is shown.
 //! * **The ears.** `calls.command` `listen` asks this window to listen as
-//!   dictation does (Settings › Audio's engine and pause), through a
+//!   dictation does (Settings › Voice's engine and pause), through a
 //!   [`DictationStore`] of the call's own: no recordings, the reading left
 //!   alone, the microphone's voice processing on. Its words, meter and end
 //!   go back as `calls.report`. With barge-in a listen goes on after each

@@ -202,7 +202,7 @@ void main() {
   }
 
   test('the row of an answer of several messages copies with the thinking of '
-      'any of them', () {
+      'any of them, and shares the words of any', () {
     ChatMessage message(String id, String content) => ChatMessage(
       id: id,
       role: id == 'q' ? 'user' : 'assistant',
@@ -227,20 +227,27 @@ void main() {
       answering: false,
       includesLatest: true,
     );
-    for (final (parts, offered) in [
-      (['a1', 'a2'], true),
-      (null, false),
+    for (final (last, parts, offered) in [
+      ('A small seedling.', ['a1', 'a2'], {'share', 'copy-with-thinking'}),
+      ('A small seedling.', null, {'share'}),
+      ('<think>Hm.</think>', ['a1', 'a2'], {'share', 'copy-with-thinking'}),
+      ('<think>Hm.</think>', null, {'copy-with-thinking'}),
     ]) {
+      final shown = message('a2', last);
       final row = presentations.at(
         2,
-        messages.last,
-        wholeText: wholeAnswerText({for (final m in messages) m.id: m}, parts),
+        shown,
+        wholeText: wholeAnswerText({
+          for (final m in [...messages, shown]) m.id: m,
+        }, parts),
         queued: false,
         retryWithoutEffort: false,
         mergeable: false,
       )!;
-      check(row.footerActions.map((a) => a.id).contains('copy-with-thinking'))
-          .equals(offered);
+      check(
+        {for (final a in row.footerActions) a.id}
+            .intersection({'share', 'copy-with-thinking'}),
+      ).deepEquals(offered);
     }
   });
 

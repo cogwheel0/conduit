@@ -73,7 +73,7 @@ void main() {
   ]) {
     test('a sign-in with ${routing.name} picked', () async {
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info}) async =>
+        saveSignedIn: ({required server, required session, routing, info}) async =>
             fail('nothing to save'),
       )..chooseRouting(routing);
       addTearDown(controller.dispose);

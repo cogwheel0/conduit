@@ -160,6 +160,12 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     String? defaultModel,
 
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    String? newChatFolder,
+
     /// The model OpenRouter generates images with; null is the default.
     String? openRouterImageGenerationModel,
 
@@ -235,6 +241,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     bool? citationBackground,
     bool? advancedFeaturesEnabled,
     String? defaultModel,
+    String? newChatFolder,
     String? openRouterImageGenerationModel,
     String? socketTransportMode,
     String? voiceCallMode,

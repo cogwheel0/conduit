@@ -1,6 +1,7 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/sign_out_options_dialog.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,9 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          deviceChatsExistProvider.overrideWithValue(() async => false),
+        ],
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -41,7 +45,7 @@ void main() {
     expect(checkbox.value, isFalse);
     expect(find.text('Keep Server Details'), findsOneWidget);
     expect(
-      find.textContaining("data on your server aren't affected"),
+      find.textContaining("data on your servers aren't affected"),
       findsOneWidget,
     );
 
@@ -55,6 +59,9 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          deviceChatsExistProvider.overrideWithValue(() async => false),
+        ],
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

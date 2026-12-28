@@ -204,4 +204,22 @@ void main() {
       check(lines).deepEquals([const FolderTreeGuideLine(22.5, 0, 22.5, 8)]);
     });
   });
+
+  test('folders for new chats are named by their path, in the tree\'s order, '
+      'without those the account only reads', () {
+    final offered = foldersForNewChats(const [
+      Folder(id: 'c', name: 'Tides', parentId: 'b'),
+      Folder(id: 'b', name: 'Harbour', parentId: 'a'),
+      Folder(id: 'z', name: 'Archive'),
+      Folder(id: 'a', name: 'Work', shared: true, permission: 'read'),
+      Folder(id: 'lost', name: 'Lost', parentId: 'gone'),
+    ]);
+    check([for (final entry in offered) (entry.folder.id, entry.path)])
+        .deepEquals([
+          ('z', 'Archive'),
+          ('lost', 'Lost'),
+          ('b', 'Work / Harbour'),
+          ('c', 'Work / Harbour / Tides'),
+        ]);
+  });
 }

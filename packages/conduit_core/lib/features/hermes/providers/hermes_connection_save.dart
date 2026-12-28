@@ -63,3 +63,11 @@ extension HermesConnectionSave on HermesConfigController {
     return connectionId;
   }
 }
+
+extension on HermesConfigController {
+  /// The answers end here at once; their server may never say so.
+  Future<void> _stopRunsForAppDataClear() => _cancelActiveRuns().timeout(
+    const Duration(seconds: 5),
+    onTimeout: () {},
+  );
+}
