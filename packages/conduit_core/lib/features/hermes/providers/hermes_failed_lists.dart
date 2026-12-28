@@ -48,6 +48,42 @@ final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
   });
 });
 
+/// How often the rooms are read again while they are listed on screen: Hermes
+/// pushes nothing, so news in a room nobody has open shows this late.
+const Duration kHermesRoomListInterval = Duration(seconds: 15);
+
+/// Reads the rooms again as long as this is watched, which is while they are on
+/// screen: as they come there, as the app comes to the front, and every
+/// [kHermesRoomListInterval] while it is there.
+final hermesRoomsOnScreenProvider = Provider.autoDispose<void>((ref) {
+  void readAgain() {
+    if (!ref.mounted || !ref.read(hermesRoomsProvider.exists)) return;
+    if (ref.read(hermesRoomsProvider).isLoading) return;
+    ref.container.invalidate(hermesRoomsProvider);
+  }
+
+  // Providers can't change while one is built.
+  scheduleMicrotask(readAgain);
+
+  final lifecycle = ref.watch(appLifecycleProvider);
+  bool away() => lifecycle.current?.isBackground ?? false;
+  final timer = Timer.periodic(kHermesRoomListInterval, (_) {
+    if (!away()) readAgain();
+  });
+  var wasAway = away();
+  final phases = lifecycle.changes.listen((phase) {
+    if (phase.isBackground) {
+      wasAway = true;
+    } else if (wasAway && phase == AppLifecyclePhase.resumed) {
+      wasAway = false;
+      readAgain();
+    }
+  });
+  ref
+    ..onDispose(timer.cancel)
+    ..onDispose(phases.cancel);
+});
+
 /// Reads those of [lists] (all the Hermes tab has, without it) again whose
 /// last read failed. One already being read again is left to finish.
 void readFailedHermesListsAgain(
