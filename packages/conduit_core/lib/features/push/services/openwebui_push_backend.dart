@@ -440,10 +440,10 @@ final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
     if (data is Map &&
         (data.isEmpty ||
             data.containsKey('subscriptions') ||
-            // A proxy's own JSON may well have a "status", but not a map.
+            // JSON text, which a proxy's own "status" isn't.
             switch (data['status']) {
               final String text => text.startsWith('{'),
-              final status => status is Map,
+              _ => false,
             })) {
       return _map(data);
     }

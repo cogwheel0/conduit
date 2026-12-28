@@ -384,32 +384,36 @@ void main() {
           }
         });
 
-    test('is sent to the server of the account in use, which decides, and to '
-        "no other; the token of an account not in use isn't sent at all",
-        () async {
+    test('is sent to the server of its own account, in use or not, which '
+        'decides, and to no other', () async {
       final process = await device.start(openWebUi: servers);
       await pumpEventQueue();
       servers.sent.clear();
 
       check(await probed(process, 'a')).equals(PushProbeOutcome.needsAdminSetup);
       check(servers.sent).isNotEmpty();
-      check(await probed(process, 'b')).equals(PushProbeOutcome.signInNeeded);
-      check(servers.sent.toSet())
-          .deepEquals({(Uri.parse(serverA.url).host, inUse)});
+      check(await probed(process, 'b')).equals(PushProbeOutcome.needsAdminSetup);
+      check(servers.sent.toSet()).deepEquals({
+        (Uri.parse(serverA.url).host, inUse),
+        (Uri.parse(serverB.url).host, other),
+      });
 
       servers.refuses = true;
       check(await probed(process, 'a')).equals(PushProbeOutcome.signInNeeded);
+      check(await probed(process, 'b')).equals(PushProbeOutcome.signInNeeded);
     });
 
-    test("isn't sent once its account is removed", () async {
-      final process = await device.start(openWebUi: servers);
-      await process.auth.signOutAccount('a');
-      await pumpEventQueue();
-      servers.sent.clear();
+    for (final (id, token) in [('a', inUse), ('b', other)]) {
+      test("isn't sent once its account, $id, is removed", () async {
+        final process = await device.start(openWebUi: servers);
+        await process.auth.signOutAccount(id);
+        await pumpEventQueue();
+        servers.sent.clear();
 
-      check(await probed(process, 'a')).equals(PushProbeOutcome.signInNeeded);
-      check(servers.sent.where((sent) => sent.$2 == inUse)).isEmpty();
-    });
+        check(await probed(process, id)).equals(PushProbeOutcome.signInNeeded);
+        check(servers.sent.where((sent) => sent.$2 == token)).isEmpty();
+      });
+    }
   });
 
   // By this device's clock: the server may think otherwise, and a session's

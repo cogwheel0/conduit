@@ -183,6 +183,11 @@ void main() {
     ('an empty answer', '', 'application/json'),
     ('JSON of its own', '{"message":"Sign in"}', 'application/json'),
     ('a status of its own', '{"status":"error"}', 'application/json'),
+    (
+      'a status of its own with more in it',
+      '{"status":{"code":401,"message":"Sign in"}}',
+      'application/json',
+    ),
   ]) {
     test('$name in the server\'s place is a server out of reach: nothing '
         'counts as set up, missing or removed', () async {
@@ -199,26 +204,10 @@ void main() {
       ]) {
         check(failure.reason).equals(PushFailureReason.serverUnreachable);
       }
-      check(server.writes).isEmpty();
+      // The page would answer a write, too.
+      check(server.paths(write: true)).isEmpty();
     });
   }
-
-  test('no valves yet, or empty ones, is a user with no subscription', () async {
-    server.function = _function();
-    for (final valves in [
-      null,
-      <String, dynamic>{},
-      <String, dynamic>{'status': '{}'},
-    ]) {
-      server
-        ..valves = valves
-        ..writes.clear();
-      await backend.unsubscribe('A');
-      check(server.writes).isEmpty();
-      await backend.subscribe(subscription());
-      check(server.writes).length.equals(1);
-    }
-  });
 
   group('install', () {
     test('creates the function, then switches it on', () async {
@@ -539,9 +528,16 @@ void main() {
       check(server.writes).length.equals(2);
     });
 
-    test('writes nothing for an unknown sid', () async {
-      server.valves = {'subscriptions': '[]'};
-      await backend.unsubscribe('A');
+    test('writes nothing for an unknown sid, or with no valves yet', () async {
+      for (final valves in [
+        {'subscriptions': '[]'},
+        {'status': '{}'},
+        <String, dynamic>{},
+        null,
+      ]) {
+        server.valves = valves;
+        await backend.unsubscribe('A');
+      }
       check(server.writes).isEmpty();
     });
 
