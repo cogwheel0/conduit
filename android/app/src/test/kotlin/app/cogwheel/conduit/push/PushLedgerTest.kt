@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +77,18 @@ class PushLedgerTest {
         // The app, opened again, sets one under a new id meanwhile.
         ledger.handOver("k", "9", now + 600_000)
         assertEquals("9", ledger.takeOver("k"))
+        assertFalse(ledger.claimReminder("k", "9", now + 600_000))
+        assertEquals(PushClaim.Duplicate, ledger.claimForPush("k"))
+    }
+
+    @Test
+    fun aPushShownForAReminderGivenUpMeanwhileIsRecorded() {
+        val ledger = ledger(AtomicBytesFile(tempFile("ledger-given-up.json")))
+        assertTrue(ledger.claimReminder("k", "7", now + 600_000))
+        assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("k"))
+        // The system refused the reminder, so the app gave its claim back.
+        ledger.releaseReminder("k", "7")
+        assertNull(ledger.takeOver("k"))
         assertFalse(ledger.claimReminder("k", "9", now + 600_000))
         assertEquals(PushClaim.Duplicate, ledger.claimForPush("k"))
     }

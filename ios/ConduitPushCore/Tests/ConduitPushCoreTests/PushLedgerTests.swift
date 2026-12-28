@@ -86,6 +86,19 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertEqual(try later.claimForPush("reopened"), .replacesLocal("9"))
   }
 
+  func testAPushShownForAReminderGivenUpMeanwhileIsRecorded() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let ledger = PushLedger(directory: directory, now: { now })
+    let alertsAt = now.addingTimeInterval(600)
+    XCTAssertTrue(try ledger.claimReminder("k", localNotificationId: "7", alertsAt: alertsAt))
+    XCTAssertEqual(try ledger.claimForPush("k"), .takesOverPending("7"))
+    // The system refused the reminder, so the app gave its claim back.
+    try ledger.releaseReminder("k", localNotificationId: "7")
+    try ledger.whileRemovalsHeld { _ in XCTAssertNil(try ledger.takeOverLocked("k")) }
+    XCTAssertFalse(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: alertsAt))
+    XCTAssertEqual(try ledger.claimForPush("k"), .duplicate)
+  }
+
   func testLedgersFromBeforePlannedCountAsHandedOver() throws {
     let now = Date(timeIntervalSince1970: 1_000)
     try Data(#"{"k":{"claimedAt":900,"localNotificationId":"7","pushDelivered":false,"alertsAt":950}}"#.utf8)

@@ -223,6 +223,14 @@ abstract interface class CalendarReminderPort {
   /// Unschedules the reminder scheduled under [id].
   Future<void> cancelScheduled(int id);
 
+  /// Takes back the reminder [key] of [scope] under [id], scheduled or posted
+  /// by now.
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  });
+
   /// Removes the notifications posted for [scope].
   Future<void> cancelScope(String scope);
 }
@@ -528,7 +536,11 @@ class CalendarReminderScheduler {
               fireAt,
             )) {
           planned.remove(existing.key);
-          await _notifications.cancelScheduled(existing.id);
+          await _notifications.cancelReminder(
+            existing.id,
+            scope: account.scope,
+            key: existing.key,
+          );
         } else if (fireAt != null) {
           held[existing.key] = fireAt.millisecondsSinceEpoch;
         }
@@ -609,7 +621,11 @@ class CalendarReminderScheduler {
       if (signedOut()) {
         // The sign-out's own cleanup may have run before this landed. Asked
         // before anything is written, which a sign-out may refuse.
-        await _takeBack(account.scope);
+        await _unschedule(account.scope, posted: true);
+        if (!handedOver) {
+          await _release(account.scope, reminder.eventId, reminder.startAtNs, id);
+        }
+        await _updateDelivered((delivered) => delivered.remove(account.scope));
         return;
       }
       if (!handedOver) {
@@ -621,8 +637,13 @@ class CalendarReminderScheduler {
         );
       } else {
         // A push took the planned one over while it was handed over, and
-        // alerted; it had no reminder to take back yet.
-        await _notifications.cancelScheduled(id);
+        // alerted; it had no reminder to take back yet. Its time may have come
+        // since, and posted it.
+        await _notifications.cancelReminder(
+          id,
+          scope: account.scope,
+          key: reminder.key,
+        );
       }
     }
   }
@@ -709,11 +730,6 @@ class CalendarReminderScheduler {
         delivered.remove(scope);
       }
     });
-  }
-
-  Future<void> _takeBack(String scope) async {
-    await _unschedule(scope, posted: true);
-    await _updateDelivered((delivered) => delivered.remove(scope));
   }
 
   /// Unschedules the reminders of [scope], or of every account when null, and

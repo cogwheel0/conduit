@@ -555,6 +555,13 @@ final class _Port implements CalendarReminderPort {
   Future<void> cancelScheduled(int id) async => cancelled.add(id);
 
   @override
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  }) => cancelScheduled(id);
+
+  @override
   Future<void> cancelScope(String scope) async {}
 
   @override

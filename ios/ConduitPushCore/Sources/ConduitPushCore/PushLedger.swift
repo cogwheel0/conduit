@@ -303,12 +303,17 @@ public final class PushLedger {
 
   /// Records that a push alerts for `key` in place of the app's reminder, and
   /// returns the id it is under: the app may have set it anew since the push
-  /// found it. Under the lock ([whileRemovalsHeld]), with the hand-over to iOS.
+  /// found it, or given its claim up. Under the lock ([whileRemovalsHeld]),
+  /// with the hand-over to iOS.
   @discardableResult
   func takeOverLocked(_ key: String) throws -> String? {
     var id: String?
     try file.updateLocked { entries in
-      guard var existing = entries[key], existing.heldByApp else { return }
+      guard var existing = entries[key] else {
+        entries[key] = Entry(claimedAt: now().timeIntervalSince1970, localNotificationId: nil)
+        return
+      }
+      guard existing.heldByApp else { return }
       existing.pushDelivered = true
       existing.planned = false
       entries[key] = existing

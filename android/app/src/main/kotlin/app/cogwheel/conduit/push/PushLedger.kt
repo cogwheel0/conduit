@@ -101,12 +101,18 @@ class PushLedger internal constructor(
     /**
      * Records that a push alerted for [key] in place of the app's reminder,
      * once it was shown, and returns the id that is under: the app may have
-     * set it anew since the push found it.
+     * set it anew since the push found it, or given its claim up.
      */
     @Synchronized
     fun takeOver(key: String): String? {
         val entries = load()
-        val existing = entries[key]?.takeIf { it.heldByApp } ?: return null
+        val existing = entries[key]
+        if (existing == null) {
+            entries[key] = Claim(key, clock(), null)
+            persist(entries)
+            return null
+        }
+        if (!existing.heldByApp) return null
         val id = existing.localNotificationId
         entries[key] = Claim(key, existing.claimedAtMillis, id, existing.alertsAtMillis, pushDelivered = true)
         persist(entries)

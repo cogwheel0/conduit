@@ -66,7 +66,14 @@ class _FakeNotifications implements CalendarReminderPort {
   int _nextId = 100;
   /// Holds the next schedule or post call until completed.
   Completer<void>? holdSchedule;
+
+  /// Completed as a call reaches [holdSchedule].
+  Completer<void>? held;
   final enteredSchedule = Completer<void>();
+
+  /// Holds the answer that a reminder is scheduled until completed.
+  Completer<void>? holdScheduled;
+  final enteredScheduled = Completer<void>();
   bool exactAllowed = false;
   final exactByKey = <String, bool>{};
   final soundByKey = <String, bool>{};
@@ -92,6 +99,7 @@ class _FakeNotifications implements CalendarReminderPort {
     required bool exact,
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
+    if (held case final held? when !held.isCompleted) held.complete();
     await holdSchedule?.future;
     if (refuse) return false;
     if (!reminder.fireAt.isAfter(clock.now())) {
@@ -118,6 +126,10 @@ class _FakeNotifications implements CalendarReminderPort {
     scheduledAt[reminder.key] = reminder.fireAt;
     exactByKey[reminder.key] = exact;
     soundByKey[reminder.key] = playSound;
+    if (holdScheduled case final hold?) {
+      enteredScheduled.complete();
+      await hold.future;
+    }
     return true;
   }
 
@@ -131,6 +143,7 @@ class _FakeNotifications implements CalendarReminderPort {
     required bool playSound,
   }) async {
     if (!enteredSchedule.isCompleted) enteredSchedule.complete();
+    if (held case final held? when !held.isCompleted) held.complete();
     await holdSchedule?.future;
     if (refuse) return false;
     delivered.add(reminder.key);
@@ -171,12 +184,23 @@ class _FakeNotifications implements CalendarReminderPort {
     scheduledAt[reminder.key] = reminder.fireAt;
   }
 
+  @override
+  Future<void> cancelReminder(
+    int id, {
+    required String scope,
+    required String key,
+  }) async {
+    await cancelScheduled(id);
+    onScreen.remove((scope: scope, key: key));
+  }
+
   /// What the OS does once a scheduled reminder is due at [now]: posts it and
   /// drops it from the pending list.
   void fireDue(DateTime now) {
     scheduled.removeWhere((r) {
       if (scheduledAt[r.key]!.isAfter(now)) return false;
       delivered.add(r.key);
+      onScreen.add((scope: r.scope, key: r.key));
       return true;
     });
   }
@@ -1077,9 +1101,12 @@ void main() {
           _event('third', startInMinutes: minutes, title: 'Tide'),
         ];
         final hold = Completer<void>();
-        h.notifications.holdSchedule = hold;
+        final held = Completer<void>();
+        h.notifications
+          ..holdSchedule = hold
+          ..held = held;
         final syncing = h.sync();
-        await pumpEventQueue();
+        await held.future;
         final signingOut = PreferencesStore.blockWritesForAppDataClear();
         try {
           h.signedIn = [];
@@ -1093,6 +1120,44 @@ void main() {
         check(because: '$minutes', h.notifications.scheduled).isEmpty();
         check(because: '$minutes', h.notifications.onScreen).isEmpty();
       }
+    });
+
+    test('a reminder the system refused as its account signed out can alert '
+        'once it is signed in again', () async {
+      final h = _Harness()..agenda = [_event('due', startInMinutes: 5)];
+      final hold = Completer<void>();
+      h.notifications
+        ..refuse = true
+        ..holdSchedule = hold;
+      final syncing = h.sync();
+      await h.notifications.enteredSchedule.future;
+      h.signedIn = [];
+      await h.scheduler.signedOut(_scope);
+      hold.complete();
+      await syncing;
+
+      h.notifications.refuse = false;
+      h.signedIn = [(scope: _scope, userId: _me)];
+      await h.sync();
+      check(h.notifications.delivered).deepEquals(['due|']);
+    });
+
+    test('a reminder that alerted before the system\'s word came, with a push '
+        'in between, leaves the push alone on screen', () async {
+      final h = _Harness()..agenda = [_event('later')];
+      var claims = 0;
+      h.onClaim = () => claims++;
+      final hold = Completer<void>();
+      h.notifications.holdScheduled = hold;
+      final syncing = h.sync();
+      await h.notifications.enteredScheduled.future;
+      check(claims).equals(1);
+      final due = h.notifications.scheduled.single.fireAt!;
+      h.notifications.fireDue(due);
+      check(h.ledger.push(_key('later', 60), due)).isTrue();
+      hold.complete();
+      await syncing;
+      check(h.notifications.onScreen).isEmpty();
     });
 
     test('another account signing in during a sync keeps this one\'s '
