@@ -169,6 +169,8 @@ final class NativeSheetTheme {
         } else if let collectionView = view as? UICollectionView {
             collectionView.backgroundColor = background
             collectionView.reloadData()
+        } else if let noResults = view as? NativeSheetNoResultsLabel {
+            noResults.textColor = secondaryForeground
         }
 
         view.setNeedsDisplay()

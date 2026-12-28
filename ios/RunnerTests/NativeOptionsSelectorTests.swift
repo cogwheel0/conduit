@@ -76,6 +76,17 @@ final class NativeOptionsSelectorTests: XCTestCase {
     }
   }
 
+  func testASearchThatMatchesNothingSaysSoUntilItMatchesAgain() throws {
+    let list = try makeList()
+    let table = try XCTUnwrap(views(UITableView.self, in: list.view).first)
+    let search = try XCTUnwrap(list.navigationItem.searchController)
+    for (query, says) in [("lighthouse", true), ("maple", false), ("lighthouse", true), ("", false)] {
+      search.searchBar.text = query
+      search.searchResultsUpdater?.updateSearchResults(for: search)
+      XCTAssertEqual((table.tableFooterView as? UILabel)?.text?.isEmpty == false, says, query)
+    }
+  }
+
   func testTheRowBesideAButtonChoosesItself() throws {
     var chosen: [String] = []
     let list = try makeList { chosen.append($0) }
