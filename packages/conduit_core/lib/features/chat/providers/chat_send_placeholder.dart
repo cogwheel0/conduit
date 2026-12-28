@@ -386,12 +386,9 @@ Future<void> durableSend(
 }) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   void committed() {
-    // First: [onCommitted] may close the chat's scope. A call covers the page,
-    // and goes on.
-    if (voice == null && !isVoiceMode) {
-      ref.read(notificationPermissionProvider.notifier).messageSent();
-    }
     onCommitted?.call();
+    // A call covers the page, and goes on.
+    if (voice == null && !isVoiceMode) noteMessageSent(ref);
   }
 
   if (readyToTakeEarlierMessages(ref, agreed, toolIds: toolIds ?? const [])

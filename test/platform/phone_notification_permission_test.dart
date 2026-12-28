@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/platform/phone_notification_permission.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformUiCapabilities;
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -75,6 +78,24 @@ void main() {
     );
   }
 
+  // There is no question before Android 13 (API 33).
+  for (final (sdk, answer) in [(32, refused), (33, notAsked)]) {
+    test('Android API $sdk, denied and never asked: ${answer.name}', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformUiCapabilities.debugAndroidSdkIntOverride = sdk;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      when(() => system.checkPermissionStatus(Permission.notification))
+          .thenAnswer((_) async => PermissionStatus.denied);
+      when(
+        () => system.shouldShowRequestPermissionRationale(
+          Permission.notification,
+        ),
+      ).thenAnswer((_) async => false);
+      final phone = PhoneNotificationPermission(ask: () async {});
+      check(await phone.current()).equals(answer);
+    });
+  }
+
   testWidgets('the question waits for a sheet to close, and where asked for '
       'the keyboard, but not for ever', (tester) async {
     final router = GoRouter(
@@ -110,6 +131,17 @@ void main() {
     check(calm).isNull();
     NavigationService.navigator!.pop();
     await tester.pumpAndSettle();
+    check(calm).equals(true);
+
+    // Settings on the iPhone, which no route of the app's tells of.
+    final settings = NativeSheetBridge.instance;
+    addTearDown(() => settings.debugSettingsSheetOpen = false);
+    settings.debugSettingsSheetOpen = true;
+    await ask(keyboardDown: false);
+    check(calm).isNull();
+    settings.onDismissed();
+    await tester.pump();
+    await tester.pump();
     check(calm).equals(true);
 
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);

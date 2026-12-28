@@ -6,8 +6,10 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -163,6 +165,21 @@ void main() {
     check(phone.asked).equals(0);
   });
 
+  test('a phone that fails as it is asked changes nothing for who asked, and '
+      'is asked again', () async {
+    final container = start();
+    phone.covered = Completer();
+    asker(container).messageSent();
+    await pumpEventQueue();
+    phone.covered!.completeError(StateError('Synthetic'));
+    await pumpEventQueue();
+    check(phone.asked).equals(0);
+    phone.covered = null;
+    asker(container).messageSent();
+    await pumpEventQueue();
+    check(phone.asked).equals(1);
+  });
+
   test('their page asks where nothing did before', () async {
     final container = start();
     await asker(container).pageOpened();
@@ -190,29 +207,63 @@ void main() {
     check(phone.asked).equals(0);
   });
 
-  test('a message the person sends asks', () async {
-    final warns = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    final db = AppDatabase(NativeDatabase.memory());
-    final device = AppDatabase(NativeDatabase.memory());
-    final app = ChatApp(
-      db,
-      device,
-      ChatSyncClient(FakeOpenWebUiServer(nowEpochSeconds: () => 7000)),
-      online: false,
-      also: [notificationPermissionPortProvider.overrideWithValue(phone)],
-    );
-    addTearDown(() async {
-      app.container.dispose();
-      await db.close();
-      await device.close();
-      driftRuntimeOptions.dontWarnAboutMultipleDatabases = warns;
+  group('a message the person sends', () {
+    late ChatApp app;
+    late AppDatabase db;
+    setUp(() async {
+      final warns = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      db = AppDatabase(NativeDatabase.memory());
+      final device = AppDatabase(NativeDatabase.memory());
+      app = ChatApp(
+        db,
+        device,
+        ChatSyncClient(FakeOpenWebUiServer(nowEpochSeconds: () => 7000)),
+        online: false,
+        also: [notificationPermissionPortProvider.overrideWithValue(phone)],
+      );
+      addTearDown(() async {
+        app.container.dispose();
+        await db.close();
+        await device.close();
+        driftRuntimeOptions.dontWarnAboutMultipleDatabases = warns;
+      });
+      await app.container
+          .read(appSettingsProvider.notifier)
+          .setNotificationsEnabled(true);
     });
-    await app.container
-        .read(appSettingsProvider.notifier)
-        .setNotificationsEnabled(true);
-    await durableSend(app.container, 'Is the kettle on?', null);
-    await pumpEventQueue();
-    check(phone.asked).equals(1);
+
+    test('asks', () async {
+      await durableSend(app.container, 'Is the kettle on?', null);
+      await pumpEventQueue();
+      check(phone.asked).equals(1);
+    });
+
+    test('is sent, though its chat closes while it is being stored', () async {
+      await durableSend(app.container, 'Is the kettle on?', null);
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      final storing = Completer<void>();
+      final held = app.container
+          .read(chatLocksProvider)
+          .runExclusive(chatId, () => storing.future);
+      var committed = 0;
+      final sending = durableSend(
+        app.container,
+        'And the lid?',
+        null,
+        onCommitted: () => committed++,
+      );
+      await pumpEventQueue();
+      app.container.dispose();
+      storing.complete();
+      await held;
+      await sending;
+      check(committed).equals(1);
+      final rows = await db.messagesDao.getForChat(chatId);
+      check([
+        for (final row in rows)
+          if (row.role == 'user') row.content,
+      ]).unorderedEquals(['Is the kettle on?', 'And the lid?']);
+    });
   });
 }

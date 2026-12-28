@@ -20,6 +20,18 @@ final notificationPermissionProvider =
       NotificationPermissionAsker.new,
     );
 
+/// The person sent a message, whose answer may be announced. Never changes how
+/// the send ends, also where its [ref] is gone by then.
+void noteMessageSent(dynamic ref) {
+  try {
+    (ref.read(
+      notificationPermissionProvider.notifier,
+    ) as NotificationPermissionAsker).messageSent();
+  } catch (error) {
+    NotificationPermissionAsker._failed('notification-ask-failed', error);
+  }
+}
+
 class NotificationPermissionAsker extends Notifier<NotificationPermission?> {
   Future<void>? _request;
   bool _waiting = false;
@@ -68,7 +80,7 @@ class NotificationPermissionAsker extends Notifier<NotificationPermission?> {
     if (ref.read(appSettingsProvider).notificationsEnabled) await request();
   }
 
-  /// The person sent a message, whose answer may be announced.
+  /// [noteMessageSent].
   void messageSent() => unawaited(
     _askOnce(
       (settings) =>
@@ -100,6 +112,8 @@ class NotificationPermissionAsker extends Notifier<NotificationPermission?> {
       if (!await _port.calm(keyboardDown: keyboardDown) || !ref.mounted) return;
       if (await refresh() != NotificationPermission.notAsked) return;
       if (stillWanted()) await request();
+    } catch (error) {
+      _failed('notification-ask-failed', error);
     } finally {
       _waiting = false;
     }

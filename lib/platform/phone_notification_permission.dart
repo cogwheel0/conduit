@@ -7,7 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../core/services/native_sheet_bridge.dart';
 import '../shared/services/navigation_service.dart';
+import '../shared/widgets/platform_ui/platform_ui.dart'
+    show PlatformUiCapabilities;
 import '../shared/widgets/themed_sheets.dart';
 
 /// Android's permission reads the same before it was ever asked for and once it
@@ -31,7 +34,9 @@ final class PhoneNotificationPermission implements NotificationPermissionPort {
       return NotificationPermission.allowed;
     }
     // iOS tells a refusal from a question not asked yet.
-    if (!status.isDenied) return NotificationPermission.refused;
+    if (!status.isDenied || !PlatformUiCapabilities.asksToNotify) {
+      return NotificationPermission.refused;
+    }
     if (defaultTargetPlatform != TargetPlatform.android) {
       return NotificationPermission.notAsked;
     }
@@ -63,12 +68,19 @@ class _Calm with WidgetsBindingObserver {
     _binding.addObserver(this);
     NavigationService.pageChanges.addListener(_look);
     ThemedSheets.activeSheetListenable.addListener(_look);
+    _settings = _sheets.events.listen((event) {
+      if (event is NativeSheetDismissed) _look();
+    });
     _look();
   }
 
   final bool keyboardDown;
   final _reached = Completer<bool>();
   bool _looking = false;
+  late final StreamSubscription<NativeSheetEvent> _settings;
+
+  /// Its Settings is no route of the app's.
+  static NativeSheetBridge get _sheets => NativeSheetBridge.instance;
 
   Future<bool> get reached => _reached.future;
 
@@ -87,6 +99,7 @@ class _Calm with WidgetsBindingObserver {
         );
         if (_binding.lifecycleState == AppLifecycleState.resumed &&
             !NavigationService.isUnderPopup &&
+            !_sheets.settingsSheetOpen &&
             !(keyboardDown && keyboard)) {
           _reached.complete(true);
         }
@@ -110,5 +123,6 @@ class _Calm with WidgetsBindingObserver {
     _binding.removeObserver(this);
     NavigationService.pageChanges.removeListener(_look);
     ThemedSheets.activeSheetListenable.removeListener(_look);
+    unawaited(_settings.cancel());
   }
 }

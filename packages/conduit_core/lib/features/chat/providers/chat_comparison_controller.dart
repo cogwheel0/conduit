@@ -570,10 +570,8 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         .read(contextAttachmentsProvider.notifier)
         .removeTaken(contextAttachments);
     if (presentingTurn) {
-      if (!isVoiceMode) {
-        ref.read(notificationPermissionProvider.notifier).messageSent();
-      }
       onCommitted?.call();
+      if (!isVoiceMode) noteMessageSent(ref);
     }
     if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
       try {
