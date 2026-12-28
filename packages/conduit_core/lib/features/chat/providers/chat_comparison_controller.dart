@@ -568,9 +568,13 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     handles.first.accepted = true;
     noteAnswerer(activeConversation, db);
     final presentingTurn = handles.first.ownsActiveChat(ref);
-    ref
-        .read(contextAttachmentsProvider.notifier)
-        .removeTaken(contextAttachments);
+    try {
+      ref
+          .read(contextAttachmentsProvider.notifier)
+          .removeTaken(contextAttachments);
+    } on StateError {
+      // Its scope closed as the turn was stored, and the box with it.
+    }
     if (presentingTurn) {
       onCommitted?.call();
       if (!isVoiceMode) noteMessageSent(ref);
