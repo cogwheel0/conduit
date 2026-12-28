@@ -467,7 +467,7 @@
   "voiceCallNoticeTranscriptionFailed": "沒聽清楚，請再說一次。",
   "voiceCallNoticeReplyIncomplete": "語音回覆被中斷了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通話內容無法儲存到聊天中。",
-  "voiceCallNoticeWordsKeptAsDraft": "您最後說的話沒有進入聊天，已放在訊息框中。",
+  "voiceCallNoticeWordsWait": "您最後說的話正在聊天中等待，在您傳送之前不會送出。",
   "voiceCallAnsweredByVoice": "由語音回答，未詢問 {model}。",
   "voiceCallModelMissedWords": "{model} 未收到這句話，仍在工作。",
   "voiceCallStopWork": "停止工作",

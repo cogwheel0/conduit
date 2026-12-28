@@ -106,9 +106,8 @@ final class _AccountCall {
     this.certifies = true,
     this.token = 'token-heron',
     this.chats,
-    this.store,
     this.sends,
-    this.plainDrafts = false,
+    this.inScope = false,
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
@@ -122,15 +121,14 @@ final class _AccountCall {
   final String token;
   final ChatDatabaseRepository? chats;
 
-  /// The account's database, which closes with its session.
-  final AppDatabase? store;
-
   /// How a message goes out; at once without it.
   final Future<void> Function()? sends;
 
   /// The message each send shows, once it does.
   ChatSendPlaceholderHandle Function(dynamic ref)? shows;
-  final bool plainDrafts;
+
+  /// In a chat scope, whose queue goes with its account.
+  final bool inScope;
   final person = _Person();
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
@@ -154,17 +152,9 @@ final class _AccountCall {
       ),
       apiServiceProvider.overrideWithValue(null),
       libreChatSessionProvider.overrideWith(_LibreChat.new),
-      appDatabaseProvider.overrideWith((ref) {
-        final store = this.store;
-        if (store == null ||
-            ref.watch(authStateManagerProvider).value?.token != token) {
-          return null;
-        }
-        ref.onDispose(store.close);
-        return store;
-      }),
+      appDatabaseProvider.overrideWithValue(null),
       uiRequestPortProvider.overrideWithValue(person),
-      if (plainDrafts) draftsArePlainTextProvider.overrideWithValue(true),
+      if (inScope) queueOutlivesAccountProvider.overrideWithValue(false),
       if (chats case final chats?)
         chatDatabaseRepositoryProvider.overrideWithValue(chats),
       socketServiceProvider.overrideWithValue(null),

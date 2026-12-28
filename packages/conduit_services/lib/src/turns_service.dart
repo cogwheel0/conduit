@@ -4,8 +4,6 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
-import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart'
-    show draftsArePlainTextProvider;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show shownAnswerText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
@@ -5344,7 +5342,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
             pause: _ownClock ? _pause : null,
           ),
         ),
-        ..._hostOverrides(() => session, plainDrafts: !_followsAppChat),
+        chatTurnHostHoldsProvider.overrideWithValue(
+          _SessionHolds(() => session),
+        ),
         // Words the core gives this chat's composer (Hermes' prefill)
         // belong to this chat, not to whichever one a phone would show:
         // each scope has its own, sent to the chat's windows

@@ -23,16 +23,15 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
-/// Holds what is written to [table] while [until] is set, which then [fails].
+/// Holds the messages being written while [until] is set, which then [fails].
 final class _Writes extends QueryInterceptor {
-  String table = 'composer_drafts';
   Completer<void>? until;
   bool fails = false;
   final reached = Completer<void>();
 
   Future<void> _held(Iterable<String> statements) async {
     if (until case final held?
-        when statements.any((it) => it.contains('INTO "$table"'))) {
+        when statements.any((it) => it.contains('INTO "messages"'))) {
       if (!reached.isCompleted) reached.complete();
       await held.future;
       if (fails) throw StateError('The disk is full.');
@@ -59,21 +58,20 @@ final class _Writes extends QueryInterceptor {
   }
 }
 
-/// What the user said in a realtime call as its account goes: the chat's scope
-/// closes under the call, and the windows and the draft are the services' own.
+/// What the user said in a window's realtime call as its account goes: the
+/// chat's scope closes under the call, and its queue with it, so nothing waits
+/// there. The windows are told of what is lost, and of nothing else.
 void main() {
   late CoreRuntime runtime;
   late AccountsService accounts;
   late AuthService auth;
-  late DraftsService drafts;
   late TurnsService turns;
   late _Writes writes;
   late FakeOwuiAuthServer owui;
   late List<String> told;
   late Completer<void> isTold;
 
-  const kept =
-      'Your last words did not get into the chat. They are in its message box.';
+  const lost = 'Part of the call could not be saved to the chat.';
   const words = 'How deep is the pond?';
 
   setUp(() async {
@@ -110,7 +108,6 @@ void main() {
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    drafts = DraftsService(runtime.container, temporary: TemporaryChats());
   });
 
   Future<String> signIn(String who) async {
@@ -126,7 +123,7 @@ void main() {
     return (await accounts.list()).activeAccountId!;
   }
 
-  /// Both sign in; Ada's chat has an answer and a draft, and a call in it has
+  /// Both sign in; Ada's chat has an answer, and a call in it has
   /// heard her [words].
   Future<({String ada, String bob, String chat, ChatBridgeCallHost call})>
   heard() async {
@@ -137,7 +134,6 @@ void main() {
     );
     await turns.settled(sent.chatId);
     final chat = sent.chatId;
-    await drafts.save(DraftSave(chatId: chat, text: 'And egrets?'));
     final hold = await turns.holdForCall(chatId: chat, model: 'harbor-model');
     late VoiceCallAccount account;
     ChatBridgeCallHost make(Ref ref) {
@@ -162,43 +158,11 @@ void main() {
     return (ada: ada, bob: bob, chat: chat, call: asked);
   }
 
-  test('a switch puts the words below the draft, and a window that still has '
-      'its text from before does not write over them', () async {
-    final (:ada, :bob, :chat, call: _) = await heard();
+  test('a switch says that they are lost', () async {
+    final (ada: _, :bob, chat: _, call: _) = await heard();
     await accounts.switchTo(AccountRef(accountId: bob));
     await isTold.future;
-    check(told).deepEquals([kept]);
-
-    await accounts.switchTo(AccountRef(accountId: ada));
-    for (final typed in ['And egrets', 'And egrets, too?']) {
-      await drafts.save(DraftSave(chatId: chat, text: typed));
-    }
-    check((await drafts.get(DraftRef(chatId: chat))).text)
-        .equals('And egrets, too?\n$words');
-    // Read now, they are the window's own to change.
-    await drafts.save(DraftSave(chatId: chat, text: 'And egrets?'));
-    check((await drafts.get(DraftRef(chatId: chat))).text)
-        .equals('And egrets?');
-  });
-
-  test('the windows are told once the words are kept, though the chat has '
-      'closed by then', () async {
-    final (:ada, :bob, :chat, call: _) = await heard();
-    final held = writes.until = Completer<void>();
-    final switching = accounts.switchTo(
-      AccountRef(accountId: bob),
-    );
-    await writes.reached.future;
-    await pumpEventQueue();
-    check(told).isEmpty();
-    held.complete();
-    writes.until = null;
-    await switching;
-    await isTold.future;
-    check(told).deepEquals([kept]);
-    await accounts.switchTo(AccountRef(accountId: ada));
-    check((await drafts.get(DraftRef(chatId: chat))).text)
-        .equals('And egrets?\n$words');
+    check(told).deepEquals([lost]);
   });
 
   const voice = <String, Object?>{'call_id': 'call', 'input_item_id': 'one'};
@@ -218,11 +182,9 @@ void main() {
   for (final MapEntry(key: what, value: send) in sends.entries) {
     for (final stored in [true, false]) {
       test('words $what, and being stored as the account goes, are '
-          '${stored ? 'the chat\'s alone' : 'kept once that fails'}', () async {
-        final (:ada, :bob, :chat, :call) = await heard();
-        writes
-          ..table = 'messages'
-          ..fails = !stored;
+          '${stored ? 'the chat\'s' : 'lost only once that fails'}', () async {
+        final (:ada, :bob, chat: _, :call) = await heard();
+        writes.fails = !stored;
         final held = writes.until = Completer<void>();
         send(call).ignore();
         await writes.reached.future;
@@ -237,10 +199,7 @@ void main() {
         check((await switching).accounts.activeAccountId).equals(bob);
         if (!stored) await isTold.future;
         await pumpEventQueue();
-        check(told).deepEquals([if (!stored) kept]);
-        await accounts.switchTo(AccountRef(accountId: ada));
-        check((await drafts.get(DraftRef(chatId: chat))).text)
-            .equals(stored ? 'And egrets?' : 'And egrets?\n$words');
+        check(told).deepEquals([if (!stored) lost]);
       });
     }
   }
@@ -269,20 +228,15 @@ void main() {
     },
   };
   for (final MapEntry(key: how, value: end) in ends.entries) {
-    test('a session $how keeps the words for the next sign-in', () async {
-      final (:ada, bob: _, :chat, call: _) = await heard();
+    test('a session $how says that they are lost', () async {
+      final (:ada, bob: _, chat: _, call: _) = await heard();
       await end(ada);
       await isTold.future;
-      check(told).deepEquals([kept]);
-      await auth.loginWithPassword(
-        const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-      );
-      check((await drafts.get(DraftRef(chatId: chat))).text)
-          .equals('And egrets?\n$words');
+      check(told).deepEquals([lost]);
     });
   }
 
-  test('signing out keeps nothing and says nothing', () async {
+  test('signing out says nothing', () async {
     await heard();
     await accounts.signOut(const AccountSignOut());
     await pumpEventQueue();

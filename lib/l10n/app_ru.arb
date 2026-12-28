@@ -473,7 +473,7 @@
   "voiceCallNoticeTranscriptionFailed": "Не удалось разобрать. Повторите, пожалуйста.",
   "voiceCallNoticeReplyIncomplete": "Ответ голоса оборвался.",
   "voiceCallNoticeTranscriptNotSaved": "Часть звонка не удалось сохранить в чат.",
-  "voiceCallNoticeWordsKeptAsDraft": "Ваши последние слова не попали в чат. Они в поле сообщения.",
+  "voiceCallNoticeWordsWait": "Ваши последние слова ждут в чате. Они не отправятся, пока вы их не отправите.",
   "voiceCallAnsweredByVoice": "Ответил голос. Вопрос не передавался {model}.",
   "voiceCallModelMissedWords": "Это не передано {model}. Работа продолжается.",
   "voiceCallStopWork": "Остановить работу",

@@ -1374,10 +1374,10 @@ abstract base class CoreStrings {
   /// Toast in a realtime call when what was said could not be saved.
   String get voiceCallNoticeTranscriptNotSaved;
 
-  /// Your last words did not get into the chat. They are in its message box.
+  /// What you said last waits in the chat. It isn't sent until you send it.
   ///
-  /// Toast when a realtime call was cut off because the account's session ended: what the user said last and is not in the chat is now a draft in that chat's message box.
-  String get voiceCallNoticeWordsKeptAsDraft;
+  /// Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it.
+  String get voiceCallNoticeWordsWait;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2191,7 +2191,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Your last words did not get into the chat. They are in its message box.';
+  String get voiceCallNoticeWordsWait => 'What you said last waits in the chat. It isn\'t sent until you send it.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -3005,7 +3005,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Vaše poslední slova se do chatu nedostala. Jsou v poli zprávy.';
+  String get voiceCallNoticeWordsWait => 'Vaše poslední slova čekají v chatu. Neodešlou se, dokud je neodešlete.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3819,7 +3819,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Deine letzten Worte kamen nicht mehr in den Chat. Sie stehen im Nachrichtenfeld.';
+  String get voiceCallNoticeWordsWait => 'Was du zuletzt gesagt hast, wartet im Chat. Es wird erst gesendet, wenn du es sendest.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4633,7 +4633,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Tus últimas palabras no llegaron al chat. Están en su cuadro de mensaje.';
+  String get voiceCallNoticeWordsWait => 'Lo último que dijiste espera en el chat. No se envía hasta que lo envíes.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5447,7 +5447,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Vos dernières paroles ne sont pas arrivées dans le chat. Elles sont dans son champ de message.';
+  String get voiceCallNoticeWordsWait => 'Vos dernières paroles attendent dans le chat. Elles ne partiront que lorsque vous les enverrez.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -6261,7 +6261,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Le tue ultime parole non sono arrivate nella chat. Le trovi nella casella del messaggio.';
+  String get voiceCallNoticeWordsWait => 'Le tue ultime parole aspettano nella chat. Non vengono inviate finché non le invii.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -7075,7 +7075,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => '最後の言葉はチャットに届きませんでした。メッセージ欄に入っています。';
+  String get voiceCallNoticeWordsWait => '最後の言葉はチャットで待機しています。送信するまで送られません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7889,7 +7889,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => '마지막으로 한 말이 채팅에 전달되지 않았습니다. 메시지 입력란에 있습니다.';
+  String get voiceCallNoticeWordsWait => '마지막으로 한 말이 채팅에서 대기 중입니다. 직접 보낼 때까지 전송되지 않습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -8703,7 +8703,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Je laatste woorden kwamen niet meer in de chat. Ze staan in het berichtveld.';
+  String get voiceCallNoticeWordsWait => 'Wat je het laatst zei, wacht in de chat. Het wordt pas verstuurd als je het verstuurt.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -9517,7 +9517,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Twoje ostatnie słowa nie trafiły do czatu. Są w jego polu wiadomości.';
+  String get voiceCallNoticeWordsWait => 'Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -10331,7 +10331,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Ваши последние слова не попали в чат. Они в поле сообщения.';
+  String get voiceCallNoticeWordsWait => 'Ваши последние слова ждут в чате. Они не отправятся, пока вы их не отправите.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -11145,7 +11145,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => 'Vaše posledné slová sa do četu nedostali. Sú v poli na správu.';
+  String get voiceCallNoticeWordsWait => 'Vaše posledné slová čakajú v čete. Neodošlú sa, kým ich neodošlete.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11959,7 +11959,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => '您最后说的话没有进入聊天，已放在消息框中。';
+  String get voiceCallNoticeWordsWait => '您最后说的话正在聊天中等待，在您发送之前不会发出。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -12773,5 +12773,5 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';
 
   @override
-  String get voiceCallNoticeWordsKeptAsDraft => '您最後說的話沒有進入聊天，已放在訊息框中。';
+  String get voiceCallNoticeWordsWait => '您最後說的話正在聊天中等待，在您傳送之前不會送出。';
 }

@@ -15,7 +15,7 @@ abstract interface class CallWordsSend {
 /// has it or the call lets it go.
 ///
 /// Each is either heard or being sent, and nothing else is remembered of it.
-/// When the call's account goes, what the chat does not get is kept elsewhere
+/// When the call's account goes, what the chat does not get waits elsewhere
 /// ([leave]), and what became of it is told once.
 final class CallWords {
   final _said = <String, ({String words, CallWordsSend? send})>{};
@@ -65,40 +65,59 @@ final class CallWords {
     _idle.clear();
   }
 
-  /// The call's account is gone. [keep]s what the chat does not get, in the
-  /// order it was said, and [tell]s whether all of that was kept; without such
-  /// words neither is called.
+  /// The call's account goes. [keep] takes what the chat does not get, in the
+  /// order it was said, and says whether that is kept; [tell] hears it, once.
+  /// Without such words neither is called. With no [keep], what the account held
+  /// is deleted with it, on the user's word: so are these.
   ///
-  /// The words nothing stores yet are handed to [keep] before this returns, as
-  /// the account's storage closes. Those being stored follow, should that fail.
-  /// With no [keep], what the account held is deleted with it, on the user's
-  /// word: so are these.
+  /// Words that are being stored are waited for, [atMost] that long: should
+  /// storing them fail later still, they come behind the others.
   Future<void> leave({
-    required Future<bool> Function(String words)? keep,
+    required bool Function(List<String> words)? keep,
     required void Function({required bool kept}) tell,
+    Duration atMost = const Duration(seconds: 3),
   }) async {
     if (_left) return;
     _left = true;
-    final said = _said.values.toList();
+    final said = [
+      for (final (:words, :send) in _said.values)
+        (
+          words: words,
+          stored: send == null || send.withdraw() ? null : send.stored,
+        ),
+    ];
     _said.clear();
     _tellIdle();
     if (keep == null) return;
-    final free = <String>[];
-    final storing = <({String words, CallWordsSend send})>[];
-    for (final (:words, :send) in said) {
-      if (send == null || send.withdraw()) {
-        free.add(words);
-      } else {
-        storing.add((words: words, send: send));
-      }
+    bool? told;
+    void handOver(List<String> words) {
+      if (words.isEmpty) return;
+      final kept = keep(words);
+      if (kept != told) tell(kept: told = kept);
     }
-    final results = [if (free.isNotEmpty) keep(free.join('\n'))];
-    final failed = [
-      for (final (:words, :send) in storing)
-        if (!await send.stored) words,
+
+    final known = <int, bool>{};
+    final storing = [
+      for (final (index, (words: _, :stored)) in said.indexed)
+        if (stored != null) stored.then((it) => known[index] = it),
     ];
-    if (failed.isNotEmpty) results.add(keep(failed.join('\n')));
-    if (results.isEmpty) return;
-    tell(kept: (await Future.wait(results)).every((kept) => kept));
+    if (storing.isNotEmpty) {
+      await Future.wait(storing).timeout(atMost, onTimeout: () => const []);
+    }
+    final late = [
+      for (final (index, (:words, :stored)) in said.indexed)
+        if (stored != null && !known.containsKey(index)) (words, stored),
+    ];
+    handOver([
+      for (final (index, (:words, :stored)) in said.indexed)
+        if (stored == null || known[index] == false) words,
+    ]);
+    for (final (words, stored) in late) {
+      unawaited(
+        stored.then((it) {
+          if (!it) handOver([words]);
+        }),
+      );
+    }
   }
 }

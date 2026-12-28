@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:meta/meta.dart';
@@ -7,11 +6,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/chat/composer/added_draft_words.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
-import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
-    show joinDrafts;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -40,19 +36,9 @@ import 'call_words.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart'
     show stopAnswerWait;
 
-/// Whether this host keeps a composer's draft as its plain text, not as the
-/// app's own input snapshot.
-final draftsArePlainTextProvider = Provider<bool>((_) => false);
-
-/// Where the words of a call go that its chat doesn't get, and how the user is
-/// told: read while the call's account is there.
-typedef _Box = ({
-  ComposerDraftContext draft,
-  AddedDraftWords added,
-  bool plain,
-  UiRequestPort person,
-  CoreStrings strings,
-});
+/// Where the words of a call wait that its chat doesn't get (null: nowhere), and
+/// how the user is told: read while the call's account is there.
+typedef _Place = ({QueuedChat? chat, UiRequestPort person, CoreStrings strings});
 
 /// One send of the call's words, from before it is asked for.
 final class _WordsSend implements CallWordsSend {
@@ -127,7 +113,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       chat.messages.any((message) => _sentMessageIds.contains(message.id));
 
   final _words = CallWords();
-  _Box? _box;
+  _Place? _place;
 
   /// Completes once the chat has every word of the ended call it is to get, or
   /// their sends have failed: until then the account they are for matters.
@@ -138,28 +124,23 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   void heard(String itemId, String words) {
     if (!_inCallChat) return;
     _words.heard(itemId, words);
-    _noteBox();
+    _notePlace();
   }
 
-  void _noteBox() {
+  void _notePlace() {
     try {
-      _box = (
-        draft: resolveComposerDraftContext(
-          _ref.read,
-          active: _chat,
-          selected: _ref.read(selectedModelProvider),
-          pendingFolderId: _ref.read(pendingFolderIdProvider),
-          temporaryEnabled: openChatIsTemporary(_ref.read),
-        ),
-        added: _ref.read(addedDraftWordsProvider),
-        plain: _ref.read(draftsArePlainTextProvider),
+      final chat = _chat;
+      _place = (
+        chat: chat == null || !_ref.read(queueOutlivesAccountProvider)
+            ? null
+            : queuedChatOf(_ref, chat),
         person: _ref.read(uiRequestPortProvider),
         strings: _ref.read(coreStringsProvider),
       );
     } on Object catch (error) {
       // The call goes on without a place to keep them.
       DebugLogger.warning(
-        'call-box-unknown',
+        'call-place-unknown',
         scope: 'realtime/host',
         data: {'errorType': error.runtimeType.toString()},
       );
@@ -174,48 +155,27 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     if (!_over.isCompleted) _over.complete();
   });
 
-  /// The call's account is gone: words the chat does not get go into the
-  /// message box of its chat, below what is there. Said by the app, not by the
-  /// call, which is over, as its chat can be.
+  /// The call's account goes: words the chat does not get wait there. Said by
+  /// the app, not by the call, which is over, as its chat can be.
   void _accountLeft({required bool deleted}) {
-    final box = _box;
-    unawaited(
-      _words.leave(
-        keep: deleted ? null : (words) => _keep(box, words),
-        tell: ({required kept}) => box?.person.notify(
-          UiNoticeLevel.warning,
-          kept
-              ? box.strings.voiceCallNoticeWordsKeptAsDraft
-              : box.strings.voiceCallNoticeTranscriptNotSaved,
-        ),
+    final place = _place;
+    final chat = place?.chat;
+    final queue = deleted || chat == null
+        ? null
+        : _ref.container.read(chatDraftQueueProvider.notifier);
+    final leaving = _words.leave(
+      keep: deleted
+          ? null
+          : (words) => queue != null && queue.waitIn(chat!, words),
+      tell: ({required kept}) => place?.person.notify(
+        UiNoticeLevel.warning,
+        kept
+            ? place.strings.voiceCallNoticeWordsWait
+            : place.strings.voiceCallNoticeTranscriptNotSaved,
       ),
     );
-  }
-
-  static Future<bool> _keep(_Box? box, String words) async {
-    final draft = box?.draft;
-    final store = draft?.store;
-    if (box == null || draft == null || store == null) return false;
-    try {
-      final saving = store.saveOver(
-        draft.scope,
-        draft.chatId,
-        (row) => box.plain
-            ? [if (row.isNotEmpty) row, words].join('\n')
-            : joinDrafts(row, jsonEncode({'v': 1, 'text': words}))!,
-      );
-      if (box.plain) box.added.add(draft, words);
-      await saving;
-      return true;
-    } on Object catch (error) {
-      if (box.plain) box.added.take(draft);
-      DebugLogger.warning(
-        'call-words-not-kept',
-        scope: 'realtime/host',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return false;
-    }
+    final handedOver = _ref.read(callWordsHandedOverProvider)..add(leaving);
+    unawaited(leaving.whenComplete(() => handedOver.remove(leaving)));
   }
 
   static String _itemOf(Map<String, Object?> userVoice) =>
@@ -226,7 +186,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   void followChat(Conversation? chat) {
     _chat = chat;
     // Words heard before the call's first send made it are for it.
-    if (chat != null && _box != null && _inCallChat) _noteBox();
+    if (chat != null && _place != null && _inCallChat) _notePlace();
   }
 
   /// Stops following the delegated turns still running; the chat goes on

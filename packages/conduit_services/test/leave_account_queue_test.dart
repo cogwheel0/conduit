@@ -20,7 +20,9 @@ import 'package:conduit_core/features/chat/composer/draft_items.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, durableSend, isChatStreamingProvider;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider, openWebUiAccountsControllerProvider;
@@ -134,6 +136,31 @@ void main() {
     return (answer: first);
   }
 
+  /// A realtime call in the chat on screen, that has heard [words].
+  ChatBridgeCallHost calling(List<String> words) {
+    ChatBridgeCallHost make(Ref ref) {
+      final account = VoiceCallAccount(
+        ref,
+        chat: ref.read(activeConversationProvider),
+        onGone: () {},
+      );
+      ref.onDispose(account.close);
+      return ChatBridgeCallHost(ref, onNotice: (_) {}, account: account);
+    }
+
+    final host = Provider(make);
+    final call = ProviderContainer(
+      parent: runtime.container,
+      overrides: [host.overrideWith(make)],
+    );
+    addTearDown(call.dispose);
+    final heard = call.read(host);
+    for (final (index, said) in words.indexed) {
+      heard.heard('$index', said);
+    }
+    return heard;
+  }
+
   test("in the app's own chat, it stays there until it is asked for", () async {
     final app = runtime.container;
     final (answer: first) = await ask();
@@ -175,6 +202,7 @@ void main() {
         .read(contextAttachmentsProvider.notifier)
         .addNote(noteId: 'n1', displayName: 'Tea times');
     queue.enqueue('Then pour.');
+    calling(['How hot is it?', 'And the cups?']);
 
     await switcher.switchOpenWebUi(bo, force: true);
     await inCharge(bo);
@@ -187,7 +215,8 @@ void main() {
     await openChat();
     final box = app.read(composerDraftContextProvider);
     final words = jsonDecode((await box.store!.read(box.scope, chatId))!);
-    check((words as Map)['text']).equals('And the lid?\n\nThen pour.');
+    check((words as Map)['text'])
+        .equals('And the lid?\n\nThen pour.\n\nHow hot is it?\n\nAnd the cups?');
     await until(app, contextAttachmentsProvider, (held) => held.isNotEmpty);
     check(app.read(contextAttachmentsProvider).single.displayName)
         .equals('Tea times');
@@ -216,6 +245,7 @@ void main() {
     final answer = owui.chats.holdStream!;
     await ask();
     app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    calling(['How hot is it?']);
     await sessionEnds();
 
     await auth.loginWithPassword(
@@ -230,7 +260,8 @@ void main() {
       }
     }, fireImmediately: true);
     addTearDown(watch.close);
-    check((await waiting.future).drafts.single.text).equals('And the lid?');
+    check([for (final draft in (await waiting.future).drafts) draft.text])
+        .deepEquals(['And the lid?', 'How hot is it?']);
     check(asked()).deepEquals(['Is the kettle on?']);
 
     // Sent once the answer it waited for is there.
@@ -241,7 +272,8 @@ void main() {
     answer.complete();
     await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
     await owui.chats.taskStarted.future;
-    check(asked()).deepEquals(['Is the kettle on?', 'And the lid?']);
+    check(asked())
+        .deepEquals(['Is the kettle on?', 'And the lid?\n\nHow hot is it?']);
   });
 
   test("in the app's own chat, somebody else who signs in there after the "

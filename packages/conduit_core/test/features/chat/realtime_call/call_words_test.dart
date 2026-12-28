@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/realtime_call/call_words.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 final class _Send implements CallWordsSend {
@@ -21,7 +22,7 @@ final class _Send implements CallWordsSend {
 /// What the user said in a call is in one place once its account is gone.
 void main() {
   late CallWords words;
-  late List<String> kept;
+  late List<List<String>> kept;
   late List<bool> told;
   late bool keeps;
 
@@ -35,7 +36,7 @@ void main() {
   Future<void> leave({bool deleted = false}) => words.leave(
     keep: deleted
         ? null
-        : (said) async {
+        : (said) {
             kept.add(said);
             return keeps;
           },
@@ -49,7 +50,9 @@ void main() {
       ..heard('two', 'And how')
       ..heard('two', 'And how wide?');
     final left = leave();
-    check(kept).deepEquals(['How deep is the pond?\nAnd how wide?']);
+    check(kept).deepEquals([
+      ['How deep is the pond?', 'And how wide?'],
+    ]);
     await left;
     check(told).deepEquals([true]);
     await leave();
@@ -77,7 +80,9 @@ void main() {
       ..sending('one', send);
     await leave();
     check(send.takenBack).isTrue();
-    check(kept).deepEquals(['How wide?']);
+    check(kept).deepEquals([
+      ['How wide?'],
+    ]);
   });
 
   for (final stored in [true, false]) {
@@ -90,14 +95,39 @@ void main() {
         ..heard('two', 'How wide?');
       final left = leave();
       await pumpEventQueue();
-      check(kept).deepEquals(['How wide?']);
-      check(told).isEmpty();
+      check(kept).isEmpty();
       send.done.complete(stored);
       await left;
-      check(kept).deepEquals(['How wide?', if (!stored) 'How deep?']);
+      // In the order they were said.
+      check(kept).deepEquals([
+        [if (!stored) 'How deep?', 'How wide?'],
+      ]);
       check(told).deepEquals([true]);
     });
   }
+
+  test('one that takes too long to store does not hold up the others, and '
+      'follows them should it fail', () {
+    fakeAsync((time) {
+      final send = _Send(withdraws: false);
+      words
+        ..heard('one', 'How deep?')
+        ..sending('one', send)
+        ..heard('two', 'How wide?');
+      unawaited(leave());
+      time.elapse(const Duration(seconds: 4));
+      check(kept).deepEquals([
+        ['How wide?'],
+      ]);
+      send.done.complete(false);
+      time.flushMicrotasks();
+      check(kept).deepEquals([
+        ['How wide?'],
+        ['How deep?'],
+      ]);
+      check(told).deepEquals([true]);
+    });
+  });
 
   test('words that could not be kept are not said to be', () async {
     keeps = false;

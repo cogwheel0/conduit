@@ -307,4 +307,4 @@ hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
 voiceCallNoticeTranscriptNotSaved
-voiceCallNoticeWordsKeptAsDraft
+voiceCallNoticeWordsWait

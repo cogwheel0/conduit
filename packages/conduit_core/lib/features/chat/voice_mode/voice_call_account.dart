@@ -64,6 +64,9 @@ final endAccountCallsProvider =
               ], deletes: deletes),
     );
 
+/// What calls that are over still hand to the queues of their chats.
+final callWordsHandedOverProvider = Provider<Set<Future<void>>>((_) => {});
+
 /// Ends every voice call, whoever's chat it is in: signing out of everything
 /// deletes the chats of all of them. One started before that is [over] ends
 /// too.

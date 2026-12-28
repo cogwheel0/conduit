@@ -467,7 +467,7 @@
   "voiceCallNoticeTranscriptionFailed": "Non si è capito bene. Puoi ripetere?",
   "voiceCallNoticeReplyIncomplete": "La risposta della voce si è interrotta prima della fine.",
   "voiceCallNoticeTranscriptNotSaved": "Non è stato possibile salvare nella chat una parte della chiamata.",
-  "voiceCallNoticeWordsKeptAsDraft": "Le tue ultime parole non sono arrivate nella chat. Le trovi nella casella del messaggio.",
+  "voiceCallNoticeWordsWait": "Le tue ultime parole aspettano nella chat. Non vengono inviate finché non le invii.",
   "voiceCallAnsweredByVoice": "Ha risposto la voce. La domanda non è stata inoltrata a {model}.",
   "voiceCallModelMissedWords": "{model} non ha ricevuto questo e sta ancora lavorando.",
   "voiceCallStopWork": "Interrompi il lavoro",

@@ -11,6 +11,7 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
   /// Those of [_onTheirWay], each done once it is known what became of it.
   final Map<String, Completer<void>> _settled = {};
 
+  Map<String, String> get _movedChats;
   ChatDraftQueue? get _active;
   void _scheduleDrain();
   void _commit(String queueId, List<String> draftIds);
@@ -93,6 +94,56 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
       ]);
       if (kept) _commit(id, [for (final draft in queue.drafts) draft.id]);
     }
+  }
+
+  /// [texts], which [chat] did not get before its account was left, wait there
+  /// behind what waits already, until the user asks for them. False where
+  /// nothing can wait: a temporary chat ends with its account.
+  bool waitIn(QueuedChat chat, List<String> texts) {
+    if (!ref.mounted || chat.temporary) return false;
+    var chatId = chat.chatId;
+    while (_movedChats.containsKey(chatId)) {
+      chatId = _movedChats[chatId]!;
+    }
+    final drafts = [
+      for (final text in texts)
+        QueuedChatDraft(id: const Uuid().v4(), text: text),
+    ];
+    final there = state
+        .where(
+          (queue) =>
+              queue.chatId == chatId &&
+              queue.kind == chat.kind &&
+              (queue.account == chat.account ||
+                  chat.person != null && queue.person == chat.person),
+        )
+        .firstOrNull;
+    if (there == null) {
+      final id = const Uuid().v4();
+      state = [
+        ...state,
+        ChatDraftQueue._(
+          id: id,
+          chatId: chatId,
+          database: chat.owner.openWebUiDatabase,
+          api: chat.owner.openWebUiApi,
+          authSessionEpoch: chat.owner.openWebUiAuthSessionEpoch,
+          drafts: drafts,
+          kind: chat.kind,
+          account: chat.account,
+          person: chat.person,
+        ),
+      ];
+      _leave(id);
+    } else {
+      _replace(
+        there.id,
+        (queue) => queue._copyWith(drafts: [...queue.drafts, ...drafts]),
+      );
+      _leave(there.id);
+    }
+    _scheduleDrain();
+    return true;
   }
 
   /// The user signs out: what waits does not come back with the account.

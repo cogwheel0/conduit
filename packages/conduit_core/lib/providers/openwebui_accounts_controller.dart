@@ -24,7 +24,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/features/chat/composer/draft_items.dart'
     show draftItemsProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
-    show endAccountCallsProvider;
+    show callWordsHandedOverProvider, endAccountCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
@@ -307,6 +307,9 @@ final accountSwitchAsksProvider = Provider<bool Function()>(
 final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
   return () async {
     final container = ref.container;
+    // What a call still has waits like the rest.
+    container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    await Future.wait([...container.read(callWordsHandedOverProvider)]);
     if (!container.read(chatDraftQueueProvider.exists) ||
         !container.read(draftItemsProvider.exists)) {
       return;

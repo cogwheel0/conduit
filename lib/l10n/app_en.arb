@@ -2216,9 +2216,9 @@
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
   },
-  "voiceCallNoticeWordsKeptAsDraft": "Your last words did not get into the chat. They are in its message box.",
-  "@voiceCallNoticeWordsKeptAsDraft": {
-    "description": "Toast when a realtime call was cut off because the account's session ended: what the user said last and is not in the chat is now a draft in that chat's message box."
+  "voiceCallNoticeWordsWait": "What you said last waits in the chat. It isn't sent until you send it.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
   },
   "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
   "@voiceCallAnsweredByVoice": {

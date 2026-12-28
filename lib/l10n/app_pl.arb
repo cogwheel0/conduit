@@ -8856,9 +8856,9 @@
   "voiceCallNoticeTranscriptionFailed": "Nie udało się tego zrozumieć. Powtórz, proszę.",
   "voiceCallNoticeReplyIncomplete": "Odpowiedź głosu została przerwana.",
   "voiceCallNoticeTranscriptNotSaved": "Części rozmowy nie udało się zapisać w czacie.",
-  "voiceCallNoticeWordsKeptAsDraft": "Twoje ostatnie słowa nie trafiły do czatu. Są w jego polu wiadomości.",
-  "@voiceCallNoticeWordsKeptAsDraft": {
-    "description": "Toast when a realtime call was cut off because the account's session ended: what the user said last and is not in the chat is now a draft in that chat's message box."
+  "voiceCallNoticeWordsWait": "Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
   },
   "voiceCallAnsweredByVoice": "Odpowiedź głosu. Pytanie nie trafiło do {model}.",
   "@voiceCallAnsweredByVoice": {

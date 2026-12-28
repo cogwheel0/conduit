@@ -250,9 +250,36 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
+  queueOutlivesAccountProvider.overrideWithValue(false),
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
+
+/// Whether what waits in a queue outlives its chat's account being left: not
+/// in a chat scope, which goes with the account, and its queue with it.
+final queueOutlivesAccountProvider = Provider<bool>((_) => true);
+
+/// A chat that something may wait in later, with whose it is now.
+typedef QueuedChat = ({
+  String chatId,
+  ChatDraftQueueChat kind,
+  Object? account,
+  Object? person,
+  ChatMutationOwnerToken owner,
+  bool temporary,
+});
+
+QueuedChat queuedChatOf(dynamic ref, Conversation chat) {
+  final kind = _chatOf(chat);
+  return (
+    chatId: chat.id,
+    kind: kind,
+    account: chatDraftQueueAccount(ref.read, kind),
+    person: _personOf(ref.read, kind),
+    owner: captureChatMutationOwner(ref, chat),
+    temporary: _temporary(ref.read, chat, kind),
+  );
+}
 
 /// What the user was asked before a batch goes, and answered.
 typedef _BatchAnswers = ({
@@ -966,6 +993,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
 
   /// The chats that went on under another id, by the old one: a draft removed
   /// before that is put back in the chat as it is now ([restoreDraft]).
+  @override
   final Map<String, String> _movedChats = <String, String>{};
 
   /// Whose a chat became as it took a temporary one's place ([_movedChats]).

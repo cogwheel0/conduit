@@ -1,7 +1,7 @@
 part of 'chat_voice_mode_controller_test.dart';
 
 /// What the user said to a voice, and is not in the chat as the account goes,
-/// is kept as a draft of that chat, in the account it was said in.
+/// waits there until they send it, in the account it was said in.
 void _keptWordsCases() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -17,32 +17,15 @@ void _keptWordsCases() {
       role: 'user',
     ),
   );
-  const kept =
-      'Your last words did not get into the chat. They are in its message box.';
+  const waits =
+      "What you said last waits in the chat. It isn't sent until you send it.";
   const lost = 'Part of the call could not be saved to the chat.';
-  String draft(String text) => jsonEncode({'v': 1, 'text': text});
 
-  late File file;
-  setUp(() {
-    final folder = Directory.systemTemp.createTempSync('kept-words');
-    addTearDown(() => folder.deleteSync(recursive: true));
-    file = File('${folder.path}/account.sqlite');
-  });
-
-  /// What the box of the chat holds once the account is opened again.
-  Future<String> row({String chatId = 'reeds'}) async {
-    final store = AppDatabase(NativeDatabase(file));
-    try {
-      return await ComposerDraftStore(store).read('chat', chatId) ?? '';
-    } finally {
-      await store.close();
-    }
-  }
-
-  Future<String> box({String chatId = 'reeds'}) async {
-    final stored = await row(chatId: chatId);
-    return stored.isEmpty ? '' : '${(jsonDecode(stored) as Map)['text']}';
-  }
+  /// What waits in the chats, by their ids.
+  Map<String, List<String>> waiting(_AccountCall call) => {
+    for (final queue in call.container.read(chatDraftQueueProvider))
+      queue.chatId: [for (final draft in queue.drafts) draft.text],
+  };
 
   void receive(_AccountCall call, Map<String, Object?> event) =>
       call.bridge.inbox.add(event);
@@ -85,36 +68,17 @@ void _keptWordsCases() {
 
   /// A call in the chat, whose messages stay on their way without [sends].
   Future<_AccountCall> talking({
-    String? typed,
     Conversation? chat,
-    bool plain = false,
     Future<void> Function()? sends,
     _CallKind kind = _CallKind.realtime,
     bool begun = true,
+    bool inScope = false,
   }) async {
-    final store = AppDatabase(NativeDatabase(file));
-    addTearDown(store.close);
-    await store
-        .into(store.chats)
-        .insert(
-          ChatsCompanion.insert(
-            id: 'reeds',
-            title: 'Reeds',
-            createdAt: 1,
-            updatedAt: 1,
-          ),
-        );
-    if (typed != null) {
-      await ComposerDraftStore(store)
-          .save('chat', 'reeds', plain ? typed : draft(typed));
-    }
     final call = _AccountCall(
       kind,
-      store: store,
-      plainDrafts: plain,
+      inScope: inScope,
       sends: sends ?? () => Completer<void>().future,
     );
-    call.container.listen(appDatabaseProvider, (_, _) {});
     await call.start(
       chat: begun ? chat ?? _chatIn(ChatStorageKind.openWebUi) : null,
     );
@@ -122,9 +86,9 @@ void _keptWordsCases() {
   }
 
   for (final (who, next) in [('nobody', signedOut), ('another', another)]) {
-    test('they go below what is typed there, once, with $who signed in '
+    test('they wait there in the order they were said, with $who signed in '
         'after', () async {
-      final call = await talking(typed: 'Ask about the reeds.');
+      final call = await talking();
       await say(call, 'one', 'How deep is the pond?');
       await reply(call, 'one');
       await say(call, 'two', 'And how wide?');
@@ -135,9 +99,10 @@ void _keptWordsCases() {
       unawaited(call.controller.stop());
       await pumpEventQueue();
       check(call.listens).isFalse();
-      check(call.person.told).deepEquals([kept]);
-      check(await box())
-          .equals('Ask about the reeds.\nHow deep is the pond?\nAnd how wide?');
+      check(call.person.told).deepEquals([waits]);
+      check(waiting(call)).deepEquals({
+        'reeds': ['How deep is the pond?', 'And how wide?'],
+      });
     });
   }
 
@@ -152,8 +117,10 @@ void _keptWordsCases() {
       call.publish(signedOut);
       await pumpEventQueue();
       check(call.sent).isEmpty();
-      check(call.person.told).deepEquals([kept]);
-      check(await box()).equals('How deep is the pond?');
+      check(call.person.told).deepEquals([waits]);
+      check(waiting(call)).deepEquals({
+        'reeds': ['How deep is the pond?'],
+      });
     });
   }
 
@@ -178,8 +145,10 @@ void _keptWordsCases() {
       await pumpEventQueue();
       call.publish(signedOut);
       await call.checkEnded();
-      check(call.person.told).deepEquals([kept]);
-      check(await box()).equals('How deep is the pond?');
+      check(call.person.told).deepEquals([waits]);
+      check(waiting(call)).deepEquals({
+        'reeds': ['How deep is the pond?'],
+      });
     });
   }
 
@@ -212,7 +181,9 @@ void _keptWordsCases() {
     check(call.listens).isTrue();
     call.publish(signedOut);
     await pumpEventQueue();
-    check(await box()).equals('How deep is the pond?\nAnd how wide?');
+    check(waiting(call)).deepEquals({
+      'reeds': ['How deep is the pond?', 'And how wide?'],
+    });
   });
 
   test('signing out of everything keeps and says nothing, from its first '
@@ -222,7 +193,7 @@ void _keptWordsCases() {
     call.container.read(endVoiceCallsProvider)(over: Completer<void>().future);
     await call.checkEnded();
     check(call.person.told).isEmpty();
-    check(await row()).isEmpty();
+    check(waiting(call)).isEmpty();
   });
 
   test('what fails of the call after that says nothing against it', () async {
@@ -234,16 +205,10 @@ void _keptWordsCases() {
     await pumpEventQueue();
     sending.completeError(StateError('The conversation changed.'));
     await pumpEventQueue();
-    check(call.person.told).deepEquals([kept]);
-    check(await box()).equals('How deep is the pond?');
-  });
-
-  test('they go below a draft kept as plain text, as plain text', () async {
-    final call = await talking(typed: 'Ask about reeds.', plain: true);
-    await say(call, 'one', 'How deep is the pond?');
-    call.publish(signedOut);
-    await pumpEventQueue();
-    check(await row()).equals('Ask about reeds.\nHow deep is the pond?');
+    check(call.person.told).deepEquals([waits]);
+    check(waiting(call)).deepEquals({
+        'reeds': ['How deep is the pond?'],
+      });
   });
 
   for (final stored in [true, false]) {
@@ -264,13 +229,15 @@ void _keptWordsCases() {
         call.publish(signedOut);
         await pumpEventQueue();
         check(shown.withdraw()).equals(!stored);
-        check(call.person.told).deepEquals([if (!stored) kept]);
-        check(await box()).equals(stored ? '' : 'How deep is the pond?');
+        check(call.person.told).deepEquals([if (!stored) waits]);
+        check(waiting(call)).deepEquals({
+          if (!stored) 'reeds': ['How deep is the pond?'],
+        });
       },
     );
   }
 
-  test('a temporary chat keeps no draft, and they are said to be lost',
+  test('nothing waits in a temporary chat, and they are said to be lost',
       () async {
     final call = await talking(
       chat: Conversation(
@@ -284,17 +251,27 @@ void _keptWordsCases() {
     call.publish(signedOut);
     await pumpEventQueue();
     check(call.person.told).deepEquals([lost]);
-    check(await row(chatId: 'local:reeds')).isEmpty();
+    check(waiting(call)).isEmpty();
   });
 
-  test('a draft that cannot be written is not said to be there', () async {
-    final call = await talking();
+  test('nothing waits in a chat whose queue goes with the account, as in a '
+      "window's, and they are said to be lost", () async {
+    final call = await talking(inScope: true);
     await say(call, 'one', 'How deep is the pond?');
-    await call.store!.close();
     call.publish(signedOut);
     await pumpEventQueue();
     check(call.person.told).deepEquals([lost]);
-    check(await row()).isEmpty();
+    check(waiting(call)).isEmpty();
+  });
+
+  test('nothing waits for a call that has begun no chat, and they are said to '
+      'be lost', () async {
+    final call = await talking(begun: false);
+    await say(call, 'one', 'How deep is the pond?');
+    call.publish(signedOut);
+    await pumpEventQueue();
+    check(call.person.told).deepEquals([lost]);
+    check(waiting(call)).isEmpty();
   });
 
   test('signing out, which deletes the chats, keeps and says nothing',
@@ -308,7 +285,7 @@ void _keptWordsCases() {
     call.publish(signedOut);
     await call.checkEnded();
     check(call.person.told).isEmpty();
-    check(await row()).isEmpty();
+    check(waiting(call)).isEmpty();
   });
 
   test('an account that goes after the call, while its words are still on '
@@ -321,40 +298,20 @@ void _keptWordsCases() {
     check(call.person.told).isEmpty();
     call.publish(signedOut);
     await pumpEventQueue();
-    check(call.person.told).deepEquals([kept]);
-    check(await box()).equals('How deep is the pond?');
+    check(call.person.told).deepEquals([waits]);
+    check(waiting(call)).deepEquals({
+        'reeds': ['How deep is the pond?'],
+      });
   });
 
-  test('a call whose chat closes keeps them at once, before it hears of the '
-      'account itself', () async {
-    final store = AppDatabase(NativeDatabase(file));
-    addTearDown(store.close);
-    final call = _AccountCall(
-      _CallKind.realtime,
-      store: store,
-      plainDrafts: true,
-    );
-    String? added;
-    late ComposerDraftContext draft;
-    call.container
-      ..listen(appDatabaseProvider, (_, _) {})
-      ..listen(authStateManagerProvider, (_, next) {
-        if (next.value?.status != AuthStatus.unauthenticated) return;
-        unawaited(call.controller.chatCloses());
-        added = call.container.read(addedDraftWordsProvider).take(draft);
-      });
-    final chat = _chatIn(ChatStorageKind.openWebUi);
-    await call.start(chat: chat);
+  test('a call whose chat closes has them wait at once, before it hears of '
+      'the account itself', () async {
+    final call = await talking();
     await say(call, 'one', 'How deep is the pond?');
-    draft = resolveComposerDraftContext(
-      call.container.read,
-      active: chat,
-      selected: null,
-      pendingFolderId: null,
-      temporaryEnabled: false,
-    );
-    call.publish(signedOut);
-    check(added).equals('How deep is the pond?');
+    unawaited(call.controller.chatCloses());
+    check(waiting(call)).deepEquals({
+      'reeds': ['How deep is the pond?'],
+    });
     await call.checkEnded();
   });
 
