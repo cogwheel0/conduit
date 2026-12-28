@@ -224,6 +224,11 @@ class NavigationService {
     return router.state.matchedLocation;
   }
 
+  /// Whether the chat is the page on top. [currentRoute] cannot tell: it still
+  /// names the chat while Settings, pushed over it, covers it.
+  static bool get isChatOnTop =>
+      (topMatchedLocation ?? currentRoute) == Routes.chat;
+
   /// Calls [onLeft] once another page than the one on screen, or the chat's,
   /// is on top, until the function returned is called.
   static VoidCallback watchLeaving(VoidCallback onLeft) {
