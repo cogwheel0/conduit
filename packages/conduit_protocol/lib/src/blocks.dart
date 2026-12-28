@@ -560,6 +560,9 @@ enum StatusPhrase {
   /// Hermes saved the message during a restart and runs it later: it must
   /// not be sent again.
   hermesSavedMessage,
+
+  /// "Failed write_file", with [MessageStatusDto.tool].
+  hermesToolFailed,
   processing,
 }
 
@@ -573,6 +576,9 @@ abstract class MessageStatusDto with _$MessageStatusDto {
     /// When [description] is core's own wording rather than Open WebUI's:
     /// which, for the window to word in its own language.
     StatusPhrase? phrase,
+
+    /// The tool `hermesToolFailed` names.
+    String? tool,
 
     /// How many sources `sourcesRetrieved` found.
     int? count,

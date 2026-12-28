@@ -7694,6 +7694,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "details": []
 }''',
 
+  'messageStatusToolFailed': r'''
+{
+  "description": "Failed write_file",
+  "phrase": "hermesToolFailed",
+  "tool": "write_file",
+  "action": "hermes_tool_write_file",
+  "done": true,
+  "queries": [],
+  "links": [],
+  "details": []
+}''',
+
   'folderSummary': r'''
 {
   "id": "folder-1d7c",

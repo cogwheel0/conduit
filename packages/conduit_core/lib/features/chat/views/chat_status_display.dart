@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 
 import '../../../models/chat_message.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
+import '../../hermes/services/hermes_tool_details.dart';
 
 /// How an answer's status timeline reads, shared by every host: which
 /// updates show, the line each one reads, and the queries, links and detail
@@ -57,6 +58,10 @@ enum ChatStatusPhrase {
   /// not be sent again.
   hermesSavedMessage,
 
+  /// "Failed write_file": [failedHermesTool] names it. Its error is among the
+  /// details ([collectStatusDetailItems]).
+  hermesToolFailed,
+
   /// "Processing": an update with neither a description nor an action.
   processing,
 }
@@ -82,6 +87,9 @@ ChatStatusPhrase? resolveStatusPhrase(ChatStatusUpdate update) {
       description == CoreStrings.of('en').answerErrorHermesSavedMessage) {
     return ChatStatusPhrase.hermesSavedMessage;
   }
+  if (failedHermesTool(update) != null) {
+    return ChatStatusPhrase.hermesToolFailed;
+  }
   if (description != null && description.isNotEmpty) return null;
   if (action != null && action.isNotEmpty) return null;
   return ChatStatusPhrase.processing;
@@ -106,6 +114,8 @@ String resolveStatusDescription(ChatStatusUpdate update) {
       return 'Retrieved $count sources';
     case ChatStatusPhrase.hermesSavedMessage:
       return CoreStrings.of('en').answerErrorHermesSavedMessage;
+    case ChatStatusPhrase.hermesToolFailed:
+      return 'Failed ${failedHermesTool(update)}';
     case ChatStatusPhrase.processing:
       return 'Processing';
     case null:
@@ -158,15 +168,15 @@ List<String> collectStatusQueries(ChatStatusUpdate update) {
 }
 
 /// The items [update] asks to show as titled text (a snippet under a
-/// title), at most four.
-List<ChatStatusItem> collectStatusDetailItems(ChatStatusUpdate update) => update
-    .items
-    .where((item) => item.presentation == ChatStatusItemPresentation.detail)
-    .where((item) => item.title?.isNotEmpty == true && item.snippet != null)
-    // An edit's diff shows as the reply's changed-files card instead.
-    .where((item) => !isHermesInlineDiffItem(item))
-    .take(4)
-    .toList(growable: false);
+/// title), at most four. A failed Hermes tool's error is one of them.
+List<ChatStatusItem> collectStatusDetailItems(ChatStatusUpdate update) =>
+    _withHermesError(update)
+        .where((item) => item.presentation == ChatStatusItemPresentation.detail)
+        .where((item) => item.title?.isNotEmpty == true && item.snippet != null)
+        // An edit's diff shows as the reply's changed-files card instead.
+        .where((item) => !isHermesInlineDiffItem(item))
+        .take(4)
+        .toList(growable: false);
 
 /// A page a status update links to.
 @immutable
@@ -220,6 +230,75 @@ String statusLinkDomain(String url) {
 /// Whether [update] reports a Hermes agent's tool run.
 bool isHermesToolStatus(ChatStatusUpdate update) =>
     update.action?.startsWith('hermes_tool_') ?? false;
+
+/// The line of a tool that failed as it is stored: its name, and its error if
+/// one was told. What a tool says itself comes after a ` · `.
+final RegExp _failedHermesLine = RegExp(
+  r'^((?:(?! · ).)+?) failed(?:: (.*))?$',
+  dotAll: true,
+);
+
+/// The name of the Hermes tool that [update] says failed, null for any other
+/// update.
+String? failedHermesTool(ChatStatusUpdate update) {
+  if (!isHermesToolStatus(update)) return null;
+  final line = update.description?.trim() ?? '';
+  final name = _failedHermesLine.firstMatch(line)?.group(1);
+  if (name != null) return name;
+  final told = update.items.any(
+    (item) => HermesToolDetail.of(item) == HermesToolDetail.error,
+  );
+  final called = line.split(' · ').first.trim();
+  return told && called.isNotEmpty ? called : null;
+}
+
+/// [update]'s items, with the error its line tells where none of them has it:
+/// what it gave is then its result.
+Iterable<ChatStatusItem> _withHermesError(ChatStatusUpdate update) {
+  final error = isHermesToolStatus(update)
+      ? _failedHermesLine.firstMatch(update.description?.trim() ?? '')?.group(2)
+      : null;
+  if (error == null || error.trim().isEmpty) return update.items;
+  bool isError(ChatStatusItem item) =>
+      HermesToolDetail.of(item) == HermesToolDetail.error;
+  final wanted = _plain(error);
+  if (update.items.any(
+    (item) => isError(item) && _plain(item.snippet ?? '').contains(wanted),
+  )) {
+    return update.items;
+  }
+  return [
+    for (final item in update.items)
+      if (HermesToolDetail.of(item) == HermesToolDetail.arguments) item,
+    ChatStatusItem(
+      title: HermesToolDetail.error.title,
+      snippet: error,
+      presentation: ChatStatusItemPresentation.detail,
+    ),
+    for (final item in update.items)
+      if (HermesToolDetail.of(item) != HermesToolDetail.arguments)
+        isError(item)
+            ? item.copyWith(title: HermesToolDetail.result.title)
+            : item,
+  ];
+}
+
+/// [text] to be looked for within JSON or found there: without its escapes,
+/// any space between words being alike, and without the mark of a cut.
+String _plain(String text) => text
+    .replaceAllMapped(
+      RegExp(r'\\(?:u([0-9a-fA-F]{4})|([nrt])|(.))'),
+      (escape) => switch ((escape[1], escape[2])) {
+        (final String code, _) => String.fromCharCode(
+          int.parse(code, radix: 16),
+        ),
+        (_, String()) => ' ',
+        _ => escape[3]!,
+      },
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceFirst(RegExp(r'…$'), '')
+    .trim();
 
 /// What a run of Hermes tool updates did, as a status header names it:
 /// each tool once, with a count when it ran more than once

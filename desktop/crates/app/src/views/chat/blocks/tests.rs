@@ -470,6 +470,7 @@ fn core_words_read_in_every_language() {
     let status = |phrase, count: Option<i64>, query: Option<&str>| MessageStatusDto {
         description: "server words".into(),
         phrase: Some(phrase),
+        tool: Some("write_file".into()),
         count,
         query: query.map(String::from),
         action: None,
@@ -486,6 +487,7 @@ fn core_words_read_in_every_language() {
         status(StatusPhrase::SourcesRetrieved, Some(1), None),
         status(StatusPhrase::SourcesRetrieved, Some(4), None),
         status(StatusPhrase::Processing, None, None),
+        status(StatusPhrase::HermesToolFailed, None, None),
     ];
     let apple = [
         "appleUnavailable.systemTooOld",
@@ -555,6 +557,7 @@ fn core_words_read_in_every_language() {
         "Retrieved 1 source",
         "Retrieved 4 sources",
         "Processing",
+        "Failed write_file",
     ]) {
         assert_eq!(got, want);
     }
@@ -592,6 +595,7 @@ fn status_rows_read_the_last_line_or_the_tool_summary() {
         conduit_protocol::MessageStatusDto {
             description: "Searching the web".into(),
             phrase: None,
+            tool: None,
             count: None,
             query: None,
             action: None,
@@ -603,6 +607,7 @@ fn status_rows_read_the_last_line_or_the_tool_summary() {
         conduit_protocol::MessageStatusDto {
             description: "Read 3 pages".into(),
             phrase: None,
+            tool: None,
             count: None,
             query: None,
             action: None,
