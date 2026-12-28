@@ -7,19 +7,22 @@ import 'themed_sheets.dart';
 import 'utility_components.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 
-/// Presents the canonical adaptive selector surface.
+/// Presents the canonical adaptive selector surface. One whose choice is made
+/// before it closes, as a wheel's is, stays when a chat has to be seen:
+/// [closesForChat] is false then.
 Future<T?> showAdaptiveSelectionSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool isScrollControlled = true,
   bool useSafeArea = false,
+  bool closesForChat = true,
 }) {
   return ThemedSheets.showCustom<T>(
     context: context,
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
     barrierColor: Colors.transparent,
-    routeSettings: const ClosesForChat(),
+    routeSettings: closesForChat ? const ClosesForChat() : null,
     builder: builder,
   );
 }

@@ -269,7 +269,6 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
   /// in the column: moving the pages to one column would close it, with
   /// what it holds.
   bool get holdsOverPages => _overPages.open > 0;
-  bool _holdsOverPages() => holdsOverPages;
   final List<_ColumnEntry> _entries = [];
   final List<SettingsColumnMember> _members = [];
   String? _selected;
@@ -287,7 +286,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
   @override
   void initState() {
     super.initState();
-    NavigationService.unsavedHolders.add(_holdsOverPages);
+    NavigationService.innerNavigators.add(_pane);
     final ids = widget.initialPageIds;
     if (ids.isNotEmpty) {
       _selected = ids.first;
@@ -310,7 +309,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsOverPages);
+    NavigationService.innerNavigators.remove(_pane);
     for (final entry in _entries) {
       entry.close();
     }

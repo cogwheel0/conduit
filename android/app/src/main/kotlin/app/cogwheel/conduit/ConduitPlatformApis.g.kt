@@ -7811,8 +7811,8 @@ interface NativeSheetHostApi {
   fun setTheme(theme: PlatformNativeSheetTheme)
   fun presentProfileMenu(config: PlatformNativeProfileSheetConfig, callback: (Result<Boolean>) -> Unit)
   fun dismiss(): Boolean
-  /** Whether closing it would drop a form's changes or a text; says [tell] then. */
-  fun holdsUnsaved(tell: String?): Boolean
+  /** Closes what holds nothing unsaved; whether the app is free, else [tell]s. */
+  fun uncover(tell: String?, callback: (Result<Boolean>) -> Unit)
   fun requestAppStoreReview(): Boolean
   fun presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, callback: (Result<String?>) -> Unit)
   fun updateModelSelectorModels(presentationId: String, models: List<PlatformNativeSheetModelOption>)
@@ -7913,17 +7913,20 @@ interface NativeSheetHostApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.holdsUnsaved$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val tellArg = args[0] as String?
-            val wrapped: List<Any?> = try {
-              listOf(api.holdsUnsaved(tellArg))
-            } catch (exception: Throwable) {
-              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            api.uncover(tellArg) { result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
             }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

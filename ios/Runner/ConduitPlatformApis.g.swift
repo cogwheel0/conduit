@@ -7402,8 +7402,8 @@ protocol NativeSheetHostApi {
   func setTheme(theme: PlatformNativeSheetTheme) throws
   func presentProfileMenu(config: PlatformNativeProfileSheetConfig, completion: @escaping (Result<Bool, Error>) -> Void)
   func dismiss() throws -> Bool
-  /// Whether closing it would drop a form's changes or a text; says [tell] then.
-  func holdsUnsaved(tell: String?) throws -> Bool
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  func uncover(tell: String?, completion: @escaping (Result<Bool, Error>) -> Void)
   func requestAppStoreReview() throws -> Bool
   func presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func updateModelSelectorModels(presentationId: String, models: [PlatformNativeSheetModelOption]) throws
@@ -7485,21 +7485,23 @@ class NativeSheetHostApiSetup {
     } else {
       dismissChannel.setMessageHandler(nil)
     }
-    /// Whether closing it would drop a form's changes or a text; says [tell] then.
-    let holdsUnsavedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.holdsUnsaved\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+    let uncoverChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      holdsUnsavedChannel.setMessageHandler { message, reply in
+      uncoverChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let tellArg: String? = nilOrValue(args[0])
-        do {
-          let result = try api.holdsUnsaved(tell: tellArg)
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
+        api.uncover(tell: tellArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
         }
       }
     } else {
-      holdsUnsavedChannel.setMessageHandler(nil)
+      uncoverChannel.setMessageHandler(nil)
     }
     let requestAppStoreReviewChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.requestAppStoreReview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

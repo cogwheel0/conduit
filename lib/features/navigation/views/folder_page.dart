@@ -1042,6 +1042,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         }
         ThemedSheets.showCustom<void>(
           context: context,
+          routeSettings: const ClosesForChat(),
           isScrollControlled: true,
           builder: (_) => ServerFilePickerSheet(
             onSelected: (file) {
@@ -1055,6 +1056,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
     ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (_) => ServerFilePickerSheet(
         onSelected: (file) {

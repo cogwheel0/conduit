@@ -15,6 +15,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/adaptive_selection_sheet.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/models/model.dart';
@@ -98,6 +99,31 @@ void main() {
     });
   }
 
+  testWidgets('the sentence shows over a sheet in the chat\'s own navigator, '
+      'once however often it is asked, and goes with the sheet', (
+    tester,
+  ) async {
+    await _pumpApp(tester);
+    unawaited(
+      ThemedSheets.showCustom<void>(
+        context: _contextOf(false),
+        builder: (_) => const SizedBox(height: 700, child: Text('a form')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final waits = [untilWayToChat()!, untilWayToChat()!];
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
+    check(find.text(_line).evaluate()).length.equals(1);
+    check(find.text(_line).hitTestable().evaluate()).isNotEmpty();
+
+    Navigator.of(_contextOf(false)).pop();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    check(find.text(_line).evaluate()).isEmpty();
+    await Future.wait(waits);
+  });
+
   testWidgets('a call does not start under a dialog with typed words, which '
       'keeps them, and starts once it is closed', (tester) async {
     final app = await _pumpApp(tester);
@@ -132,55 +158,87 @@ void main() {
     check(app.calls.started).equals(1);
   });
 
-  for (final unsaved in [true, false]) {
-    testWidgets(
-      'on the iPhone a call ${unsaved ? 'leaves Settings with '
-                'unsaved changes, which says why' : 'closes Settings first'}',
-      (tester) async {
-        final messenger = tester.binding.defaultBinaryMessenger;
-        final asked = <Object?>[];
-        for (final (name, answer) in [
-          ('holdsUnsaved', unsaved),
-          ('dismiss', true),
-        ]) {
-          final channel = BasicMessageChannel<Object?>(
-            'dev.flutter.pigeon.conduit.NativeSheetHostApi.$name',
-            NativeSheetHostApi.pigeonChannelCodec,
-          );
-          messenger.setMockDecodedMessageHandler<Object?>(channel, (message) {
-            asked.add((name, (message as List?)?.first));
-            return Future.value(<Object?>[answer]);
-          });
-          addTearDown(
-            () =>
-                messenger.setMockDecodedMessageHandler<Object?>(channel, null),
-          );
-        }
-        final app = await _pumpApp(tester);
-        final bridge = NativeSheetBridge.instance
-          ..debugIsIOSOverride = true
-          ..debugSettingsSheetOpen = true;
-        addTearDown(
-          () => bridge
-            ..debugIsIOSOverride = null
-            ..debugSettingsSheetOpen = false,
-        );
-        Object? refused;
-        unawaited(
-          app.container
-              .read(voiceCallLauncherProvider)
-              .launch(startNewConversation: true)
-              .catchError((Object error) => refused = error),
-        );
-        await tester.pumpAndSettle(const Duration(seconds: 3));
+  for (final (answer, starts) in [
+    (true, true),
+    (false, false),
+    (null, false),
+  ]) {
+    testWidgets('on the iPhone a call starts only once the system says that '
+        'nothing is over the app: $answer', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final asked = <Object?>[];
+      final uncover = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover',
+        NativeSheetHostApi.pigeonChannelCodec,
+      );
+      messenger.setMockDecodedMessageHandler<Object?>(uncover, (message) {
+        asked.add((message! as List).first);
+        return answer == null
+            ? Completer<Object?>().future
+            : Future.value(<Object?>[answer]);
+      });
+      addTearDown(
+        () => messenger.setMockDecodedMessageHandler<Object?>(uncover, null),
+      );
+      final app = await _pumpApp(tester);
+      NativeSheetBridge.instance.debugIsIOSOverride = true;
+      addTearDown(() => NativeSheetBridge.instance.debugIsIOSOverride = null);
+      Object? refused;
+      unawaited(
+        app.container
+            .read(voiceCallLauncherProvider)
+            .launch(startNewConversation: true)
+            .catchError((Object error) => refused = error),
+      );
+      await tester.pumpAndSettle(const Duration(seconds: 3));
 
-        check(app.calls.started).equals(unsaved ? 0 : 1);
-        check(refused != null).equals(unsaved);
-        check(asked.first).equals(('holdsUnsaved', _line));
-        check(asked.contains(('dismiss', null))).equals(!unsaved);
-      },
-    );
+      check(app.calls.started).equals(starts ? 1 : 0);
+      check(refused != null).equals(!starts);
+      check(asked).deepEquals([_line]);
+    });
   }
+
+  testWidgets('a call that something covers while it starts does not go on', (
+    tester,
+  ) async {
+    final app = await _pumpApp(tester);
+    app.calls.onStart = () => unawaited(
+      ThemedDialogs.promptTextInput(
+        _contextOf(true),
+        title: 'Rename',
+        hintText: 'Name',
+      ),
+    );
+    Object? refused;
+    unawaited(
+      app.container
+          .read(voiceCallLauncherProvider)
+          .launch(startNewConversation: true)
+          .catchError((Object error) => refused = error),
+    );
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    check(app.calls.started).equals(0);
+    check(refused)
+        .isA<VoiceCallStartException>()
+        .has((e) => e.refusal, 'refusal')
+        .equals(VoiceCallRefusal.chatCovered);
+  });
+
+  test('a share that comes while one waits is kept behind it, and one handed '
+      'over twice is there once', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final pending = container.read(pendingSharedPayloadProvider.notifier);
+    for (final words in ['Any herons?', 'Any owls?', 'Any owls?']) {
+      pending.add(SharedPayload(text: words));
+    }
+    final taken = <String?>[];
+    while (container.read(pendingSharedPayloadProvider) != null) {
+      taken.add(container.read(pendingSharedPayloadProvider)!.text);
+      pending.next();
+    }
+    check(taken).deepEquals(['Any herons?', 'Any owls?']);
+  });
 
   testWidgets('a form with unsaved changes stays; a saved one does not', (
     tester,
@@ -286,6 +344,9 @@ final class _Selected extends SelectedModel {
 final class _Calls extends ChatVoiceModeController {
   int started = 0;
 
+  /// What happens on screen while a call starts.
+  void Function()? onStart;
+
   @override
   ChatVoiceModeSnapshot build() => const ChatVoiceModeSnapshot();
 
@@ -298,6 +359,10 @@ final class _Calls extends ChatVoiceModeController {
     bool? temporary,
     Object? agreed,
   }) async {
+    onStart?.call();
+    if (shouldStart?.call() == false) {
+      return ChatVoiceModeStartResult.cancelled;
+    }
     started++;
     state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening);
     return ChatVoiceModeStartResult.started;

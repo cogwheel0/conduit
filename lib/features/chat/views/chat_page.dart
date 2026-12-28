@@ -2424,6 +2424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         if (!mounted) return;
         ThemedSheets.showCustom<void>(
           context: context,
+          routeSettings: const ClosesForChat(),
           isScrollControlled: true,
           builder: (_) => ServerFilePickerSheet(
             onSelected: (file) {
@@ -2437,6 +2438,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (_) => ServerFilePickerSheet(
         onSelected: (file) {

@@ -235,6 +235,10 @@ func nativeSheetGuardingPage(
     return nil
 }
 
+/// A page whose text, day or photo is taken only by its own button, or a
+/// sign-in under way: closed before that, it is lost.
+protocol NativeSheetEditor: UIViewController {}
+
 /// A presented Settings sheet, one column or two, whose pages may hold
 /// unsaved changes: swiping it away asks the page that would lose them.
 protocol NativeSheetCloseGuarding: AnyObject {

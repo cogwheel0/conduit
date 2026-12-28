@@ -1499,6 +1499,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
 
     return ThemedSheets.showSurface<_FolderMoveTarget>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (sheetContext) {
         final theme = sheetContext.conduitTheme;

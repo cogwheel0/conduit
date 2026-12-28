@@ -25,7 +25,8 @@ import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 import '../shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/platform/way_to_chat.dart';
-import 'package:conduit/platform/uncover_app.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 
 export 'package:conduit_core/services/share_import.dart'
     show
@@ -68,6 +69,11 @@ class SharedPayload extends IncomingShare {
 
     return SharedPayload(id: id, text: text, filePaths: filePaths);
   }
+
+  bool isSameAs(SharedPayload other) =>
+      id == other.id &&
+      text == other.text &&
+      listEquals(filePaths, other.filePaths);
 
   factory SharedPayload.fromSharedFiles(
     List<SharedMediaFile> files, {
@@ -168,12 +174,8 @@ Future<bool> fenceTerminalNativeSharePayloadUntilAcknowledgedForTest({
 /// The phone sidebar is not a route either, and Settings opens from it, so
 /// it would still cover the chat once the sheet closes.
 @visibleForTesting
-Future<bool> revealChatForIncomingShare(
-  dynamic ref, {
-  Future<void> Function()? dismissNativeSheet,
-}) async {
+Future<bool> revealChatForIncomingShare(dynamic ref) async {
   if (!await clearWayToChat(tell: false)) return false;
-  await (dismissNativeSheet ?? uncoverApp)();
   if (!NavigationService.isChatOnTop) {
     await NavigationService.navigateToChat();
     await Future<void>.delayed(const Duration(milliseconds: 75));
@@ -191,11 +193,27 @@ final pendingSharedPayloadProvider =
       PendingSharedPayloadNotifier.new,
     );
 
+/// The share being taken in. One that comes meanwhile waits behind it, as the
+/// first can have to wait for a dialog and nothing else holds a shared text.
 class PendingSharedPayloadNotifier extends Notifier<SharedPayload?> {
+  final _behind = <SharedPayload>[];
+
   @override
   SharedPayload? build() => null;
 
-  void set(SharedPayload? payload) => state = payload;
+  /// Adds [payload], unless the same is there already: the system can hand one
+  /// over twice.
+  void add(SharedPayload payload) {
+    final now = state;
+    if (now == null) {
+      state = payload;
+    } else if (![now, ..._behind].any((held) => held.isSameAs(payload))) {
+      _behind.add(payload);
+    }
+  }
+
+  /// The share is in its chat: the next one's turn.
+  void next() => state = _behind.isEmpty ? null : _behind.removeAt(0);
 }
 
 /// Initializes listening to OS share intents and handles them
@@ -205,6 +223,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   if (!(Platform.isAndroid || Platform.isIOS)) return;
 
   var isProcessingPending = false;
+  Object? askedFor;
   Timer? retryTimer;
   Timer? stagedSharePollTimer;
   var isPollingStagedShare = false;
@@ -503,6 +522,13 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     if (admission == ShareAdmission.wait) return;
 
     isProcessingPending = true;
+    final requests = ref.read(frontRequestsProvider);
+    if (askedFor != (pending.id ?? pending)) {
+      askedFor = pending.id ?? pending;
+      // What waited before it gives way; what comes after it waits for it.
+      requests.ask();
+    }
+    final arrived = requests.shareComes();
     try {
       var result = SharedPayloadProcessResult.processed;
       if (admission == ShareAdmission.process) {
@@ -519,6 +545,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           scheduleProcessPending();
           return;
         }
+        // A chat still loading would open over the share's.
+        ref.read(conversationSelectionProvider.notifier).cancel();
         final link = imports.linkToOpen(pending);
         if (link != null && await _openLinkedChat(link)) {
           result = SharedPayloadProcessResult.consumed;
@@ -558,8 +586,11 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
       final latestPending = ref.read(pendingSharedPayloadProvider);
       if (identical(latestPending, pending)) {
-        ref.read(pendingSharedPayloadProvider.notifier).set(null);
+        ref.read(pendingSharedPayloadProvider.notifier).next();
         await resetSharedIntent();
+        if (ref.read(pendingSharedPayloadProvider) != null) {
+          scheduleProcessPending();
+        }
       } else if (latestPending != null && latestPending.hasAnything) {
         scheduleProcessPending();
       } else if (admission == ShareAdmission.process) {
@@ -567,6 +598,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       }
     } finally {
       isProcessingPending = false;
+      // Its words are put into the message box in the frame after.
+      Timer(const Duration(milliseconds: 100), arrived);
     }
   };
 
@@ -579,7 +612,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
       }
       return;
     }
-    ref.read(pendingSharedPayloadProvider.notifier).set(payload);
+    ref.read(pendingSharedPayloadProvider.notifier).add(payload);
     unawaited(maybeProcessPending());
   }
 
@@ -589,7 +622,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
     final current = ref.read(pendingSharedPayloadProvider);
     if (payload.id != null && current?.id == payload.id) return true;
-    ref.read(pendingSharedPayloadProvider.notifier).set(payload);
+    ref.read(pendingSharedPayloadProvider.notifier).add(payload);
     unawaited(maybeProcessPending());
     return true;
   }

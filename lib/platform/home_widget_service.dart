@@ -293,10 +293,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    final opened = await ref
+    final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
-    if (!opened) return;
+    if (request == null) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -306,6 +306,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       DebugLogger.log('Widget: Chat not ready for camera', scope: 'widget');
       return;
     }
+    if (!request.stands) return;
 
     try {
       final image = await openPhotoPicker(
@@ -313,7 +314,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       );
 
       if (image != null) {
-        _attach(await compressPickedImage(await _pickedAttachment(image)));
+        final picked = await compressPickedImage(await _pickedAttachment(image));
+        // The chat it is for may have given way to another.
+        if (!request.stands) return;
+        _attach(picked);
         _focusComposer();
       }
     } catch (error, stackTrace) {
@@ -331,10 +335,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    final opened = await ref
+    final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
-    if (!opened) return;
+    if (request == null) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -344,6 +348,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       DebugLogger.log('Widget: Chat not ready for photos', scope: 'widget');
       return;
     }
+    if (!request.stands) return;
 
     try {
       final images = await openPhotoPicker(
@@ -356,6 +361,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
             (image) async => compressPickedImage(await _pickedAttachment(image)),
           ),
         );
+        if (!request.stands) return;
         attachments.forEach(_attach);
         _focusComposer();
       }

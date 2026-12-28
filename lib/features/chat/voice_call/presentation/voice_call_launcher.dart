@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../../shared/services/navigation_service.dart';
@@ -13,7 +14,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit/platform/way_to_chat.dart';
-import 'package:conduit/platform/uncover_app.dart';
 
 /// A voice call that did not start. [kind] says why, so a host can show it in
 /// the user's language (see `voiceModeErrorText`); [message] is the log text.
@@ -75,7 +75,6 @@ class VoiceCallLauncher {
     if (!await clearWayToChat()) {
       throw VoiceCallStartException.refused(VoiceCallRefusal.chatCovered);
     }
-    await uncoverApp();
     if (!NavigationService.isChatOnTop) {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -85,14 +84,23 @@ class VoiceCallLauncher {
     // A LibreChat chat may have opened during the waits above; the
     // controller reads the open chat as it starts.
     _refuseOpenLibreChatChat(startNewConversation);
+    // Asked again before the microphone opens: starting takes its time.
+    var covered = false;
+    bool inSight() => !(covered = !NavigationService.closeOverChat());
+    // What waits would come up over the call.
+    _ref.read(frontRequestsProvider).ask();
     final result = await _ref
         .read(chatVoiceModeControllerProvider.notifier)
         .start(
+          shouldStart: inSight,
           startNewConversation: startNewConversation,
           admittedModel: eligibility.model!,
           accounts: accounts,
           agreed: agreed,
         );
+    if (covered && result == ChatVoiceModeStartResult.cancelled) {
+      throw VoiceCallStartException.refused(VoiceCallRefusal.chatCovered);
+    }
     // Ended while it started: by the user, or with its account.
     if (result == ChatVoiceModeStartResult.cancelled) return;
     final snapshot = _ref.read(chatVoiceModeControllerProvider);

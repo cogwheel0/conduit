@@ -1632,33 +1632,67 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     }
 
     func dismiss() throws -> Bool {
-        let close = {
-            NativeImageViewerBridge.shared.dismissViewer()
-            self.dismissActive()
-        }
         if Thread.isMainThread {
-            close()
+            dismissActive()
         } else {
-            DispatchQueue.main.sync(execute: close)
+            DispatchQueue.main.sync { dismissActive() }
         }
         return true
     }
 
-    func holdsUnsaved(tell: String?) throws -> Bool {
-        let sheet = activeController as? NativeSheetCloseGuarding
-        guard pendingTextEditorResult != nil || sheet?.guardingClosePage != nil else {
-            return false
+    func uncover(tell: String?, completion: @escaping (Result<Bool, Error>) -> Void) {
+        // One already on its way out holds nothing any more.
+        if let leaving = host?.presentingViewController?.presentedViewController,
+           leaving.isBeingDismissed,
+           leaving.transitionCoordinator?.animate(alongsideTransition: nil, completion: { _ in
+               self.uncover(tell: tell, completion: completion)
+           }) == true {
+            return
         }
-        if let tell, var top = activeController {
-            while let presented = top.presentedViewController { top = presented }
-            // Said already, by a tap before this one.
-            if top is UIAlertController { return true }
-            let alert = UIAlertController(title: nil, message: tell, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: nativeLocalized("native.ok", "OK"), style: .default))
-            top.present(alert, animated: true)
-            NativeSheetTheme.shared.applyAccent(to: alert)
+        guard !sheetHoldsUnsaved else {
+            self.tell(tell)
+            completion(.success(false))
+            return
         }
-        return true
+        // Asked and closed in one turn: nothing can be typed in between.
+        let gone = DispatchGroup()
+        gone.enter()
+        NativeImageViewerBridge.shared.dismissViewer { gone.leave() }
+        gone.enter()
+        dismissActive(withWhatIsOver: true) { gone.leave() }
+        gone.notify(queue: .main) {
+            // A question, a sign-in or a share sheet is not ours to close.
+            let over = self.host?.presentingViewController?.presentedViewController
+            let free = over?.isBeingDismissed ?? true
+            if !free { self.tell(tell) }
+            completion(.success(free))
+        }
+    }
+
+    /// Whether the open sheet, or what one of its rows opened over it, holds
+    /// something [dismissActive] would drop.
+    private var sheetHoldsUnsaved: Bool {
+        var next = activeController
+        while let sheet = next {
+            if (sheet as? NativeSheetCloseGuarding)?.guardingClosePage != nil { return true }
+            if let pages = (sheet as? UINavigationController)?.viewControllers,
+               pages.contains(where: { $0 is NativeSheetEditor }) { return true }
+            // A question, or a field of its own.
+            if sheet is UIAlertController { return true }
+            next = sheet.presentedViewController
+        }
+        return false
+    }
+
+    /// Says [message] over whatever is up, unless that is an alert already.
+    private func tell(_ message: String?) {
+        guard let message, var top = host?.presentingViewController else { return }
+        while let presented = top.presentedViewController { top = presented }
+        guard !(top is UIAlertController) else { return }
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: nativeLocalized("native.ok", "OK"), style: .default))
+        top.present(alert, animated: true)
+        NativeSheetTheme.shared.applyAccent(to: alert)
     }
 
     func requestAppStoreReview() throws -> Bool {
@@ -3078,7 +3112,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         }
     }
 
-    private func dismissActive(completion: (() -> Void)? = nil) {
+    private func dismissActive(
+        withWhatIsOver: Bool = false, completion: (() -> Void)? = nil
+    ) {
         flushActiveSheetEditing()
         let controller = activeController
         // Closed from Dart, or after its discard question, Settings tells
@@ -3090,7 +3126,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         // (a sign-out question) rather than over a sheet still leaving --
         // unless Settings has opened again since.
         // With a source's web page over it, only that page would go.
+        // Of another sheet over it too.
         let covered = controller?.presentedViewController is SFSafariViewController
+            || withWhatIsOver && controller?.presentedViewController != nil
         let top = covered ? controller?.presentingViewController : controller
         (top ?? controller)?.dismiss(animated: true) { [weak self] in
             completion?()
@@ -3385,7 +3423,7 @@ final class NativeAvatarSelectionGeneration {
     }
 }
 
-private final class NativeProfilePhotoEditorViewController: UIViewController, PHPickerViewControllerDelegate {
+private final class NativeProfilePhotoEditorViewController: UIViewController, NativeSheetEditor, PHPickerViewControllerDelegate {
     private enum AvatarIntent {
         case unchanged
         case pickedJPEG(Data)
@@ -3606,7 +3644,7 @@ private final class NativeProfilePhotoEditorViewController: UIViewController, PH
     }
 }
 
-private final class NativeProfileNameEditorViewController: UIViewController {
+private final class NativeProfileNameEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
     private let onCommit: ([String: Any]) -> Void
@@ -3672,7 +3710,7 @@ private final class NativeProfileNameEditorViewController: UIViewController {
     }
 }
 
-private final class NativeProfileAboutEditorViewController: UIViewController {
+private final class NativeProfileAboutEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
     private let onCommit: ([String: Any]) -> Void
@@ -3745,7 +3783,7 @@ private final class NativeProfileAboutEditorViewController: UIViewController {
     }
 }
 
-private final class NativeProfileDetailsEditorViewController: UIViewController {
+private final class NativeProfileDetailsEditorViewController: UIViewController, NativeSheetEditor {
     private let profile: NativeSheetProfile
     private let copy: NativeEditProfileSheetCopy
     private let onCommit: ([String: Any]) -> Void
@@ -8897,7 +8935,7 @@ private final class NativeModelAvatarView: UIView {
     }
 }
 
-private final class NativeTextEditorViewController: UIViewController, UITextViewDelegate {
+private final class NativeTextEditorViewController: UIViewController, NativeSheetEditor, UITextViewDelegate {
     private let configuration: NativeTextEditorConfiguration
     private let onChange: (String) -> Void
     private let onClose: () -> Void
@@ -9011,7 +9049,7 @@ private final class NativeTextEditorViewController: UIViewController, UITextView
     }
 }
 
-private final class NativeDatePickerViewController: UIViewController {
+private final class NativeDatePickerViewController: UIViewController, NativeSheetEditor {
     private let configuration: NativeDatePickerConfiguration
     private let onConfirm: (Date) -> Void
     private let onClose: () -> Void
@@ -9388,7 +9426,7 @@ private final class NativeAvatarView: UIView {
 /// reaches Conduit. Each main-frame load is Dart's to allow; on the pages
 /// Dart names, the request's check runs, and once it says the user is
 /// signed in the page closes.
-final class NativeWebSignInViewController: UIViewController,
+final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
     WKNavigationDelegate,
     WKUIDelegate,
     UIAdaptivePresentationControllerDelegate

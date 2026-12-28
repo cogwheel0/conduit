@@ -175,6 +175,15 @@ void main() {
     held = false;
     await settle(tester);
     check(selection.asked).deepEquals(['c1']);
+
+    // Another chat chosen after the dialog closed is not taken away again.
+    held = true;
+    links.open('conduit://chat/c2');
+    await settle(tester);
+    held = false;
+    selection.cancel();
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
     // The line about it goes by itself.
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

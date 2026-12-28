@@ -8151,9 +8151,9 @@ class NativeSheetHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  /// Whether closing it would drop a form's changes or a text; says [tell] then.
-  Future<bool> holdsUnsaved(String? tell) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeSheetHostApi.holdsUnsaved$pigeonVar_messageChannelSuffix';
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  Future<bool> uncover(String? tell) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -172,6 +173,8 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
   void _enqueueEvent(_QuickActionEvent event) {
     if (!_seenEventIds.add(event.id)) return;
     _pendingEvents.addLast(event);
+    // One before it that still waits gives way.
+    ref.read(frontRequestsProvider).ask();
     unawaited(_maybeProcessPendingActions());
   }
 

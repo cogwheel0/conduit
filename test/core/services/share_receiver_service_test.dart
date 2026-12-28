@@ -5,6 +5,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -237,26 +239,34 @@ void main() {
       return router;
     }
 
-    test('dismisses a native sheet, then the sidebar over the chat', () async {
+    test('closes a native sheet, then the sidebar over the chat', () async {
       // iOS presents Settings as a native sheet over /chat, opened from the
       // phone sidebar, so the route alone never showed the share.
       attachRouter(Routes.chat);
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final steps = <String>[];
+      final uncover = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover',
+        NativeSheetHostApi.pigeonChannelCodec,
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(uncover, (_) async {
+        steps.add('sheet');
+        return <Object?>[true];
+      });
+      NativeSheetBridge.instance.debugIsIOSOverride = true;
+      addTearDown(() {
+        messenger.setMockDecodedMessageHandler<Object?>(uncover, null);
+        NativeSheetBridge.instance.debugIsIOSOverride = null;
+      });
       container.listen(
         sidebarOverlayDismissRequestProvider,
         (_, _) => steps.add('sidebar'),
       );
 
-      final revealed = await revealChatForIncomingShare(
-        container,
-        dismissNativeSheet: () async {
-          steps.add('sheet');
-        },
-      );
-
-      expect(revealed, isTrue);
+      expect(await revealChatForIncomingShare(container), isTrue);
       expect(steps, ['sheet', 'sidebar']);
       expect(NavigationService.currentRoute, Routes.chat);
     });
@@ -265,17 +275,8 @@ void main() {
       attachRouter(Routes.profile);
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      var dismissals = 0;
 
-      final revealed = await revealChatForIncomingShare(
-        container,
-        dismissNativeSheet: () async {
-          dismissals += 1;
-        },
-      );
-
-      expect(revealed, isTrue);
-      expect(dismissals, 1);
+      expect(await revealChatForIncomingShare(container), isTrue);
       expect(NavigationService.currentRoute, Routes.chat);
       expect(container.read(sidebarOverlayDismissRequestProvider), 1);
     });
@@ -291,10 +292,7 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      final revealed = revealChatForIncomingShare(
-        container,
-        dismissNativeSheet: () async {},
-      );
+      final revealed = revealChatForIncomingShare(container);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
       expect(await revealed, isTrue);

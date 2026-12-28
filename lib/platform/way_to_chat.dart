@@ -1,22 +1,34 @@
-import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/current_localizations.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/platform/uncover_app.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
-import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:flutter/services.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:flutter/foundation.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 
-import 'conduit_platform_apis.g.dart';
+typedef FrontRead = T Function<T>(ProviderListenable<T> provider);
+
+/// Takes away what [clearWayToChat] said last, if it still shows.
+VoidCallback? _takeBack;
 
 /// Closes what lies over the chat and holds nothing of the user's, so what
 /// opens there next is seen. Returns false, with nothing lost, when something
 /// has to stay; with [tell] the app says so.
 Future<bool> clearWayToChat({bool tell = true}) async {
   final message = currentAppLocalizations().closeWhatIsOpenFirst;
-  if (await _sheetHoldsUnsaved(tell ? message : null)) return false;
-  if (NavigationService.closeOverChat()) return true;
-  final context = NavigationService.context;
+  if (!await uncoverApp(tell: tell ? message : null)) return false;
+  if (NavigationService.closeOverChat()) {
+    // It is not true any more.
+    _takeBack?.call();
+    _takeBack = null;
+    return true;
+  }
+  final context = NavigationService.contextOnTop;
   if (tell && context != null && context.mounted) {
-    AdaptiveSnackBar.show(
+    _takeBack?.call();
+    _takeBack = AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.warning,
@@ -25,44 +37,65 @@ Future<bool> clearWayToChat({bool tell = true}) async {
   return false;
 }
 
-/// Whether the iOS sheet that is open holds something unsaved. Shows [tell]
-/// over it when it does.
-Future<bool> _sheetHoldsUnsaved(String? tell) async {
-  if (!NativeSheetBridge.instance.mayHoldUnsaved) return false;
-  try {
-    return await NativeSheetHostApi().holdsUnsaved(tell);
-  } on PlatformException catch (error) {
-    DebugLogger.log(
-      'Unable to ask the open sheet: ${error.code}',
-      scope: 'platform/way-to-chat',
-    );
-    return false;
-  }
-}
-
 /// Completes once [clearWayToChat] finds the way clear, saying once that
 /// something is in it. Null when it is clear now, so nothing the user does
-/// next comes first. It looks again rather than listens: what is in the way can
-/// be a Flutter page, a form's text or an iOS sheet.
+/// next comes first; iOS has to be asked. It looks again rather than listens:
+/// what is in the way can be a Flutter page, a form's text or an iOS sheet.
 Future<void>? untilWayToChat() =>
-    !NativeSheetBridge.instance.mayHoldUnsaved &&
+    defaultTargetPlatform != TargetPlatform.iOS &&
         NavigationService.closeOverChat()
     ? null
     : _untilWayToChat();
 
+/// The one that looks again, however many wait.
+Future<void>? _looking;
+
 Future<void> _untilWayToChat() async {
-  for (var tell = true; !await clearWayToChat(tell: tell); tell = false) {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-  }
+  if (await clearWayToChat()) return;
+  await (_looking ??= _look().whenComplete(() => _looking = null));
 }
 
-int _asked = 0;
+Future<void> _look() async {
+  do {
+    await _aMoment();
+  } while (!await clearWayToChat(tell: false));
+}
 
-/// Waits as [untilWayToChat] does, for what is asked for from outside and
-/// cannot be told that it waits, such as a widget. Returns whether to go on:
-/// only the last one asked for comes up.
-Future<bool> lastOnWayToChat() async {
-  final asked = ++_asked;
-  if (untilWayToChat() case final wait?) await wait;
-  return asked == _asked;
+Future<void> _aMoment() =>
+    Future<void>.delayed(const Duration(milliseconds: 300));
+
+/// What the user has chosen to see: it changes when another chat or New Chat
+/// is chosen, whichever backend's, and not when the open chat takes its
+/// server's id.
+Object chosenChat(FrontRead read) => (
+  read(conversationSelectionProvider).generation,
+  read(hermesSessionNavigationEpochProvider),
+);
+
+/// Asks for the front, for what cannot be told that it waits ([comesUp]).
+FrontRequest askForFront(FrontRead read) =>
+    read(frontRequestsProvider).ask(() => chosenChat(read));
+
+/// Waits for the way to the chat, and for what was shared before. Returns
+/// whether [request] is still wanted then. What is chosen counts from here: a
+/// sign-in it may have waited for before changes the open chat by itself.
+Future<bool> comesUp(FrontRead read, FrontRequest request) async {
+  request.choiceCountsFromHere();
+  await untilFrontIsFree(read(frontRequestsProvider));
+  return request.stands;
+}
+
+/// [untilWayToChat], and until what was shared before is in its chat.
+Future<void>? untilFrontIsFree(FrontRequests requests) {
+  final way = untilWayToChat();
+  return way == null && !requests.sharesComing ? null : _until(way, requests);
+}
+
+Future<void> _until(Future<void>? way, FrontRequests requests) async {
+  await way;
+  // A share that has to be tried again and again does not hold it for ever.
+  for (var moments = 0; requests.sharesComing && moments < 10; moments++) {
+    await _aMoment();
+    await untilWayToChat();
+  }
 }

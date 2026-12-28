@@ -18,6 +18,7 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart'
     show conversationSelectionTimeoutProvider;
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
@@ -282,14 +283,16 @@ class _RecordingNavigator implements NotificationTapNavigator {
   @override
   void showChatGone(ChatGone why) => calls.add('gone:${why.name}');
 
-  /// What is chosen; [chooseNext] is, once it has been asked for.
+  /// What is chosen; [chooseNext] is, once it has been asked for
+  /// [chosenAfter] times: as the tap comes, and before its chat is looked up.
   Object? _choice;
   Object? chooseNext;
+  int chosenAfter = 2;
 
   @override
   Object? chatChoice() {
     final now = _choice;
-    _choice = chooseNext;
+    if (chosenAfter > 0 && --chosenAfter == 0) _choice = chooseNext;
     return now;
   }
 
@@ -634,6 +637,28 @@ void main() {
       await Future.wait([first, last]);
       check(accounts.switches).deepEquals([('acct-2', false)]);
       check(navigator.calls).deepEquals(['chat:c2']);
+    });
+
+    test('a notification that waits gives way to a link opened after it, and '
+        'to another chat chosen meanwhile', () async {
+      for (final link in [true, false]) {
+        final router = build();
+        navigator.wayGate = Completer();
+        if (!link) {
+          navigator
+            ..chooseNext = 'chosen'
+            ..chosenAfter = 1;
+        }
+        final opening = router.openTap(
+          tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
+        );
+        await pumpEventQueue();
+        if (link) container.read(frontRequestsProvider).ask();
+        navigator.wayGate!.complete();
+        await opening;
+        check(because: '$link', accounts.switches).isEmpty();
+        check(because: '$link', navigator.calls).isEmpty();
+      }
     });
 
     test('a channel message opens its channel', () async {

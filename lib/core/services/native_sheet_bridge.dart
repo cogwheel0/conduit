@@ -224,12 +224,19 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
-  /// The text editors and forms open besides Settings.
-  int _editors = 0;
-
-  /// Whether an iOS sheet is open that may hold something unsaved, which
-  /// [dismiss] would drop.
-  bool get mayHoldUnsaved => _isIOS && (settingsSheetOpen || _editors > 0);
+  /// Closes what iOS shows over the app and holds nothing unsaved; [tell] shows
+  /// over what stays. Whether nothing does: false too without a timely answer.
+  Future<bool> uncover({String? tell}) async {
+    if (!_isIOS) return true;
+    try {
+      return await _api
+          .uncover(tell)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+    } catch (error, stackTrace) {
+      _logNativeSheetBridgeError('uncover', error, stackTrace);
+      return false;
+    }
+  }
 
   /// Closes the Settings sheet and waits until it has gone, so whatever is
   /// shown next is not presented over a sheet still leaving. Returns
@@ -584,7 +591,6 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     bool rethrowErrors = false,
   }) async {
     if (!_isIOS) return null;
-    _editors++;
     try {
       final raw = await _api.presentTextEditor(
         PlatformNativeSheetTextEditorRequest(
@@ -607,8 +613,6 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       _logNativeSheetBridgeError('presentTextEditor', error, stackTrace);
       if (rethrowErrors) rethrow;
       return null;
-    } finally {
-      _editors--;
     }
   }
 
@@ -618,7 +622,6 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     bool rethrowErrors = false,
   }) async {
     if (!_isIOS) return null;
-    _editors++;
     try {
       final raw = await _api.presentResultSheet(
         PlatformNativeSheetResultRequest(
@@ -647,8 +650,6 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       );
       if (rethrowErrors) rethrow;
       return null;
-    } finally {
-      _editors--;
     }
   }
 

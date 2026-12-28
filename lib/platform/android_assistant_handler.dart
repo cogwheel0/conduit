@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
@@ -159,9 +160,10 @@ class AndroidAssistantHandler {
   /// under a pushed one as current, so Settings pushed over chat still reads
   /// as chat; going to chat closes it either way. The sidebar is not a route,
   /// so it is asked to close as well.
-  /// Returns false when something asked for later takes its place.
-  Future<bool> _showChat() async {
-    if (!await lastOnWayToChat()) return false;
+  /// Returns false when something asked for later than [request], or chosen by
+  /// the user, takes its place.
+  Future<bool> _showChat(FrontRequest request) async {
+    if (!await comesUp(_ref.read, request)) return false;
     await NavigationService.navigateToChat();
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
     return true;
@@ -190,6 +192,7 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _processScreenshot(String requestedPath) async {
+    final request = askForFront(_ref.read);
     try {
       final screenshotPath = await _screenshotInCache(requestedPath);
       if (screenshotPath == null) {
@@ -213,7 +216,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      if (!await _showChat()) return;
+      if (!await _showChat(request)) return;
       if (NavigationService.currentRoute != Routes.chat) return;
 
       // Start a fresh chat context
@@ -297,6 +300,7 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _startNewChat({bool focusComposer = false}) async {
+    final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting new chat from assistant', scope: 'assistant');
 
@@ -305,7 +309,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      if (!await _showChat()) return;
+      if (!await _showChat(request)) return;
       _resetChat(_ref);
       if (focusComposer) {
         // Opening the sidebar turns composer autofocus off, and the composer

@@ -2,6 +2,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/closes_for_chat.dart';
 import '../widgets/themed_dialogs.dart';
 import '../widgets/themed_sheets.dart';
 
@@ -9,17 +10,12 @@ import 'package:conduit_core/navigation/routes.dart';
 
 export 'package:conduit_core/navigation/routes.dart' show RouteNames, Routes;
 
+export '../widgets/closes_for_chat.dart';
+
 /// Marks routes opened from a native sheet as it slides away, so Flutter does
 /// not layer a second platform transition over the outgoing sheet.
 final class NativeSheetNavigationOrigin {
   const NativeSheetNavigationOrigin();
-}
-
-/// Settings of a route pushed without the router that may be closed when a
-/// chat has to be seen: it holds nothing of the user's. A route without them
-/// stays ([NavigationService.closeOverChat]).
-final class ClosesForChat extends RouteSettings {
-  const ClosesForChat();
 }
 
 /// Service for handling navigation throughout the app.
@@ -38,6 +34,10 @@ class NavigationService {
   /// Asked whether they hold something of the user's that going to the chat
   /// would drop: forms with unsaved changes, which are the router's pages.
   static final Set<bool Function()> unsavedHolders = {};
+
+  /// Navigators inside a page, such as Settings' second column: a sheet can
+  /// lie over the pages there too.
+  static final Set<GlobalKey<NavigatorState>> innerNavigators = {};
 
   static GoRouter? _router;
   static int _routeRevision = 0;
@@ -106,7 +106,11 @@ class NavigationService {
   /// nothing is in the way any more.
   static bool closeOverChat() {
     if (unsavedHolders.any((holds) => holds())) return false;
-    for (final navigator in [navigator, chatNavigatorKey.currentState]) {
+    for (final navigator in [
+      navigator,
+      chatNavigatorKey.currentState,
+      for (final inner in innerNavigators) inner.currentState,
+    ]) {
       while (true) {
         final top = _topOf(navigator);
         if (top == null || top.isFirst || top.settings is Page) break;
@@ -115,6 +119,17 @@ class NavigationService {
       }
     }
     return true;
+  }
+
+  /// Where to say something over whatever is open: a sheet on a navigator
+  /// inside the root one is not seen from [context].
+  static BuildContext? get contextOnTop {
+    for (final inner in [...innerNavigators, chatNavigatorKey]) {
+      if (_topOf(inner.currentState) is PopupRoute) {
+        return inner.currentState!.overlay?.context;
+      }
+    }
+    return context;
   }
 
   static void _handleRouteChanged() {

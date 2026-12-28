@@ -8,8 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'conduit_platform_apis.g.dart';
-import 'uncover_app.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show composerAttachmentKinds;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -38,6 +38,7 @@ import '../core/services/media_upload_controller.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/voice/voice_session.dart'
     show ChatVoiceModeError;
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/platform/way_to_chat.dart';
 
 part 'app_intents_service.g.dart';
@@ -1056,20 +1057,27 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     );
   }
 
-  /// Returns whether the chat came up: not when something asked for later
-  /// takes its place.
-  Future<bool> openChatFromExternal({
+  /// Returns what came up, to ask again before doing more in its chat. Null
+  /// when something asked for later, or chosen by the user, takes its place.
+  Future<FrontRequest?> openChatFromExternal({
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
   }) async {
-    if (!await lastOnWayToChat()) return false;
-    await _prepareChatWithOptions(
-      prompt: prompt,
-      focusComposer: focusComposer,
-      resetChat: resetChat,
-    );
-    return true;
+    final request = askForFront(ref.read);
+    if (!await comesUp(ref.read, request)) return null;
+    try {
+      await _prepareChatWithOptions(
+        prompt: prompt,
+        focusComposer: focusComposer,
+        resetChat: resetChat,
+        request: request,
+      );
+    } on StateError {
+      if (request.isNewest) rethrow;
+      return null;
+    }
+    return request;
   }
 
   Future<void> startVoiceCallFromExternal() => _startVoiceCall();
@@ -1078,11 +1086,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
+    FrontRequest? request,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
+    final mine = request ?? askForFront(ref.read);
     if (!await clearWayToChat()) throw StateError('Something is open');
-    await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
+    if (!mine.isNewest) throw StateError('Something newer came');
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
@@ -1094,9 +1104,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
+    if (!mine.isNewest) throw StateError('Something newer came');
     if (chatReady && resetChat) {
+      // One still loading would open over it.
+      ref.read(conversationSelectionProvider.notifier).cancel();
       startNewChat(ref);
     }
+    mine.choiceCountsFromHere();
 
     _fillComposer(prompt, focus: focusComposer);
   }

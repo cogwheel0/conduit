@@ -149,6 +149,7 @@ import 'prompt_suggestion_overlay.dart';
 import 'retry_notice.dart';
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 part 'composer_busy_controls.dart';
 part 'composer_key_actions.dart';
@@ -2835,6 +2836,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     await ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (modalContext) {
         return ModalSheetSafeArea(

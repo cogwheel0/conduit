@@ -2063,8 +2063,8 @@ abstract class NativeSheetHostApi {
   bool presentProfileMenu(PlatformNativeProfileSheetConfig config);
 
   bool dismiss();
-  /// Whether closing it would drop a form's changes or a text; says [tell] then.
-  bool holdsUnsaved(String? tell);
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  @async bool uncover(String? tell);
   bool requestAppStoreReview();
 
   @async

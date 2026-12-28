@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 
@@ -51,7 +52,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }
 
   @override
-  Future<void>? untilWayClear() => untilWayToChat();
+  Future<void>? untilWayClear() =>
+      untilFrontIsFree(_ref.read(frontRequestsProvider));
 
   void _showMessage(String message) {
     final context = NavigationService.context;
@@ -102,12 +104,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       .useOpenWebUi(accountId, force: force, stillFrom: stillFrom);
 
   @override
-  Object? chatChoice() => (
-    _ref.read(conversationSelectionProvider).generation,
-    // Counts each change of the open chat to another one or none, whichever
-    // backend's.
-    _ref.read(hermesSessionNavigationEpochProvider),
-  );
+  Object? chatChoice() => chosenChat(_ref.read);
 
   @override
   void showTargetUnavailable() =>
@@ -290,6 +287,8 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     Map<String, String> path = const {},
     Map<String, String> query = const {},
   }) {
+    // A chat still loading would open over it.
+    _ref.read(conversationSelectionProvider.notifier).cancel();
     unawaited(
       NavigationService.router.pushNamed<void>(
         name,

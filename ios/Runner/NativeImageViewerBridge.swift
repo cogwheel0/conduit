@@ -32,6 +32,8 @@ private final class NativeImageViewerSession {
     weak var controller: QLPreviewController?
     /// Set once UIKit finishes presenting the viewer.
     var isPresented = false
+    /// Asked to close before that; told when it has gone, or never came.
+    var closeOncePresented: (() -> Void)?
     let initialIndex: Int
     /// Window-space frame of the tapped thumbnail.
     let sourceFrame: CGRect?
@@ -51,6 +53,8 @@ private final class NativeImageViewerSession {
     }
 
     func finish(_ result: Result<Void, Error>) {
+        closeOncePresented?()
+        closeOncePresented = nil
         guard let completion else { return }
         self.completion = nil
         completion(result)
@@ -183,13 +187,23 @@ final class NativeImageViewerBridge: NSObject, ConduitBridge, NativeImageViewerH
                 return
             }
             session.isPresented = true
+            if let close = session.closeOncePresented {
+                session.closeOncePresented = nil
+                self.dismissViewer(completion: close)
+            }
         }
     }
 
-    /// Closes the viewer, if it is up: from below, so a share sheet over it
-    /// goes with it.
-    func dismissViewer() {
-        session?.controller?.presentingViewController?.dismiss(animated: true)
+    /// Closes the viewer, if there is one, and completes once it has gone. One
+    /// still on its way up closes as soon as it is there.
+    func dismissViewer(completion: @escaping () -> Void) {
+        guard let session, let controller = session.controller else { return completion() }
+        guard session.isPresented, let presenter = controller.presentingViewController else {
+            session.closeOncePresented = completion
+            return
+        }
+        // From below, so a share sheet over it goes with it.
+        presenter.dismiss(animated: true, completion: completion)
     }
 
     /// Completes `present` so Dart can delete the files and open the next viewer.

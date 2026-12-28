@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:conduit/features/chat/services/shared_link_opener.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/platform/app_intents_service.dart';
-import 'package:conduit/platform/uncover_app.dart';
 import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
@@ -40,6 +40,7 @@ class ConduitLinks {
   ConduitLink? _waiting;
   String? _routeThen;
   String? _chatThen;
+  FrontRequest? _request;
   final _watches = <void Function()>[];
 
   static bool get _onAPhone =>
@@ -87,6 +88,7 @@ class ConduitLinks {
     }
     _forget();
     _waiting = asked;
+    _request = askForFront(_ref.read);
     _routeThen = NavigationService.currentRoute;
     _chatThen = _ref.read(activeConversationProvider)?.id;
     final container = _ref.container;
@@ -155,8 +157,8 @@ class ConduitLinks {
               resetChat: true,
             );
       case ConduitChatLink(:final chatId):
-        if (!await lastOnWayToChat()) return;
-        await uncoverApp();
+        final request = _request;
+        if (request == null || !await comesUp(_ref.read, request)) return;
         if (!_ref.mounted) return;
         _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
         final context = NavigationService.context;
