@@ -94,6 +94,8 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 
+import 'package:conduit_core/utils/profile_avatar.dart'
+    show normalizeProfileImageUrl;
 import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';

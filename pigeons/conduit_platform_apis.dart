@@ -1057,16 +1057,16 @@ class PlatformNativeSheetModelControlChangedEvent {
 
 class PlatformNativeEditProfileCommittedEvent {
   PlatformNativeEditProfileCommittedEvent({
-    required this.name,
-    required this.profileImageUrl,
-    required this.bio,
+    this.name,
+    this.profileImageUrl,
+    this.bio,
     this.gender,
     this.dateOfBirth,
   });
 
-  String name;
-  String profileImageUrl;
-  String bio;
+  String? name; // In every field, null is unchanged and '' is emptied.
+  String? profileImageUrl;
+  String? bio;
   String? gender;
   String? dateOfBirth;
 }
