@@ -357,13 +357,14 @@ void main() {
 
     cacheDirFails = true;
     await controller.updateConfig(hostname: 'east-pier');
-    TailscaleStatus status() =>
-        flakyDir.read(tailscaleControllerProvider).status;
-    check(status().errorMessage).isNotNull();
-    String? said = 'never stopped';
-    runtime.onStop = () => said = status().errorMessage;
+    final said = <(bool, String?)>[];
+    flakyDir.listen(tailscaleControllerProvider, (_, now) {
+      said.add((now.config.enabled, now.status.errorMessage));
+    }, fireImmediately: true);
+    check(said.single.$2).isNotNull();
     await controller.disconnect();
-    check(said).isNull();
+    check(said.skip(1)).isNotEmpty();
+    check(said.skip(1).toSet()).deepEquals({(false, null)});
   });
 
   for (final (what, prefs) in <(String, InMemoryKeyValueStore Function())>[

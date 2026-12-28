@@ -269,6 +269,17 @@ answerErrorHermesUnsure
 answerErrorHermesTooOld
 answerErrorHermesSavedMessage
 answerErrorUnknown
+directToolLoopNoAnswer
+heldReplyStillRunning
+channelSendError
+settingsUnread
+tetherRelayInterrupted
+tetherRelayUnavailable
+tetherRelayBusy
+tailscaleAlwaysNotConnected
+tailscaleAlwaysNotInBuild
+tailscaleAlwaysNoRoute
+savedServersUnread
 answerErrorServerSays
 answerErrorProvider
 directModelToolsUnsupported
