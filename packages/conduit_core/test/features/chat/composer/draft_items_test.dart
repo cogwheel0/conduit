@@ -5,12 +5,16 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_items.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
@@ -20,7 +24,8 @@ import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show TableUpdateQuery, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -42,6 +47,23 @@ final class _Storage extends NoNativeShareStaging {
   Future<Directory?> keptRoot() async {
     await slow?.future;
     return away ? null : kept;
+  }
+}
+
+/// Runs [afterRefusal] once a write was refused, before anybody hears of that.
+final class _LateChat extends ComposerDraftStore {
+  _LateChat(super.database, this.afterRefusal);
+
+  final Future<void> Function() afterRefusal;
+
+  @override
+  Future<void> putItems(String scope, String chatId, List<String> items) async {
+    try {
+      await super.putItems(scope, chatId, items);
+    } on StateError {
+      await afterRefusal();
+      rethrow;
+    }
   }
 }
 
@@ -91,7 +113,13 @@ void main() {
     for (final note in app.container.read(contextAttachmentsProvider)) note.id,
   ];
 
-  Future<void> start() async {
+  /// Does not wait until the draft is read where [reads] is false. The open
+  /// chat's draft lies in [scope] of [store], where that is given.
+  Future<void> start({
+    bool reads = true,
+    ComposerDraftStore? store,
+    String scope = 'chat',
+  }) async {
     resumed.clear();
     app = ChatApp(
       db,
@@ -99,11 +127,28 @@ void main() {
       ChatSyncClient(FakeOpenWebUiServer(nowEpochSeconds: () => 7000)),
       online: false,
       also: [
+        if (store != null)
+          composerDraftContextProvider.overrideWith((ref) {
+            final chat = ref.watch(activeConversationProvider);
+            return (
+              owner: (
+                backend: 'test',
+                account: '',
+                principal: '',
+                session: null,
+              ),
+              scope: chat == null ? 'new:' : scope,
+              chatId: chat?.id ?? '',
+              store: store,
+              temporary: false,
+            );
+          }),
         // The stores are in memory: no manager knows a file of theirs.
         storedFileNamesProvider.overrideWithValue(
           () async => {
-            for (final payload in await db.composerItemsDao.everyPayload())
-              ...StoredComposerItem.fileNames(payload),
+            for (final store in [db, device])
+              for (final payload in await store.composerItemsDao.everyPayload())
+                ...StoredComposerItem.fileNames(payload),
           },
         ),
       ],
@@ -111,13 +156,19 @@ void main() {
     addTearDown(app.container.dispose);
     await app.container.read(modelsProvider.future);
     items().resume = (file) => resumed.add(file.fileName);
-    await items().settled;
+    if (reads) await items().settled;
   }
 
   Future<void> restart() async {
     await items().settled;
     app.container.dispose();
     await start();
+  }
+
+  /// The account in use is left, as a switch does it.
+  Future<void> leave() async {
+    final uploads = app.container.read(_uploads);
+    await uploads.retireAttachmentOwnership(uploads.leaveDrafts());
   }
 
   Future<File> attach(String name) async {
@@ -146,6 +197,11 @@ void main() {
     app.container.read(activeConversationProvider.notifier).set(chat);
     await items().settled;
   }
+
+  /// Done once something is written of what the drafts hold.
+  Future<void> written() => db
+      .tableUpdates(TableUpdateQuery.onTable(db.composerItems))
+      .first;
 
   Future<void> stored(String id) => db
       .into(db.chats)
@@ -254,6 +310,31 @@ void main() {
     check(await db.attachmentQueueDao.getAll()).isEmpty();
   });
 
+  test('a copy that a stored draft names outlasts leaving the account while '
+      'the draft is written', () async {
+    await start();
+    final source = await paste('pasted.txt');
+    note('beside');
+    await leave();
+    await items().settled;
+    app.container.dispose();
+    source.deleteSync();
+    await start();
+    check(files().single.status).equals(FileUploadStatus.pending);
+    check(files().single.file.readAsStringSync()).equals('pasted.txt');
+    check(notes()).deepEquals(['beside']);
+  });
+
+  test('a chat stored just as its items were refused has them, with nothing '
+      'else to say so', () async {
+    await start(store: _LateChat(db, () => stored('saved')));
+    await open('saved');
+    final late = written();
+    await attach('tides.txt');
+    await late;
+    check(await db.composerItemsDao.everyPayload()).length.equals(1);
+  });
+
   test('files of one name in two chats, not to be found at one start, are each '
       'back with their own at the next', () async {
     await stored('pier');
@@ -333,33 +414,132 @@ void main() {
     check(await db.composerItemsDao.everyPayload()).deepEquals([later]);
   });
 
-  test('an account left while its files are staged, or its draft is read, has '
-      'them again, and the next one none', () async {
-    for (final reading in [false, true]) {
-      await start();
-      note('before');
-      if (!reading) await items().settled;
-      port.slow = Completer();
-      final file = File('${storage.path}/$reading.txt')
-        ..writeAsStringSync('High');
-      box().addFiles([LocalAttachment(file: file, displayName: '$reading.txt')]);
-      final left = app.container.read(_uploads).leaveDrafts();
-      final retired = app.container
-          .read(_uploads)
-          .retireAttachmentOwnership(left);
-      check(shown()).isEmpty();
-      port.slow!.complete();
-      port.slow = null;
-      await retired;
-      await items().settled;
-      check(shown()).contains('$reading.txt');
-      check(notes()).deepEquals(['before']);
-      check(file.existsSync()).isTrue();
-      app.container.dispose();
-      await start();
-      check(shown()).contains('$reading.txt');
-      app.container.dispose();
-    }
+  test('an account left while its files are staged has them again', () async {
+    await start();
+    note('before');
+    port.slow = Completer();
+    final file = File('${storage.path}/large.txt')..writeAsStringSync('High');
+    box().addFiles([LocalAttachment(file: file, displayName: 'large.txt')]);
+    await leave();
+    check(shown()).isEmpty();
+    port.slow!.complete();
+    port.slow = null;
+    await restart();
+    check(shown()).deepEquals(['large.txt']);
+    check(notes()).deepEquals(['before']);
+    check(file.existsSync()).isTrue();
+  });
+
+  test('an account left while its draft is first read has what was in it, and '
+      'what came into the box until then', () async {
+    await start();
+    await attach('before.txt');
+    app.container.dispose();
+
+    final held = port.slow = Completer<void>();
+    await start(reads: false);
+    await pumpEventQueue();
+    check(shown()).isEmpty();
+    // Picked, it is in the app's own storage already.
+    port.slow = null;
+    final picked = File('${storage.path}/since.txt')..writeAsStringSync('Low');
+    final since = await takePickedFile(picked.path);
+    box().addFiles([LocalAttachment(file: since, displayName: 'since.txt')]);
+    note('since');
+    await leave();
+    check(since.existsSync()).isTrue();
+    held.complete();
+    await restart();
+    check(shown()).unorderedEquals(['before.txt', 'since.txt']);
+    check(files().every((file) => file.file.existsSync())).isTrue();
+    check(notes()).deepEquals(['since']);
+  });
+
+  test('a file of the server chosen again while the draft is read is there once',
+      () async {
+    final table = FileInfo(
+      id: 'tides',
+      filename: 'tides.csv',
+      originalFilename: 'tides.csv',
+      size: 3,
+      mimeType: 'text/csv',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await start();
+    box().addRemoteFile(table);
+    await attach('before.txt');
+    app.container.dispose();
+    final held = port.slow = Completer<void>();
+    await start(reads: false);
+    await pumpEventQueue();
+    box().addRemoteFile(table);
+    held.complete();
+    port.slow = null;
+    await items().settled;
+    check(shown()).unorderedEquals(['tides.csv', 'before.txt']);
+  });
+
+  test('a file whose state is replaced while it is staged is one file, with one '
+      'copy', () async {
+    await start();
+    final held = port.slow = Completer<void>();
+    final file = File('${storage.path}/tides.txt')..writeAsStringSync('High');
+    box().addFiles([LocalAttachment(file: file, displayName: 'tides.txt')]);
+    await pumpEventQueue();
+    box().updateFileState(
+      file.path,
+      FileUploadState(
+        file: file,
+        fileName: 'tides.txt',
+        fileSize: 4,
+        progress: 0.5,
+        status: FileUploadStatus.uploading,
+      ),
+    );
+    held.complete();
+    port.slow = null;
+    await items().settled;
+    check(await db.composerItemsDao.everyPayload()).length.equals(1);
+    check(
+      Directory('${storage.path}/$keptFilesDirectoryName').listSync(),
+    ).length.equals(1);
+  });
+
+  test('nothing of a deleted Hermes session is written once it is gone',
+      () async {
+    const scope = 'hermes:quay';
+    await start(store: ComposerDraftStore(device), scope: scope);
+    final session = markNativeHermesConversation(
+      Conversation(
+        id: 'local:hermes_quay',
+        title: 'Quay',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        metadata: const {'backend': 'hermes', 'hermesSessionId': 'quay'},
+      ),
+    );
+    app.container.read(draftBoxesProvider).opening(session);
+    app.container.read(activeConversationProvider.notifier).set(session);
+    await items().settled;
+    final file = await attach('tides.txt');
+    check(await device.composerItemsDao.everyPayload()).length.equals(1);
+
+    // Its draft goes first, and its box is told of it later: meanwhile what was
+    // on its way is written.
+    final held = port.slow = Completer<void>();
+    note('late');
+    await device.composerDraftsDao.deleteDraft(scope, session.id);
+    held.complete();
+    port.slow = null;
+    await items().settled;
+    check(await device.composerItemsDao.everyPayload()).isNotEmpty();
+    app.container
+        .read(draftBoxesProvider)
+        .forget(conversationScopedId(session));
+    await items().settled;
+    check(await device.composerItemsDao.everyPayload()).isEmpty();
+    check(file.existsSync()).isFalse();
   });
 
   test('a chat deleted while its draft is read brings nothing back', () async {
@@ -433,8 +613,9 @@ void main() {
         );
     await open('saved');
     check(shown()).deepEquals(['tides.txt']);
+    final late = written();
     await stored('saved');
-    await pumpEventQueue(times: 200);
+    await late;
     check(await db.composerItemsDao.everyPayload()).length.equals(2);
     app.container.dispose();
     await start();
@@ -450,8 +631,9 @@ void main() {
     await open('saved');
     await attach('tides.txt');
     check(await db.composerItemsDao.everyPayload()).isEmpty();
+    final late = written();
     await stored('saved');
-    await pumpEventQueue();
+    await late;
     check(await db.composerItemsDao.everyPayload()).length.equals(1);
     app.container.dispose();
     await start();

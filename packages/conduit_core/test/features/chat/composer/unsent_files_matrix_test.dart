@@ -36,6 +36,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_store
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/stored_file_names.dart';
@@ -516,6 +517,38 @@ void main() {
           if (then != takeOut) await rig.send(to);
         });
       }
+    }
+
+    if (to == _For.openWebUi || to == _For.libreChat) {
+      test('${to.name}: an interrupted upload, tried again with another model, '
+          'still says that the server may have it', () async {
+        final rig = await _Rig.open();
+        addTearDown(() => rig.container.dispose());
+        await rig.attach(to, _State.uploading);
+        await rig.end();
+        rig.start();
+        await rig.choose(to);
+        await rig.decided();
+        check(uploadOutcomeUnknown(rig.files.single.error)).isTrue();
+
+        final sent = rig.sent.length;
+        await rig.choose(_For.direct);
+        await rig.container
+            .read(_coordinator)
+            .retryTrayAttachment(rig.files.single)
+            .then<void>((_) {}, onError: (Object _) {});
+        await rig.settle();
+        // What this try ran into.
+        check(rig.files.single.error).isNotNull();
+        check(uploadOutcomeUnknown(rig.files.single.error)).isFalse();
+        await rig.end();
+        rig.start();
+        await rig.choose(to);
+        await rig.decided();
+        check(rig.back).equals(_Back.retry);
+        check(uploadOutcomeUnknown(rig.files.single.error)).isTrue();
+        check(rig.sent.length).equals(sent);
+      });
     }
 
     test('${to.name}: an account left while the file is staged', () async {

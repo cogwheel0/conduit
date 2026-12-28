@@ -12,6 +12,7 @@ import 'package:conduit_core/services/file_refusal.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
@@ -145,9 +146,9 @@ class FileUploadState {
   /// which then sets it, once.
   AttachedFor? attachedFor;
 
-  /// What its draft stores it by, once it does. The states that follow this one
-  /// have the same.
-  String? storedId;
+  /// What its draft stores it by. The states that take this one's place have the
+  /// same.
+  late String storedId = const Uuid().v4();
 
   FileUploadState({
     required this.file,
@@ -298,7 +299,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
-      next.storedId ??= previous.storedId;
+      next.storedId = previous.storedId;
       _addedIn[next] ??= _addedIn[previous];
       replaced(previous, next);
     }
@@ -406,7 +407,7 @@ final class QueuedDraftAttachment {
       QueuedDraftAttachment(
         id: id,
         queueId: queueId,
-        upload: next..storedId ??= upload.storedId,
+        upload: next..storedId = upload.storedId,
       );
 }
 

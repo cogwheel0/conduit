@@ -159,6 +159,11 @@ class ComposerDraftStore {
       .tableUpdates(TableUpdateQuery.onTable(_database.chats))
       .first;
 
+  /// Whether the chat [chatId] is stored, under this id or its later one.
+  Future<bool> holdsChat(String chatId) async =>
+      await _database.chatsDao.getChat(await resolveChatId('chat', chatId)) !=
+      null;
+
   /// The stored uploads of this account.
   Future<List<AttachmentQueueData>> uploads() =>
       _database.attachmentQueueDao.getAll();
