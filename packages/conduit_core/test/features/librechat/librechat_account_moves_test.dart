@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -36,7 +37,11 @@ void main() {
   String? leadsTo;
 
   setUp(() async {
+    final warns = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warns,
+    );
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
     addTearDown(PreferencesStore.debugReset);
@@ -92,12 +97,12 @@ void main() {
 
   Future<AppDatabase> database(ProviderContainer container) async {
     await container.read(libreChatSessionProvider.future);
-    final held = container.listen(libreChatDatabaseProvider, (_, _) {});
+    final opened = Completer<AppDatabase>();
     // Closed for another account, it opens again a turn later.
-    while (held.read() == null) {
-      await pumpEventQueue();
-    }
-    return held.read()!;
+    container.listen(libreChatDatabaseProvider, (_, db) {
+      if (db != null && !opened.isCompleted) opened.complete(db);
+    }, fireImmediately: true);
+    return opened.future;
   }
 
   /// A chat with a draft, and a new title that waits to be sent.
@@ -219,61 +224,212 @@ void main() {
     check(await saved(container)).length.equals(2);
   });
 
-  for (final session in [true, false]) {
-    test('is whole at its old address when the move ends as its '
-        '${session ? 'session' : 'address'} is saved, and moves with the next '
-        'sign-in', () async {
+  /// Where the account of [container] is saved, and the refresh cookie its
+  /// session opens with.
+  Future<(String, String?)> opened(ProviderContainer container) async {
+    final account = (await container.read(
+      libreChatRegistryProvider.future,
+    )).accounts.single;
+    final state = await container.read(libreChatSessionProvider.future);
+    return (
+      account.server.baseUrl,
+      state is LibreChatSignedInState ? _refresh(state.handle.current) : null,
+    );
+  }
+
+  test('is wholly at one address, with the session given there, wherever the '
+      'app ends', () async {
+    final container = start();
+    final before = await save(container, _http, await signIn(_http));
+    await write(container);
+    final old = (await opened(container)).$2;
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    final session = await signIn(_https);
+    final moments = <Map<String, String>>[];
+    secure.changed = () async => moments.add(await secure.readAll());
+    await save(container, _https, session);
+    secure.changed = null;
+
+    final seen = <(String, String?)>{};
+    for (final moment in moments) {
+      secure = _Storage(moment);
+      final next = start();
+      seen.add(await opened(next));
+      await checkWritten(next);
+      // Nothing is left of the other session once the app has started.
+      await pumpEventQueue();
+      check((await secure.readAll()).keys.where(_isSession))
+          .length
+          .equals(1);
+      // The next sign-in there goes on as the one account.
+      final again = await save(next, _https, await signIn(_https));
+      check(again.id).equals(before.id);
+      check(await saved(next)).deepEquals([(before.id, _https.baseUrl)]);
+      await checkWritten(next);
+      next.dispose();
+    }
+    check(seen).deepEquals({
+      (_http.baseUrl, old),
+      (_https.baseUrl, _refresh(session)),
+    });
+  });
+
+  for (final (what, key) in [
+    ('session', _isSession),
+    ('address', (String key) => key == LibreChatRegistryStore.key),
+  ]) {
+    test('is as it was when its $what can\'t be written, and moves with the '
+        'next sign-in', () async {
       final container = start();
       final before = await save(container, _http, await signIn(_http));
       await write(container);
-      final stored = await secure.read(key: _sessionKey(before.id));
+      final was = await opened(container);
+      final stored = await secure.readAll();
       leadsTo = '${_https.baseUrl}/api/auth/login';
 
-      secure.refuses = session
-          ? (key) => key.startsWith(SecureLibreChatSessionStore.keyPrefix)
-          : (key) => key == LibreChatRegistryStore.key;
+      secure.refuses = key;
       await check(save(container, _https, await signIn(_https)))
           .throws<StateError>();
       secure.refuses = null;
-      check(await secure.read(key: _sessionKey(before.id))).equals(stored);
-
+      check(await secure.readAll()).deepEquals(stored);
+      check(await opened(container)).equals(was);
       final next = start();
-      check(await saved(next)).deepEquals([(before.id, _http.baseUrl)]);
-      check(await next.read(libreChatSessionProvider.future))
-          .isA<LibreChatSignedInState>()
-          .has((it) => it.account.id, 'account')
-          .equals(before.id);
+      check(await opened(next)).equals(was);
       await checkWritten(next);
 
-      final moved = await save(next, _https, await signIn(_https));
-      check(moved.id).equals(before.id);
+      check((await save(next, _https, await signIn(_https))).id)
+          .equals(before.id);
       check(await saved(next)).deepEquals([(before.id, _https.baseUrl)]);
       await checkWritten(next);
     });
   }
 
-  for (final lands in [false, true]) {
-    test('has at no moment the new session at the old address'
-        '${lands ? ', also when its write is refused and lands' : ''}', () async {
+  test('has moved when its address is stored, though the write says it '
+      'failed', () async {
+    final container = start();
+    await save(container, _http, await signIn(_http));
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    final session = await signIn(_https);
+    secure.lies = (key) => key == LibreChatRegistryStore.key;
+    await save(container, _https, session);
+    secure.lies = null;
+    final there = (_https.baseUrl, _refresh(session));
+    check(await opened(container)).equals(there);
+    check(await opened(start())).equals(there);
+  });
+
+  test('keeps a renewal its session saves while a move that fails is under '
+      'way', () async {
+    final container = start();
+    final before = await save(container, _http, await signIn(_http));
+    final handle = container.read(libreChatSessionHandleProvider) ??
+        (await container.read(libreChatSessionProvider.future)
+                as LibreChatSignedInState)
+            .handle;
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    final session = await signIn(_https);
+    late LibreChatSession renewed;
+    secure.changed = () async {
+      secure
+        ..changed = null
+        ..refuses = (key) => key == LibreChatRegistryStore.key;
+      renewed = await handle.renewAfterRefusal(handle.current!.accessToken);
+    };
+    await check(save(container, _https, session)).throws<StateError>();
+    check(await secure.read(key: SecureLibreChatSessionStore.keyFor(before.id)))
+        .isNotNull()
+        .contains(renewed.accessToken);
+  });
+
+  test('sends its session nowhere but to the address it was given '
+      'at', () async {
+    final container = start();
+    final session = await signIn(_http);
+    await save(container, _http, session);
+    final pairs = <(String, String?)>{};
+    container.listen(libreChatSessionProvider, (_, next) {
+      if (next.asData?.value case LibreChatSignedInState(
+        :final account,
+        :final handle,
+      )) {
+        pairs.add((
+          account.server.baseUrl,
+          _refresh(handle.current),
+        ));
+      }
+    }, fireImmediately: true);
+    await container.read(libreChatSessionProvider.future);
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    final given = await signIn(_https);
+    secure.changed = pumpEventQueue;
+    await save(container, _https, given);
+    await container.read(libreChatSessionProvider.future);
+    check(pairs).deepEquals({
+      (_http.baseUrl, _refresh(session)),
+      (_https.baseUrl, _refresh(given)),
+    });
+  });
+
+  test('goes by how its server is reached as the move is written', () async {
+    final container = start();
+    await save(container, _http, await signIn(_http));
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    final session = await signIn(_https);
+    secure.changed = () async {
+      secure.changed = null;
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(_http.baseUrl, ServerTailscaleRouting.never);
+    };
+    final moved = await save(container, _https, session);
+    check(moved.server.toJson()).deepEquals(
+      _https.withRouting(ServerTailscaleRouting.never).toJson(),
+    );
+  });
+
+  for (final cleared in [true, false]) {
+    test('stays when ${cleared ? 'every account is signed out of' : 'the '
+              'sign-in is superseded'} once its session is stored', () async {
       final container = start();
-      final before = await save(container, _http, await signIn(_http));
-      final old = await secure.read(key: _sessionKey(before.id));
+      await save(container, _http, await signIn(_http));
       leadsTo = '${_https.baseUrl}/api/auth/login';
-      final seen = <(bool, bool)>{};
-      secure.written = () async => seen.add((
-        (await secure.read(key: LibreChatRegistryStore.key))!
-            .contains(_https.baseUrl),
-        await secure.read(key: _sessionKey(before.id)) != old,
-      ));
-      if (lands) secure.lies = (key) => key == _sessionKey(before.id);
-
-      final moving = save(container, _https, await signIn(_https));
-      lands ? await check(moving).throws<StateError>() : await moving;
-
-      check(seen).not((it) => it.contains((false, true)));
-      check(seen.last).equals((true, true));
+      final session = await signIn(_https);
+      final store = container.read(libreChatRegistryStoreProvider);
+      var current = true;
+      Future<void>? clearing;
+      secure.changed = () async {
+        secure.changed = null;
+        if (cleared) {
+          clearing = store.blockSessionWrites().then((_) => store.deleteAll());
+        } else {
+          current = false;
+        }
+      };
+      await check(
+        container
+            .read(libreChatAccountsProvider)
+            .saveSignedIn(
+              server: _https,
+              session: session,
+              stillCurrent: () => current,
+            ),
+      ).throws<Object>();
+      await clearing;
+      final stored = await secure.readAll();
+      check(stored.keys.where(_isSession)).length.equals(cleared ? 0 : 1);
+      check('$stored').not((it) => it.contains(_https.baseUrl));
     });
   }
+
+  test('takes nothing of its sessions along once it is signed out '
+      'of', () async {
+    final container = start();
+    final before = await save(container, _http, await signIn(_http));
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    await save(container, _https, await signIn(_https));
+    await container.read(libreChatAccountsProvider).signOut(before.id);
+    check((await secure.readAll()).keys.where(_isSession)).isEmpty();
+  });
 
   test('a sign-in at the address it left is another account, and one at its '
       'new address finds it', () async {
@@ -317,28 +473,33 @@ void main() {
         .deepEquals([(before.id, _http.baseUrl), (other.id, _https.baseUrl)]);
   });
 
-  test('keeps how its server is reached, unless the sign-in says '
-      'otherwise', () async {
+  test('keeps how its server is reached, unless another way was '
+      'picked for the sign-in', () async {
     const own = LibreChatServer(
       baseUrl: 'http://chat.example:3080',
       customHeaders: {'X-Gate': 'synthetic'},
       allowSelfSignedCertificates: true,
       tailscaleRouting: ServerTailscaleRouting.never,
     );
-    for (final (asked, expected) in [
-      (_https, own.at(_https.baseUrl)),
-      (
-        _https.withRouting(ServerTailscaleRouting.always),
-        _https.withRouting(ServerTailscaleRouting.always),
-      ),
+    for (final (picked, expected) in [
+      (null, ServerTailscaleRouting.never),
+      (ServerTailscaleRouting.always, ServerTailscaleRouting.always),
+      (ServerTailscaleRouting.auto, ServerTailscaleRouting.auto),
     ]) {
       secure = _Storage();
       leadsTo = null;
       final container = start();
       await save(container, own, await signIn(own));
       leadsTo = '${_https.baseUrl}/api/auth/login';
-      final moved = await save(container, asked, await signIn(_https));
-      check(moved.server.toJson()).deepEquals(expected.toJson());
+      final moved = await container
+          .read(libreChatAccountsProvider)
+          .saveSignedIn(
+            server: _https.withRouting(picked ?? ServerTailscaleRouting.auto),
+            session: await signIn(_https),
+            routing: picked,
+          );
+      check(moved.server.toJson())
+          .deepEquals(own.at(_https.baseUrl).withRouting(expected).toJson());
     }
   });
 
@@ -375,13 +536,15 @@ final class _Files implements DatabaseOpenerPort {
 
 /// Refuses to write the keys that [refuses] names.
 final class _Storage extends InMemorySecureKeyValueStore {
+  _Storage([super.seed]);
+
   bool Function(String key)? refuses;
 
   /// Of these it says so, too, and has written them.
   bool Function(String key)? lies;
 
-  /// After each write.
-  Future<void> Function()? written;
+  /// After each write and delete.
+  Future<void> Function()? changed;
 
   @override
   Future<void> write({required String key, required String? value}) async {
@@ -389,12 +552,21 @@ final class _Storage extends InMemorySecureKeyValueStore {
       throw StateError('The Keychain refused the write.');
     }
     await super.write(key: key, value: value);
-    await written?.call();
+    await changed?.call();
     if (lies?.call(key) ?? false) {
       throw StateError('The Keychain refused the write.');
     }
   }
+
+  @override
+  Future<void> delete({required String key}) async {
+    await super.delete(key: key);
+    await changed?.call();
+  }
 }
 
-String _sessionKey(String accountId) =>
-    SecureLibreChatSessionStore.keyFor(accountId);
+bool _isSession(String key) =>
+    key.startsWith(SecureLibreChatSessionStore.keyPrefix);
+
+String? _refresh(LibreChatSession? session) =>
+    session?.cookies.value(LibreChatCookies.refreshTokenName);

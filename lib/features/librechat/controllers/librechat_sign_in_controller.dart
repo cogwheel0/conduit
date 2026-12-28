@@ -65,10 +65,12 @@ enum LibreChatSignInIssue {
   savedServersUnread,
 }
 
-/// Saves a signed-in session as an account and returns it.
+/// Saves a signed-in session as an account and returns it. `routing` is the
+/// one picked for this sign-in, null when none was.
 typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
   required LibreChatServer server,
   required LibreChatSession session,
+  ServerTailscaleRouting? routing,
   LibreChatServerInfo? info,
 });
 
@@ -100,18 +102,27 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatServerInfo? info;
 
   /// Whether inbuilt Tailscale carries the server, as chosen in the form for
-  /// one not saved yet; null is Automatic.
+  /// one not saved yet; null while nothing was chosen, which is not the same as
+  /// Automatic: the server then goes on as the one is that led to it.
   ServerTailscaleRouting? routing;
+
+  /// [routing], when the address checked last goes by it: one saved goes by its
+  /// own.
+  ServerTailscaleRouting? _picked;
 
   /// The issue to show, with the server's own words when it gave some.
   LibreChatSignInIssue? issue;
   String? serverMessage;
 
   /// Where [LibreChatSignInIssue.needsHttps] says to sign in.
-  String? get httpsAddress => _offered?.baseUrl;
+  String? httpsAddress;
 
-  /// The server there, reached as the one is whose http address led to it.
-  LibreChatServer? _offered;
+  /// The http address that led to each https one. Only that: how its server is
+  /// reached is looked up whenever it is needed.
+  final Map<String, String> _ledFrom = {};
+
+  /// The http address that led to the one at [baseUrl], if one did.
+  String? ledFrom(String baseUrl) => _ledFrom[baseUrl];
 
   bool busy = false;
 
@@ -166,11 +177,8 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final offered = _offered?.baseUrl == baseUrl ? _offered : null;
-    final asked = offered ?? LibreChatServer(baseUrl: baseUrl);
-    final candidate = await _saved(
-      asked.withRouting(routing ?? asked.tailscaleRouting),
-    );
+    final candidate = await _serverAt(baseUrl, routing);
+    _picked = candidate.tailscaleRouting == routing ? routing : null;
     final result = await probeLibreChatServer(
       candidate,
       adapter: _adapter,
@@ -178,11 +186,12 @@ class LibreChatSignInController extends ChangeNotifier {
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
+        if (server.baseUrl != baseUrl) _ledFrom[server.baseUrl] = baseUrl;
         this.server = server;
         this.info = info;
         step = LibreChatSignInStep.methods;
       case LibreChatProbeNeedsHttps(:final address):
-        _offered = candidate.at(address);
+        _offer(address, from: baseUrl);
         issue = LibreChatSignInIssue.needsHttps;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         issue = looksLikeOpenWebUi
@@ -199,7 +208,8 @@ class LibreChatSignInController extends ChangeNotifier {
   Future<LibreChatAccount?> signIn() async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final server = await currentServer();
+      final auth = _auth(server);
       try {
         final result = await auth.signIn(
           email: email.text,
@@ -207,7 +217,7 @@ class LibreChatSignInController extends ChangeNotifier {
         );
         switch (result) {
           case LibreChatSignedIn(:final session):
-            account = await _save(session);
+            account = await _save(server, session);
           case LibreChatTwoFactorRequired(:final tempToken):
             if (_disposed || step != LibreChatSignInStep.methods) return;
             _challenge = LibreChatTwoFactorFlow(tempToken, DateTime.now());
@@ -233,7 +243,8 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final server = await currentServer();
+      final auth = _auth(server);
       final LibreChatSession session;
       try {
         // Left while the server was read: the code goes nowhere.
@@ -258,7 +269,7 @@ class LibreChatSignInController extends ChangeNotifier {
       _challenge = null;
       step = LibreChatSignInStep.methods;
       code.clear();
-      account = await _save(session);
+      account = await _save(server, session);
     });
     return account;
   }
@@ -269,9 +280,13 @@ class LibreChatSignInController extends ChangeNotifier {
   ) async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final server = await currentServer();
+      final auth = _auth(server);
       try {
-        account = await _save(await auth.sessionFromCookies(cookies));
+        account = await _save(
+          server,
+          await auth.sessionFromCookies(cookies),
+        );
       } finally {
         auth.close();
       }
@@ -323,14 +338,40 @@ class LibreChatSignInController extends ChangeNotifier {
     }
   }
 
-  /// [server] as it is saved now, for the step that goes to it next.
-  Future<LibreChatServer> currentServer() => _saved(server!);
+  void _offer(String address, {required String from}) {
+    httpsAddress = address;
+    _ledFrom[address] = from;
+  }
 
-  Future<LibreChatAuthService> _auth() async =>
-      LibreChatAuthService(await currentServer(), adapter: _adapter);
+  /// The server at [baseUrl] as it is reached now: as it is saved, else as the
+  /// one is saved that led to it, by [picked] when that is not null.
+  Future<LibreChatServer> _serverAt(
+    String baseUrl,
+    ServerTailscaleRouting? picked,
+  ) async {
+    final from = _ledFrom[baseUrl];
+    final server = from == null
+        ? LibreChatServer(baseUrl: baseUrl)
+        : (await _saved(LibreChatServer(baseUrl: from))).at(baseUrl);
+    return _saved(picked == null ? server : server.withRouting(picked));
+  }
 
-  Future<LibreChatAccount> _save(LibreChatSession session) =>
-      _saveSignedIn(server: server!, session: session, info: info);
+  /// [server] as it is reached now, for the step that goes to it next.
+  Future<LibreChatServer> currentServer() =>
+      _serverAt(server!.baseUrl, _picked);
+
+  LibreChatAuthService _auth(LibreChatServer server) =>
+      LibreChatAuthService(server, adapter: _adapter);
+
+  Future<LibreChatAccount> _save(
+    LibreChatServer server,
+    LibreChatSession session,
+  ) => _saveSignedIn(
+    server: server,
+    session: session,
+    routing: _picked,
+    info: info,
+  );
 
   Future<void> _run(Future<void> Function() action) async {
     if (busy) return;
@@ -341,7 +382,7 @@ class LibreChatSignInController extends ChangeNotifier {
     try {
       await action();
     } on LibreChatSignInNeedsHttps catch (error) {
-      _offered = server!.at(error.address);
+      _offer(error.address, from: server!.baseUrl);
       issue = LibreChatSignInIssue.needsHttps;
     } on LibreChatApiException catch (error) {
       if (_refused(error) case final refused?) {

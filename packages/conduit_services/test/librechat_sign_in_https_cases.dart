@@ -49,6 +49,32 @@ void _httpsAddressTests(_Bench Function() benchOf) {
     );
     expect(found.outcome, LibreChatProbeOutcome.found);
     expect(gates(), [null, 'synthetic']);
+
+    // Reached as the server is that led there, unless another way is picked.
+    Future<ServerTailscaleRouting?> savedBy(String? picked) async {
+      final signedIn = await bench.service.signIn(
+        LibreChatSignIn(
+          url: offered.httpsAddress!,
+          email: _avery,
+          password: 'pw-avery',
+          tailscaleRouting: picked,
+        ),
+      );
+      final registry = await bench.container.read(
+        libreChatRegistryProvider.future,
+      );
+      final routing = registry
+          .byId(signedIn.accountId!)
+          ?.server
+          .tailscaleRouting;
+      await bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .remove(signedIn.accountId!);
+      return routing;
+    }
+
+    expect(await savedBy(null), ServerTailscaleRouting.never);
+    expect(await savedBy('auto'), ServerTailscaleRouting.auto);
   });
 
   test('a sign-in whose address was never checked says where to sign in, '

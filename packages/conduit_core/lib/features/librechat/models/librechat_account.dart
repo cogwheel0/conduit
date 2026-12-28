@@ -25,7 +25,8 @@ final class LibreChatAccount {
     this.avatar,
     this.role,
     this.lastUsedAt,
-  });
+    String? sessionId,
+  }) : sessionId = sessionId ?? id;
 
   /// Builds the account [user] signed in as on [server].
   factory LibreChatAccount.forUser(
@@ -65,6 +66,21 @@ final class LibreChatAccount {
       id != null && id.startsWith(idPrefix);
 
   final String id;
+
+  /// What its session is stored by: [id], until the account moves to another
+  /// address. A session is only good at the address it was given at, so this
+  /// changes with [server], in the one write that moves the account.
+  final String sessionId;
+
+  /// The other name this account's session can be stored by. What is there is
+  /// from a move that was not finished, and nobody's.
+  String get otherSessionId => sessionId == id ? _movedSessionId(id) : id;
+
+  static String _movedSessionId(String id) => '$id:moved';
+
+  /// Every name the session of account [id] can be stored by.
+  static List<String> sessionIdsOf(String id) => [id, _movedSessionId(id)];
+
   final LibreChatServer server;
   final String userId;
 
@@ -100,6 +116,7 @@ final class LibreChatAccount {
     DateTime? lastUsedAt,
   }) => LibreChatAccount(
     id: id,
+    sessionId: sessionId,
     server: server ?? this.server,
     userId: userId,
     serverTitle: serverTitle ?? this.serverTitle,
@@ -111,10 +128,27 @@ final class LibreChatAccount {
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
   );
 
+  /// This account at [address], where its session is stored by
+  /// [otherSessionId].
+  LibreChatAccount movedTo(String address) => LibreChatAccount(
+    id: id,
+    sessionId: otherSessionId,
+    server: server.at(address),
+    userId: userId,
+    serverTitle: serverTitle,
+    name: name,
+    username: username,
+    email: email,
+    avatar: avatar,
+    role: role,
+    lastUsedAt: lastUsedAt,
+  );
+
   /// This account with the profile [user] now has. The server sends the
   /// whole profile, so a field it no longer has is cleared here too.
   LibreChatAccount withUser(LibreChatUser user) => LibreChatAccount(
     id: id,
+    sessionId: sessionId,
     server: server,
     userId: userId,
     serverTitle: serverTitle,
@@ -128,6 +162,7 @@ final class LibreChatAccount {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
+    if (sessionId != id) 'sessionId': sessionId,
     'server': server.toJson(),
     'userId': userId,
     'serverTitle': ?serverTitle,
@@ -144,8 +179,11 @@ final class LibreChatAccount {
     final id = json['id'];
     final userId = json['userId'];
     final server = LibreChatServer.fromJson(json['server']);
+    final sessionId = json['sessionId'] ?? id;
     if (id is! String ||
         !isLibreChatAccountId(id) ||
+        sessionId is! String ||
+        !sessionIdsOf(id).contains(sessionId) ||
         userId is! String ||
         userId.isEmpty ||
         server == null) {
@@ -155,6 +193,7 @@ final class LibreChatAccount {
     final lastUsed = text('lastUsedAt');
     return LibreChatAccount(
       id: id,
+      sessionId: sessionId,
       server: server,
       userId: userId,
       serverTitle: text('serverTitle'),

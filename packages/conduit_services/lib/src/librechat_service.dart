@@ -196,25 +196,36 @@ final class LibreChatService {
   }
 
   /// The server at [baseUrl] for a sign-in that picked [routing].
-  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
-      _asSaved(
-        LibreChatServer(
-          baseUrl: baseUrl,
-          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
-        ),
-      );
+  /// Automatic too is a pick; null is none.
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) async {
+    final registry = await _registry();
+    final server =
+        _leadingTo(baseUrl, registry)?.at(baseUrl) ??
+        LibreChatServer(baseUrl: baseUrl);
+    return registry.asSaved(switch (_picked(routing)) {
+      final picked? => server.withRouting(picked),
+      null => server,
+    });
+  }
+
+  static ServerTailscaleRouting? _picked(String? routing) =>
+      routing == null ? null : ServerTailscaleRouting.fromStorage(routing);
 
   /// [asked] as it is saved now when it is, or as the one is whose http
   /// address led to it, else [asked] itself.
   Future<LibreChatServer> _asSaved(LibreChatServer asked) async {
     final registry = await _registry();
-    final before = [
-      for (final sent in _sentOn.entries)
-        if (sent.value == asked.baseUrl) sent.key,
-      ?_offered[asked.baseUrl],
-    ].map(registry.savedServerAt).nonNulls.firstOrNull;
-    return registry.asSaved(before?.at(asked.baseUrl) ?? asked);
+    return registry.asSaved(
+      _leadingTo(asked.baseUrl, registry)?.at(asked.baseUrl) ?? asked,
+    );
   }
+
+  /// The server saved at an http address that led to [baseUrl].
+  LibreChatServer? _leadingTo(String baseUrl, LibreChatRegistry registry) => [
+    for (final sent in _sentOn.entries)
+      if (sent.value == baseUrl) sent.key,
+    ?_offered[baseUrl],
+  ].map(registry.savedServerAt).nonNulls.firstOrNull;
 
   Future<LibreChatRegistry> _registry() =>
       readSettled(_container, libreChatRegistryProvider.future);
@@ -284,7 +295,11 @@ final class LibreChatService {
     final found = _sentOn[baseUrl] ?? baseUrl;
     final info = _probed[found];
     if (info == null) return null;
-    return (server: await _serverToAsk(found, routing), info: info);
+    return (
+      server: await _serverToAsk(found, routing),
+      info: info,
+      routing: routing,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -339,7 +354,9 @@ final class LibreChatService {
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
     final begunAt = _flows[request.flowId]?.target;
-    final server = begunAt == null ? null : await _asSaved(begunAt.server);
+    final server = begunAt == null
+        ? null
+        : await _serverToAsk(begunAt.server.baseUrl, begunAt.routing);
     final flow = _flows[request.flowId];
     if (server == null ||
         flow == null ||
@@ -359,7 +376,11 @@ final class LibreChatService {
         flowId: request.flowId,
       );
     }
-    final target = (server: server, info: flow.target.info);
+    final target = (
+      server: server,
+      info: flow.target.info,
+      routing: flow.target.routing,
+    );
     final auth = _auth(target);
     try {
       final session = await flow.challenge.verify(
@@ -516,6 +537,7 @@ final class LibreChatService {
           .saveSignedIn(
             server: target.server,
             session: session,
+            routing: _picked(target.routing),
             info: target.info,
             activate: false,
             stillCurrent: () => _current(begun),
@@ -786,7 +808,11 @@ final class LibreChatService {
 typedef _Begun = ({int round, AccountScope account});
 
 /// The server a sign-in goes to, as it asks it, and what its probe read.
-typedef _Target = ({LibreChatServer server, LibreChatServerInfo info});
+typedef _Target = ({
+  LibreChatServer server,
+  LibreChatServerInfo info,
+  String? routing,
+});
 
 final class _TwoFactorFlow {
   _TwoFactorFlow({
