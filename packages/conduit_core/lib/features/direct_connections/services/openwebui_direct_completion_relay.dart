@@ -88,7 +88,8 @@ final class OpenWebUiDirectCompletionRelay {
   /// [payload] is the nested `data` object from Open WebUI's
   /// `request:chat:completion` event. The profile, model id, URL index, and
   /// socket session are trusted runtime bindings supplied by Conduit, rather
-  /// than values inferred from that server-controlled payload.
+  /// than values inferred from that server-controlled payload. [onLeaving] is
+  /// called as the request goes to the provider: never for one refused here.
   OpenWebUiDirectCompletionRelayRun start({
     required DirectConnectionProfile profile,
     required String trustedRemoteModelId,
@@ -97,6 +98,7 @@ final class OpenWebUiDirectCompletionRelay {
     required String expectedSessionId,
     required Map<String, dynamic> payload,
     required OpenWebUiDirectRpcAcknowledgement acknowledge,
+    void Function()? onLeaving,
   }) {
     if (_disposed) {
       throw StateError('OpenWebUiDirectCompletionRelay is disposed');
@@ -137,6 +139,7 @@ final class OpenWebUiDirectCompletionRelay {
             expectedSessionId: expectedSessionId,
             payload: payload,
             acknowledge: acknowledge,
+            onLeaving: onLeaving,
             transportCancelToken: transportCancelToken,
             transportState: transportState,
           );
@@ -163,6 +166,7 @@ final class OpenWebUiDirectCompletionRelay {
     required String expectedSessionId,
     required Map<String, dynamic> payload,
     required OpenWebUiDirectRpcAcknowledgement acknowledge,
+    required void Function()? onLeaving,
     required CancelToken transportCancelToken,
     required _RelayTransportState transportState,
   }) async {
@@ -191,6 +195,7 @@ final class OpenWebUiDirectCompletionRelay {
         clientLease = _clientPool.acquire(profile);
         dio = clientLease.dio;
       }
+      if (!transportCancelToken.isCancelled) onLeaving?.call();
       final sinceRequest = clock.stopwatch()..start();
       final response = await dio.post<ResponseBody>(
         'chat/completions',

@@ -15,6 +15,8 @@ import 'package:conduit_core/models/model.dart' as model;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show connectionTold;
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/services/secure_credential_storage.dart';
@@ -1593,6 +1595,25 @@ final openWebUiDirectConnectionsProvider =
       OpenWebUiDirectConnectionsSnapshot?
     >(OpenWebUiDirectConnectionsController.new);
 
+/// The answers whose request the account's server handed back to this device and
+/// this device sent to the account's own connection, by the answer's message:
+/// to which ([connectionTold]). The earlier messages went along.
+final openWebUiRelayedAnswersProvider =
+    NotifierProvider<OpenWebUiRelayedAnswers, Map<String, String>>(
+      OpenWebUiRelayedAnswers.new,
+    );
+
+final class OpenWebUiRelayedAnswers extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() {
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    return const {};
+  }
+
+  void left(String messageId, DirectConnectionProfile to) =>
+      state = {...state, messageId: connectionTold(to)};
+}
+
 const int _maxConcurrentOpenWebUiDirectRelays = 8;
 
 typedef OpenWebUiDirectCompletionRelayFactory =
@@ -1818,6 +1839,14 @@ final openWebUiDirectCompletionSocketRelayProvider = Provider<void>((ref) {
               expectedSessionId: currentSessionId,
               payload: payload,
               acknowledge: acknowledge,
+              onLeaving: () {
+                if (event['message_id'] case final String messageId
+                    when ownsCapturedSession()) {
+                  ref
+                      .read(openWebUiRelayedAnswersProvider.notifier)
+                      .left(messageId, record.profile);
+                }
+              },
             );
           } catch (_) {
             backgroundLease.dispose();

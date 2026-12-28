@@ -484,6 +484,9 @@ Future<void> _sendMessageInternal(
     });
   }
   messagesNotifier.addMessages([userMessage, assistantPlaceholder]);
+  if (!reviewerMode && !usesHermes && directRoute == null) {
+    _markThroughAccount(ref, openWebUiDirectRoute, turn: assistantMessageId);
+  }
   final optimisticTurnMessages = List<ChatMessage>.from(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     growable: false,
@@ -1220,7 +1223,7 @@ Future<void> _sendMessageInternal(
         );
       }
       mintedTemporaryChat = true;
-      final localConversation = Conversation(
+      final minted = Conversation(
         id: newTemporaryChatId(socketSessionId),
         title: 'New Chat',
         createdAt: DateTime.now(),
@@ -1232,6 +1235,13 @@ Future<void> _sendMessageInternal(
         folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,
       );
+      // All that is said in it is for the one asked first.
+      final localConversation = openWebUiDirectRoute == null
+          ? minted
+          : asToldThroughAccount(minted, (
+              to: connectionTold(openWebUiDirectRoute.profile),
+              turn: null,
+            ));
 
       sendHandle._bindConversation(localConversation);
       ref.read(activeConversationProvider.notifier).set(localConversation);
