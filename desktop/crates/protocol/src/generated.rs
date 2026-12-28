@@ -7798,6 +7798,11 @@ pub struct ComposerOptions {
     /// takes the place of the app's Reasoning Effort.
     #[serde(default)]
     pub own_effort_control: bool,
+    /// The account keeps a new chat on this model, so it goes in the folder
+    /// it is sent with. False where chats have none: one kept on this device,
+    /// a Hermes or a LibreChat one, and for a chat that is open already.
+    #[serde(default)]
+    pub chat_in_folder: bool,
     /// The machine the chat's folder holds every chat in it to (Open WebUI
     /// 0.13.5), which its turns run on whatever the account selects: the
     /// Terminal section offers no other. Null when the folder fixes none.
@@ -7837,6 +7842,7 @@ impl Default for ComposerOptions {
             account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
+            chat_in_folder: Default::default(),
             folder_terminal: None,
         }
     }
@@ -17673,6 +17679,12 @@ pub struct AppSettingsDto {
     /// The model new chats start with; null picks one automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     /// The model OpenRouter generates images with; null is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
@@ -17742,6 +17754,7 @@ impl Default for AppSettingsDto {
             citation_background: default_app_settings_dto_citation_background(),
             advanced_features_enabled: Default::default(),
             default_model: None,
+            new_chat_folder: None,
             open_router_image_generation_model: None,
             socket_transport_mode: default_app_settings_dto_socket_transport_mode(),
             voice_call_mode: default_app_settings_dto_voice_call_mode(),
@@ -17835,6 +17848,8 @@ pub struct AppSettingsPatch {
     pub advanced_features_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_chat_folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_router_image_generation_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34574,8 +34589,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0xce39f7e59429, // dto AppSettingsDto
-    0x699436733881, // dto AppSettingsPatch
+    0x00c271929c60, // dto AppSettingsDto
+    0x8170f15aa0d9, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34739,7 +34754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x212a8a0759c4, // dto ComposerOptions
+    0x54d8957460c3, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
