@@ -331,10 +331,17 @@ final class McpAppsService {
     return EmbedDocument(
       html: page,
       baseUrl: webEmbedBaseUrl(source),
-      pageScript: tailscalePageScript(
-        _container.read(tailscaleRouterProvider),
-        page: remote,
-      ),
+      pageScript: [
+        // A tapped link asks for a window: only the browser knows of the touch.
+        webEmbedLinksScript(
+          held: embedNetwork == WebEmbedNetwork.blocked,
+          android: false,
+        ),
+        tailscalePageScript(
+          _container.read(tailscaleRouterProvider),
+          page: remote,
+        ),
+      ].where((script) => script.isNotEmpty).join('\n;'),
     );
   }
 

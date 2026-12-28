@@ -7,21 +7,19 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:highlight/highlight.dart' show Node, highlight;
 
-import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../chat_action_button.dart' show NativeSymbolGlyph;
-import '../held_web_view.dart' show heldNetworkScript;
+import '../../../features/hermes/services/hermes_dashboard_webview_policy.dart';
 import '../web_content_embed.dart';
 import '../web_embed_rule_wait.dart';
+import '../page_touches.dart' show PageOpenedNotification;
 import '../web_embed_scope.dart';
-import '../webview_content_height.dart';
 import '../horizontal_gesture_ownership.dart';
 import '../themed_sheets.dart';
 import '../../theme/color_tokens.dart';
@@ -36,13 +34,12 @@ import 'package:conduit/core/network/image_header_utils.dart';
 import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:conduit_core/features/web_embed/chart_markup.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show webEmbedShownHeight, withWebEmbedServerRule;
+    show WebEmbedNetwork, jsonForInlineScript, wrapSandboxedHtmlDocument;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
 import 'package:conduit/shared/services/raster_media_policy.dart';
 import 'package:conduit/shared/utils/platform_utils.dart';
-import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
@@ -51,7 +48,6 @@ typedef MarkdownLinkTapCallback = void Function(String url, String title);
 
 const _chartPreviewMinHeight = 320.0;
 const _mermaidPreviewMinHeight = 360.0;
-const _embeddedPreviewMaxHeight = 1200.0;
 const _maxConcurrentEmbeddedPreviews = 2;
 
 final _embeddedPreviewBudget = _EmbeddedPreviewBudget(
@@ -931,7 +927,6 @@ class ConduitMarkdown {
     required ThemeData materialTheme,
     required String htmlContent,
   }) {
-    final tokens = context.colorTokens;
     final l10n = AppLocalizations.of(context);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -945,28 +940,50 @@ class ConduitMarkdown {
       width: double.infinity,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppBorderRadius.sm),
-        child: _DeferredEmbeddedPreview(
-          placeholderHeight: _chartPreviewMinHeight,
-          loadActionLabel: l10n?.loadChartPreview ?? 'Load chart preview',
-          icon: Icons.bar_chart_outlined,
-          builder: (_) => Consumer(
-            builder: (context, ref, _) =>
-                switch (WebEmbedServerScope.ruleOf(context, ref)) {
-                  final rule? => ChartJsDiagram(
-                    htmlContent: htmlContent,
-                    serverRule: rule,
-                    brightness: materialTheme.brightness,
-                    colorScheme: materialTheme.colorScheme,
-                    tokens: tokens,
-                  ),
-                  null => WaitsForServerRule(
-                    child: Padding(
-                      padding: const EdgeInsets.all(Spacing.sm),
-                      child: Text(l10n?.weCouldntReachServer ?? ''),
-                    ),
-                  ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _DeferredEmbeddedPreview(
+              placeholderHeight: _chartPreviewMinHeight,
+              loadActionLabel: l10n?.loadChartPreview ?? 'Load chart preview',
+              icon: Icons.bar_chart_outlined,
+              builder: (_) => Consumer(
+                builder: (context, ref, _) =>
+                    switch (WebEmbedServerScope.ruleOf(context, ref)) {
+                      final rule? => ChartJsDiagram(
+                        htmlContent: htmlContent,
+                        serverRule: rule,
+                      ),
+                      null => WaitsForServerRule(
+                        child: Padding(
+                          padding: const EdgeInsets.all(Spacing.sm),
+                          child: Text(l10n?.weCouldntReachServer ?? ''),
+                        ),
+                      ),
+                    },
+              ),
+            ),
+            // Drawn, it loads nothing. Opened, it loads what it asks for.
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: _CodeBlockActionButton(
+                icon: PlatformUiCapabilities.isIOS
+                    ? CupertinoIcons.eye
+                    : Icons.visibility_outlined,
+                label: l10n?.preview ?? 'Preview',
+                color: conduitTheme.textSecondary,
+                onTap: () async {
+                  final page = await ChartJsDiagram.page(context, htmlContent);
+                  if (!context.mounted) return;
+                  await showCodePreviewSheet(
+                    context,
+                    code: page,
+                    language: 'html',
+                  );
                 },
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2468,24 +2485,23 @@ class _CodeBlockActionButton extends StatelessWidget {
   }
 }
 
-// ChartJS diagram WebView widget
+/// A page of an answer's that draws with Chart.js, the app's own copy. It loads
+/// nothing from anywhere: it is drawn without anybody having opened it. With
+/// everything it asks for it opens in the preview of its code.
 class ChartJsDiagram extends StatefulWidget {
   const ChartJsDiagram({
     super.key,
     required this.htmlContent,
     this.serverRule = '',
-    required this.brightness,
-    required this.colorScheme,
-    required this.tokens,
+    this.debugTreatAsSupported,
   });
 
   final String htmlContent;
 
   /// The policy of the server's admin it is under, empty for none.
   final String serverRule;
-  final Brightness brightness;
-  final ColorScheme colorScheme;
-  final AppColorTokens tokens;
+  @visibleForTesting
+  final bool? debugTreatAsSupported;
 
   static bool get isSupported => !kIsWeb;
 
@@ -2495,19 +2511,34 @@ class ChartJsDiagram extends StatefulWidget {
 
   static Future<String>? _scriptFuture;
 
+  /// [htmlContent] as it is drawn, with the app's Chart.js in it, for a page that
+  /// may load what it asks for too: a copy of its own takes the app's place.
+  static Future<String> page(BuildContext context, String htmlContent) async {
+    final failure = _failure(AppLocalizations.of(context));
+    return const _ChartJsDocumentComposer().build(
+      htmlContent: htmlContent,
+      script: await _loadScript(),
+      failure: failure,
+    );
+  }
+
+  static String _failure(AppLocalizations? l10n) =>
+      l10n?.chartRenderFailed('{error}') ?? "Couldn't draw this chart: {error}";
+
+  @visibleForTesting
+  static Future<void> debugReady() => _loadScript();
+
   /// Builds the Chart.js preview document used by tests.
   @visibleForTesting
   static String buildPreviewHtmlForTesting({
     required String htmlContent,
     String script = '/* chartjs */',
-    String serverRule = '',
     String failure = "Couldn't draw this chart: {error}",
   }) {
     return const _ChartJsDocumentComposer().build(
       htmlContent: htmlContent,
       script: script,
       failure: failure,
-      serverRule: serverRule,
     );
   }
 
@@ -2515,286 +2546,54 @@ class ChartJsDiagram extends StatefulWidget {
   State<ChartJsDiagram> createState() => _ChartJsDiagramState();
 }
 
-class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
-  InAppWebViewController? _controller;
+class _ChartJsDiagramState extends State<ChartJsDiagram> {
+  /// What it is drawn with, once read.
   String? _script;
-  bool _refused = false;
-  double _height = _chartPreviewMinHeight;
-  bool _isLoading = true;
-  int _loadRequestId = 0;
-  bool _loadScheduled = false;
-  bool _retryLoadScheduled = false;
-  late final _touches = PageTouches(this);
-
-  bool get _isRunningInTestEnvironment => _isRunningInWidgetTest();
+  bool _webViewTooOld = false;
 
   @override
-  void dispose() {
-    _loadRequestId += 1;
-    _controller = null;
-    super.dispose();
+  void initState() {
+    super.initState();
+    unawaited(_prepare());
   }
 
-  @override
-  void didUpdateWidget(ChartJsDiagram oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_controller == null || _script == null) {
+  Future<void> _prepare() async {
+    // What keeps the page in runs before its own scripts, or it isn't drawn.
+    if (!await HermesDashboardWebViewPolicy.documentStartScriptsSupported()) {
+      if (mounted) setState(() => _webViewTooOld = true);
       return;
     }
-    final contentChanged =
-        oldWidget.htmlContent != widget.htmlContent ||
-        oldWidget.serverRule != widget.serverRule;
-    final themeChanged =
-        oldWidget.brightness != widget.brightness ||
-        oldWidget.colorScheme != widget.colorScheme ||
-        oldWidget.tokens != widget.tokens;
-    if (contentChanged || themeChanged) {
-      unawaited(_loadHtml());
-    }
+    final script = await ChartJsDiagram._loadScript();
+    if (mounted) setState(() => _script = script);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isRunningInTestEnvironment) {
-      return const SizedBox(
-        height: _chartPreviewMinHeight,
-        width: double.infinity,
+    final l10n = AppLocalizations.of(context);
+    if (_webViewTooOld) {
+      return Padding(
+        padding: const EdgeInsets.all(Spacing.sm),
+        child: Text(l10n?.webViewTooOldForPage ?? ''),
       );
     }
-
-    if (_refused) {
-      final l10n = AppLocalizations.of(context)!;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.embedLoadFailed,
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: context.conduitTheme.textSecondary,
-            ),
-          ),
-          const SizedBox(height: Spacing.sm),
-          AdaptiveButton(
-            onPressed: () => setState(() => _refused = false),
-            label: l10n.retry,
-            style: AdaptiveButtonStyle.plain,
-          ),
-        ],
-      );
-    }
-
-    if (_script == null) {
-      _scheduleInitialization(context);
+    final script = _script;
+    if (script == null) {
       return const SizedBox(
         height: _chartPreviewMinHeight,
         child: Center(child: AdaptiveProgressIndicator()),
       );
     }
-
-    return SizedBox(
-      height: _height,
-      width: double.infinity,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: HorizontalGestureExclusion(
-              excludePrioritizedGestures: true,
-              child: InAppWebView(
-                gestureRecognizers: _touches.recognizers,
-                initialUserScripts: UnmodifiableListView([
-                  heldNetworkScript(),
-                  PageTouches.script,
-                ]),
-                initialSettings: InAppWebViewSettings(
-                  javaScriptEnabled: true,
-                  transparentBackground: true,
-                ),
-                onWebViewCreated: (controller) {
-                  _controller = controller;
-                  _touches.listen(controller);
-                  unawaited(_loadHtml());
-                },
-                onLoadStop: (controller, _) async {
-                  if (!mounted || controller != _controller) {
-                    return;
-                  }
-                  await _scheduleHeightUpdates(_loadRequestId);
-                },
-                onReceivedError: (controller, request, error) {
-                  if (!mounted ||
-                      controller != _controller ||
-                      !(request.isForMainFrame ?? false)) {
-                    return;
-                  }
-                  setState(() {
-                    _isLoading = false;
-                  });
-                },
-              ),
-            ),
-          ),
-          if (_isLoading)
-            const Positioned.fill(
-              child: ColoredBox(
-                color: Colors.transparent,
-                child: Center(child: AdaptiveProgressIndicator()),
-              ),
-            ),
-        ],
+    return WebContentFrame.drawn(
+      document: wrapSandboxedHtmlDocument(
+        const _ChartJsDocumentComposer().build(
+          htmlContent: widget.htmlContent,
+          script: script,
+          failure: ChartJsDiagram._failure(l10n),
+        ),
+        serverRule: widget.serverRule,
+        network: WebEmbedNetwork.blocked,
       ),
-    );
-  }
-
-  void _scheduleInitialization(BuildContext context) {
-    if (_isRunningInTestEnvironment ||
-        _loadScheduled ||
-        _script != null ||
-        !ChartJsDiagram.isSupported) {
-      return;
-    }
-
-    if (Scrollable.recommendDeferredLoadingForContext(context)) {
-      if (_retryLoadScheduled) {
-        return;
-      }
-      _retryLoadScheduled = true;
-      Future<void>.delayed(const Duration(milliseconds: 250), () {
-        if (!mounted) {
-          return;
-        }
-        _retryLoadScheduled = false;
-        if (_script == null && !_loadScheduled) {
-          setState(() {});
-        }
-      });
-      return;
-    }
-
-    _retryLoadScheduled = false;
-    _loadScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      unawaited(_initializeController());
-    });
-  }
-
-  Future<void> _initializeController() async {
-    if (_isRunningInTestEnvironment ||
-        !ChartJsDiagram.isSupported ||
-        _script != null) {
-      _loadScheduled = false;
-      return;
-    }
-
-    try {
-      final value = await ChartJsDiagram._loadScript();
-      final mayLoad = await TailscaleWebViewGate.embedReady();
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        mayLoad ? _script = value : _refused = true;
-      });
-      if (!mayLoad) {
-        openOnceRuleTaken(() => setState(() => _refused = false));
-      }
-    } finally {
-      _loadScheduled = false;
-    }
-  }
-
-  Future<void> _loadHtml() async {
-    final controller = _controller;
-    final script = _script;
-    if (!mounted || controller == null || script == null) {
-      return;
-    }
-    final failure =
-        AppLocalizations.of(context)?.chartRenderFailed('{error}') ??
-        "Couldn't draw this chart: {error}";
-    final requestId = ++_loadRequestId;
-    _touches.parts = const [];
-    if (mounted) {
-      setState(() {
-        _height = _chartPreviewMinHeight;
-        _isLoading = true;
-      });
-    }
-    final baseUrl = WebUri('https://chart-preview.conduit.local/');
-    try {
-      await controller.loadData(
-        data: _buildHtml(widget.htmlContent, script, failure),
-        baseUrl: baseUrl,
-        historyUrl: baseUrl,
-      );
-      if (!mounted ||
-          controller != _controller ||
-          requestId != _loadRequestId) {
-        return;
-      }
-      await _scheduleHeightUpdates(requestId);
-    } catch (_) {
-      if (!mounted || controller != _controller) {
-        return;
-      }
-      setState(() {
-        _isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _scheduleHeightUpdates(int requestId) async {
-    await _updateHeight(requestId);
-    for (final delay in <int>[60, 250, 600]) {
-      Future<void>.delayed(Duration(milliseconds: delay), () {
-        _updateHeight(requestId);
-      });
-    }
-    Future<void>.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted || requestId != _loadRequestId || !_isLoading) {
-        return;
-      }
-      setState(() {
-        _isLoading = false;
-      });
-    });
-  }
-
-  Future<void> _updateHeight(int requestId) async {
-    final controller = _controller;
-    if (controller == null) {
-      return;
-    }
-
-    try {
-      final measuredHeight = await measureWebViewContentHeight(controller);
-      if (!mounted ||
-          requestId != _loadRequestId ||
-          measuredHeight == null ||
-          measuredHeight <= 0) {
-        return;
-      }
-
-      setState(() {
-        _height = webEmbedShownHeight(
-          measuredHeight,
-          min: _chartPreviewMinHeight,
-          max: _embeddedPreviewMaxHeight,
-        );
-        _isLoading = false;
-      });
-    } catch (_) {}
-  }
-
-  String _buildHtml(String htmlContent, String script, String failure) {
-    return const _ChartJsDocumentComposer().build(
-      htmlContent: htmlContent,
-      script: script,
-      failure: failure,
-      serverRule: widget.serverRule,
+      debugTreatAsSupported: widget.debugTreatAsSupported,
     );
   }
 }
@@ -2803,15 +2602,11 @@ class _ChartJsDocumentComposer {
   const _ChartJsDocumentComposer();
 
   /// [failure] is shown for a chart whose code fails, with what the code
-  /// reported in place of `{error}`. The page is under [serverRule].
-  ///
-  /// It is loaded by itself, in no frame, so it needs its doctype first: the
-  /// app's own, then the rule, then all that comes from the answer.
+  /// reported in place of `{error}`.
   String build({
     required String htmlContent,
     required String script,
     required String failure,
-    required String serverRule,
   }) {
     final chart = chartMarkup(htmlContent);
     final fallbackCanvasMarkup = !chart.needsCanvas
@@ -2854,13 +2649,12 @@ class _ChartJsDocumentComposer {
 <script>$script</script>
 ''';
 
-    final document = _composeChartDocument(
+    return _composeChartDocument(
       markup: chart.markup,
       headInjection: headInjection,
       fallbackCanvasMarkup: fallbackCanvasMarkup,
       runtimeScript: runtimeScript,
     );
-    return '<!DOCTYPE html>\n${withWebEmbedServerRule(document, serverRule)}';
   }
 
   bool _containsHtmlTag(String html, String tagName) {
@@ -2874,7 +2668,7 @@ class _ChartJsDocumentComposer {
   }) {
     final encodedFailure = jsonEncode(failure).replaceAll('</', r'<\/');
     final userScript = inlineScripts.join('\n').trim();
-    final encodedScript = jsonEncode(userScript).replaceAll('</', r'<\/');
+    final encodedScript = jsonForInlineScript(userScript);
     final fallbackShim = useCanvasFallback
         ? '''
   const _origGet = document.getElementById.bind(document);
@@ -2890,9 +2684,19 @@ class _ChartJsDocumentComposer {
   try {
 $fallbackShim
     const userScript = $encodedScript;
-    if (userScript) {
-      eval(userScript); // ignore: eval
-    }
+    // An element of the page, as it was written: its policy lets no text run.
+    // It hands over itself what it throws: WebKit tells a page without an
+    // origin nothing of it, and nothing of why a script can't be read.
+    let unread;
+    const seen = (event) => { unread ??= [event.error]; };
+    window.addEventListener('error', seen);
+    const element = document.createElement('script');
+    element.textContent = 'try {\\n' + userScript +
+      '\\n} catch (e) { document.currentScript.failed = [e]; }';
+    document.body.append(element);
+    window.removeEventListener('error', seen);
+    const failed = element.failed ?? unread;
+    if (failed) throw failed[0];
   } catch (e) {
     console.error('Error creating chart:', e);
     const container = document.getElementById('chart-container') || document.body;
@@ -2900,7 +2704,11 @@ $fallbackShim
     const p = document.createElement('p');
     p.style.color = 'red';
     p.style.padding = '16px';
-    p.textContent = $encodedFailure.split('{error}').join(e && e.message ? e.message : String(e));
+    p.style.fontFamily = 'system-ui, sans-serif';
+    const reason = e == null ? '' : e.message || String(e);
+    const [before, after = ''] = $encodedFailure.split('{error}');
+    p.textContent = reason
+      ? before + reason + after : before.replace(/[\\s:：]+\$/, '') + after;
     container.appendChild(p);
   }
 })();

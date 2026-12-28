@@ -283,16 +283,16 @@ final String webEmbedBlockedLinksScriptForAndroid = _blockedLinksScript(
   _androidWindow,
 );
 
-/// For every frame of a [WebEmbedNetwork.allowed] page on Android: a tapped link
-/// that leads out of the page asks for a window ([pageLinksFunction]).
-///
-/// Its web view asks the host about the page around the frame alone. A link in
-/// the frame would load there, whatever `web_embed_policy.dart` says of it.
+/// For every frame of a [WebEmbedNetwork.allowed] page: a tapped link that leads
+/// out of the page asks for a window ([pageLinksFunction]), which the host opens
+/// or not by its own rules (`web_embed_policy.dart`).
 ///
 /// Only while the browser itself counts a tap or a key, which no script can
 /// make up. Without one the web view would refuse the window, and what a script
-/// does to go on by itself loads in the frame, as elsewhere.
-final String webEmbedLinksScriptForAndroid =
+/// does to go on by itself loads in the frame. Nothing but such a window leads
+/// out of the page: Android's web view does not ask the host about a link in the
+/// frame, and WebKit says the same of a link a script clicks as of a tapped one.
+String _allowedLinksScript(String address) =>
     '''
 (() => {
   const open = window.open.bind(window);
@@ -312,25 +312,24 @@ final String webEmbedLinksScriptForAndroid =
   const takes = (event, address) =>
     (navigator.userActivation?.isActive ?? event.isTrusted) &&
     leavesPage(address);
-  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes,
+  ($pageLinksFunction)((url) => open($address, '_blank'), base, takes,
     $webEmbedTellPartScript);
 })();
 ''';
 
-/// For every frame of a [WebEmbedNetwork.allowed] page elsewhere: a tapped link
-/// to a part of the page is told of. For any other the web view asks the host.
+/// In an inline [WebEmbedNetwork.allowed] page: a tapped link to a part of it is
+/// told of.
 final String _partLinksScript =
     '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);';
 
 /// The script for every frame of a page that says what a tapped link does.
-/// [held], for a page whose links the web view never gets to ask the host about
-/// ([WebEmbedNetwork.blocked]).
+/// [held], for a [WebEmbedNetwork.blocked] page.
 String webEmbedLinksScript({required bool held, required bool android}) =>
     switch ((held, android)) {
       (true, true) => webEmbedBlockedLinksScriptForAndroid,
       (true, false) => webEmbedBlockedLinksScript,
-      (false, true) => webEmbedLinksScriptForAndroid,
-      (false, false) => _partLinksScript,
+      (false, true) => _allowedLinksScript(_androidWindow),
+      (false, false) => _allowedLinksScript('url'),
     };
 
 const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
@@ -580,8 +579,8 @@ String _withFirstScript(String source, String script) =>
     '${script.replaceAll('</', r'<\/')}</script>$source';
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
-/// part of it scroll there ([pageLinksFunction]). Others reach the host's
-/// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
+/// part of it scroll there ([pageLinksFunction]). For the others see
+/// [webEmbedLinksScript].
 String _withPartLinks(String source) {
   final script = _partLinksScript.replaceAll('</', r'<\/');
   return '<script>$script</script>$source';
