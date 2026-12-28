@@ -11,7 +11,6 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelRegistryProvider;
-import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -619,9 +618,7 @@ final class ShareImport {
           last != null && after != null && last.share == (after.id ?? after);
       if (!(again || behind || unsentIsOpen || shouldUsePreparedComposer) ||
           attachments.isNotEmpty && elsewhere) {
-        final moved = ref.read(frontRequestsProvider).moving();
-        startNewChat(ref);
-        moved();
+        startNewChatUnchosen(ref);
       }
       final opened = _opened = (
         share: share,

@@ -198,3 +198,36 @@ async fn a_status_without_a_problem_body_keeps_the_status() {
     assert_eq!(e.code.as_str(), "transport.http");
     assert_eq!(e.args.get("status").map(String::as_str), Some("404"));
 }
+
+#[tokio::test]
+async fn a_draft_file_is_kept_and_read_for_its_chat() {
+    let (port, seen) = serve(
+        "200 OK",
+        "application/json",
+        br#"{"name":"k1-tide pool.txt"}"#,
+    )
+    .await;
+    let client = HttpClient::new(port, "t");
+    let kept = client
+        .keep_draft_file(None, Some("gar den"), "tide pool.txt", Bytes::from("High"))
+        .await
+        .unwrap();
+    assert_eq!(kept, "k1-tide pool.txt");
+    let req = seen.lock().unwrap()[0].clone();
+    assert!(req.head.starts_with("POST /draft-files HTTP/1.1"));
+    let header = |name| req.header(name);
+    assert_eq!(header("x-conduit-folder").as_deref(), Some("gar%20den"));
+    assert_eq!(header("x-conduit-chat"), None);
+    assert_eq!(req.body, b"High");
+
+    let (port, seen) = serve("200 OK", "application/octet-stream", b"High").await;
+    let file = HttpClient::new(port, "t")
+        .draft_file(Some("chat-1"), None, &kept)
+        .await
+        .unwrap();
+    assert_eq!(file.bytes, "High");
+    let req = seen.lock().unwrap()[0].clone();
+    let line = "GET /draft-files/k1-tide%20pool.txt HTTP/1.1";
+    assert!(req.head.starts_with(line), "{}", req.head);
+    assert_eq!(req.header("x-conduit-chat").as_deref(), Some("chat-1"));
+}

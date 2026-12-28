@@ -34,6 +34,9 @@ void main() {
   late ProviderContainer container;
   late List<String> box;
 
+  /// What was asked of Android, beside the plugin.
+  late List<String> asked;
+
   /// How often a share was put into a chat, or tried to be.
   late int tries;
 
@@ -48,13 +51,27 @@ void main() {
   });
 
   /// The app in an open chat, listening for shares.
-  Future<void> start(WidgetTester tester, {bool attachments = true}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    bool attachments = true,
+    List<String> before = const [],
+    Future<void>? staging,
+  }) async {
+    asked = [];
     android = StreamController();
     addTearDown(android.close);
-    // Nothing is staged there: shared words come by the plugin alone.
+    // No file is staged there, only the words shared [before] it listened.
     const staged = MethodChannel('conduit/share_receiver_text');
     final messenger = tester.binding.defaultBinaryMessenger
-      ..setMockMethodCallHandler(staged, (_) async => null);
+      ..setMockMethodCallHandler(
+        staged,
+        (call) async {
+          asked.add(call.method);
+          if (call.method == 'takeSharedTexts') return before;
+          await staging;
+          return null;
+        },
+      );
     addTearDown(() => messenger.setMockMethodCallHandler(staged, null));
     ReceiveSharingIntent.setMockValues(
       initialMedia: const [],
@@ -138,6 +155,30 @@ void main() {
     await share(tester, 'Third, the net list.');
     await tester.pump(const Duration(seconds: 1));
     check(box.last).endsWith('Second, the lamp list.\n\nThird, the net list.');
+  });
+
+  testWidgets('texts shared before the app listened are all in one new chat', (
+    tester,
+  ) async {
+    final staging = Completer<void>();
+    await start(
+      tester,
+      before: ['First, the tide list.', 'Second, the lamp list.'],
+      staging: staging.future,
+    );
+    // As soon as the app listens, whatever it still looks for: Android keeps
+    // what is shared until then.
+    check(asked).contains('takeSharedTexts');
+    // One that comes while it still starts goes behind them.
+    await share(tester, 'Third, the net list.');
+    staging.complete();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    check(container.read(activeConversationProvider)).isNull();
+    check(box.last).equals(
+      'First, the tide list.\n\nSecond, the lamp list.\n\n'
+      'Third, the net list.',
+    );
   });
 
   testWidgets('a share that has to be tried again keeps its place meanwhile', (

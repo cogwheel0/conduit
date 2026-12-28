@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show withShownText;
+    show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner, AnswerWriter, speechAccounts, writerOf, writerOfVersion;
@@ -2055,7 +2055,7 @@ final class ChatsService {
     );
     // A grouped answer is read whole, from its row's part, as the phone does.
     final parts = _answerPlaces(messages, botTitle: botTitle).parts[messageId];
-    messages = [for (final message in messages) withShownText(message, chatId)];
+    messages = [for (final message in messages) withWordsAlone(message, chatId)];
     for (final message in messages) {
       if (message.id == messageId) {
         final whole = wholeAnswerText({
@@ -3365,7 +3365,7 @@ final class ChatsService {
         messages,
         _container.read(apiServiceProvider),
       ))
-        withShownText(message, chatId),
+        withThoughts(message, chatId),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,

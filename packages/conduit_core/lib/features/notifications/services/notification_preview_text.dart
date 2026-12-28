@@ -13,9 +13,9 @@ const int notificationPreviewLimit = 200;
 const int notificationTitleLimit = 100;
 
 /// The most code points a preview is cleaned from (`CLEAN_INPUT_LIMIT` on
-/// the server). Some patterns below backtrack on long runs of unclosed
-/// markup, and a channel message or a reply can be any length, so they never
-/// see more than this.
+/// the server), those of its sections not counted. Some patterns below
+/// backtrack on long runs of unclosed markup, and a channel message or a reply
+/// can be any length, so they never see more than this.
 const int notificationCleanInputLimit = 4000;
 
 const String _ellipsis = '…';
@@ -38,12 +38,15 @@ final List<RegExp> _blocks = [
     dotAll: true,
   ),
 ];
-// The start of a block that [notificationCleanInputLimit] cut off before its
-// end.
-final RegExp _openBlock = RegExp(
-  r'<(?:details|think|thinking)\b',
+// How a section with reasoning or a tool call begins, and its end.
+final RegExp _section = RegExp(
+  r'<(details|thinking|think)\b',
   caseSensitive: false,
 );
+final Map<String, RegExp> _sectionEnds = {
+  for (final tag in ['details', 'thinking', 'think'])
+    tag: RegExp('</$tag\\s*>', caseSensitive: false),
+};
 // Link text can't contain brackets and a target can't contain parentheses,
 // except one nested pair as in Wikipedia URLs. That keeps each attempt short,
 // so a run of unclosed "[" or "(" takes linear time, not quadratic.
@@ -67,20 +70,16 @@ final RegExp _space = RegExp(r'\s+');
 /// (`<details>`, `<think>`), fenced code, image and link markup, HTML tags and
 /// Markdown markers go, and whitespace collapses.
 ///
-/// Only the first [notificationCleanInputLimit] code points are read. When
-/// that cuts the text short, a reasoning block it leaves open is dropped to
-/// the end, like an open code fence, and the result ends in `…`.
+/// Of a longer text only [notificationCleanInputLimit] code points are read,
+/// beside its reasoning blocks: an answer can follow a thought of any length.
+/// One left open there is dropped to the end, like an open code fence. The
+/// result ends in `…` where something of the text was left out.
 String cleanNotificationText(String? text) {
   if (text == null || text.isEmpty) return '';
-  final kept = _cutToInputLimit(text);
-  final cut = kept != null;
-  var result = kept ?? text;
+  final (:kept, :cut) = _startWithoutSections(text);
+  var result = kept;
   for (final pattern in _blocks) {
     result = result.replaceAll(pattern, '\n');
-  }
-  if (cut) {
-    final opened = _openBlock.firstMatch(result);
-    if (opened != null) result = result.substring(0, opened.start);
   }
   result = result.replaceAllMapped(notificationImagePattern, (m) => m.group(1) ?? '');
   result = result.replaceAllMapped(notificationLinkPattern, (m) => m.group(1) ?? '');
@@ -91,19 +90,51 @@ String cleanNotificationText(String? text) {
   return cut && result.isNotEmpty ? '$result$_ellipsis' : result;
 }
 
-/// The first [notificationCleanInputLimit] code points of [text], or null
-/// when it has no more than that. Counted in code points, as the server
-/// counts, so both cut in the same place.
-String? _cutToInputLimit(String text) {
-  // At most one code point per UTF-16 unit.
-  if (text.length <= notificationCleanInputLimit) return null;
-  final runes = RuneIterator(text);
-  var count = 0;
-  while (runes.moveNext()) {
-    if (count == notificationCleanInputLimit) {
-      return text.substring(0, runes.rawIndex);
+/// [text], or of a longer one its first [notificationCleanInputLimit] code
+/// points outside its sections, and whether more was left out than those.
+///
+/// Reads no part of [text] twice: it can be very long.
+({String kept, bool cut}) _startWithoutSections(String text) {
+  if (_endOf(notificationCleanInputLimit, text, 0) == null) {
+    return (kept: text, cut: false);
+  }
+  final kept = StringBuffer();
+  var room = notificationCleanInputLimit;
+  var from = 0;
+  while (true) {
+    final section = _section.allMatches(text, from).firstOrNull;
+    final to = section?.start ?? text.length;
+    if (to - from > room) {
+      final end = _endOf(room, text, from);
+      if (end != null && end < to) {
+        kept.write(text.substring(from, end));
+        return (kept: kept.toString(), cut: true);
+      }
     }
-    count++;
+    final words = text.substring(from, to);
+    kept.write(words);
+    if (section == null) return (kept: kept.toString(), cut: false);
+    kept.write('\n');
+    room -= words.runes.length;
+    final opened = text.indexOf('>', section.end);
+    final closed = opened < 0
+        ? null
+        : _sectionEnds[section[1]!.toLowerCase()]!
+              .allMatches(text, opened + 1)
+              .firstOrNull;
+    if (closed == null) return (kept: kept.toString(), cut: true);
+    from = closed.end;
+  }
+}
+
+/// Where the first [count] code points of [text] after [from] end, or null when
+/// there are no more than that. Counted in code points, as the server counts.
+int? _endOf(int count, String text, int from) {
+  // At most one code point per UTF-16 unit.
+  if (text.length - from <= count) return null;
+  final runes = RuneIterator.at(text, from);
+  for (var passed = 0; runes.moveNext(); passed++) {
+    if (passed == count) return runes.rawIndex;
   }
   return null;
 }

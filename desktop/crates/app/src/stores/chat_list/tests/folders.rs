@@ -137,3 +137,33 @@ fn a_refused_folder_delete_leaves_it_open(cx: &mut TestAppContext) {
         open_after_reset
     );
 }
+
+/// A delete that goes through only by its Try Again says so, too, and once.
+#[gpui_kit::test]
+fn a_chat_deleted_by_try_again_is_gone(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut refused = conduit_daemon::protocol::error("rpc.internal", "no");
+    refused.retryable = true;
+    daemon.once::<methods::ChatsDelete>(Err(refused));
+    daemon.returns::<methods::ChatsDelete>(list(vec![], vec![]));
+    daemon.returns::<methods::ChatsList>(list(vec![], vec![]));
+    let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+    let gone = gone_for_test(&store, cx);
+    let retry = std::rc::Rc::new(std::cell::RefCell::new(None));
+    cx.update(|cx| {
+        let retry = retry.clone();
+        cx.subscribe(&store, move |_, e: &ChatListEvent, _| {
+            if let ChatListEvent::Failed { retry: again, .. } = e {
+                *retry.borrow_mut() = again.clone();
+            }
+        })
+        .detach();
+    });
+    store.update(cx, |s, cx| s.delete("c1", cx).detach());
+    cx.run_until_parked();
+    assert!(gone.borrow().is_empty());
+    let again = retry.borrow_mut().take().unwrap();
+    cx.update(|cx| (again.0)(cx));
+    cx.run_until_parked();
+    assert_eq!(*gone.borrow(), ["c1"]);
+}

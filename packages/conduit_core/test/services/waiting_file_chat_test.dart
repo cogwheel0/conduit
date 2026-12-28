@@ -83,6 +83,7 @@ void main() {
   late ChatApp app;
   late Directory folder;
   late List<String> sent;
+  late Model gull;
 
   setUp(() async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -109,10 +110,13 @@ void main() {
       ),
       [DirectRemoteModel(id: 'gull')],
     );
+    gull = direct.single;
     for (final (store, id, model) in [
-      (device, 'quay', direct.single.id),
+      (device, 'quay', gull.id),
       (db, 'river', model1.id),
       (db, 'delta', ''),
+      (db, 'ebb', 'gone'),
+      (device, 'pier', DirectModelId.encode('local', 'gone')),
     ]) {
       await store
           .into(store.chats)
@@ -237,6 +241,11 @@ void main() {
 
   for (final (from, of) in [
     ('a chat with no model saved', ('delta', ChatStorageKind.openWebUi)),
+    ('a chat whose model is gone', ('ebb', ChatStorageKind.openWebUi)),
+    (
+      'a chat on the device whose model is gone',
+      ('pier', ChatStorageKind.directLocal),
+    ),
     ('a new chat', null),
     ('a new chat of a folder', null),
     ('a new chat that was a temporary one for a moment', null),
@@ -290,13 +299,15 @@ void main() {
             ).equals(FileUploadStatus.pending)
             ..has((file) => file.attachedFor, 'taken for').isNull();
 
+          // One kept on the device is answered by no server.
+          final pick = of?.$2 == ChatStorageKind.directLocal ? gull : next!;
           applyChatModelPick(
             container,
-            next!,
+            pick,
             target: captureChatModelPickTarget(container),
           );
           await taken();
-          check(sent).deepEquals([if (other == server) 'tide.txt']);
+          check(sent).deepEquals([if (pick == model1) 'tide.txt']);
         });
       }
     }

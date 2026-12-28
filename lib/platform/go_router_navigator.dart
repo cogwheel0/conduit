@@ -11,5 +11,9 @@ class GoRouterNavigator implements RouteNavigatorPort {
   String? get currentRoute => NavigationService.currentRoute;
 
   @override
+  void renamed(String from, String to) =>
+      NavigationService.renamedPath(from, to);
+
+  @override
   void go(String location) => NavigationService.router.go(location);
 }

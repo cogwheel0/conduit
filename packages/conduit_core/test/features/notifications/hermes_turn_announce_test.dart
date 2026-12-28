@@ -290,9 +290,11 @@ void main() {
 
   test('a finished turn is announced with its connection', () async {
     final container = _container(
-      _ScriptedHermesApi(const <HermesRunEvent>[
-        HermesTokenDelta('Done. Tests pass.'),
-        HermesRunDone(),
+      _ScriptedHermesApi(<HermesRunEvent>[
+        // More than a notification reads of an answer.
+        HermesReasoningDelta('Which tests? ' * 400),
+        const HermesTokenDelta('Done. Tests pass.'),
+        const HermesRunDone(),
       ]),
     );
     addTearDown(container.dispose);
@@ -307,6 +309,7 @@ void main() {
     check(turn.message.content).contains('Done. Tests pass.');
 
     final notification = appNotificationForHermesTurn(turn)!;
+    check(notification.body).equals('Done. Tests pass.');
     check(notification.kind).equals(NotificationKind.chatCompletion);
     check(notification.scope).equals('hermes:conn-1');
     check(notification.sourceId).equals(turn.sessionId);

@@ -8,6 +8,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 import 'package:conduit_core/models/note.dart';
@@ -88,6 +89,7 @@ class DeletedNoteDraftRecovery {
     required Note? Function() currentNote,
     required NoteDraftSnapshot Function() readDraft,
     String Function(String markdown)? kept,
+    ({String pageId, String? text, String? title}) Function()? known,
     required String Function() untitledTitle,
     required bool Function() isOpen,
     required bool Function() hasUnsavedChanges,
@@ -112,6 +114,7 @@ class DeletedNoteDraftRecovery {
        _currentNote = currentNote,
        _readDraft = readDraft,
        _kept = kept ?? ((markdown) => markdown),
+       _known = known,
        _untitledTitle = untitledTitle,
        _isOpen = isOpen,
        _hasUnsavedChanges = hasUnsavedChanges,
@@ -133,6 +136,9 @@ class DeletedNoteDraftRecovery {
 
   /// The draft's text as it is stored ([NoteEditorPersistence.kept]).
   final String Function(String markdown) _kept;
+
+  /// The page shown, and what the editor knows to be stored of it.
+  final ({String pageId, String? text, String? title}) Function()? _known;
   final String Function() _untitledTitle;
   final bool Function() _isOpen;
   final bool Function() _hasUnsavedChanges;
@@ -272,7 +278,9 @@ class DeletedNoteDraftRecovery {
   }
 
   bool _isCurrent(NoteRecoverySession session) =>
-      _isOpen() &&
+      _isOpen() && _isOfAccount(session);
+
+  bool _isOfAccount(NoteRecoverySession session) =>
       isCurrentNoteEditorSession(
         _container,
         api: session.api,
@@ -299,17 +307,38 @@ class DeletedNoteDraftRecovery {
 
     _cancelPendingSave();
     final NoteDraftSnapshot draft = _readDraft();
+    final String title = draft.title.trim().isEmpty
+        ? _untitledTitle()
+        : draft.title.trim();
+    final String markdown = _kept(draft.markdown);
+    final known = _known?.call();
     Note? recovered;
     try {
-      recovered = await createNoteFromDeletedDraft(
+      recovered = await takeNoteWordsOut(
         _container,
         db,
-        previous: previous,
-        userId: session.userId,
-        title: draft.title.trim().isEmpty
-            ? _untitledTitle()
-            : draft.title.trim(),
-        markdown: _kept(draft.markdown),
+        await db.notesDao.resolveNoteRemapTarget(previous.id),
+        () async {
+          // Also with the page closed meanwhile: the draft is nowhere else.
+          if (!_isOfAccount(session)) return (null, null);
+          final Note? made = await createNoteFromDeletedDraft(
+            _container,
+            db,
+            previous: previous,
+            userId: session.userId,
+            title: title,
+            markdown: markdown,
+          );
+          if (made == null || known == null) return (made, null);
+          return (
+            made,
+            (
+              pageId: known.pageId,
+              texts: [made.markdownContent, ?known.text],
+              titles: [made.title, ?known.title],
+            ),
+          );
+        },
       );
     } catch (error, stackTrace) {
       DebugLogger.error(

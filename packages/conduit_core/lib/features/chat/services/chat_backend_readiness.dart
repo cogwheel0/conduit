@@ -70,7 +70,19 @@ enum ChatBackendNotReady {
 
   /// The list of the chat's models could not be read, so nobody can say
   /// whether its model is gone: trying again may do.
-  modelsUnread,
+  modelsUnread;
+
+  /// Whether it is the model that is missing: another one chosen, or this one
+  /// back, and the chat goes on.
+  bool get isModelGone => switch (this) {
+    modelUnavailable ||
+    tailscaleNotConnected ||
+    tailscaleNotInBuild ||
+    tailscaleNoRoute ||
+    savedServersUnread ||
+    modelsUnread => true,
+    _ => false,
+  };
 }
 
 /// A turn refused by [requireChatBackendReady] before anything was written.

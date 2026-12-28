@@ -15,18 +15,15 @@ extension _HermesSessionHandlers on RpcSession {
       ConduitMethodSpecs.hermesRenameSession,
       (p) => _hermesOf(p.connection).rename(p),
     );
-    _on(
-      ConduitMethodSpecs.hermesDeleteSession,
-      (p) {
-        if (p.connection == null) {
-          throw const RpcError(
-            code: ConduitErrorCodes.invalidParams,
-            debugMessage: 'a delete names its Hermes connection',
-          );
-        }
-        return _hermesOf(p.connection).delete(p.id);
-      },
-    );
+    _on(ConduitMethodSpecs.hermesDeleteSession, (p) {
+      if (p.connection == null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a delete names its Hermes connection',
+        );
+      }
+      return _hermesOf(p.connection).delete(p.id);
+    });
     _on(
       ConduitMethodSpecs.hermesForkSession,
       (p) => _hermesOf(p.connection).fork(p.id),

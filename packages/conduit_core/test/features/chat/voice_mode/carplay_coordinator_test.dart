@@ -469,6 +469,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,

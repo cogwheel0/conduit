@@ -424,6 +424,7 @@ class _CancelledVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
@@ -440,6 +441,7 @@ class _RejectedVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
@@ -466,6 +468,7 @@ class _RecordingVoiceStartController extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,

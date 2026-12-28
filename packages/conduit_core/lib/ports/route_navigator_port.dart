@@ -8,6 +8,10 @@ abstract interface class RouteNavigatorPort {
   /// The location currently shown, or null when no router is attached.
   String? get currentRoute;
 
+  /// What was at [from] is at [to] from now on, wherever the host has [from]
+  /// written down: the pages back returns to, say. Nothing navigates.
+  void renamed(String from, String to);
+
   /// Replaces the current location. May throw if the host rejects it.
   void go(String location);
 }
@@ -18,6 +22,9 @@ class NullRouteNavigator implements RouteNavigatorPort {
 
   @override
   String? get currentRoute => null;
+
+  @override
+  void renamed(String from, String to) {}
 
   @override
   void go(String location) {}

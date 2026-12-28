@@ -191,6 +191,7 @@ class _Calls implements VoiceCallLauncher {
   Future<void> launch({
     required bool startNewConversation,
     EarlierMessagesYes? agreed,
+    Object? asked,
   }) async {
     requireEarlierMessagesSent(ref, agreed);
     // As a call does once it listens.

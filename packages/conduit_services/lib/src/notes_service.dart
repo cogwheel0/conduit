@@ -581,12 +581,13 @@ final class NotesService {
         : markdownFromQuillOps(request.baseOps!);
     // The text with what was not edited as it stands in the one of [sources]
     // that the editor was given.
+    String? sourceAmong(Iterable<String> sources) => base == null
+        ? null
+        : sources
+              .where((it) => sameNoteText(it, base, rewritten: _rewritten))
+              .firstOrNull;
     String kept(String markdown, Iterable<String> sources) {
-      final source = base == null
-          ? null
-          : sources
-                .where((it) => sameNoteText(it, base, rewritten: _rewritten))
-                .firstOrNull;
+      final source = sourceAmong(sources);
       return source == null
           ? markdown
           : keepNoteText(source: source, mine: markdown, rewritten: _rewritten);
@@ -598,26 +599,35 @@ final class NotesService {
           _given[(request.draftOf, request.pageId ?? kNoteMainPageId)]
               ?.reversed ??
           const <String>[];
-      final created = await _container
-          .read(noteCreatorProvider.notifier)
-          .createNote(
-            title: title,
-            markdownContent: kept(markdown ?? '', given),
-          );
-      if (created == null) throw _saveFailed(creating: true);
+      final text = kept(markdown ?? '', given);
+      final shown = sourceAmong(given);
+      Future<Note> create() async =>
+          await _container
+              .read(noteCreatorProvider.notifier)
+              .createNote(title: title, markdownContent: text) ??
+          (throw _saveFailed(creating: true));
       final from = request.draftOf;
       final db = _container.read(appDatabaseProvider);
-      if (from != null && db != null) {
-        final id = await db.notesDao.resolveNoteRemapTarget(from);
-        account.require('the draft of note $id went');
-        await dropKeptNoteDraft(
-          _container,
-          db,
-          id,
-          request.pageId ?? kNoteMainPageId,
-          access.accountId,
-        );
-      }
+      final created = from == null || db == null
+          ? await create()
+          : await takeNoteWordsOut(
+              _container,
+              db,
+              await db.notesDao.resolveNoteRemapTarget(from),
+              () async {
+                account.require('the draft of note $from was made a note');
+                final made = await create();
+                account.require('the draft of note $from went');
+                return (
+                  made,
+                  (
+                    pageId: request.pageId ?? kNoteMainPageId,
+                    texts: [text, ?shown],
+                    titles: [title, ?request.baseTitle],
+                  ),
+                );
+              },
+            );
       return _detail(created, access, scope: scope);
     }
     final db = _container.read(appDatabaseProvider);

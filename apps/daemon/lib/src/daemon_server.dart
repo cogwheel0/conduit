@@ -183,6 +183,7 @@ class DaemonServer {
     // A run that ended without stopping left its held files behind.
     unawaited(services.directFiles.sweepLeftovers());
     unawaited(services.hermesFiles.sweepLeftovers());
+    unawaited(services.draftItems?.sweep());
     final coming = _coreComing;
     if (coming != null && !coming.isCompleted) coming.complete(core);
     _log.info('core attached');

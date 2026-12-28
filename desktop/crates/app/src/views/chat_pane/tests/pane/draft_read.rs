@@ -359,7 +359,7 @@ fn what_was_typed_after_a_failed_draft_read_is_kept_on_leaving(cx: &mut TestAppC
     assert_eq!(
         saved,
         vec![serde_json::json!({
-            "chatId": "c1", "text": "Pea trellis plan\n\nthe beds"
+            "chatId": "c1", "text": "Pea trellis plan\n\nthe beds", "account": "a"
         })]
     );
 }
