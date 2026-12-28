@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -12,6 +13,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        answererToNote,
         ChatSendOwner,
         FindingModel,
         UsesModel,
@@ -22,8 +24,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSendOwnerIsCurrent,
         isChatStreamingProvider,
         maxModelQuestions,
-        offeredNow;
-import 'package:conduit_core/features/chat/services/chat_model_service.dart';
+        offeredNow,
+        savedModelOwner;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -70,15 +72,19 @@ Future<Model?> _offeredModel(
   bool Function()? isCurrent,
 }) async {
   if (isTerminalAgentModelId(modelId)) return null;
-  final service = ModelService.saved(modelId, chat);
   for (var left = maxModelQuestions; left > 0; left--) {
     if (!(isCurrent?.call() ?? true)) return null;
+    final owner = savedModelOwner(read, chat, modelId);
+    if (owner == null) {
+      await readChatConnectionNotes(read);
+      continue;
+    }
     switch (offeredNow(
       read,
       modelId,
-      service,
+      owner.service,
       chat: chat,
-      byWireId: byWireId,
+      byWireId: byWireId && (!owner.noted || owner.service.isDirect),
     )) {
       case UsesModel(:final model):
         return model;
@@ -302,6 +308,9 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
             if (message.role == 'user') message.id,
         },
       );
+
+  // The account's own now, though a Direct one of the same id answered before.
+  answererToNote(ref, [model])(conversation, ref.read(appDatabaseProvider));
 
   // The queue outlives [ref], which may belong to a sheet closing now.
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);

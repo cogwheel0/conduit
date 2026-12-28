@@ -342,15 +342,20 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
 
+  final answerers = await _answerersOf(ref);
   final outcome = await branches.forkAt(
     chatId: conversation.id,
     messageId: messageId,
-    request: (chatId, sourceMessageId) => api.forkChatRaw(
-      chatId,
-      sourceMessageId,
-      authSnapshot: token.openWebUiAuthSnapshot,
-    ),
+    request: (chatId, sourceMessageId) {
+      answerers.take(chatId);
+      return api.forkChatRaw(
+        chatId,
+        sourceMessageId,
+        authSnapshot: token.openWebUiAuthSnapshot,
+      );
+    },
   );
+  await answerers.keepFor(database, outcome.chatId);
 
   final fork = await _loadStoredOpenWebUiConversation(
     ref,
@@ -425,16 +430,43 @@ Future<String> cloneChatOnServer(
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
+  final answerers = await _answerersOf(ref);
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
     request: (chatId) async {
       // Asked again as the request goes: an answer may have started while
       // the edits went, or while this waited for the chat's lock.
       await refuseWhileOneIsOwed();
+      answerers.take(chatId);
       return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
     },
   );
+  await answerers.keepFor(database, outcome.chatId);
   return outcome.chatId;
+}
+
+/// Who answered a chat being copied, as it is copied: the copy goes on there.
+final class _Answerers {
+  _Answerers(this._notes);
+  final ChatConnectionNotes? _notes;
+  ChatNotes _taken = const {};
+
+  void take(String chatId) => _taken = _notes?.allOf(chatId) ?? const {};
+
+  Future<void> keepFor(AppDatabase database, String copy) async =>
+      await _notes?.put(database, copy, _taken.values);
+}
+
+/// Refuses the copy while nobody can say who answers its chat: it would look
+/// like a chat from before.
+Future<_Answerers> _answerersOf(dynamic ref) async {
+  if (!accountMayKeepConnections(ref.read)) return _Answerers(null);
+  try {
+    await readChatConnectionNotes(ref.read);
+  } catch (_) {
+    throw const ChatBranchException(ChatBranchFailure.unavailable);
+  }
+  return _Answerers(ref.read(chatConnectionNotesProvider.notifier));
 }
 
 /// The words of answer [messageId] of [conversation] as stored on this

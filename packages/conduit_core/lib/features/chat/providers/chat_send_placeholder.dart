@@ -700,6 +700,7 @@ Future<void> durableSend(
   final toolIdList = toolIds ?? const <String>[];
   final databaseLease = ref.read(databaseManagerProvider).tryAcquireLease(db);
   final capturedSyncEngine = ref.read(syncEngineProvider.notifier);
+  final noteAnswerer = answererToNote(ref, [selectedModel]);
   final durableContextOwner = captureOpenWebUiCompletionOwner(
     ref,
     chatId: activeAtSendStart?.id ?? '',
@@ -949,6 +950,7 @@ Future<void> durableSend(
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
     sendHandle.accepted = true;
+    noteAnswerer(activeConversation.copyWith(id: storedChatId), db);
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
         ChatSendAdmissionReceipt._(
