@@ -455,16 +455,18 @@ void main() {
     final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
     await reached.future;
     final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
-    final others = <Future<UploadedFile>>[
+    // Refused as empty, each leaves its fence and nothing on the disk.
+    await Future.wait([
       for (var i = 0; i < 1100; i++)
-        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
-    ];
-    await pumpEventQueue();
+        refused(
+          holdAt(service, 'n$i.txt', '', key: 'other-$i'),
+          ConduitErrorCodes.invalidParams,
+        ),
+    ]);
     open.complete();
     await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
     final kept = await newer;
-    final rest = await Future.wait(others);
-    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+    await service.release(<String>[kept.id]);
   });
 
   test('a try arriving while 1,024 other files are on their way keeps its '
@@ -482,12 +484,24 @@ void main() {
     addTearDown(() {
       if (!open.isCompleted) open.complete();
     });
-    final others = <Future<UploadedFile>>[
+    // On their way until the folder is there, and then refused, as an empty
+    // newer try of each came meanwhile: none is ever held.
+    final others = <Future<void>>[
       for (var i = 0; i < 1024; i++)
-        holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+        refused(
+          holdAt(service, 'n$i.txt', 'note $i', key: 'other-$i'),
+          ConduitErrorCodes.conflict,
+          reason: 'superseded',
+        ),
     ];
     await reached.future;
-    await pumpEventQueue();
+    await Future.wait([
+      for (var i = 0; i < 1024; i++)
+        refused(
+          holdAt(service, 'n$i.txt', '', key: 'other-$i', sequence: 1),
+          ConduitErrorCodes.invalidParams,
+        ),
+    ]);
     final newer = holdAt(service, 'c.txt', 'newer', key: 'c', sequence: 2);
     await pumpEventQueue();
     final older = holdAt(service, 'c.txt', 'older', key: 'c', sequence: 1);
@@ -495,7 +509,7 @@ void main() {
     // Refused: the newer try's fence was not the one let go.
     await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
     final kept = await newer;
-    final rest = await Future.wait(others);
+    await Future.wait(others);
     // 1,025 keys were on their way: once they end, one key's fence is
     // forgotten, whichever ended first, so an older try of it is kept.
     // Probed until the first kept: a kept try's own fence would make the
@@ -516,11 +530,7 @@ void main() {
       }
     }
     check(probed).isNotNull();
-    await service.release(<String>[
-      kept.id,
-      ?probed?.id,
-      for (final file in rest) file.id,
-    ]);
+    await service.release(<String>[kept.id, ?probed?.id]);
   });
 
   test('a daemon making its folder keeps it from another daemon\'s sweep, '
@@ -803,7 +813,7 @@ void main() {
       'never reaches the other\'s endpoint', () async {
     final chatId = await answeredChat('Start a race chat');
     final chat = (await files.chatOf(chatId)).chat;
-    final first = picture(1024 * 1024)..setAll(8, utf8.encode('ZQX-RACE-A'));
+    final first = picture(32 * 1024)..setAll(8, utf8.encode('ZQX-RACE-A'));
     final mine = await files.hold(
       name: 'heron.png',
       bytes: first,
@@ -813,7 +823,7 @@ void main() {
       contentType: 'image/png',
     );
     letGoAfter(mine);
-    final second = picture(8 * 1024 * 1024)
+    final second = picture(256 * 1024)
       ..setAll(8, utf8.encode('ZQX-RACE-B'));
     final theirs = await files.hold(
       name: 'egret.png',
