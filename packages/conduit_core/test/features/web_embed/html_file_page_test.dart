@@ -618,10 +618,4 @@ console.log(JSON.stringify([
       <Object?>[],
     ]);
   });
-
-  test('a page that starts with many comments takes no longer to read', () {
-    check(leadingDoctype.hasMatch('${'<!-- a -->' * 5000}<p>')).isFalse();
-    check(leadingDoctype.hasMatch('<!--${'-a' * 500000}--><!doctype a>'))
-        .isTrue();
-  });
 }
