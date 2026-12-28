@@ -3680,18 +3680,18 @@ data class PlatformNativeSheetModelControlChangedEvent (
 
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PlatformNativeEditProfileCommittedEvent (
-  val name: String,
-  val profileImageUrl: String,
-  val bio: String,
+  val name: String? = null,
+  val profileImageUrl: String? = null,
+  val bio: String? = null,
   val gender: String? = null,
   val dateOfBirth: String? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PlatformNativeEditProfileCommittedEvent {
-      val name = pigeonVar_list[0] as String
-      val profileImageUrl = pigeonVar_list[1] as String
-      val bio = pigeonVar_list[2] as String
+      val name = pigeonVar_list[0] as String?
+      val profileImageUrl = pigeonVar_list[1] as String?
+      val bio = pigeonVar_list[2] as String?
       val gender = pigeonVar_list[3] as String?
       val dateOfBirth = pigeonVar_list[4] as String?
       return PlatformNativeEditProfileCommittedEvent(name, profileImageUrl, bio, gender, dateOfBirth)

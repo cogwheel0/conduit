@@ -9,11 +9,15 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
+import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/embed_rule.dart';
+import '../../../support/rule_waits.dart';
 import '../../../support/web_view_features.dart';
 
 /// The web views on screen: a page runs as long as its own is mounted.
@@ -163,8 +168,10 @@ final class _Page extends PlatformInAppWebViewController {
 
 void main() {
   late _WebViews webViews;
+  late RuleWaits waits;
 
   setUp(() {
+    waits = RuleWaits();
     final previous = InAppWebViewPlatform.instance;
     InAppWebViewPlatform.instance = webViews = _WebViews();
     addTearDown(() {
@@ -179,7 +186,19 @@ void main() {
   }) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [workerPortProvider.overrideWithValue(worker)],
+        overrides: [
+          workerPortProvider.overrideWithValue(worker),
+          webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
+          webEmbedServerRuleWaitProvider.overrideWithValue(waits),
+          activeServerProvider.overrideWith(
+            (ref) async => ServerConfig(
+              id: ref.watch(_server),
+              name: 'Harbour',
+              url: 'https://chat.example.test',
+            ),
+          ),
+          backendConfigProvider.overrideWith(_NoConfig.new),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
@@ -202,13 +221,71 @@ void main() {
   Finder note(String part) => find.textContaining(part);
   const missing = "They aren't loaded here";
 
+  testWidgets('a page that could not be made is there once it could, under '
+      'another rule', (tester) async {
+    await show(tester, preview('<h1>Tides</h1>'), worker: _LateWorker());
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsOneWidget);
+    ProviderScope.containerOf(
+      tester.element(find.byType(HtmlFilePreview)),
+    ).read(_rule.notifier).set("img-src 'none'");
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, hasLength(1));
+    expect(find.text('The source'), findsNothing);
+  });
+
+  testWidgets('what an earlier try comes to is nothing to a page made since', (
+    tester,
+  ) async {
+    final worker = _FirstHeldWorker();
+    await show(tester, preview('<h1>Tides</h1>'), worker: worker);
+    final rule = ProviderScope.containerOf(
+      tester.element(find.byType(HtmlFilePreview)),
+    ).read(_rule.notifier);
+    Future<void> say(String? said) async {
+      rule.set(said);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    await say(null);
+    await say('');
+    expect(webViews.shown, hasLength(1));
+    worker.first.completeError(StateError('not made'));
+    await tester.pump();
+    await tester.pump();
+    expect(webViews.shown, hasLength(1));
+    expect(find.text('The source'), findsNothing);
+  });
+
+  testWidgets("a page is not under the rule of another account's server", (
+    tester,
+  ) async {
+    await show(tester, preview('<h1>Tides</h1>'));
+    expect(webViews.shown, hasLength(1));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HtmlFilePreview)),
+    );
+    container.read(_server.notifier).set('quay');
+    await tester.pump();
+    container.read(_rule.notifier).set("img-src 'none'");
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsOneWidget);
+  });
+
   testWidgets('the page reaches the web view with the network blocked, also '
       'when its text is an address', (tester) async {
     for (final html in ['<h1>Tides</h1>', 'https://harbour.example/tides']) {
       await show(tester, preview(html));
 
       final view = webViews.shown.single;
-      expect(view.page.document, htmlFilePage(html).document);
+      expect(view.page.document, htmlFilePage((html: html, serverRule: '')).document);
       expect(view.page.document, contains("default-src 'none'"));
       expect(view.widget.params.initialSettings!.blockNetworkLoads, isTrue);
       expect(
@@ -317,7 +394,7 @@ void main() {
       // With the web view, which reads the rules first; not after it.
       expect(
         params.initialData!.data,
-        htmlFilePage('<h1>Tides</h1>').document,
+        htmlFilePage((html: '<h1>Tides</h1>', serverRule: '')).document,
       );
       expect('${params.initialData!.baseUrl}', kWebEmbedBaseUrl);
       expect(view.page.document, isNull);
@@ -334,6 +411,33 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets("a page is made once the server's rule is known, and under it; "
+      'until then its source stands there and says why', (tester) async {
+    await show(tester, preview('<h1>Tides</h1>'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HtmlFilePreview)),
+    );
+    Future<void> say(String? rule) async {
+      container.read(_rule.notifier).set(rule);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    await say(null);
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsOneWidget);
+    expect(note("couldn't reach the server"), findsOneWidget);
+    expect(waits.pages, 1);
+
+    await say("script-src 'none'");
+    expect(find.text('The source'), findsNothing);
+    expect(
+      webViews.shown.single.page.document,
+      contains('script-src &amp;#39;none&amp;#39;'),
+    );
   });
 
   testWidgets('a page that never starts to load says so', (tester) async {
@@ -510,6 +614,31 @@ void main() {
   });
 }
 
+/// Fails once.
+final class _LateWorker implements WorkerPort {
+  var _failed = false;
+
+  @override
+  Future<R> run<Q, R>(WorkerCallback<Q, R> callback, Q message) async {
+    if (_failed) return callback(message);
+    _failed = true;
+    throw StateError('not made');
+  }
+}
+
+/// Holds the first answer back.
+final class _FirstHeldWorker implements WorkerPort {
+  final first = Completer<Never>();
+  var _asked = false;
+
+  @override
+  Future<R> run<Q, R>(WorkerCallback<Q, R> callback, Q message) async {
+    if (_asked) return callback(message);
+    _asked = true;
+    return first.future;
+  }
+}
+
 final class _HeldWorker implements WorkerPort {
   final held = Completer<void>();
 
@@ -518,4 +647,25 @@ final class _HeldWorker implements WorkerPort {
     await held.future;
     return callback(message);
   }
+}
+
+final _server = NotifierProvider<_Server, String>(_Server.new);
+
+class _Server extends Notifier<String> {
+  @override
+  String build() => 'harbour';
+  void set(String id) => state = id;
+}
+
+final _rule = NotifierProvider<_Rule, String?>(_Rule.new);
+
+class _Rule extends Notifier<String?> {
+  @override
+  String? build() => '';
+  void set(String? rule) => state = rule;
+}
+
+class _NoConfig extends BackendConfigNotifier {
+  @override
+  Future<BackendConfig?> build() async => null;
 }

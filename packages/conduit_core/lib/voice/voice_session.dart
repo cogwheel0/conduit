@@ -123,6 +123,10 @@ enum VoiceCallRefusal {
   /// No model is chosen.
   modelRequired,
 
+  /// None is chosen as Open WebUI's list of models could not be read: trying
+  /// again may help.
+  modelsUnread,
+
   /// Hermes's settings are still being read.
   hermesLoading,
 

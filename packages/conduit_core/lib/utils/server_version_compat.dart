@@ -51,6 +51,10 @@ class ServerVersionCompat {
   /// pages. An older one may page differently.
   static const String chatListReadVersion = '0.14.3';
 
+  /// The first Open WebUI release with the admin's rule for embedded pages
+  /// (`ui.iframe_csp`).
+  static const String embedRuleVersion = '0.9.5';
+
   /// The first Open WebUI release that can mark a chat unread.
   static const String markChatUnreadVersion = '0.11.0';
 

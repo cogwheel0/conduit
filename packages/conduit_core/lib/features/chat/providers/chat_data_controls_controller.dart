@@ -251,7 +251,8 @@ Future<ChatImportPreview> prepareChatImportFile(dynamic ref, Uint8List bytes) {
 }
 
 /// Sends what the device still holds for [owner] and reads what the server
-/// has, so a backup taken right after counts as much as it can.
+/// has, so a backup taken right after counts as much as it can. Settings' Sync
+/// Now, which a page that waits for the admin's rule has to gain from too.
 Future<void> syncChatDataControlsOwner(
   dynamic ref,
   ChatDataControlsOwner owner, {
@@ -263,6 +264,7 @@ Future<void> syncChatDataControlsOwner(
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
   }
+  (ref.read(webEmbedServerRuleWaitProvider) as WebEmbedServerRuleWait).askNow();
   final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
   await engine.drainNowForDatabase(owner.database);
   if (!current()) {

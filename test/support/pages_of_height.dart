@@ -6,18 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 const pageOfHeightKey = ValueKey('page');
 
-/// Plays the web view plugin until the test is over.
-PagesOfHeight installPages() {
-  final webViews = PagesOfHeight();
-  final previous = InAppWebViewPlatform.instance;
-  InAppWebViewPlatform.instance = webViews;
-  addTearDown(() {
-    if (previous != null) InAppWebViewPlatform.instance = previous;
-  });
-  return webViews;
-}
-
-/// Web views whose pages say when their height changed, and what it is.
+/// Web views whose pages say when their height changed, and what it is. The
+/// test file itself puts them in the plugin's place.
 final class PagesOfHeight extends InAppWebViewPlatform {
   final pages = <PageOfHeight>[];
   double nextHeight = 0;
@@ -73,6 +63,9 @@ final class _CreatedState extends State<_Created> {
 final class PageOfHeight extends Fake implements InAppWebViewController {
   PageOfHeight(this.height);
 
+  /// What it was given to show.
+  String? document;
+
   final double height;
   final _handlers = <String, Function>{};
 
@@ -97,7 +90,7 @@ final class PageOfHeight extends Fake implements InAppWebViewController {
     WebUri? historyUrl,
     Uri? iosAllowingReadAccessTo,
     WebUri? allowingReadAccessTo,
-  }) async {}
+  }) async => document = data;
 
   @override
   Future<dynamic> evaluateJavascript({

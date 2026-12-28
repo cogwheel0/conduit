@@ -20,6 +20,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -54,6 +55,16 @@ final class _Active extends ActiveConversationNotifier {
 final class _Sync extends SyncEngine {
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
+}
+
+final class _Waits implements WebEmbedServerRuleWait {
+  var asked = 0;
+
+  @override
+  void askNow() => asked++;
+
+  @override
+  void Function() begin() => () {};
 }
 
 final class _Api extends ApiService {
@@ -151,6 +162,7 @@ SettingsRow _row(SettingsPage page, String action) =>
 
 void main() {
   late ProviderContainer container;
+  late _Waits waits;
   late AppDatabase db;
   late _Api api;
   late Object epoch;
@@ -180,6 +192,7 @@ void main() {
     addTearDown(db.close);
     api = _Api();
     addTearDown(api.dispose);
+    waits = _Waits();
     container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
@@ -208,6 +221,7 @@ void main() {
         }),
         activeConversationProvider.overrideWith(_Active.new),
         syncEngineProvider.overrideWith(_Sync.new),
+        webEmbedServerRuleWaitProvider.overrideWithValue(waits),
         socketServiceProvider.overrideWithValue(null),
         isOnlineProvider.overrideWithValue(true),
       ],
@@ -564,6 +578,8 @@ void main() {
     );
     await data.summary();
     final synced = await data.sync();
+    // A page that waits for the admin's rule has it asked for.
+    expect(waits.asked, 1);
     expect(synced.confirmationId, isNotNull);
     final result = await data.deleteAll(
       DataDeleteAll(confirmationId: synced.confirmationId),

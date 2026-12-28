@@ -188,7 +188,7 @@ void main() {
         '<script>const text = "</scripture><script>";</script>'
         '<xmp><script>shown()</script></xmp><!-- x --!><script>b()</script>'
         '<iframe srcdoc="<script>c()</script>"></iframe>';
-    final page = ComposedPage(htmlFilePage(html).document);
+    final page = ComposedPage(htmlFilePage((html: html, serverRule: '')).document);
     expect(page.sandbox, {'allow-scripts', 'allow-forms', 'allow-popups'});
     page.expectOnlyItsScripts();
     expect(page.frame, html);
@@ -280,7 +280,7 @@ console.log(JSON.stringify([
 
   test('a file whose words are an address is no page of that site', () {
     const address = 'https://harbour.example/tides';
-    final page = htmlFilePage(address).document;
+    final page = htmlFilePage((html: address, serverRule: '')).document;
     check(page).contains('srcdoc="$address"');
     check(page).contains("default-src 'none'");
     check(page).contains("connect-src 'none'");
@@ -371,8 +371,10 @@ console.log(JSON.stringify([
         network: WebEmbedNetwork.allowed,
       )!;
       final frame = ComposedPage(page).frame;
-      // A doctype stays first: the page is laid out as written.
-      check(frame).startsWith('$start<script>');
+      // First of all: a frame's page is laid out the same without a doctype.
+      check(frame)
+        ..startsWith('<script>')
+        ..contains('</script>$start<p id="end">');
       return RegExp(
         '<script>(.*?)</script>',
         dotAll: true,
@@ -615,11 +617,5 @@ console.log(JSON.stringify([
       <Object?>[],
       <Object?>[],
     ]);
-  });
-
-  test('a page that starts with many comments takes no longer to read', () {
-    check(leadingDoctype.hasMatch('${'<!-- a -->' * 5000}<p>')).isFalse();
-    check(leadingDoctype.hasMatch('<!--${'-a' * 500000}--><!doctype a>'))
-        .isTrue();
   });
 }

@@ -101,6 +101,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     codeExecution: true,
     bulkSelection: true,
     adminPanel: true,
+    embedRule: "default-src 'none'; img-src data:",
   ),
   'capabilitiesHermesOnly': const Capabilities(hermes: true, hermesOnly: true),
   'capabilitiesSharedContainer': const Capabilities(
