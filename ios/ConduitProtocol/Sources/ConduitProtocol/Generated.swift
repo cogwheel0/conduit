@@ -26394,25 +26394,32 @@ public struct HermesMcpCatalogEntryDto: Codable, Equatable, Sendable {
 /// those already added left out.
 public struct HermesMcpCatalog: Codable, Equatable, Sendable {
   public var entries: [HermesMcpCatalogEntryDto]
+  /// This Hermes has no catalog (1.0 removed it): offer none.
+  public var removed: Bool
 
   public init(
-    entries: [HermesMcpCatalogEntryDto] = []
+    entries: [HermesMcpCatalogEntryDto] = [],
+    removed: Bool = false
   ) {
     self.entries = entries
+    self.removed = removed
   }
 
   private enum CodingKeys: String, CodingKey {
     case entries
+    case removed
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.entries = try container.decodeIfPresent([HermesMcpCatalogEntryDto].self, forKey: .entries) ?? []
+    self.removed = try container.decodeIfPresent(Bool.self, forKey: .removed) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.entries, forKey: .entries)
+    try container.encode(self.removed, forKey: .removed)
   }
 }
 
@@ -60640,7 +60647,7 @@ let wireEntries: [UInt64] = [
   0x9a22152471d4, // dto HermesMarkedAllRead
   0xea020759169d, // dto HermesMcpAdd
   0x0b76cb154b80, // dto HermesMcpApiKey
-  0x51253d6451c6, // dto HermesMcpCatalog
+  0x4e617d3851ee, // dto HermesMcpCatalog
   0x0f36e7006f11, // dto HermesMcpCatalogAdd
   0x38e207ce2846, // dto HermesMcpCatalogAdded
   0x026b82a07cad, // dto HermesMcpCatalogCredentialDto

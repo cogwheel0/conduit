@@ -11397,6 +11397,9 @@ fn default_hermes_mcp_catalog_entry_dto_can_add() -> bool {
 pub struct HermesMcpCatalog {
     #[serde(default)]
     pub entries: Vec<HermesMcpCatalogEntryDto>,
+    /// This Hermes has no catalog (1.0 removed it): offer none.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// Params for `hermes.mcp.add`: a server of the user's own, at an HTTP
@@ -34809,7 +34812,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9a22152471d4, // dto HermesMarkedAllRead
     0xea020759169d, // dto HermesMcpAdd
     0x0b76cb154b80, // dto HermesMcpApiKey
-    0x51253d6451c6, // dto HermesMcpCatalog
+    0x4e617d3851ee, // dto HermesMcpCatalog
     0x0f36e7006f11, // dto HermesMcpCatalogAdd
     0x38e207ce2846, // dto HermesMcpCatalogAdded
     0x026b82a07cad, // dto HermesMcpCatalogCredentialDto
