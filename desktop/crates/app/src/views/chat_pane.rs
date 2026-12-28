@@ -390,7 +390,7 @@ impl ChatPane {
             cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
             // New Chat: a first message still on its way is left to it. Where
             // one is shown already, what came from outside gives way to the
-            // draft, and a model it lacks is looked for again (another
+            // draft, unless more of that comes, and a model it lacks is looked for again (another
             // folder's does so as it opens).
             cx.subscribe(
                 &stores.navigation,
@@ -399,7 +399,9 @@ impl ChatPane {
                         this.leave_first(cx);
                     }
                     if e.already_open && matches!(e.selection, Selection::New { .. }) {
-                        this.end_outside(true, cx);
+                        if !e.from_outside {
+                            this.end_outside(true, cx);
+                        }
                         let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
                         this.composer_store.update(cx, |c, cx| {
                             if c.new_chat_folder() == folder.as_deref() {
@@ -896,12 +898,15 @@ impl ChatPane {
             self.own_switch(false, cx);
             self.settle_new_chat_kind(cx);
         }
-        self.choose_new_chat(false, cx, |n, cx| n.new_chat(false, cx));
+        let prompt = prompt.filter(|p| !p.is_empty());
+        self.choose_new_chat(false, cx, |n, cx| match prompt {
+            Some(_) => n.new_chat_from_outside(cx),
+            None => n.new_chat(false, cx),
+        });
         // Once the composer is on the new chat (the switch, which empties
         // the field, follows this update): the suggested model is picked for
         // it (never for the chat open before), and the suggested message
         // goes in.
-        let prompt = prompt.filter(|p| !p.is_empty());
         cx.spawn_in(window, async move |this, cx| {
             let _ = this.update_in(cx, |this, window, cx| {
                 let Some(prompt) = prompt else {
@@ -914,13 +919,14 @@ impl ChatPane {
                     return;
                 };
                 this.requests.0 += 1;
-                let alone = this.start_outside(this.requests.0, &prompt, window, cx);
+                let as_it_came = this.start_outside(this.requests.0, &prompt, window, cx);
+                let shown = this.composer.read(cx).text(cx);
                 this.composer_store.update(cx, |c, cx| {
                     if let Some(model) = model {
                         c.suggest_model(&model, cx);
                     }
-                    if alone {
-                        c.outside_landed(&prompt);
+                    if as_it_came {
+                        c.outside_landed(&shown);
                     }
                 });
                 this.handed_off(cx);
@@ -3297,7 +3303,7 @@ impl ChatPane {
             self.focus_composer(window, cx);
             return true;
         }
-        let alone = self.start_outside(ticket.number, &text, window, cx);
+        let as_it_came = self.start_outside(ticket.number, &text, window, cx);
         if !paths.is_empty() {
             self.composer_store
                 .update(cx, |c, cx| c.add_checked_files(&paths, cx));
@@ -3314,9 +3320,10 @@ impl ChatPane {
             self.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(carried, cx));
         }
-        if alone {
+        if as_it_came {
+            let shown = self.composer.read(cx).text(cx);
             self.composer_store
-                .update(cx, |c, _| c.outside_landed(&text));
+                .update(cx, |c, _| c.outside_landed(&shown));
         }
         self.focus_composer(window, cx);
         true
@@ -7303,11 +7310,10 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
-        /// Review (4873416462): a fresh request's content takes the place of
-        /// the last one's, untouched since, and the daemon lets go of the
-        /// files it held for that.
+        /// A fresh request's content goes beside the last one's, not sent yet:
+        /// the daemon still holds that one's files.
         #[gpui_kit::test]
-        fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
+        fn a_fresh_composition_keeps_the_files_held_for_the_last(cx: &mut TestAppContext) {
             let (daemon, _stores, pane, vcx) = bench(cx);
             pane.update_in(vcx, |p, window, cx| {
                 p.composer
@@ -7330,7 +7336,11 @@ mod tests {
                 .iter()
                 .map(|c| c["ids"].clone())
                 .collect();
-            assert_eq!(released, [serde_json::json!(["direct-local:held-7"])]);
+            assert_eq!(released, Vec::<serde_json::Value>::new());
+            pane.read_with(vcx, |p, cx| {
+                assert_eq!(p.composer.read(cx).text(cx), "Shared words\n\nFresh words");
+                assert_eq!(p.composer_store.read(cx).attachments.len(), 1);
+            });
         }
 
         #[gpui_kit::test]
