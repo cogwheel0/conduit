@@ -1,9 +1,10 @@
 part of 'web_content_embed.dart';
 
-/// What is known of a page that opened itself, by its place and its text, so
-/// that one that comes back on screen takes its room at once.
-final LinkedHashMap<(String, String), _KnownPage> _knownPages =
-    LinkedHashMap<(String, String), _KnownPage>();
+/// What is known of a page that opened itself, so that one that comes back on
+/// screen takes its room at once. By its place, and its text's length and hash:
+/// the text itself can be megabytes, and this outlasts its chat.
+final LinkedHashMap<(String, int, int), _KnownPage> _knownPages =
+    LinkedHashMap<(String, int, int), _KnownPage>();
 const int _knownPagesKept = 256;
 
 class _KnownPage {
@@ -86,7 +87,7 @@ class _SelfOpeningPageState extends State<_SelfOpeningPage> {
   _KnownPage _knownPage() {
     final place = widget.placeId;
     if (place == null) return _KnownPage();
-    final key = (place, widget.source);
+    final key = (place, widget.source.length, widget.source.hashCode);
     final known = _knownPages.remove(key) ?? _KnownPage();
     _knownPages[key] = known;
     while (_knownPages.length > _knownPagesKept) {
