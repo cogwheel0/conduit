@@ -67,6 +67,7 @@
 "native.selectDateTitle" = "날짜 선택";
 "native.send" = "전송";
 "native.sheet.code.tab" = "Tab";
+"native.sheet.noResults" = "결과 없음";
 "native.sheet.searches" = "검색";
 "native.sheet.sources" = "출처";
 "native.unablePresentDropdown" = "네이티브 드롭다운을 표시할 수 없습니다";
