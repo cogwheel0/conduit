@@ -2023,28 +2023,6 @@ final class ChatsService {
         : 'this chat could not be read again: $error',
   );
 
-  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
-  /// undo left stale, only what its gateway answers now.
-  Future<List<core.ChatMessage>> _hermesAnswers(
-    String chatId,
-    String sessionId,
-    HermesService hermes,
-  ) async {
-    final other = await hermes.elsewhere(sessionId);
-    if (turns?.staleHermesRevision(chatId) == null) {
-      return other?.messages ?? await hermes.transcript(sessionId);
-    }
-    if (other != null) throw _staleNotRead(null);
-    try {
-      final read = await hermes.gatewayTranscript(sessionId, reload: true);
-      return read ?? (throw _staleNotRead(null));
-    } on RpcError {
-      rethrow;
-    } on Object catch (error) {
-      throw _staleNotRead(error);
-    }
-  }
-
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,

@@ -190,4 +190,26 @@ final class _ConversationReader {
       identical(provider, activeConversationProvider)
       ? _conversation as T
       : _container.read(provider);
+
+  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
+  /// undo left stale, only what its gateway answers now.
+  Future<List<core.ChatMessage>> _hermesAnswers(
+    String chatId,
+    String sessionId,
+    HermesService hermes,
+  ) async {
+    final other = await hermes.elsewhere(sessionId);
+    if (turns?.staleHermesRevision(chatId) == null) {
+      return other?.messages ?? await hermes.transcript(sessionId);
+    }
+    if (other != null) throw ChatsService._staleNotRead(null);
+    try {
+      final read = await hermes.gatewayTranscript(sessionId, reload: true);
+      return read ?? (throw ChatsService._staleNotRead(null));
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      throw ChatsService._staleNotRead(error);
+    }
+  }
 }
