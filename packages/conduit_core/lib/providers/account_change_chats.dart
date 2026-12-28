@@ -87,12 +87,41 @@ Conversation asTheAccounts(Conversation conversation) => conversation.copyWith(
   metadata: {...conversation.metadata, _kAccountAnswered: true}
     ..remove('backend')
     ..remove('directProfileId')
-    ..remove(_kToldConnection),
+    ..remove(_kToldConnection)
+    ..remove(_kToldThroughAccount),
 );
 
 const _kToldConnection = 'toldConnection';
 
 const _kKeptByHermes = 'keptByHermes';
+
+const _kToldThroughAccount = 'toldThroughAccount';
+
+/// The connection kept in the account ([connectionTold]) that is asked last in
+/// [conversation], besides the account's server; null where the server alone is.
+/// It has all of the chat once the request for [turn], the answer's message, has
+/// left this device for it ([openWebUiRelayedAnswersProvider]), or at once
+/// without one.
+({String to, String? turn})? toldThroughAccount(Conversation conversation) =>
+    switch (conversation.metadata[_kToldThroughAccount]) {
+      {'to': final String to} && final Map mark => (
+        to: to,
+        turn: mark['turn'] as String?,
+      ),
+      _ => null,
+    };
+
+/// [conversation] with [told] for [toldThroughAccount].
+Conversation asToldThroughAccount(
+  Conversation conversation,
+  ({String to, String? turn})? told,
+) => conversation.copyWith(
+  metadata: <String, dynamic>{
+    for (final MapEntry(:key, :value) in conversation.metadata.entries)
+      if (key != _kToldThroughAccount) key: value,
+    if (told != null) _kToldThroughAccount: {'to': told.to, 'turn': told.turn},
+  },
+);
 
 /// Which connection an open temporary chat was last sent to in full, by its id
 /// and address, Hermes's included ([hermesTold]); null where that is the
@@ -122,7 +151,7 @@ Conversation asToldToHermes(Conversation conversation, String told) =>
         ...conversation.metadata,
         _kToldConnection: told,
         _kKeptByHermes: {..._keptBy(conversation), told}.toList(),
-      },
+      }..remove(_kToldThroughAccount),
     );
 
 /// Whether a turn of [conversation] went to Hermes as [told] before.
@@ -153,7 +182,7 @@ Conversation asHermesAskedNext(Conversation conversation) =>
       metadata: <String, dynamic>{
         ...conversation.metadata,
         _kToldConnection: _onItsWay('hermes'),
-      },
+      }..remove(_kToldThroughAccount),
     );
 
 /// Whether nothing has been sent of [conversation] since [turn] was marked in
@@ -175,13 +204,18 @@ Conversation _askedOf(
     'backend': kDirectTransport,
     'directProfileId': profile.id,
     _kToldConnection: told,
-  },
+  }..remove(_kToldThroughAccount),
 );
 
 /// [conversation] with the mark [before] has, or with none as that one: what it
 /// was told since never went out.
 Conversation asToldBefore(Conversation conversation, Conversation before) {
-  const mark = ['backend', 'directProfileId', _kToldConnection];
+  const mark = [
+    'backend',
+    'directProfileId',
+    _kToldConnection,
+    _kToldThroughAccount,
+  ];
   return conversation.copyWith(
     metadata: <String, dynamic>{
       for (final MapEntry(:key, :value) in conversation.metadata.entries)

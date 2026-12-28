@@ -70,6 +70,47 @@ void main() {
     }
   });
 
+  // Answers are stored with the English words.
+  testWidgets('a Hermes tool\'s stored details are named in the app\'s '
+      'language, others as they came', (tester) async {
+    ChatStatusItem detail(String title) => ChatStatusItem(
+      title: title,
+      snippet: 'harbour',
+      presentation: ChatStatusItemPresentation.detail,
+    );
+    await tester.pumpWidget(
+      buildHarness(
+        [
+          ChatStatusUpdate(
+            action: 'hermes_tool_tides',
+            description: 'tides',
+            done: true,
+            items: [
+              detail('Arguments'),
+              detail('Result'),
+              detail('Error'),
+              detail('Tide table'),
+            ],
+          ),
+        ],
+        isStreaming: false,
+        disableAnimations: true,
+        locale: const Locale('de'),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('tides'));
+    await tester.pumpAndSettle();
+    for (final line in [
+      'Argumente: harbour',
+      'Ergebnis: harbour',
+      'Fehler: harbour',
+      'Tide table: harbour',
+    ]) {
+      expect(find.text(line), findsOneWidget);
+    }
+  });
+
   testWidgets('bottom sheet reuses header styling and renders a shared rail', (
     tester,
   ) async {

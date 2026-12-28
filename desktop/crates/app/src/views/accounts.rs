@@ -10,9 +10,11 @@ use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, ClickHandler, grouped, setting_row};
 use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
-use conduit_protocol::{AccountChangeOutcome, AccountSummary, LibreChatAccountSummary};
+use conduit_protocol::{
+    AccountChangeOutcome, AccountSummary, LibreChatAccountSummary, LibreChatUnreadAccountSummary,
+};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, AsyncApp, Div, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, px};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -150,6 +152,65 @@ pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx
         window,
         cx,
     );
+}
+
+/// Forget the saved LibreChat account `entry` that can't be read, asking first.
+fn remove_unread(
+    stores: &Stores,
+    entry: &LibreChatUnreadAccountSummary,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let l10n = cx.l10n();
+    let message = l10n.accounts_sign_out_confirm_message_here();
+    let host = entry.host.as_ref().map(|h| privacy::host(h, cx));
+    let spec = SheetSpec::new(
+        l10n.libre_chat_account_unread(),
+        host.map_or(message.clone(), |host| format!("{host}\n\n{message}")),
+        l10n.browser_sign_in_remove(),
+        l10n.cancel(),
+    )
+    .destructive();
+    let account_id = entry.id.clone();
+    confirm_change(
+        stores,
+        spec,
+        AccountChange::Remove { account_id },
+        window,
+        cx,
+    );
+}
+
+/// The saved LibreChat accounts that can't be read, each with Remove.
+fn unread_accounts(stores: &Stores, cx: &App) -> Option<Div> {
+    let l10n = cx.l10n().clone();
+    let store = stores.accounts.read(cx);
+    let list = store.list.as_ref()?;
+    let rows: Vec<AnyElement> = list
+        .unread_libre_chat_accounts
+        .iter()
+        .map(|entry| {
+            let (stores, unread) = (stores.clone(), entry.clone());
+            let id = &entry.id;
+            let remove = Button::new(
+                SharedString::from(format!("remove-{id}")),
+                l10n.browser_sign_in_remove(),
+            )
+            .disabled(store.busy.is_some())
+            .on_click(Rc::new(move |_, window, cx| {
+                remove_unread(&stores, &unread, window, cx);
+            }));
+            let title = l10n.libre_chat_account_unread();
+            let host = entry.host.as_ref().map(|h| privacy::host(h, cx));
+            let spoken = [Some(title.clone()), host.clone()].into_iter().flatten();
+            setting_row(title, host.map(SharedString::from), remove, cx)
+                .id(SharedString::from(format!("unread-{id}")))
+                .role(Role::Group)
+                .aria_label(SharedString::from(spoken.collect::<Vec<_>>().join(", ")))
+                .into_any_element()
+        })
+        .collect();
+    (!rows.is_empty()).then(|| grouped(rows, cx))
 }
 
 /// An account as the components draw it (names masked in `--shots`).
@@ -306,7 +367,11 @@ pub fn accounts_sections(
                 .disabled(store.busy.is_some())
                 .on_click(on_add),
         );
-    vec![list, footer.into_any_element()]
+    let unread = unread_accounts(stores, cx).map(|card| card.into_any_element());
+    let mut out = vec![list];
+    out.extend(unread);
+    out.push(footer.into_any_element());
+    out
 }
 
 /// The account a running change signs in to: a switch's (a removal or a

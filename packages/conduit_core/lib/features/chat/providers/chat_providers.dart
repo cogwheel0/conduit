@@ -139,6 +139,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         asItsOwners,
         asTheAccounts,
         asToldBefore,
+        asToldThroughAccount,
         asToldTo,
         asToldToHermes,
         chatOwnerOf,
@@ -146,7 +147,8 @@ import 'package:conduit_core/providers/account_change_chats.dart'
         hermesTold,
         isAskedNext,
         keptByHermes,
-        toldConnectionOf;
+        toldConnectionOf,
+        toldThroughAccount;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';

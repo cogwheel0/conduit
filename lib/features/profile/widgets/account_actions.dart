@@ -29,7 +29,11 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sign_out_options_dialog.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
+import '../../../core/services/native_sheet_hydration_service.dart'
+    show nativeSheetHydrationServiceProvider;
 import '../../../core/utils/account_display.dart';
+import '../../../core/utils/native_sheet_utils.dart'
+    show nativeAccountsDetailId;
 import '../../auth/views/server_connection_page.dart'
     show ServerConnectionHandoff;
 import '../../hermes/widgets/hermes_connection_switcher.dart';
@@ -610,6 +614,44 @@ Future<void> signOutOfLibreChatAccount(
     );
     if (context.mounted) UiUtils.showMessage(context, l10n.errorMessage);
   }
+}
+
+/// [signOutOfLibreChatAccount] for the saved account [accountId], if it is
+/// still there.
+Future<void> signOutOfLibreChatAccountOf(
+  BuildContext context,
+  String accountId,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final registry = await container.read(libreChatRegistryProvider.future);
+  final account = registry.byId(accountId);
+  if (account == null || !context.mounted) return;
+  await signOutOfLibreChatAccount(context, account);
+}
+
+/// Forgets the saved LibreChat entry [unreadId] that could not be read, and
+/// draws Accounts without it; the row it is removed from has asked.
+Future<void> removeUnreadLibreChatAccount(
+  BuildContext context,
+  String unreadId,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  try {
+    await container.read(libreChatAccountsProvider).removeUnread(unreadId);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'librechat-unread-remove-failed',
+      scope: 'profile/accounts',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    if (context.mounted) {
+      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+    }
+  }
+  await container
+      .read(nativeSheetHydrationServiceProvider)
+      .hydrateDetail(nativeAccountsDetailId);
 }
 
 /// Opens the connection page to add an account on the saved server

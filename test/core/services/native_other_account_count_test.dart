@@ -15,13 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// LibreChat accounts saved beside Open WebUI's.
 final class _SavedLibreChat extends LibreChatRegistryController {
-  _SavedLibreChat(this.accounts);
+  _SavedLibreChat(this.accounts, {this.unread = const []});
 
   final List<LibreChatAccount> accounts;
+  final List<LibreChatUnreadAccount> unread;
 
   @override
   Future<LibreChatRegistry> build() async =>
-      LibreChatRegistry(accounts: accounts);
+      LibreChatRegistry(accounts: accounts, unread: unread);
 }
 
 /// LibreChat accounts still being read out of secure storage.
@@ -88,6 +89,29 @@ void main() {
 
     // Signing out of every account would forget the LibreChat one, and its
     // chats, with this one.
+    check(readNativeOtherAccountCount(container.read)).equals(1);
+  });
+
+  test('so does one that cannot be read, which signing out of every account '
+      'would forget', () async {
+    final home = homeAccount();
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAccountsProvider.overrideWith((ref) async => [home]),
+        libreChatRegistryProvider.overrideWith(
+          () => _SavedLibreChat(
+            const [],
+            unread: [
+              LibreChatUnreadAccount(const {'id': 'librechat:tern'}),
+            ],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(openWebUiAccountsProvider.future);
+    await container.read(libreChatRegistryProvider.future);
+
     check(readNativeOtherAccountCount(container.read)).equals(1);
   });
 }

@@ -2185,6 +2185,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "ほかのデバイスで削除された可能性があります。",
   "noteNotOnDevice": "このノートはまだこのデバイスにありません。開くには接続してください。",
   "noteRecovered": "このメモはほかのデバイスで削除されました。変更内容は新しいメモとして保持されています。",
   "madeItemCanvas": "キャンバス",
@@ -6649,6 +6650,8 @@
   "chatStatusSearching": "検索中",
   "chatStatusQuerying": "問い合わせ中",
   "chatStatusSources": "{count, plural, =0{ソースが見つかりませんでした} other{{count} 件のソースを取得しました}}",
+  "chatStatusArguments": "引数",
+  "chatStatusResult": "結果",
   "chatStatusProcessing": "処理中",
   "accountsSavedServers": "保存済みのサーバー",
   "computerEnabledDescription": "チャットでデスクトップとブラウザのセッションを表示・操作します。",
@@ -6702,6 +6705,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "ベータ",
   "libreChatChooserSubtitle": "LibreChat サーバーにサインインして、チャットやエージェントなどを同期します。",
+  "libreChatAccountUnread": "このアカウントを読み込めません",
   "libreChatAddAccount": "LibreChat アカウントを追加",
   "libreChatFileSearch": "ファイル検索",
   "libreChatFileSearchDescription": "アップロードしたファイルから答えを探します。",

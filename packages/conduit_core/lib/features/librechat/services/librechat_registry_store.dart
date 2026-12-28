@@ -50,6 +50,7 @@ final class LibreChatRegistryStore {
     return SavedServersAlwaysMarker.markReadInPart(
       LibreChatRegistry(
         accounts: registry.accounts,
+        unread: registry.unread,
         activeId: registry.activeId,
       ),
       alwaysUrls: SavedServersAlwaysMarker.alwaysUrlsIn(raw),
@@ -62,25 +63,13 @@ final class LibreChatRegistryStore {
   /// accounts is saved even when the Always marker cannot be raised: a
   /// sign-out has cleared the session by then, and must not leave the account
   /// behind.
-  ///
-  /// Accounts that could not be read are dropped, unless [keepUnread] is
-  /// given: each is then stored as it answers, after the others.
   Future<LibreChatRegistry> update(
-    LibreChatRegistry? Function(LibreChatRegistry current) change, {
-    Object? Function(Object? stored)? keepUnread,
-  }) => _lock.synchronized(() async {
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
+  ) => _lock.synchronized(() async {
     final current = await _read();
-    // Read before [change], which may refuse for what begins until then.
-    final stored =
-        keepUnread != null && SavedServersAlwaysMarker.wasReadInPart(current)
-        ? await _unread()
-        : const <Object?>[];
     final next = change(current);
     if (next == null) return current;
-    final unread = [for (final account in stored) keepUnread!(account)];
-    final document = next.toJson();
-    document['accounts'] = [...document['accounts'] as List, ...unread];
-    final raw = jsonEncode(document);
+    final raw = jsonEncode(next.toJson());
     await SavedServersAlwaysMarker.storing(
       SavedServerList.libreChat,
       raw,
@@ -88,7 +77,7 @@ final class LibreChatRegistryStore {
       standing: () => _store.read(key: key),
       evenIfMarkerFails: _onlyRemoves(current, next),
     );
-    return unread.isEmpty
+    return next.unread.isEmpty
         ? next
         : SavedServersAlwaysMarker.markReadInPart(
             next,
@@ -96,22 +85,10 @@ final class LibreChatRegistryStore {
           );
   });
 
-  /// The stored accounts [_read] could not decode, as stored. Throws when
-  /// they are not found again: a write without them would lose them.
-  Future<List<Object?>> _unread() async {
-    final raw = await _store.read(key: key);
-    if (raw == null) throw StateError('The saved accounts cannot be read.');
-    final document = jsonDecode(raw);
-    return [
-      if (document case {'accounts': final List<Object?> stored})
-        for (final account in stored)
-          if (LibreChatAccount.fromJson(account) == null) account,
-    ];
-  }
-
   /// Whether [next] is [current] with accounts gone and no server changed.
   static bool _onlyRemoves(LibreChatRegistry current, LibreChatRegistry next) =>
-      next.accounts.length < current.accounts.length &&
+      next.accounts.length + next.unread.length <
+          current.accounts.length + current.unread.length &&
       next.accounts.every(
         (account) => current.byId(account.id)?.server == account.server,
       );

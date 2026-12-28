@@ -1245,7 +1245,7 @@
     "description": "Error notice when archiving/unarchiving fails."
   },
   "markAllAsRead": "Mark All as Read",
-  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes chat read, archived ones too, so no unread dot is left on them."},
+  "@markAllAsRead": {"description": "Item in the menu beside the heading over the Hermes conversations: marks every Hermes room and chat read, archived chats too, so no unread dot is left on them."},
   "hermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
   "@hermesMarkAllReadPartly": {"description": "Shown after Mark All as Read when the Hermes server would not mark some chats as read; they keep their unread dot.", "placeholders": {"count": {"type": "int", "example": "2"}}},
   "markAsRead": "Mark as Read",
@@ -2711,6 +2711,10 @@
   "noteNotFound": "Note not found",
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
+  },
+  "noteMissingMessage": "It may have been deleted on another device.",
+  "@noteMissingMessage": {
+    "description": "Shown under Note not found: the note is gone."
   },
   "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
   "@noteNotOnDevice": {
@@ -10934,6 +10938,14 @@
       }
     }
   },
+  "chatStatusArguments": "Arguments",
+  "@chatStatusArguments": {
+    "description": "In the details of a tool a Hermes agent used: what stands before the arguments it was called with, as in \"Arguments: …\"."
+  },
+  "chatStatusResult": "Result",
+  "@chatStatusResult": {
+    "description": "In the details of a tool a Hermes agent used: what stands before what it gave back, as in \"Result: …\"."
+  },
   "chatStatusProcessing": "Processing",
   "@chatStatusProcessing": {
     "description": "A line of an answer's status timeline for an update that says nothing more."
@@ -11061,6 +11073,10 @@
   "libreChatChooserSubtitle": "Sign in to your LibreChat server for synced chats, agents, and more.",
   "@libreChatChooserSubtitle": {
     "description": "Subtitle of the LibreChat option on the first-run backend chooser."
+  },
+  "libreChatAccountUnread": "This account can't be read",
+  "@libreChatAccountUnread": {
+    "description": "Title of a row in Accounts for a saved LibreChat account whose stored entry cannot be read. Its server's host may stand under it, and Remove follows."
   },
   "libreChatAddAccount": "Add LibreChat Account",
   "@libreChatAddAccount": {

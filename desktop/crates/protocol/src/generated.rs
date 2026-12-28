@@ -276,6 +276,18 @@ fn default_libre_chat_account_summary_tailscale_routing() -> String {
     "auto".to_owned()
 }
 
+/// A saved LibreChat account that cannot be read. It cannot be used, but its
+/// server may still be held to Tailscale, so it is listed and
+/// `accounts.remove` takes its `id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatUnreadAccountSummary {
+    pub id: String,
+    /// Its server's host, when it still says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
 /// Reply to `accounts.list`, and part of every account change's reply.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +307,9 @@ pub struct AccountList {
     /// The saved LibreChat accounts.
     #[serde(default)]
     pub libre_chat_accounts: Vec<LibreChatAccountSummary>,
+    /// Those saved that cannot be read.
+    #[serde(default)]
+    pub unread_libre_chat_accounts: Vec<LibreChatUnreadAccountSummary>,
     /// Who owns the chats. With `PrimaryAccount.libreChat` the window
     /// routes on `libreChatSession`, not on `auth.status`.
     #[serde(default = "default_account_list_primary")]
@@ -322,6 +337,7 @@ impl Default for AccountList {
             active_account_id: None,
             adding_account: Default::default(),
             libre_chat_accounts: Default::default(),
+            unread_libre_chat_accounts: Default::default(),
             primary: default_account_list_primary(),
             active_libre_chat_account_id: None,
             libre_chat_session: default_account_list_libre_chat_session(),
@@ -33094,6 +33110,7 @@ pub mod conformance {
         "LibreChatSsoPlan",
         "LibreChatSsoProviderDto",
         "LibreChatSsoStart",
+        "LibreChatUnreadAccountSummary",
         "LibreChatVerify",
         "LocationCommand",
         "LocationReport",
@@ -33998,6 +34015,9 @@ pub mod conformance {
             "LibreChatSsoPlan" => roundtrip::<super::LibreChatSsoPlan>(json),
             "LibreChatSsoProviderDto" => roundtrip::<super::LibreChatSsoProviderDto>(json),
             "LibreChatSsoStart" => roundtrip::<super::LibreChatSsoStart>(json),
+            "LibreChatUnreadAccountSummary" => {
+                roundtrip::<super::LibreChatUnreadAccountSummary>(json)
+            }
             "LibreChatVerify" => roundtrip::<super::LibreChatVerify>(json),
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
@@ -34393,7 +34413,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
     0x2d334161a660, // dto AccountChangeResult
-    0xc79a703fff57, // dto AccountList
+    0xdcad0105f01e, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
     0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -34901,6 +34921,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
     0xd90f04dcab1d, // dto LibreChatSsoStart
+    0xc28f5f1b6dbd, // dto LibreChatUnreadAccountSummary
     0x40ecc8f20c5c, // dto LibreChatVerify
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport

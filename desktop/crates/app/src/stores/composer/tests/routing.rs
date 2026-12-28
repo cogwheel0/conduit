@@ -7,6 +7,7 @@ use super::*;
 mod context;
 mod librechat;
 mod limits;
+mod recheck;
 
 /// Where the next message's files go is the core's verdict for the
 /// model it goes to, drawn as given: Open WebUI's own models upload
