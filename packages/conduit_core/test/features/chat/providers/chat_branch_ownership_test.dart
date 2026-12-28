@@ -38,7 +38,8 @@ import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart'
+    show Override, ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -160,15 +161,47 @@ final class _BranchApi extends ApiService {
   }
 }
 
-/// Read only once the test says so.
-final class _HeldNotes extends ChatConnectionNotes {
-  final asked = Completer<void>();
-  final read = Completer<Map<String, ChatNotes>>();
+/// A page's own ref, which can't be read once the page is closed.
+final class _Page {
+  late final ProviderContainer container;
+  var closed = false;
+
+  /// Called as the account's permissions are read.
+  void Function()? onPermission;
+
+  void close() => closed = true;
+
+  T read<T>(ProviderListenable<T> provider) => closed
+      ? throw StateError('Cannot use the ref of a closed page')
+      : container.read(provider);
+
+  bool exists(ProviderBase<Object?> provider) => closed
+      ? throw StateError('Cannot use the ref of a closed page')
+      : container.read(provider.exists);
+}
+
+/// Closes [page] as the notes are read or written.
+final class _WatchedNotes extends ChatConnectionNotes {
+  _WatchedNotes(this.page);
+
+  final _Page page;
+  var onRead = false;
+  var onPut = false;
 
   @override
-  Future<Map<String, ChatNotes>> build() {
-    asked.complete();
-    return read.future;
+  Future<Map<String, ChatNotes>> build() async {
+    await Future<void>.value();
+    if (onRead) page.close();
+    return const {};
+  }
+
+  @override
+  Future<void> put(
+    AppDatabase? database,
+    String chatId,
+    Iterable<ChatConnectionNote> notes,
+  ) async {
+    if (onPut) page.close();
   }
 }
 
@@ -657,23 +690,25 @@ void main() {
       },
     );
 
-    test('saved branches stay readable where the controls are not offered',
-        () async {
-      await seed(currentId: 'a1');
-      final stored = await _loaded(db, 'c1');
-      final c = container(active: stored.copyWith(userId: 'someone-else'));
+    test(
+      'saved branches stay readable where the controls are not offered',
+      () async {
+        await seed(currentId: 'a1');
+        final stored = await _loaded(db, 'c1');
+        final c = container(active: stored.copyWith(userId: 'someone-else'));
 
-      // The chosen branch and the pager's alternatives are both there.
-      check(visibleIds(c)).deepEquals(['u1', 'a1']);
-      check(c.read(chatMessagesProvider).last.versions.map((v) => v.id))
-          .deepEquals(['a2']);
-      check(c.read(chatBranchControlsProvider)).isFalse();
-      check(
-        await c.read(
-          chatBranchSiblingsProvider((chatId: 'c1', messageId: 'a1')).future,
-        ),
-      ).isNull();
-    });
+        // The chosen branch and the pager's alternatives are both there.
+        check(visibleIds(c)).deepEquals(['u1', 'a1']);
+        check(c.read(chatMessagesProvider).last.versions.map((v) => v.id))
+            .deepEquals(['a2']);
+        check(c.read(chatBranchControlsProvider)).isFalse();
+        check(
+          await c.read(
+            chatBranchSiblingsProvider((chatId: 'c1', messageId: 'a1')).future,
+          ),
+        ).isNull();
+      },
+    );
 
     test(
       'a displayed version earns a continue action only by its real id',
@@ -888,36 +923,38 @@ void main() {
         (int seq) => db.outboxDao.markParked(seq, error: 'timeout'),
       ),
     ]) {
-      test('is refused, and says why, while a message of the chat $name',
-          () async {
-        await seed();
-        final c = container(
-          active: await _loaded(db, 'c1'),
-          permissions: allowed,
-          online: online,
-        );
-        final seq = await db.outboxDao.enqueue(
-          kind: OutboxKind.requestCompletion,
-          chatId: 'c1',
-          payload: const RequestCompletionPayload(
-            assistantMessageId: 'a3',
-            model: 'm',
-          ).toJson(),
-        );
-        await step?.call(seq);
-        await check(
-          forkChatAtMessage(
-            c,
-            conversation: c.read(activeConversationProvider)!,
-            messageId: 'a1',
-          ),
-        ).throws<ChatBranchException>(
-          (e) => e
-              .has((it) => it.reason, 'reason')
-              .equals(ChatBranchFailure.responseWaiting),
-        );
-        check(api.forks).isEmpty();
-      });
+      test(
+        'is refused, and says why, while a message of the chat $name',
+        () async {
+          await seed();
+          final c = container(
+            active: await _loaded(db, 'c1'),
+            permissions: allowed,
+            online: online,
+          );
+          final seq = await db.outboxDao.enqueue(
+            kind: OutboxKind.requestCompletion,
+            chatId: 'c1',
+            payload: const RequestCompletionPayload(
+              assistantMessageId: 'a3',
+              model: 'm',
+            ).toJson(),
+          );
+          await step?.call(seq);
+          await check(
+            forkChatAtMessage(
+              c,
+              conversation: c.read(activeConversationProvider)!,
+              messageId: 'a1',
+            ),
+          ).throws<ChatBranchException>(
+            (e) => e
+                .has((it) => it.reason, 'reason')
+                .equals(ChatBranchFailure.responseWaiting),
+          );
+          check(api.forks).isEmpty();
+        },
+      );
     }
 
     test(
@@ -1138,6 +1175,107 @@ void main() {
     });
   });
 
+  group('a page closed while', () {
+    final moments = <String, void Function(_Page page, _WatchedNotes notes)>{
+      'it is asked whether an answer is owed': (page, _) => page.closed = true,
+      'the permission is read': (page, _) => page.onPermission = page.close,
+      'it is read who answered the chat': (_, notes) => notes.onRead = true,
+    };
+    for (final forks in [true, false]) {
+      for (final MapEntry(key: moment, value: arrange) in moments.entries) {
+        test(
+          '$moment has nothing ${forks ? 'forked' : 'duplicated'}',
+          () async {
+            await seed();
+            final stored = await _loaded(db, 'c1');
+            final page = _Page();
+            final notes = _WatchedNotes(page);
+            final c = container(
+              active: stored,
+              permissions: () async {
+                page.onPermission?.call();
+                return {
+                  'chat': <String, dynamic>{'import': true},
+                };
+              },
+              extra: [chatConnectionNotesProvider.overrideWith(() => notes)],
+            );
+            page.container = c;
+            final copied = forks
+                ? forkChatAtMessage(page, conversation: stored, messageId: 'a1')
+                : cloneChatOnServer(
+                    page,
+                    conversation: stored,
+                    answering: () => page.read(isChatStreamingProvider),
+                  );
+            arrange(page, notes);
+            await check(copied).throws<ChatBranchException>(
+              (e) => e
+                  .has((it) => it.reason, 'reason')
+                  .equals(ChatBranchFailure.ownerChanged),
+            );
+            check(page.closed).isTrue();
+            check(api.forks).isEmpty();
+            check(api.wholeClones).isEmpty();
+          },
+        );
+      }
+    }
+
+    test('it is asked once more whether an answer runs sends no request to '
+        'duplicate', () async {
+      await seed();
+      final stored = await _loaded(db, 'c1');
+      final page = _Page();
+      page.container = container(
+        permissions: () async => {
+          'chat': <String, dynamic>{'import': true},
+        },
+      );
+      var asked = 0;
+      await check(
+        cloneChatOnServer(
+          page,
+          conversation: stored,
+          answering: () {
+            if (++asked == 2) page.close();
+            return false;
+          },
+        ),
+      ).throws<ChatBranchException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(ChatBranchFailure.ownerChanged),
+      );
+      check(asked).equals(2);
+      check(api.wholeClones).isEmpty();
+    });
+
+    test(
+      'it is stored who answers the fork leaves the fork, not opened',
+      () async {
+        await seed();
+        final stored = await _loaded(db, 'c1');
+        final page = _Page();
+        final notes = _WatchedNotes(page)..onPut = true;
+        page.container = container(
+          active: stored,
+          permissions: () async => {
+            'chat': <String, dynamic>{'import': true},
+          },
+          extra: [chatConnectionNotesProvider.overrideWith(() => notes)],
+        );
+        api.forkEnvelope = _envelope(_branchedBlob(), id: 'fork-1');
+
+        check(
+          await forkChatAtMessage(page, conversation: stored, messageId: 'a1'),
+        ).equals((chatId: 'fork-1', opened: false));
+        check(page.closed).isTrue();
+        check(await db.chatsDao.getChat('fork-1')).isNotNull();
+      },
+    );
+  });
+
   group('duplicating a whole chat', () {
     Future<Map<String, dynamic>> allowed() async => {
       'chat': <String, dynamic>{'import': true},
@@ -1176,35 +1314,6 @@ void main() {
       check(api.wholeClones).deepEquals(['c1']);
       check(await db.chatsDao.getChat('clone-1')).isNotNull();
       check(notes.allOf('clone-1').values).deepEquals([connection]);
-    });
-
-    test('is refused once its page is closed while it is read who answered '
-        'the chat', () async {
-      await seed();
-      final notes = _HeldNotes();
-      final page = Provider.autoDispose((ref) => ref);
-      final c = container(
-        permissions: allowed,
-        extra: [chatConnectionNotesProvider.overrideWith(() => notes)],
-      );
-      final open = c.listen(page, (_, _) {});
-      final copied = check(
-        cloneChatOnServer(
-          open.read(),
-          conversation: await _loaded(db, 'c1'),
-          answering: () => false,
-        ),
-      ).throws<ChatBranchException>(
-        (e) => e
-            .has((it) => it.reason, 'reason')
-            .equals(ChatBranchFailure.ownerChanged),
-      );
-      await notes.asked.future;
-      open.close();
-      await c.pump();
-      notes.read.complete(const {});
-      await copied;
-      check(api.wholeClones).isEmpty();
     });
 
     test('is refused while the chat is answering, and the server is asked '
