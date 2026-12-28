@@ -1655,8 +1655,18 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
 
   void replaceProjectedContent(String content) {
     updateProjectionIfOwned(
-      (message) => message.copyWith(content: content),
-      () => notifier.replaceMessageContentById(assistantMessageId, content),
+      (message) => withCorrectedText(message, content),
+      () {
+        notifier.replaceMessageContentById(assistantMessageId, content);
+        final thoughts = hermesThoughtsOf(projection.message.metadata);
+        if (thoughts.isEmpty) return;
+        notifier.updateMessageById(
+          assistantMessageId,
+          (message) => message.copyWith(
+            metadata: withHermesThoughts(message.metadata, thoughts),
+          ),
+        );
+      },
     );
     sayLeftOut();
   }

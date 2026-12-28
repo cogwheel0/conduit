@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show kHermesModelIdPrefix;
@@ -151,6 +151,100 @@ Map<String, dynamic> withHermesThoughts(
       for (final thought in thoughts) {'at': thought.at, 'text': thought.text},
     ],
 };
+
+/// [message] with [content] in place of its text, as the end of an answer
+/// corrects what streamed, and each thought still before the words it led to.
+ChatMessage withCorrectedText(ChatMessage message, String content) {
+  final thoughts = hermesThoughtsOf(message.metadata);
+  return message.copyWith(
+    content: content,
+    metadata: thoughts.isEmpty
+        ? message.metadata
+        : withHermesThoughts(
+            message.metadata,
+            _movedThoughts(thoughts, message.content, content),
+          ),
+  );
+}
+
+/// [thoughts] of [before] at their places in [after]: where the text around a
+/// place is the same, else before the words that followed it, else before the
+/// paragraph it was in. Never inside a word.
+List<HermesThought> _movedThoughts(
+  List<HermesThought> thoughts,
+  String before,
+  String after,
+) {
+  final shorter = min(before.length, after.length);
+  var start = 0;
+  while (start < shorter && before[start] == after[start]) {
+    start++;
+  }
+  var end = 0;
+  while (end < shorter - start &&
+      before[before.length - 1 - end] == after[after.length - 1 - end]) {
+    end++;
+  }
+  var from = 0;
+  int moved(int at) {
+    bool fits(int place) => place >= from && !_isInsideWord(after, place);
+    if (at <= start && fits(at)) return at;
+    final fromEnd = after.length - (before.length - at);
+    // What followed the last thought may not have come before the end.
+    final last = before.substring(at).trim().isEmpty;
+    if (!last && before.length - at <= end && fits(fromEnd)) return fromEnd;
+    final next = _nextWords.firstMatch(before.substring(at))?[1];
+    if (next != null) {
+      final found = after.indexOf(next, from);
+      if (found >= 0 &&
+          after.indexOf(next, found + 1) < 0 &&
+          fits(found) &&
+          !_isInsideWord(after, found + next.length)) {
+        return found;
+      }
+    }
+    final paragraph =
+        _paragraphs(before).lastIndexWhere((it) => it <= at) + (last ? 1 : 0);
+    final places = _paragraphs(after);
+    return max(from, places[min(paragraph, places.length - 1)]);
+  }
+
+  return [
+    for (final thought in thoughts)
+      (at: from = moved(min(thought.at, before.length)), text: thought.text),
+  ];
+}
+
+/// The first words of a text, up to five of them on its first line.
+final RegExp _nextWords = RegExp(r'^\s*(\S+(?:[ \t]+\S+){1,4})');
+
+/// Where the paragraphs of [text] begin. A blank line in a code block begins
+/// none.
+List<int> _paragraphs(String text) {
+  final starts = [0];
+  var line = 0;
+  var fenced = false;
+  var blank = false;
+  for (final words in text.split('\n')) {
+    final isFence = words.trimLeft().startsWith('```');
+    if (blank && !fenced && words.trim().isNotEmpty) starts.add(line);
+    blank = words.trim().isEmpty;
+    if (isFence) fenced = !fenced;
+    line += words.length + 1;
+  }
+  return starts;
+}
+
+bool _isInsideWord(String text, int at) =>
+    at > 0 &&
+    at < text.length &&
+    // Half a character.
+    ((text.codeUnitAt(at) & 0xFC00) == 0xDC00 ||
+        (_wordEnd.hasMatch(text.substring(max(at - 4, 0), at)) &&
+            _wordStart.hasMatch(text.substring(at, min(at + 2, text.length)))));
+
+final RegExp _wordEnd = RegExp(r"[\p{L}\p{M}\p{N}_]['’]?$", unicode: true);
+final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
 
 /// The rows Hermes stored one answer's [steps] in as one answer: their words,
 /// and what was thought before each of them.

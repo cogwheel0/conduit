@@ -98,20 +98,22 @@ final class TranscriptRulesTests: XCTestCase {
       .appendingPathComponent("hermes_tool_statuses.json")
     let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
     let cases = file["collapse"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 15)
+    XCTAssertEqual(cases.count, 16)
     for testCase in cases {
       let name = testCase["name"] as! String
       let message = testCase["message"] as! [String: Any]
+      let metadata = message["metadata"] as? [String: Any]
+      let thoughts = (metadata?["hermesThoughts"] as? [Any])?.count ?? 0
       func count(_ key: String) -> Int { message[key] as? Int ?? 0 }
-      // The wire has no raw output items or attachment ids: they reach a
-      // row as other blocks and as files.
+      // The wire has no raw output items, thoughts or attachment ids: they
+      // reach a row as other blocks and as files.
       XCTAssertEqual(
         TranscriptRules.collapsesGroupedRow(
           header: testCase["showModelHeader"] as! Bool, bar: testCase["showActionBar"] as! Bool,
           content: message["content"] as? String ?? "", statuses: count("statusCount"),
           files: count("fileCount") + count("attachmentIdCount"), followUps: count("followUpCount"),
           error: message.keys.contains("errorContent"), sources: count("sourceCount"),
-          codeExecutions: count("codeExecutionCount"), other: count("outputCount"),
+          codeExecutions: count("codeExecutionCount"), other: count("outputCount") + thoughts,
           embeds: count("embedCount")),
         testCase["expected"] as! Bool, name)
     }

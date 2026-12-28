@@ -502,6 +502,7 @@ Future<bool> dispatchHermesTurn({
     if (sawTerminal && finalOutput != null && finalOutput!.isNotEmpty) {
       _appendAuthoritativeOutput(
         finalOutput!,
+        thoughts: statusAccumulator,
         streamedText: streamedText.toString(),
         gotContent: gotContent,
         appendContent: appendContent,
@@ -535,6 +536,7 @@ Future<bool> dispatchHermesTurn({
         if (recovered.text.isNotEmpty) {
           _appendAuthoritativeOutput(
             recovered.text,
+            thoughts: statusAccumulator,
             streamedText: streamedText.toString(),
             gotContent: gotContent,
             appendContent: appendContent,
@@ -876,6 +878,7 @@ Future<void> dispatchHermesRun({
       final streamedText = answer.text;
       _appendAuthoritativeOutput(
         answer.complete(finalOutput!),
+        thoughts: statusAccumulator,
         streamedText: streamedText,
         gotContent: gotContent,
         appendContent: appendContent,
@@ -1017,6 +1020,7 @@ Future<void> dispatchHermesRun({
           final streamedText = answer.text;
           _appendAuthoritativeOutput(
             answer.complete(recovered.text),
+            thoughts: statusAccumulator,
             streamedText: streamedText,
             gotContent: gotContent,
             appendContent: appendContent,
@@ -1221,6 +1225,7 @@ Future<void> _bestEffortStopRemote(
 
 void _appendAuthoritativeOutput(
   String output, {
+  required _HermesStatusAccumulator thoughts,
   required String streamedText,
   required bool gotContent,
   required void Function(String) appendContent,
@@ -1242,6 +1247,8 @@ void _appendAuthoritativeOutput(
     }
     // Terminal/recovered output is authoritative even when the server corrected
     // or normalized an earlier delta instead of merely extending it.
+    // A thought still open stands in what streamed: it moves with the text.
+    thoughts.settleThought();
     replaceContent?.call(output);
   }
 }
