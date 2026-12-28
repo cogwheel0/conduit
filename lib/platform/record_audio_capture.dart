@@ -28,6 +28,9 @@ class RecordAudioCapture implements AudioCapturePort {
   /// Counts the stops, which can come while a start waits for the route.
   var _stops = 0;
 
+  /// Whether the recorder has a handler, which outlives it unless taken away.
+  var _hearsAdjustments = false;
+
   /// Asks for the microphone where it is not granted yet; the answer is
   /// noted for dictation to say why it could not listen.
   @override
@@ -53,14 +56,17 @@ class RecordAudioCapture implements AudioCapturePort {
       // Android records as many channels as the microphone lists, whatever was
       // asked for: a headset's can list two only. It says so before its first
       // sound.
-      await _recorder.setOnConfigChanged((adjusted) {
-        given = adjusted.numChannels;
-        DebugLogger.log(
-          'capture-adjusted',
-          scope: 'voice/capture',
-          data: {'channels': given, 'sampleRate': adjusted.sampleRate},
-        );
-      });
+      if (stops == _stops) {
+        _hearsAdjustments = true;
+        await _recorder.setOnConfigChanged((adjusted) {
+          given = adjusted.numChannels;
+          DebugLogger.log(
+            'capture-adjusted',
+            scope: 'voice/capture',
+            data: {'channels': given, 'sampleRate': adjusted.sampleRate},
+          );
+        });
+      }
       // A call may have the microphone by now.
       if (stops != _stops) {
         throw StateError('Dictation was stopped as it started');
@@ -97,6 +103,15 @@ class RecordAudioCapture implements AudioCapturePort {
   @override
   Future<void> dispose() async {
     _stops++;
+    try {
+      if (_hearsAdjustments) await _recorder.setOnConfigChanged(null);
+    } catch (error) {
+      DebugLogger.warning(
+        'capture-handler-kept',
+        scope: 'voice/capture',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
     try {
       await _recorder.dispose();
     } finally {

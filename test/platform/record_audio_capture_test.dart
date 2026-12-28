@@ -108,7 +108,10 @@ void main() {
       final stream = await capture.startStream(
         AudioCaptureConfig(profile: profile),
       );
-      return samples(await stream.toList());
+      final sound = samples(await stream.toList());
+      await capture.dispose();
+      check(because: 'handler after dispose', recorder._changed).isNull();
+      return sound;
     }
 
     test('are one with each sample once, in a call and in a dictation, wherever '
@@ -288,4 +291,7 @@ class _Recorder extends Fake implements AudioRecorder {
 
   @override
   Future<String?> stop() async => null;
+
+  @override
+  Future<void> dispose() async {}
 }
