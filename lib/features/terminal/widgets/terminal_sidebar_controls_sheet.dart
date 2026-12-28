@@ -74,6 +74,7 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
   final serversState = terminalServersState(
     serversAsync,
     container.read(terminalSelectedServerProvider),
+    container.read(terminalServersRetriedProvider),
   );
   if (serversState == TerminalListState.loading) return false;
 
@@ -185,9 +186,7 @@ void _applyNativeTerminalControlsResult(
     return;
   }
   if (actionId == _nativeRetryServersAction) {
-    container
-        .read(terminalSelectionControllerProvider)
-        .refreshAvailableServers();
+    container.read(terminalSelectionControllerProvider).retryAvailableServers();
     return;
   }
   if (actionId.startsWith(_nativeServerActionPrefix)) {
@@ -274,8 +273,9 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                   serversState: terminalServersState(
                     serversAsync,
                     selectedAsync,
+                    ref.watch(terminalServersRetriedProvider),
                   ),
-                  onRetry: controller.refreshAvailableServers,
+                  onRetry: controller.retryAvailableServers,
                   servers: servers,
                   selectedServer: selectedServer,
                   fixedNote: fixed == null

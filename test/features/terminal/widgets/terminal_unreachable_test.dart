@@ -103,16 +103,36 @@ void main() {
     // Said at once, though it is tried again by itself for a while.
     list.completeError(Exception('unreachable'));
     await onBoth(find.text(failed));
-    await tester.pump(const Duration(minutes: 2));
-    await onBoth(find.text(failed));
+
+    // Asked for before the next try of its own, and once those have ended.
+    for (final wait in const [Duration.zero, Duration(minutes: 2)]) {
+      await tester.pump(wait);
+      await onBoth(find.text(failed));
+      list = Completer();
+      await tester.tap(find.text('Retry'));
+      await onBoth(find.byType(AdaptiveProgressIndicator));
+      list.completeError(Exception('unreachable'));
+      await onBoth(find.text(failed));
+    }
 
     list = Completer();
     await tester.tap(find.text('Retry'));
     await onBoth(find.byType(AdaptiveProgressIndicator));
     list.complete([_server, _otherServer]);
     await tester.pump();
-    await container.read(terminalSelectionControllerProvider).select(null);
+    final controller = container.read(terminalSelectionControllerProvider);
+    await controller.select(null);
     await onBoth(find.text(select), toSelect: true);
+
+    // Retry from a sheet that was opened before the list was read.
+    var asked = 0;
+    terminal.servers = () async {
+      asked++;
+      return [_server, _otherServer];
+    };
+    controller.retryAvailableServers();
+    await tester.pump();
+    check(asked).equals(0);
     await tester.pumpAndSettle();
   });
 

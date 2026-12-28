@@ -344,9 +344,10 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     final serversState = terminalServersState(
       serversAsync,
       selectedServerAsync,
+      ref.watch(terminalServersRetriedProvider),
     );
     void retryServers() =>
-        ref.read(terminalSelectionControllerProvider).refreshAvailableServers();
+        ref.read(terminalSelectionControllerProvider).retryAvailableServers();
     final noServersConfigured =
         !serversAsync.isLoading &&
         !serversAsync.hasError &&

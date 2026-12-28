@@ -210,15 +210,33 @@ final terminalTabVisibleProvider = Provider<bool>((ref) {
   );
 });
 
+/// The failure of [terminalAvailableServersProvider] that Retry was asked for,
+/// by its stack trace. It stands beside the new try until that has ended.
+final terminalServersRetriedProvider =
+    NotifierProvider<TerminalServersRetried, StackTrace?>(
+      TerminalServersRetried.new,
+    );
+
+class TerminalServersRetried extends Notifier<StackTrace?> {
+  @override
+  StackTrace? build() => null;
+
+  void set(StackTrace? failure) => state = failure;
+}
+
 /// Whether it is known which terminal is [selected], out of [servers]. Only
-/// where it is does no terminal mean that none is.
+/// where it is does no terminal mean that none is. [retried] is
+/// [terminalServersRetriedProvider]'s.
 TerminalListState terminalServersState(
   AsyncValue<List<TerminalServerInfo>> servers,
   AsyncValue<TerminalServerInfo?> selected,
+  StackTrace? retried,
 ) {
   if (servers.asData == null) {
-    // Tried again by itself for a while, which nobody should have to wait for.
-    return servers.isLoading && !servers.retrying
+    // Tried again by itself for a while, which nobody should have to wait for,
+    // unless they asked for it.
+    final asked = retried != null && identical(servers.stackTrace, retried);
+    return servers.isLoading && (!servers.retrying || asked)
         ? TerminalListState.loading
         : TerminalListState.failed;
   }
@@ -525,6 +543,20 @@ class TerminalSelectionController {
   void refreshAvailableServers() {
     ref.invalidate(terminalAvailableServersProvider);
     ref.invalidate(terminalSelectedServerProvider);
+  }
+
+  /// Retry, for a list that could not be read. One read since stays: reading
+  /// it again would take a running terminal's connection.
+  void retryAvailableServers() {
+    final servers = ref.read(terminalAvailableServersProvider);
+    final state = terminalServersState(
+      servers,
+      ref.read(terminalSelectedServerProvider),
+      ref.read(terminalServersRetriedProvider),
+    );
+    if (state != TerminalListState.failed) return;
+    ref.read(terminalServersRetriedProvider.notifier).set(servers.stackTrace);
+    refreshAvailableServers();
   }
 
   void requestTerminalRefresh() {
