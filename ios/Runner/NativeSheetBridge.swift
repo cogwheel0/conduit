@@ -4098,6 +4098,14 @@ private final class NativeSignOutOptionsViewController: UITableViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let header = tableView.tableHeaderView else { return }
+        // In line with the words in the card below it.
+        let card = tableView.directionalLayoutMargins
+        header.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 0,
+            leading: card.leading + 16,
+            bottom: 0,
+            trailing: card.trailing + 16
+        )
         let target = CGSize(
             width: tableView.bounds.width,
             height: UIView.layoutFittingCompressedSize.height
