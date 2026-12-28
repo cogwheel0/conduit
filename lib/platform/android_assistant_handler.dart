@@ -266,11 +266,13 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _startVoiceCall() async {
+    final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting voice call from assistant', scope: 'assistant');
       // A cold start can still be signing in or loading models, and a call
       // started then fails back to text chat (#514).
       await waitForChatEntryReady(_ref, requireModel: true);
+      if (gaveWay(_ref.read, request)) return;
       await _ref
           .read(voiceCallLauncherProvider)
           .launch(startNewConversation: true);

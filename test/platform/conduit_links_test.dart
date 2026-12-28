@@ -228,6 +228,21 @@ void main() {
     }
   });
 
+  testWidgets('opens its chat, and not what the widget asked for before, when '
+      'both waited for the account', (tester) async {
+    await start(tester, signedIn: false);
+    container
+        .read(homeWidgetCoordinatorProvider.notifier)
+        .openOnceReady(Uri.parse('conduit://new_chat?homeWidget'));
+    links.open('conduit://chat/c1');
+    await settle(tester);
+    container.read(ready.notifier).now();
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
+    // A new chat of the widget's asks for the keyboard.
+    check(container.read(inputFocusTriggerProvider)).equals(0);
+  });
+
   testWidgets('says why its chat does not open, and leaves the page', (
     tester,
   ) async {

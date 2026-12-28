@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show AuthNavigationState, authNavigationStateProvider;
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show settledActiveAccountIdProvider;
@@ -21,6 +23,9 @@ part 'notification_tap_listener.g.dart';
 @Riverpod(keepAlive: true)
 class NotificationTapListener extends _$NotificationTapListener {
   bool _launchTapHandled = false;
+
+  /// Its place among what is asked for: it can wait for a session.
+  FrontRequest? _launchTapAsked;
 
   @override
   void build() {
@@ -52,6 +57,7 @@ class NotificationTapListener extends _$NotificationTapListener {
     await local.initialize();
     final tap = await local.launchTap();
     if (tap == null || _launchTapHandled || !ref.mounted) return;
+    final asked = _launchTapAsked ??= askForFront(ref.read);
     final scope = NotificationScope.tryParse(tap.scope);
     final needsOpenWebUi =
         tap.scope == null || scope is OpenWebUiNotificationScope;
@@ -61,6 +67,7 @@ class NotificationTapListener extends _$NotificationTapListener {
       return;
     }
     _launchTapHandled = true;
+    if (gaveWay(ref.read, asked)) return;
     await ref.read(notificationTapRouterProvider).openTap(tap);
   }
 }

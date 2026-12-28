@@ -14,6 +14,7 @@ import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -124,6 +125,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(launches, [isTrue]);
+  });
+
+  testWidgets('a call does not start over what was asked for while it waited', (
+    tester,
+  ) async {
+    final launches = <bool>[];
+    final container = await _pumpApp(
+      tester,
+      pendingAction: const {'method': 'startVoiceCall', 'arguments': null},
+      launcher: (ref) => _RecordingVoiceCallLauncher(ref, launches),
+    );
+    container.read(_chatReady.notifier).set(false);
+    container.read(androidAssistantProvider);
+    await tester.pump(const Duration(seconds: 1));
+    container.read(frontRequestsProvider).ask();
+    container.read(_chatReady.notifier).set(true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(launches, isEmpty);
   });
 
   testWidgets('a chat opened while the assistant waits for the app stays', (
