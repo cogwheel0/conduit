@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
@@ -6,6 +8,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart'
     show SemanticDetailsBlock, renderSemanticMessageBlocks;
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
+import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show readableHermesLines;
 
@@ -33,16 +36,22 @@ final class HermesThoughtRecorder {
   final _open = StringBuffer();
   final _thoughts = <HermesThought>[];
   var _kept = 0;
+  var _full = false;
 
   /// How much of the answer's text there is: where the open thought stands.
   var _written = 0;
 
   void think(String text) {
-    final room = kMaxHermesThoughtCharacters - _kept;
-    if (room <= 0 || text.isEmpty) return;
-    final part = text.length > room ? text.substring(0, room) : text;
-    _kept += part.length;
-    _open.write(part);
+    // A little more than is kept: enough to see a secret at the limit whole,
+    // and that there was more.
+    final room =
+        kMaxHermesThoughtCharacters +
+        _longest(_sensitiveValues) +
+        2 -
+        _open.length;
+    if (_full || text.isEmpty) return;
+    _full = text.length > room;
+    _open.write(takeUtf16Prefix(text, max(room, 0)));
   }
 
   void wrote(String text) => _written += text.length;
@@ -52,46 +61,71 @@ final class HermesThoughtRecorder {
     if (_open.isEmpty) return false;
     final text = _open.toString();
     _open.clear();
-    return place(text, _written);
+    _full = false;
+    place(text, _written);
+    return true;
   }
 
   /// Adds a thought that did not stream, at [at] or beside the last one.
-  bool place(String text, [int? at]) {
-    final safe = safeHermesThought(text, _sensitiveValues);
-    if (safe == null) return false;
-    final last = _thoughts.lastOrNull;
-    final place = at ?? last?.at ?? 0;
-    // With only tools between them, two thoughts stand at one place.
-    if (last != null && last.at == place) {
-      _thoughts.last = (at: place, text: '${last.text}\n\n$safe');
-    } else {
-      _thoughts.add((at: place, text: safe));
+  void place(String text, [int? at]) {
+    final safe = safeHermesThought(
+      text,
+      _sensitiveValues,
+      limit: kMaxHermesThoughtCharacters - _kept,
+    );
+    if (safe != null) {
+      _kept += safe.length;
+      final last = _thoughts.lastOrNull;
+      final place = at ?? last?.at ?? 0;
+      // With only tools between them, two thoughts stand at one place.
+      if (last != null && last.at == place) {
+        _thoughts.last = (at: place, text: '${last.text}\n\n$safe');
+      } else {
+        _thoughts.add((at: place, text: safe));
+      }
     }
     _updateMessage(
       (message) => message.copyWith(
-        metadata: withHermesThoughts(message.metadata, _thoughts),
+        metadata: safe == null
+            ? message.metadata
+            : withHermesThoughts(message.metadata, _thoughts),
         statusHistory: [
           for (final status in message.statusHistory)
             if (status.action != 'reasoning') status,
         ],
       ),
     );
-    return true;
   }
 }
 
+int _longest(Iterable<String> values) =>
+    values.fold(0, (longest, value) => max(longest, value.length));
+
 /// [text] as a thought is kept: without the connection's secrets, and no longer
-/// than [kMaxHermesThoughtCharacters]. Null when nothing is left to show.
-String? safeHermesThought(Object? text, Iterable<String> sensitiveValues) {
-  if (text is! String || text.trim().isEmpty) return null;
-  final safe = redactSecretsAndCredentialLabels(
-    text.length > kMaxHermesThoughtCharacters
-        ? text.substring(0, kMaxHermesThoughtCharacters)
-        : text,
+/// than [limit]. Null when nothing is left to show.
+///
+/// The secrets go before the end is cut: one that lies across it would keep
+/// its first half.
+String? safeHermesThought(
+  Object? text,
+  Iterable<String> sensitiveValues, {
+  int limit = kMaxHermesThoughtCharacters,
+}) {
+  if (text is! String || text.trim().isEmpty || limit <= 0) return null;
+  final longest = _longest(sensitiveValues);
+  final read = takeUtf16Prefix(text, limit + longest);
+  var safe = redactSecretsAndCredentialLabels(
+    read,
     sensitiveValues: sensitiveValues,
     keepParagraphs: true,
-  )?.trim();
-  return safe == null || safe.isEmpty ? null : safe;
+  );
+  if (safe == null) return null;
+  // What is read ends anywhere, in a secret too.
+  if (read.length < text.length) {
+    safe = takeUtf16Prefix(safe, max(safe.length - longest, 0));
+  }
+  safe = takeUtf16Prefix(safe, limit).trim();
+  return safe.isEmpty ? null : safe;
 }
 
 typedef HermesThought = ({int at, String text});

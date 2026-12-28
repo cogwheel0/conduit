@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
@@ -152,6 +154,58 @@ void main() {
       }
       // A failure can leave less than there was.
       check(shown('')).contains('It is after');
+    });
+
+    test('is cut between characters, and never through a secret', () {
+      const limit = kMaxHermesThoughtCharacters;
+      const secret = 'key-heron-9';
+      for (final (name, text, end) in [
+        ('an emoji at the limit', '${'a' * (limit - 1)}🌊 more', 'a'),
+        ('an emoji before it', '${'a' * (limit - 2)}🌊 more', '🌊'),
+        for (var before = 1; before < secret.length; before++)
+          (
+            'a secret with $before before it',
+            '${'a' * (limit - before)}$secret more',
+            null,
+          ),
+      ]) {
+        var message = _answer();
+        final recorder = HermesThoughtRecorder(
+          sensitiveValues: const [secret],
+          updateMessage: (update) => message = update(message),
+        );
+        // In pieces, as it streams, and one more once it is full.
+        final near = limit - 20;
+        recorder.think(text.substring(0, near));
+        for (final rune in text.substring(near).runes) {
+          recorder.think(String.fromCharCode(rune));
+        }
+        recorder
+          ..think('!')
+          ..settle();
+        for (final safe in [
+          safeHermesThought(text, const [secret])!,
+          hermesThoughtsOf(message.metadata).single.text,
+        ]) {
+          check(because: name, safe.length).isLessOrEqual(limit);
+          check(because: name, safe.length).isGreaterThan(limit - 40);
+          // Half a character does not survive this.
+          check(because: name, utf8.decode(utf8.encode(safe)) == safe).isTrue();
+          check(because: name, safe.contains('key-')).isFalse();
+          check(because: name, safe.contains('ke')).isFalse();
+          if (end != null) check(because: name, safe.endsWith(end)).isTrue();
+        }
+        // The answer has all the thinking it keeps.
+        recorder
+          ..wrote('Low at six.')
+          ..think('more')
+          ..settle();
+        check(
+          because: name,
+          hermesThoughtsOf(message.metadata)
+              .fold(0, (sum, thought) => sum + thought.text.length),
+        ).isLessOrEqual(limit);
+      }
     });
 
     test('of another backend is not looked for', () {

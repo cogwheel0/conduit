@@ -687,7 +687,8 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// alone: nothing is written to the user's settings. Any other gateway goes
   /// by the setting itself, and there the same request would write it.
   Future<void> _followThinkingSetting(HermesSessionBinding binding) async {
-    if (!_canonical) return;
+    final connection = _rpc.socketGeneration;
+    if (!_canonical || _thinking.unansweredOn == connection) return;
     final session = {
       'session_id': binding.runtimeId,
       ..._sessionScope(binding.storedId),
@@ -705,8 +706,10 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       final shown = display == 'show';
       // A gateway that started again knows nothing of it.
       final told = '${_rpc.readyPayload['replay_epoch']} ${binding.runtimeId}';
-      // Told once: what `/reasoning` says in the session later stays.
-      if (shown == (_sessionShowsThinking[told] ?? false)) return;
+      // Told once: what `/reasoning` says in the session later stays. That
+      // once is due for "off", too: the gateway keeps for the session what
+      // this app told it before it was last closed.
+      if (shown == _thinking.told[told]) return;
       await _rpc.request<Object?>(
         'config.set',
         params: {
@@ -716,8 +719,12 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         },
         timeout: timeout,
       );
-      _sessionShowsThinking[told] = shown;
+      _thinking.told[told] = shown;
     } catch (error) {
+      // Not before each message again: the next connection is asked anew.
+      if (error is HermesDesktopRpcException && error.timedOut) {
+        _thinking.unansweredOn = connection;
+      }
       // The message goes out all the same, its thinking unseen until the end.
       DebugLogger.warning(
         'thinking-setting-failed',
@@ -726,4 +733,14 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       );
     }
   }
+}
+
+/// What this app asked of its sessions' thinking.
+final class _HermesThinkingRequests {
+  /// Whether each session was told to stream it, by gateway process and
+  /// runtime session.
+  final Map<String, bool> told = {};
+
+  /// The connection that left such a request unanswered.
+  int? unansweredOn;
 }

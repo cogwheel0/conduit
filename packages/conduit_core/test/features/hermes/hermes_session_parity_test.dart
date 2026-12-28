@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -23,6 +24,8 @@ import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../support/on_fake_time.dart';
 
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
 
@@ -64,6 +67,9 @@ final class _Gateway {
 
   final bool authority;
 
+  /// A [handler]'s answer that never comes.
+  static const Object silent = Object();
+
   String? epoch;
   final sockets = <_Socket>[];
   final sent = <(String, Map<String, dynamic>)>[];
@@ -93,9 +99,9 @@ final class _Gateway {
       sent.add((method, params));
       Map<String, Object?> answer;
       try {
-        answer = {
-          'result': handler?.call(method, params) ?? _answer(method, params),
-        };
+        final result = handler?.call(method, params);
+        if (identical(result, silent)) return;
+        answer = {'result': result ?? _answer(method, params)};
       } on String catch (refusal) {
         answer = {
           'error': {'code': 4002, 'message': refusal},
@@ -392,11 +398,13 @@ void main() {
       final service = _service(gateway);
       for (final (display, values) in [
         (null, const <String>[]),
-        ('hide', const <String>[]),
-        ('show', const ['on']),
+        // Said once, as an earlier run of the app may have said otherwise.
+        ('hide', const ['off']),
+        ('hide', const ['off']),
+        ('show', const ['off', 'on']),
         // Once is enough: `/reasoning hide` in the session stays.
-        ('show', const ['on']),
-        ('hide', const ['on', 'off']),
+        ('show', const ['off', 'on']),
+        ('hide', const ['off', 'on', 'off']),
       ]) {
         gateway.handler = (method, _) => method == 'config.get'
             ? {'value': 'medium', 'display': ?display}
@@ -415,6 +423,35 @@ void main() {
           'value',
         })).isEmpty();
       }
+    });
+
+    test('left unanswered, is not waited for again on that connection', () {
+      onFakeTime(() async {
+        final gateway = _Gateway(authority: true);
+        final service = _service(gateway);
+        Future<void> say() {
+          gateway.handler = (method, params) =>
+              method == 'config.get' && params.containsKey('session_id')
+              ? _Gateway.silent
+              : null;
+          return turn(service, gateway);
+        }
+
+        Iterable<Object> asks() => gateway
+            .calls('config.get')
+            .where((params) => params.containsKey('session_id'));
+        final began = clock.now();
+        await say();
+        check(asks()).length.equals(1);
+        check(clock.now().difference(began))
+            .isLessThan(const Duration(seconds: 6));
+
+        final again = clock.now();
+        await say();
+        check(asks()).length.equals(1);
+        check(clock.now().difference(again))
+            .isLessThan(const Duration(seconds: 1));
+      });
     });
 
     test('holds up no message when Hermes refuses', () async {
