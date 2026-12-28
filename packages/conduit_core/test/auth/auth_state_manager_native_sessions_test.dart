@@ -802,6 +802,11 @@ void main() {
         config: account,
         staleToken: vaulted,
       ).catchError((Object _) => null);
+      // a client of A's own too, its token past its time by now,
+      final opening = withClock(
+        Clock.fixed(clock.now().add(const Duration(minutes: 20))),
+        () => openWebUiClientForAccount(ref, account.id),
+      );
       await pumpEventQueue();
       // and A's removal, which holds renewals in turn once that one goes.
       final removalHold = device.holdNextRenewalHold();
@@ -813,6 +818,7 @@ void main() {
 
       check(await removing).isTrue();
       check(await renewing).isNull();
+      check(await opening, because: "a removed account's token").isNull();
       check(server.refreshes).isEmpty();
     });
 
