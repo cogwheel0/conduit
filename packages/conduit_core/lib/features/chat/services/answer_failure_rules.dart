@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show TlsException;
 
+import 'package:characters/characters.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -101,8 +102,11 @@ String answerErrorSentence(
   String wordsAfter = ' ',
 }) {
   // It may start with a word ("the provider") in place of a name.
-  String capitalized(String text) =>
-      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+  String capitalized(String text) {
+    final first = text.characters.firstOrNull ?? '';
+    return first.toUpperCase() + text.substring(first.length);
+  }
+
   final sentence = capitalized(switch (code) {
     AnswerErrorCode.unreachable => strings.answerErrorUnreachable(kind),
     AnswerErrorCode.timedOut => strings.answerErrorTimedOut(kind),

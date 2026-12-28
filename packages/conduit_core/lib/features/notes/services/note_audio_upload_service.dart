@@ -115,6 +115,10 @@ class PendingNoteAudioUpload {
     'pageId': ?pageId,
   };
 
+  /// Whether it was made in one of the accounts [serverIds].
+  bool isOfAny(Iterable<String> serverIds) =>
+      serverIds.any((id) => NoteAudioUploadStore._scope(id) == serverScope);
+
   static PendingNoteAudioUpload fromJson(
     Map<String, dynamic> json, {
     required Directory itemDirectory,
@@ -811,6 +815,106 @@ class NoteAudioUploadStore {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Whether a recording waits here, of account [serverId] or of any.
+  Future<bool> holds({String? serverId}) async =>
+      !await _items(serverId: serverId).isEmpty;
+
+  /// Deletes every recording of account [serverId], or all there are. They are
+  /// put out of reach first, in one step: what can't be deleted now goes with
+  /// [finishRemovals], and no account finds it again.
+  Future<void> removeAll({String? serverId}) async {
+    final directory = await _directoryOf(serverId);
+    if (!await directory.exists()) return;
+    final removed = await _removedDirectory();
+    await removed.create(recursive: true);
+    await _delete(
+      await directory.rename(path.join(removed.path, const Uuid().v4())),
+    );
+  }
+
+  /// Deletes what [removeAll] could not, also in an earlier run.
+  Future<void> finishRemovals() async {
+    final removed = await _removedDirectory();
+    if (!await removed.exists()) return;
+    await for (final entity in removed.list(followLinks: false)) {
+      await _delete(entity);
+    }
+  }
+
+  Future<Directory> _removedDirectory() async => Directory(
+    path.join(
+      (await _applicationSupportDirectory()).path,
+      '${_storeDirectoryName}_removed',
+    ),
+  );
+
+  static Future<void> _delete(FileSystemEntity entity) async {
+    try {
+      await entity.delete(recursive: true);
+    } on FileSystemException catch (error) {
+      DebugLogger.warning(
+        'removed-recordings-not-deleted',
+        scope: 'notes/audio',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
+  /// The recordings of every account whose own record says whose they are, as
+  /// they lie there: nothing is recovered.
+  Future<List<PendingNoteAudioUpload>> readable() async {
+    final readable = <PendingNoteAudioUpload>[];
+    await for (final item in _items()) {
+      final note = item.parent;
+      final account = note.parent;
+      if (_activeStageDirectories.contains(path.normalize(item.path)) ||
+          // On its way to another note.
+          await account.list(followLinks: false).any((it) => it is File)) {
+        continue;
+      }
+      try {
+        final manifest = File(path.join(item.path, _manifestFileName));
+        final recording = PendingNoteAudioUpload.fromJson(
+          jsonDecode(await manifest.readAsString()) as Map<String, dynamic>,
+          itemDirectory: item,
+        );
+        if (recording.id == path.basename(item.path) &&
+            recording.serverScope == path.basename(account.parent.path) &&
+            recording.accountScope == path.basename(account.path) &&
+            _scope(recording.noteId) == path.basename(note.path)) {
+          readable.add(recording);
+        }
+      } catch (_) {
+        // Whose it is can't be told: it stays.
+      }
+    }
+    return readable;
+  }
+
+  Future<Directory> _directoryOf(String? serverId) async => Directory(
+    path.join(
+      (await _applicationSupportDirectory()).path,
+      _storeDirectoryName,
+      serverId == null ? null : _scope(serverId),
+    ),
+  );
+
+  Stream<Directory> _items({String? serverId}) async* {
+    final root = await _directoryOf(serverId);
+    if (!await root.exists()) return;
+    var level = Stream.value(root);
+    // The account, its user, the note and the recording.
+    for (var depth = serverId == null ? 4 : 3; depth > 0; depth--) {
+      level = level.asyncExpand(
+        (directory) => directory
+            .list(followLinks: false)
+            .where((it) => it is Directory)
+            .cast<Directory>(),
+      );
+    }
+    yield* level;
   }
 
   Future<void> remove(PendingNoteAudioUpload item) async {

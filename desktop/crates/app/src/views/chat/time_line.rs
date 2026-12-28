@@ -19,8 +19,9 @@ use crate::stores::chat::{ChatStore, Row};
 use crate::views::dates::{self, Form};
 use crate::views::timeline_days::{day_title, timeline_days, watch_day};
 
-/// The time above `row`, if a line stands there. A row being written again
-/// keeps that of the message it takes the place of.
+/// The time above `row`, if a line stands there: none for one that is no date
+/// here ([`words`]). A row being written again keeps that of the message it
+/// takes the place of.
 pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
     let message = match row {
         Row::Stored(i) => store.messages().get(i),
@@ -35,7 +36,7 @@ pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
         }
         Row::Waiting => None,
     };
-    message?.time_line_ms
+    (message?.time_line_ms).filter(|ms| Local.timestamp_millis_opt(*ms).earliest().is_some())
 }
 
 /// The pause after which the next message has a line.

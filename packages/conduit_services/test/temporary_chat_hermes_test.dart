@@ -7,10 +7,12 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/providers/app_providers.dart'
     show modelsProvider, shownChatsProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -23,6 +25,9 @@ import 'support/fake_owui_auth_server.dart';
 /// start there, and an open one goes there only after a yes.
 void main() {
   test('a window\'s temporary chat and Hermes', () async {
+    final log = _Log();
+    DebugLogger.sink = log;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
     final folder = Directory.systemTemp.createTempSync('hermes-temporary');
     addTearDown(() => folder.deleteSync(recursive: true));
     final runtime = await startTestCore(
@@ -218,5 +223,25 @@ void main() {
       ..['reason'].equals('earlierMessagesNotSent')
       ..['server'].equals('Lab')
       ..not((it) => it.containsKey('hermesKeeps'));
+    // Stored nowhere: storing an answer isn't tried, nor told as failed.
+    check(log.errors.where((said) => said.contains('persistence'))).isEmpty();
   });
+}
+
+final class _Log implements LogSink {
+  final errors = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (level == LogLevel.error) errors.add(message);
+  }
 }

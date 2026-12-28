@@ -1,5 +1,5 @@
 //! Dictation for one text field (the composer's; a note's editor and a
-//! call can hold their own): listens with the engine Settings › Audio
+//! call can hold their own): listens with the engine Settings › Voice
 //! chose, shows how it goes, and hands the words over as
 //! [`DictationEvent`]s.
 //!
@@ -8,7 +8,7 @@
 //!   they are said; the chat's own backend (`POST /transcribe` with the
 //!   model, so an Open WebUI server, the Voice Provider, a Hermes gateway
 //!   or a LibreChat server); or whisper in the daemon.
-//! * **The pause** ends it ([`crate::voice::vad`], Settings › Audio's
+//! * **The pause** ends it ([`crate::voice::vad`], Settings › Voice's
 //!   silence duration); Stop ends it now; Cancel (Esc) drops it.
 //! * **Permissions:** the microphone, and for this Mac's recognizer speech
 //!   recognition, are asked for on first use; a refusal says what to do and
@@ -93,7 +93,7 @@ pub fn open_settings_label(l10n: &crate::l10n::L10n) -> String {
 }
 
 impl Notice {
-    /// Whether another choice in Settings › Audio gets past it.
+    /// Whether another choice in Settings › Voice gets past it.
     pub fn helped_by_audio_settings(&self) -> bool {
         matches!(
             self,

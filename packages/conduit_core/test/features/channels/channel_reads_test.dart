@@ -41,10 +41,14 @@ void main() {
   void show(String? id) =>
       container.read(shownChannelsProvider.notifier).show('page', id);
 
-  /// As a channel's page does while it is there.
-  void watch() => addTearDown(
-    container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
-  );
+  /// As a channel's page does while it is there: it reads the messages, and
+  /// begins to listen before they can have come.
+  void watch() {
+    addTearDown(
+      container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
+    );
+    container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+  }
 
   /// As a channel page's load does.
   void read() {
@@ -69,6 +73,8 @@ void main() {
     show('c1');
     read();
     await container.read(channelMessagesProvider('c1').future);
+    // It listens by then.
+    await pumpEventQueue();
   }
 
   for (final (name, connected) in [
@@ -102,6 +108,22 @@ void main() {
       check(server.unread).equals(0);
     });
   }
+
+  test('a page asked for over one connection is not heard over the next, though '
+      'its channel is listened to right after', () async {
+    server.socket
+      ..inRooms = true
+      ..sessionId = 'first';
+    final listener = container.read(channelSocketHandlerProvider.notifier);
+    for (final renewed in [false, true]) {
+      listener.unsubscribe();
+      final heard = listener.hearingFromNow('c1');
+      if (renewed) server.socket.sessionId = 'second';
+      listener.subscribe('c1');
+      await pumpEventQueue();
+      check(because: 'renewed: $renewed', heard() == null).equals(renewed);
+    }
+  });
 
   test('messages that come once the channel is left are not read', () async {
     server.page = Completer<void>();
@@ -417,10 +439,11 @@ void main() {
     check(badge()).equals(server.unread);
   });
 
-  for (final (name, fails, leaves) in [
-    ('until its data is there', false, false),
-    ('until reading its data has failed', true, false),
-    ('when the channel is left before that', false, true),
+  for (final (name, fails, leaves, again) in [
+    ('until its data is there', false, false, false),
+    ('until reading its data has failed', true, false, false),
+    ('when the channel is left before that', false, true, false),
+    ('until its data is there, listened to once more', false, false, true),
   ]) {
     test('a message whose data is still being read is not read with the reply '
         'after it $name', () async {
@@ -438,6 +461,9 @@ void main() {
       check(server.unread).equals(2);
 
       if (leaves) show(null);
+      if (again) {
+        container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      }
       final asked = server.requests;
       if (fails) {
         data.completeError(TimeoutException('the data'));
@@ -725,6 +751,8 @@ class _Socket implements SocketService {
 
   final _Server _server;
   bool inRooms = false;
+  @override
+  String? sessionId;
   bool _connected = true;
   int _held = 0;
 

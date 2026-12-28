@@ -695,10 +695,14 @@ final class _Storage extends OptimizedStorageService {
   Future<bool> clearAllIf({
     required bool Function() canClear,
     required bool preserveServerDetails,
+    Future<void> Function()? onClear,
+    Future<void> Function({required bool whole})? onCleared,
   }) async {
     final cleared = await super.clearAllIf(
       canClear: canClear,
       preserveServerDetails: preserveServerDetails,
+      onClear: onClear,
+      onCleared: onCleared,
     );
     if (_device.clearAllThrows) {
       _device.clearAllThrows = false;

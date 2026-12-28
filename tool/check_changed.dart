@@ -719,6 +719,7 @@ Plan planChecks(
     if (any(
       (path) =>
           path.startsWith('packages/conduit_protocol/') ||
+          path.startsWith('packages/conduit_services/test/fixtures/') ||
           path.startsWith('ios/ConduitProtocol/'),
     ))
       'Protocol Swift (swift test)',
