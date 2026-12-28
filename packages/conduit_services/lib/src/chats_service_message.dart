@@ -12,6 +12,7 @@ extension _ChatsServiceMessage on ChatsService {
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
     List<String>? answerParts,
+    String? wholeText,
     String? regenerateFrom,
     DateTime? timeLine,
     Map<String, AnswerState> states = const <String, AnswerState>{},
@@ -122,6 +123,7 @@ extension _ChatsServiceMessage on ChatsService {
       answer: answers.at(
         index,
         message,
+        wholeText: wholeText,
         queued: queued != null,
         retryWithoutEffort: retry,
         mergeable:

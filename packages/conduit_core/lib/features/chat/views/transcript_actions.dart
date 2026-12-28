@@ -62,27 +62,31 @@ String messageCopyText(List<String?> rowTexts, {bool question = false}) {
 /// [messageCopyText] of an answer, with the model's thinking where it stands:
 /// each stretch of it a quote under its label, as an exported chat has it.
 String messageCopyTextWithThinking(List<String?> rowTexts) {
-  final copied = <String>[];
+  final text = _joinedRows(rowTexts);
+  var place = '\u0000thinking\u0000';
+  while (text.contains(place)) {
+    place = '\u0000$place';
+  }
+  // Cleaned as one text: a link may have its address in a later stretch.
   final words = StringBuffer();
-  void add(String text) {
-    if (text.isNotEmpty) copied.add(text);
-  }
-
-  void addWords() {
-    add(ConduitMarkdownPreprocessor.sanitizeForClipboard(words.toString()));
-    words.clear();
-  }
-
-  for (final part in answerParts(_joinedRows(rowTexts))) {
+  final thinking = <String>[];
+  for (final part in answerParts(text)) {
     if (part.kind == AnswerPartKind.thinking) {
-      addWords();
-      add(quotedThinking(part));
-    } else {
+      words.write('\n\n$place\n\n');
+      thinking.add(quotedThinking(part));
+    } else if (part.kind != AnswerPartKind.tool) {
       words.write(part.source);
     }
   }
-  addWords();
-  return copied.join('\n\n');
+  final stretches = ConduitMarkdownPreprocessor.sanitizeForClipboard(
+    words.toString(),
+  ).split(place);
+  return [
+    for (final (index, stretch) in stretches.indexed) ...[
+      stretch.trim(),
+      if (index < thinking.length) thinking[index],
+    ],
+  ].where((text) => text.isNotEmpty).join('\n\n');
 }
 
 String _joinedRows(List<String?> rowTexts) => rowTexts.length == 1

@@ -219,9 +219,12 @@ final class AnswerPresentations {
         modelLookup: lookup,
       ).displayName;
 
+  /// What the row of [message] offers. [wholeText] is its answer's, when that
+  /// is of several messages ([wholeAnswerText]).
   AnswerPresentationDto? at(
     int index,
     ChatMessage message, {
+    String? wholeText,
     required bool queued,
     required bool retryWithoutEffort,
     required bool mergeable,
@@ -287,7 +290,7 @@ final class AnswerPresentations {
       hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(
         message.content,
       ),
-      hasThinking: hasThinking(message.content),
+      hasThinking: hasThinking(wholeText ?? message.content),
     ), rejectsReasoningEffort: () => retryWithoutEffort);
     final layout = messageActionLayout([
       for (final a in actions) a.action.id,

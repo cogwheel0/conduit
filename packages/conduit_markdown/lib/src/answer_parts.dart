@@ -1,6 +1,7 @@
 import 'package:html_unescape/html_unescape.dart';
 
 import 'markdown_code_regions.dart' show offsetsInCode;
+import 'pictures_by_name.dart' show picturesByName;
 import 'reasoning_parser.dart' show defaultReasoningTagPairs;
 import 'semantic_details.dart' show semanticDetailsAt;
 
@@ -81,8 +82,14 @@ List<AnswerPart> answerParts(String content) => _cut(content).toList();
 
 /// Whether [content], an answer as stored, has thinking to read.
 bool hasThinking(String content) => _cut(content).any(
-  (part) => part.kind == AnswerPartKind.thinking && part.body.trim().isNotEmpty,
+  (part) =>
+      part.kind == AnswerPartKind.thinking && readableThinking(part).isNotEmpty,
 );
+
+/// What there is to read in a [part] that is thinking: its pictures by name,
+/// and without the references the chat hides.
+String readableThinking(AnswerPart part) =>
+    picturesByName(part.body, hidesUnused: true).trim();
 
 Iterable<AnswerPart> _cut(String content) sync* {
   final openers = [

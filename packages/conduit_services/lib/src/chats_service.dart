@@ -3474,6 +3474,10 @@ final class ChatsService {
           written: written,
           ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
+          wholeText: wholeAnswerText(
+            within ?? messages,
+            places.parts[messages[i].id],
+          ),
           regenerateFrom: places.from[messages[i].id],
           timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],

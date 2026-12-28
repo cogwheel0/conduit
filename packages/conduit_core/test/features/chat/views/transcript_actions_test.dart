@@ -220,9 +220,45 @@ void main() {
       // Over a grouped response's rows, too.
       check(messageCopyTextWithThinking(['<think>Hm.</think>', 'Yes. ']))
           .equals('> **Thinking**\n>\n> Hm.\n\nYes.');
+      // A stray backtick on both sides of a tool doesn't make it code.
+      check(
+        messageCopyTextWithThinking([
+          'A ` b.\n<think>Hm.</think>\n'
+              '$toolCall\n\nC ` d.',
+        ]),
+      ).equals('A ` b.\n\n> **Thinking**\n>\n> Hm.\n\nC ` d.');
       // What only looks like thinking is the answer's.
       const shown = 'Write `<think>` first.';
       check(messageCopyTextWithThinking([shown])).equals(shown);
+    });
+    test('a link takes its address along from past the thinking', () {
+      for (final (answer, copied) in [
+        (
+          'See [map][m].\n\n<think>Where?</think>\n\n'
+              '[m]: https://example.test/map',
+          'See [map](https://example.test/map).\n\n'
+              '> **Thinking**\n>\n> Where?',
+        ),
+        (
+          '[m]: https://example.test/map\n\n<think>Where?</think>\n\n'
+              'See [map][m].\n\n$toolCall\n\n<think>There.</think>Done.',
+          '> **Thinking**\n>\n> Where?\n\n'
+              'See [map](https://example.test/map).\n\n'
+              '> **Thinking**\n>\n> There.\n\nDone.',
+        ),
+      ]) {
+        check(messageCopyTextWithThinking([answer])).equals(copied);
+      }
+    });
+    test('thinking with nothing left to read once cleaned is no quote', () {
+      for (final hidden in ['[unused]: https://example.test', '</picture>']) {
+        final answer = '<think>$hidden</think>Measure it.';
+        check(because: hidden, hasThinking(answer)).isFalse();
+        check(
+          because: hidden,
+          messageCopyTextWithThinking([answer]),
+        ).equals('Measure it.');
+      }
     });
     test('thinking a provider keeps to itself is none to copy', () {
       for (final (item, copied) in [
