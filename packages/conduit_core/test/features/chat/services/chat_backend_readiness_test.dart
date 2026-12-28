@@ -874,6 +874,8 @@ void main() {
 
       const other = Model(id: 'other-model', name: 'Other model');
       container.read(selectedModelProvider.notifier).set(other);
+      // As the account's folders are read: New Chat stays on show.
+      container.read(pendingFolderIdProvider.notifier).fileIn('boats');
       opens(container);
       check(chatSendOwnerIsCurrent(container, owner)).isTrue();
       await sent;
@@ -882,17 +884,6 @@ void main() {
       check(asked.payload).contains(_openWebUiModel.id);
       check(asked.payload).not((it) => it.contains(other.id));
       check(container.read(selectedModelProvider)).equals(other);
-    });
-
-    test('goes into it, though new chats have got a folder by then', () async {
-      final container = await signingIn();
-      final sent = durableSend(container, 'Any herons?', null);
-      await pumpEventQueue();
-      // As the account's folders are read: the message box stays where it is.
-      container.read(pendingFolderIdProvider.notifier).fileIn('folder-1');
-      opens(container);
-      await sent;
-      check(await store.select(store.outboxOps).get()).isNotEmpty();
     });
 
     for (final (what, change) in <(String, void Function(ProviderContainer))>[

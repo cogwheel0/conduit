@@ -21,6 +21,9 @@ class PendingFolderId extends _$PendingFolderId {
   /// Whether nothing was chosen for this new chat alone.
   bool get followsChoice => !_chosen;
 
+  /// Whether it goes in a folder that was chosen for it alone.
+  bool get putElsewhere => state != null && !followsChoice;
+
   /// Shows the new chat of [folderId]'s own page.
   void set(String? folderId) {
     fileIn(folderId);

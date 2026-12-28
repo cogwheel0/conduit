@@ -2288,8 +2288,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       Future<void>(() async {
         if (!ref.mounted ||
             ref.read(selectedModelProvider) != null ||
-            (ref.read(pendingFolderIdProvider) != null &&
-                !ref.read(pendingFolderIdProvider.notifier).followsChoice)) {
+            ref.read(pendingFolderIdProvider.notifier).putElsewhere) {
           return;
         }
         await restoreNewChatModel(ref);

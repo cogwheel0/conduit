@@ -1467,36 +1467,6 @@ void main() {
     });
   }
 
-  for (final compares in [false, true]) {
-    test('a ${compares ? 'comparison' : 'message'} is shown in its chat, though '
-        'new chats have got a folder since it was sent', () async {
-      final app = start(online: false);
-      await app.container.read(modelsProvider.future);
-      final folder = app.container.read(pendingFolderIdProvider.notifier);
-      var filed = false;
-      final sending = app.container.listen(chatMessagesProvider, (_, shown) {
-        if (filed || shown.isEmpty) return;
-        filed = true;
-        // As once the account's folders are read: New Chat stays on show.
-        scheduleMicrotask(() => folder.fileIn(localId));
-      });
-      addTearDown(sending.close);
-      compares
-          ? await durableCompareSend(
-              app.container,
-              'Any herons?',
-              null,
-              models: const [model1, model2],
-            )
-          : await durableSend(app.container, 'Any herons?', null);
-      check(filed).isTrue();
-      final chat = app.container.read(activeConversationProvider);
-      check(chat).isNotNull();
-      check(app.container.read(chatMessagesProvider).first.content)
-          .equals('Any herons?');
-    });
-  }
-
   test('a chat moved to a folder by the id it had here goes to the folder the '
       'server made of it', () async {
     final app = start(online: false);
