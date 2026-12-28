@@ -34968,21 +34968,27 @@ public struct MessageCopyRef: Codable, Equatable, Sendable {
   /// (a saved version may carry the answer's own id). Null for the answer
   /// itself.
   public var version: Int?
+  /// An answer's thinking too, each stretch of it a quote where it stands
+  /// (Copy with Thinking).
+  public var withThinking: Bool
 
   public init(
     chatId: String,
     messageIds: [String],
-    version: Int? = nil
+    version: Int? = nil,
+    withThinking: Bool = false
   ) {
     self.chatId = chatId
     self.messageIds = messageIds
     self.version = version
+    self.withThinking = withThinking
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case messageIds
     case version
+    case withThinking
   }
 
   public init(from decoder: Decoder) throws {
@@ -34990,6 +34996,7 @@ public struct MessageCopyRef: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.messageIds = try container.decode([String].self, forKey: .messageIds)
     self.version = try container.decodeIfPresent(Int.self, forKey: .version)
+    self.withThinking = try container.decodeIfPresent(Bool.self, forKey: .withThinking) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -34997,13 +35004,15 @@ public struct MessageCopyRef: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.messageIds, forKey: .messageIds)
     try container.encodeIfPresent(self.version, forKey: .version)
+    try container.encode(self.withThinking, forKey: .withThinking)
   }
 }
 
 /// Reply to `messages.copyText`: the text Copy and Share give, read from the
 /// transcript `chats.get` answers with. A question's words as typed; an
 /// answer's, or a grouped response's joined, cleaned for the clipboard (no
-/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+/// tool calls, and no reasoning unless [MessageCopyRef.withThinking] asks for
+/// it; entities decoded). Empty when nothing is left.
 public struct MessageCopyText: Codable, Equatable, Sendable {
   public var text: String
 
@@ -60968,7 +60977,7 @@ let wireEntries: [UInt64] = [
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
   0x6630b521bcc4, // dto MessageBlockDto
-  0x9021171d04b4, // dto MessageCopyRef
+  0xcdc1981f8dda, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
   0xb33bfeb4a4c0, // dto MessageStatusDto

@@ -106,6 +106,31 @@ void main() {
       );
       await ended.future;
       check('${server.runRequests.last}').contains('Echo: $line');
+
+      // The agent says it back, thinking and all.
+      ended = Completer<TurnCompleted>();
+      final thought = await turns.send(
+        SendTurn(
+          text: '<think>Which tide?</think>High.',
+          model: model,
+          chatId: sent.chatId,
+        ),
+      );
+      await ended.future;
+      await turns.settled(sent.chatId);
+      for (final (withThinking, text) in [
+        (false, 'Echo: High.'),
+        (true, 'Echo:\n\n> **Thinking**\n>\n> Which tide?\n\nHigh.'),
+      ]) {
+        final copied = await chats.copyText(
+          MessageCopyRef(
+            chatId: sent.chatId,
+            messageIds: [thought.assistantMessageId],
+            withThinking: withThinking,
+          ),
+        );
+        check(copied.text).equals(text);
+      }
     },
   );
 }

@@ -71,7 +71,7 @@ import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
-    show messageCopyText;
+    show messageCopyText, messageCopyTextWithThinking;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
     show
         transcriptRowIsSkipped,
@@ -2405,11 +2405,14 @@ final class ChatsService {
 
   /// What Copy and Share give for a message, a version shown in an
   /// answer's place, or a grouped response's answers in order: the core's
-  /// [messageCopyText] over the transcript [get] answers with, so a page
-  /// copies what it was given to draw.
+  /// [messageCopyText], or [messageCopyTextWithThinking], over the transcript
+  /// [get] answers with, so a page copies what it was given to draw.
   Future<MessageCopyText> copyText(MessageCopyRef request) async {
     final ids = request.messageIds;
     final version = request.version;
+    final copied = request.withThinking
+        ? messageCopyTextWithThinking
+        : messageCopyText;
     if (ids.isEmpty || (version != null && (ids.length > 1 || version < 0))) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -2461,7 +2464,7 @@ final class ChatsService {
         );
       }
       return MessageCopyText(
-        text: messageCopyText([stripAssistantContentPlaceholders(content)]),
+        text: copied([stripAssistantContentPlaceholders(content)]),
       );
     }
     if (messages.any((message) => message.role != 'assistant')) {
@@ -2471,7 +2474,7 @@ final class ChatsService {
       );
     }
     return MessageCopyText(
-      text: messageCopyText([for (final message in messages) message.content]),
+      text: copied([for (final message in messages) message.content]),
     );
   }
 

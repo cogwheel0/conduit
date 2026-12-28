@@ -574,7 +574,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto MergeStarted': 0x0cf1cef07a5b,
   'dto MergeTurn': 0x903c165da3d4,
   'dto MessageBlockDto': 0x6630b521bcc4,
-  'dto MessageCopyRef': 0x9021171d04b4,
+  'dto MessageCopyRef': 0xcdc1981f8dda,
   'dto MessageCopyText': 0x2f635df5ad98,
   'dto MessagePairAdded': 0xb430e5819542,
   'dto MessageStatusDto': 0xb33bfeb4a4c0,

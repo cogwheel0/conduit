@@ -4589,6 +4589,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-9a2e4d1b',
     messageIds: <String>['msg-a1'],
     version: 0,
+    withThinking: true,
   ),
   'messageCopyText': const MessageCopyText(
     text: 'Measure the pond first, then buy a 3 m liner.',

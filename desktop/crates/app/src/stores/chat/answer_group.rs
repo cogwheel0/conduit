@@ -3,9 +3,10 @@
 //! server wrote), as the daemon places it (`ChatMessageDto.answerParts`,
 //! the core's grouping), and what the chat's commands act on.
 
+use conduit_daemon::protocol::codes;
 use conduit_protocol::{
     AnswerPresentationDto, AnswerRef, ChatMessageDto, MessageBlockDto, MessageBlockKind,
-    MessageCopyRef, methods,
+    MessageCopyRef, RpcError, methods,
 };
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -234,6 +235,27 @@ impl ChatStore {
         }
     }
 
+    /// Whether the answer of stored `row`, which draws `blocks`, holds
+    /// thinking to copy: the core lists Copy with Thinking among its actions.
+    /// An earlier version shown has none, and goes by its blocks.
+    pub(super) fn holds_thinking(&self, row: Row, blocks: &[MessageBlockDto]) -> bool {
+        let Row::Stored(i) = row else {
+            return false;
+        };
+        let Some(m) = self.messages().get(i) else {
+            return false;
+        };
+        if self.shown_version_id(m) != m.id {
+            return blocks.iter().any(|b| {
+                b.kind == MessageBlockKind::Reasoning
+                    && (b.body.as_deref()).is_some_and(|body| !body.trim().is_empty())
+            });
+        }
+        (m.answer.iter())
+            .flat_map(|a| &a.footer_actions)
+            .any(|a| a.id == "copy-with-thinking")
+    }
+
     /// The message Chat › Regenerate names for the newest answer
     /// ([`Self::written_again_from`]). That is the live one until its stored copy is fetched, not the one before it. None
     /// while the chat can't, or for one that is not run again.
@@ -316,7 +338,7 @@ impl ChatStore {
             chat_id: self.chat_id.clone(),
             message_id: target.to_string(),
         };
-        let copy = self.copy_ref(target, &[]);
+        let copy = self.copy_ref(target, &[], false);
         cx.background_spawn(async move {
             let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
             let stored = stored.ok().and_then(|answer| answer.text);
@@ -331,7 +353,7 @@ impl ChatStore {
     /// What `messages.copyText` is asked for answer `id`: every one of `parts`
     /// of an answer of several messages, else the version shown of message
     /// `id`, or the version whose own id it is (a comparison's column).
-    fn copy_ref(&self, id: &str, parts: &[String]) -> Option<MessageCopyRef> {
+    fn copy_ref(&self, id: &str, parts: &[String], with_thinking: bool) -> Option<MessageCopyRef> {
         let (message_ids, version) = if !parts.is_empty() {
             (parts.to_vec(), None)
         } else if let Some(m) = self.messages().iter().find(|m| m.id == id) {
@@ -348,33 +370,41 @@ impl ChatStore {
             chat_id: self.chat_id.clone(),
             message_ids,
             version: version.map(|ix| ix as i64),
+            with_thinking,
         })
     }
 
     /// Answer `id`'s words as the core copies them, as [`Self::copy_ref`]
-    /// names it: no thinking and no tool work. None where the core can't say,
-    /// for an answer being written or just ended, whose stored copy may still
-    /// be the one before, and for one that another took the place of
-    /// meanwhile: the core's words may be that one's.
+    /// names it: no tool work, and the model's thinking only `with_thinking`.
+    /// An error where the core can't say, for an answer being written or just
+    /// ended, whose stored copy may still be the one before, and for one that
+    /// another took the place of meanwhile: the core's words may be that one's.
     pub fn answer_copy(
         &self,
         id: &str,
         parts: &[String],
+        with_thinking: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Option<String>> {
+    ) -> Task<Result<String, RpcError>> {
+        let gone = || conduit_daemon::protocol::error(codes::INTERNAL, "no settled answer");
         let ids = match parts {
             [] => vec![id.to_string()],
             parts => parts.to_vec(),
         };
-        let (Some(copy), Some(pressed)) = (self.copy_ref(id, parts), self.settled_words(&ids))
-        else {
-            return Task::ready(None);
+        let (Some(copy), Some(pressed)) = (
+            self.copy_ref(id, parts, with_thinking),
+            self.settled_words(&ids),
+        ) else {
+            return Task::ready(Err(gone()));
         };
         let copy = self.rpc.call::<methods::MessagesCopyText>(&copy);
         cx.spawn(async move |this, cx| {
-            let copied = copy.await.ok()?.text;
-            let now = this.read_with(cx, |s, _| s.settled_words(&ids)).ok()?;
-            (now? == pressed).then_some(copied)
+            let copied = copy.await?.text;
+            let now = this.read_with(cx, |s, _| s.settled_words(&ids));
+            match now {
+                Ok(Some(now)) if now == pressed => Ok(copied),
+                _ => Err(gone()),
+            }
         })
     }
 

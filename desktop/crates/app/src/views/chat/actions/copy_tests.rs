@@ -277,6 +277,7 @@ fn copy_as_markdown_of_no_words_leaves_the_clipboard(cx: &mut TestAppContext) {
                 markdown: whole_markdown(&item),
                 stored: Some((store.downgrade(), item.key.clone())),
                 parts: vec![],
+                with_thinking: false,
                 pane: None,
                 quick_ask: None,
             }),
