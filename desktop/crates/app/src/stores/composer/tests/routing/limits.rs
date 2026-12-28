@@ -458,7 +458,7 @@ fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
             .contains(&ComposerEvent::AttachmentFailed {
                 id: Some(id),
                 name: "Tide table.txt".into(),
-                https_only: false,
+                https_only: None,
             })
     );
     store.update(cx, |s, cx| s.retry_attachment(id, cx));

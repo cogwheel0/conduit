@@ -499,6 +499,13 @@ void main() {
         1,
       )['retry'],
     ).equals('exhausted');
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'refused', needsHttps: true),
+        1,
+        openWebUi: false,
+      )['failure'],
+    ).equals('libreChatHttpsOnly');
     // Never sent, a file for LibreChat waits, however often it was tried.
     check(
       uploadRetryArgs(

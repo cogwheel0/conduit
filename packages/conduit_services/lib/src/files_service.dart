@@ -456,7 +456,8 @@ final class FilesService {
 /// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
 /// work at the server's http address is `exhausted` at once, with `httpsOnly`
 /// for an [openWebUi] server, whose addresses the user can change. What the
-/// server said as it refused comes with it ([saidArgs]).
+/// server said as it refused comes with it ([saidArgs]), and from
+/// LibreChat why the app says it was refused ([refusalArgs]).
 Map<String, String> uploadRetryArgs(
   Object error,
   int attempt, {
@@ -471,6 +472,6 @@ Map<String, String> uploadRetryArgs(
     'retry': exhausted ? 'exhausted' : kind.name,
     'retryAfterMs': '${uploadRetryDelay(attempt).inMilliseconds}',
     if (needsHttps && openWebUi) 'httpsOnly': 'true',
-    ...saidArgs(serverSaid(error)),
+    ...openWebUi ? saidArgs(serverSaid(error)) : refusalArgs(error),
   };
 }
