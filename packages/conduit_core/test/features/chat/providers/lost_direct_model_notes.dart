@@ -25,6 +25,7 @@ void _withNotes() {
     Future<ModelsApp> noted(
       ChatConnectionNote note, {
       List<String> connections = const [],
+      String? version,
     }) async {
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
@@ -37,12 +38,14 @@ void _withNotes() {
         signedIn: true,
         database: database,
         overrides: [
+          backendConfigProvider.overrideWith(() => _Config(version)),
           openWebUiDirectConnectionsProvider.overrideWith(
             () => _Connections([for (final id in connections) _profile(id)]),
           ),
         ],
       );
       await app.container.read(openWebUiDirectConnectionsProvider.future);
+      await app.container.read(backendConfigProvider.future);
       return app;
     }
 
@@ -342,6 +345,58 @@ void _withNotes() {
       check((await stored(app))['saved'])
           .isNotNull()
           .deepEquals({'shared': on('second')});
+    });
+
+    test('on a server that keeps no connections the notes are neither read nor '
+        'written, and their store can be out of order', () async {
+      final app = await noted(on('first'), version: '0.13.4');
+      _Api.more = const [Model(id: 'shared', name: 'Server\'s')];
+      app.discovery.list(const []);
+      await app.container.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      final before = await stored(app);
+      await failing(app, true);
+      open(app, account('shared'));
+      await pumpEventQueue();
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)?.name).equals('Server\'s');
+      answererToNote(app.container, [_accountDefault])(
+        account('shared'),
+        store(app),
+      );
+      await pumpEventQueue();
+      check(app.container.read(chatConnectionNotesProvider.exists)).isFalse();
+      await failing(app, false);
+      check(await stored(app)).deepEquals(before);
+    });
+
+    for (final version in ['0.13.3', '0.13.4']) {
+      test('on $version a chat of a connection that is gone is not answered by '
+          'the account\'s default', () async {
+        final app = await noted(on('first'), version: version);
+        app.discovery.list(const []);
+        await pumpEventQueue();
+        open(app, account('shared'));
+        await pumpEventQueue();
+        await refused(app);
+      });
+    }
+
+    test('on a server that keeps no connections a gone model of the account\'s '
+        'gives way to the default, also when no note can be read', () async {
+      for (final fails in [false, true]) {
+        final app = await noted(
+          const ChatConnectionNote.account('shared'),
+          version: '0.13.4',
+        );
+        app.discovery.list(const []);
+        await pumpEventQueue();
+        if (fails) await failing(app, true);
+        open(app, account('shared'));
+        await pumpEventQueue();
+        await prepareChatTurnBackend(app.container);
+        check(selected(app)?.id).equals(_accountDefault.id);
+      }
     });
 
     test('a model that answers beside the chat\'s own leaves that one\'s '

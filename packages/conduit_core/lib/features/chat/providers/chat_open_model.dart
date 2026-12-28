@@ -161,6 +161,19 @@ ChatModel chatModelOf(
     shown: selected?.id == id ? selected : null,
     byWireId: !owner.noted || service.isDirect,
   );
+  // A connection kept there before its server moved them to Tether is gone, and
+  // so is its chat's model: the account's default is not it. Looked up only
+  // now, and where it can't be read, the id says whose it was.
+  if (offered == null &&
+      known == null &&
+      chatStorageKindOf(chat) == ChatStorageKind.openWebUi &&
+      !accountMayKeepConnections(read)) {
+    if (read(chatConnectionNotesProvider).isLoading) {
+      return FindingModel(() => readChatConnectionNotes(read));
+    }
+    final told = read(chatConnectionNotesProvider.notifier).of(chat!.id, id);
+    if (told?.note?.profileId != null) return const NoModel();
+  }
   return offered ??
       _inPlaceOf(read, chat, id, service, selected: selected, standIn: standIn);
 }
@@ -198,6 +211,12 @@ ChatModel _inPlaceOf(
       : const NoModel();
 }
 
+/// Whether the account's server may keep Direct connections. One from 0.13.4 on
+/// keeps none: an id in its chats is the account's own, and nobody is noted or
+/// asked for. So long as its version is not known, it may.
+bool accountMayKeepConnections(ChatModelRead read) =>
+    !read(openWebUiDirectConnectionsMovedToTetherProvider);
+
 /// Whose model [id] is that [chat] names, the one it is saved with or an
 /// answer's: the one answer for all that turn such an id into a model. An Open
 /// WebUI chat stores one of a connection kept there by its provider's id,
@@ -213,7 +232,8 @@ ChatModel _inPlaceOf(
   final byId = (service: ModelService.saved(id, chat), noted: false);
   if (chat == null ||
       id.isEmpty ||
-      chatStorageKindOf(chat) != ChatStorageKind.openWebUi) {
+      chatStorageKindOf(chat) != ChatStorageKind.openWebUi ||
+      !accountMayKeepConnections(read)) {
     return byId;
   }
   read(chatConnectionNotesProvider);
@@ -926,6 +946,7 @@ NoteAnswerer answererToNote(
   String? address,
 }) {
   final ChatModelRead read = ref.read;
+  if (!accountMayKeepConnections(read)) return (_, _) {};
   final notes = [
     for (final model in models)
       ?switch (directBindingOf(model)) {

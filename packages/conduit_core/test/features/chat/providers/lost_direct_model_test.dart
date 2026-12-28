@@ -37,6 +37,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_handl
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -223,6 +224,15 @@ final class _Chats implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _Config extends BackendConfigNotifier {
+  _Config(this.version);
+  final String? version;
+
+  @override
+  Future<BackendConfig?> build() async =>
+      BackendConfig(serverId: _server.id, version: version);
 }
 
 final class _Connections extends OpenWebUiDirectConnectionsController {

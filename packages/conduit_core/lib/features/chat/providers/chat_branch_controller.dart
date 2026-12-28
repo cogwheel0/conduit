@@ -448,18 +448,19 @@ Future<String> cloneChatOnServer(
 /// Who answered a chat being copied, as it is copied: the copy goes on there.
 final class _Answerers {
   _Answerers(this._notes);
-  final ChatConnectionNotes _notes;
+  final ChatConnectionNotes? _notes;
   ChatNotes _taken = const {};
 
-  void take(String chatId) => _taken = _notes.allOf(chatId);
+  void take(String chatId) => _taken = _notes?.allOf(chatId) ?? const {};
 
-  Future<void> keepFor(AppDatabase database, String copy) =>
-      _notes.put(database, copy, _taken.values);
+  Future<void> keepFor(AppDatabase database, String copy) async =>
+      await _notes?.put(database, copy, _taken.values);
 }
 
 /// Refuses the copy while nobody can say who answers its chat: it would look
 /// like a chat from before.
 Future<_Answerers> _answerersOf(dynamic ref) async {
+  if (!accountMayKeepConnections(ref.read)) return _Answerers(null);
   try {
     await readChatConnectionNotes(ref.read);
   } catch (_) {

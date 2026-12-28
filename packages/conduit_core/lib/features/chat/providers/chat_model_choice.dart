@@ -13,6 +13,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        answererToNote,
         ChatSendOwner,
         FindingModel,
         UsesModel,
@@ -309,13 +310,7 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
       );
 
   // The account's own now, though a Direct one of the same id answered before.
-  unawaited(
-    ref.read(chatConnectionNotesProvider.notifier).put(
-      ref.read(appDatabaseProvider),
-      chatId,
-      [ChatConnectionNote.account(model.id)],
-    ),
-  );
+  answererToNote(ref, [model])(conversation, ref.read(appDatabaseProvider));
 
   // The queue outlives [ref], which may belong to a sheet closing now.
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);
