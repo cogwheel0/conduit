@@ -286,14 +286,7 @@ Future<bool> dispatchHermesTurn({
     onMayHaveTurn?.call();
   }
   if (taken) {
-    try {
-      onTurnAccepted?.call();
-    } catch (_) {
-      DebugLogger.error(
-        'turn-accepted-callback-failed',
-        scope: 'hermes/transport',
-      );
-    }
+    _tellAccepted(onTurnAccepted);
   }
 
   if (responseCancelToken.isCancelled) {
@@ -608,6 +601,18 @@ Future<bool> dispatchHermesTurn({
   return completedSuccessfully;
 }
 
+/// Hermes has the turn, which goes on whatever [onTurnAccepted] does.
+void _tellAccepted(void Function()? onTurnAccepted) {
+  try {
+    onTurnAccepted?.call();
+  } catch (_) {
+    DebugLogger.error(
+      'turn-accepted-callback-failed',
+      scope: 'hermes/transport',
+    );
+  }
+}
+
 /// Drives one Hermes run end-to-end: creates the run, subscribes to its event
 /// stream, and maps each [HermesRunEvent] onto the supplied chat-notifier
 /// callbacks (the same surface the OpenWebUI transport uses).
@@ -733,7 +738,7 @@ Future<void> dispatchHermesRun({
     return;
   }
   onMayHaveTurn?.call();
-  onTurnAccepted?.call();
+  _tellAccepted(onTurnAccepted);
 
   // A Stop/New Chat can race a server that commits the run just before Dio
   // observes cancellation. Stop the newly-known remote id before subscribing.
