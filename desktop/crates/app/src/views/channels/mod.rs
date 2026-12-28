@@ -342,7 +342,9 @@ impl ChannelPane {
 
     /// The channel's title, as its toolbar says it.
     pub fn title(&self, cx: &App) -> Option<String> {
-        self.summary(cx).map(|c| display_title(&c, cx.l10n()))
+        let known = self.summary(cx);
+        let known = known.or_else(|| self.store.read(cx).refused_as.clone());
+        known.map(|c| display_title(&c, cx.l10n()))
     }
 
     /// What `/files` takes as the server: the active account's id.
@@ -384,8 +386,8 @@ impl ChannelPane {
     fn on_store_event(&mut self, event: &ChannelStoreEvent, cx: &mut Context<Self>) {
         let l = cx.l10n().clone();
         match event {
-            ChannelStoreEvent::Unavailable => {
-                self.unavailable = true;
+            ChannelStoreEvent::Unavailable(gone) => {
+                self.unavailable = *gone;
                 cx.notify();
             }
             ChannelStoreEvent::Posted => {

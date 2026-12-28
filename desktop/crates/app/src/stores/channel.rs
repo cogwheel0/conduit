@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 use conduit_protocol::{
     ChannelAppAction, ChannelAppReplyEvent, ChannelDetails, ChannelFocus, ChannelMessageDto,
     ChannelMessageEdit, ChannelMessageRef, ChannelMessages, ChannelMessagesChanged,
-    ChannelMessagesQuery, ChannelPin, ChannelPost, ChannelReact, ChannelRef, ChannelTyping,
-    ComposerMentionDto, Event, events, methods,
+    ChannelMessagesQuery, ChannelPin, ChannelPost, ChannelReact, ChannelRef, ChannelSummary,
+    ChannelTyping, ComposerMentionDto, ErrorCode, Event, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -255,8 +255,8 @@ impl Thread {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChannelStoreEvent {
-    /// The channel could not be shown (gone, or the user may not see it).
-    Unavailable,
+    /// Whether the channel can't be shown (gone, or the user may not see it).
+    Unavailable(bool),
     /// An action failed: the pane says so.
     Failed(Failure),
     /// A message was posted by the user: the timeline goes to the end.
@@ -284,9 +284,13 @@ pub struct ChannelStore {
     subscribe: Subscribe,
     channel_id: String,
     pub details: Option<ChannelDetails>,
+    /// What it was before the server refused it: the page keeps its name.
+    pub refused_as: Option<ChannelSummary>,
     pub list: MessageList,
     /// The first page has arrived.
     pub loaded: bool,
+    /// The server refused it last.
+    unavailable: bool,
     pub loading_older: bool,
     /// The earlier page failed: asked for again only on Try Again or after
     /// the newest page is read afresh, never on every draw of its row.
@@ -330,8 +334,10 @@ impl ChannelStore {
             subscribe,
             channel_id,
             details: None,
+            refused_as: None,
             list: MessageList::default(),
             loaded: false,
+            unavailable: false,
             loading_older: false,
             older_failed: false,
             typing: vec![],
@@ -396,13 +402,29 @@ impl ChannelStore {
                     }
                     Err(e) => {
                         log::warn!("channels.open: {e}");
-                        if matches!(e.code.as_str(), "resource.notFound" | "net.serverError") {
-                            cx.emit(ChannelStoreEvent::Unavailable);
+                        let nothing = s.list.is_empty() && e.code == ErrorCode::ServerError;
+                        if nothing || e.code == ErrorCode::NotFound {
+                            s.refused(cx);
                         }
                     }
                 });
             }),
         );
+    }
+
+    /// The server refuses the channel: nothing of it is shown or held any more.
+    /// A read that goes through later brings it back.
+    fn refused(&mut self, cx: &mut Context<Self>) {
+        self.unavailable = true;
+        if let Some(details) = self.details.take() {
+            self.refused_as = Some(details.channel);
+        }
+        self.list = MessageList::default();
+        self.thread = None;
+        self.typing.clear();
+        self.app_replies.clear();
+        cx.emit(ChannelStoreEvent::Unavailable(true));
+        self.changed(cx);
     }
 
     /// The newest page again (first open, reconnect, a gap, `full`).
@@ -432,7 +454,15 @@ impl ChannelStore {
                             s.hear_again();
                             s.loaded = true;
                             s.older_failed = false;
+                            if std::mem::take(&mut s.unavailable) {
+                                cx.emit(ChannelStoreEvent::Unavailable(false));
+                            }
                             s.changed(cx);
+                        }
+                        Err(e) if e.code == ErrorCode::NotFound => {
+                            log::warn!("channels.messages: {e}");
+                            s.loaded = true;
+                            s.refused(cx);
                         }
                         Err(e) => {
                             log::warn!("channels.messages: {e}");
@@ -481,6 +511,7 @@ impl ChannelStore {
                             s.list.prepend_older(page.messages, page.has_older);
                             s.hear_again();
                         }
+                        Err(e) if e.code == ErrorCode::NotFound => s.refused(cx),
                         Err(e) => {
                             log::warn!("channels.messages (older): {e}");
                             s.older_failed = true;
@@ -1023,6 +1054,8 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
 
 #[cfg(test)]
 mod live_changes;
+#[cfg(test)]
+mod refused;
 
 #[cfg(test)]
 pub mod tests {

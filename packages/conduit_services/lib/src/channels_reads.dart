@@ -1,6 +1,74 @@
 part of 'channels_service.dart';
 
 extension on ChannelsService {
+  /// What [read] gives of channel [id]. Refused to this account, the channel is
+  /// not found, as one that is gone.
+  Future<T> _ofChannel<T>(String id, Future<T> Function() read) async {
+    try {
+      return await read();
+    } on DioException catch (error) {
+      if (!channelRefused(_container.read, error)) rethrow;
+      _container.read(refusedChannelsProvider.notifier).readEnded(id, error);
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'the server refuses the channel',
+      );
+    }
+  }
+
+  /// The messages of a channel itself.
+  Future<ChannelMessages> _ownMessages(
+    Object session,
+    ChannelMessagesQuery query,
+  ) async {
+    final channelId = query.channelId;
+    _subscribe(channelId);
+    final provider = channelMessagesProvider(channelId);
+    _watch(channelId, null, provider, () {
+      return _container.read(provider.notifier);
+    });
+    // Refused elsewhere, as in a thread: a read of its own tells.
+    if (_container.read(channelRefusedProvider(channelId))) {
+      _container.invalidate(provider);
+    }
+    final (messages, hasOlder) = await _ofChannel(
+      channelId,
+      () => _readList(
+        session,
+        channelId,
+        _container.read(provider.notifier),
+        provider,
+        provider.future,
+        older: query.older,
+      ),
+    );
+    return ChannelMessages(
+      channelId: channelId,
+      messages: messages.map(_message).toList(growable: false),
+      hasOlder: hasOlder,
+    );
+  }
+
+  /// Once the server refuses channel [id], the windows that show it ask for it
+  /// again and are told so, and the list is read without it.
+  void _watchRefusal(String id) {
+    if (_disposed) return;
+    _refusals.putIfAbsent(
+      id,
+      () => _container.listen<bool>(channelRefusedProvider(id), (_, refused) {
+        if (!refused) return;
+        _events?.emit(
+          ConduitEventSpecs.channelsMessage,
+          ChannelMessagesChanged(channelId: id, full: true),
+          scope: ChannelsService.scopeFor(id),
+        );
+        unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
+      }),
+    );
+  }
+
   /// What the list [key] holds, and whether there is more. One that was read
   /// before answers with what is known at once. It is read again if a message
   /// may have been missed, and what changed is announced: after this answer,

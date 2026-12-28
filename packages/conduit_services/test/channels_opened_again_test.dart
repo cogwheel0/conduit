@@ -50,6 +50,9 @@ final class _Posts extends ApiService {
   /// The status the pages are refused with.
   int? refused;
 
+  /// Whether the channel's details are refused, too.
+  bool refusedDetails = false;
+
   /// Holds a message read by its id until completed.
   Completer<void>? heldMessage;
 
@@ -87,7 +90,10 @@ final class _Posts extends ApiService {
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
     ApiAuthSnapshot? authSnapshot,
-  }) async => <String, dynamic>{'id': channelId, 'name': channelId};
+  }) async {
+    if (refusedDetails) throw _refusal(channelId, 403);
+    return <String, dynamic>{'id': channelId, 'name': channelId};
+  }
 
   @override
   Future<Map<String, dynamic>?> getChannelMessage(
@@ -127,6 +133,7 @@ void main() {
 
     group('$name opened again', () {
       late _Posts api;
+      late bool authenticated;
 
       List<Override> account() => [
         socketServiceProvider.overrideWithValue(socket),
@@ -134,6 +141,7 @@ void main() {
         settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(null),
+        isAuthenticatedProvider2.overrideWithValue(authenticated),
         channelsListProvider.overrideWith(ListedChannels.new),
         userPermissionsProvider.overrideWith((ref) async => const {}),
       ];
@@ -141,6 +149,7 @@ void main() {
       void signIn() => container.updateOverrides(account());
 
       setUp(() async {
+        authenticated = false;
         api = _Posts()..post('c1', 'm1');
         if (thread != null) api.post('c1', 'r1', thread: thread);
         socket = FakeChannelSocket();
@@ -408,6 +417,49 @@ void main() {
         check(changes()).single.has((c) => c.full, 'full').isTrue();
         check(await open('c1')).length.equals(50);
       });
+
+      if (thread == null) {
+        for (final (name, status, refuses) in [
+          ('it is refused', 403, true),
+          ('it is gone', 404, true),
+          ('nothing where the read only failed', 500, false),
+        ]) {
+          test('says $name', () async {
+            authenticated = true;
+            signIn();
+            await open('c1');
+            await open('c2');
+            final lists = container.read(channelsListProvider.notifier);
+            final read = (lists as ListedChannels).refreshes;
+            heard.clear();
+            api.refused = status;
+            check(await open('c1')).deepEquals(['m1']);
+            await pumpEventQueue();
+            // The window asks for all of it again, and is told.
+            check([for (final change in changes()) change.full])
+                .deepEquals([if (refuses) true]);
+            check(lists.refreshes - read).equals(refuses ? 1 : 0);
+            if (!refuses) return check(await open('c1')).deepEquals(['m1']);
+            Future<void> notFound(Future<Object?> asked) =>
+                check(asked).throws<RpcError>(
+                  (error) => error
+                      .has((it) => it.code, 'code')
+                      .equals(ConduitErrorCodes.notFound),
+                );
+            const query = ChannelMessagesQuery(channelId: 'c1');
+            await notFound(channels.messages(query));
+            await notFound(channels.messages(query));
+            api.refusedDetails = true;
+            await notFound(channels.open('c1'));
+            // Let in again.
+            api
+              ..refused = null
+              ..refusedDetails = false;
+            check(await open('c1')).deepEquals(['m1']);
+            check(lists.refreshes - read).equals(1);
+          });
+        }
+      }
 
       test('gives out nothing kept once the server has refused it', () async {
         await open('c1');
