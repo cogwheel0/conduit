@@ -10,6 +10,7 @@ library;
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart';
@@ -19,6 +20,17 @@ import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageIdentity, ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
+import 'package:conduit_core/features/chat/composer/draft_items.dart'
+    show draftItemsProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show
+        ComposerDraftContext,
+        composerDraftStoreOf,
+        resolveComposerDraftContext;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -33,11 +45,20 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         stopOpenWebUiMainResponse,
         stopOpenWebUiMainResponseProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
-    show chatDraftQueueProvider;
+    show
+        ChatDraftQueue,
+        ChatDraftQueueChat,
+        chatDraftQueueAccount,
+        chatDraftQueueProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatDatabaseProvider;
+import 'package:conduit_core/models/conversation.dart' show Conversation;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/answering_chats.dart'
+    show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
@@ -253,6 +274,177 @@ void leaveWaitingMessages(ProviderContainer container) {
   }
 }
 
+/// What a change of account does with the messages that wait in the app's own
+/// chats: [kept] says that some go to their message boxes
+/// ([keepWaitingMessagesProvider]), [lost] that some wait in a temporary chat,
+/// which ends with the account.
+final waitingMessagesProvider = Provider<({bool kept, bool lost}) Function()>((
+  ref,
+) {
+  return () {
+    final container = ref.container;
+    if (!container.read(chatDraftQueueProvider.exists)) {
+      return (kept: false, lost: false);
+    }
+    final leaving = container
+        .read(chatDraftQueueProvider)
+        .where(
+          (queue) =>
+              (queue.kind == ChatDraftQueueChat.openWebUi ||
+                  queue.kind == ChatDraftQueueChat.libreChat) &&
+              queue.account == chatDraftQueueAccount(container.read, queue.kind),
+        );
+    return (
+      kept: leaving.any((queue) => !queue.temporary),
+      lost: leaving.any((queue) => queue.temporary),
+    );
+  };
+});
+
+/// Whether the user is asked before the account is left for another one: a
+/// reply would be cut off, or a waiting message lost.
+final accountSwitchAsksProvider = Provider<bool Function()>(
+  (ref) =>
+      () =>
+          ref.read(accountChangeReplyGuardProvider)() ||
+          ref.read(waitingMessagesProvider)().lost,
+);
+
+/// How long a chat that is just being made has to be stored, for what waits in
+/// it to go to its message box.
+@visibleForTesting
+const newChatStoredLimit = Duration(seconds: 3);
+
+String _scopedChatOf(ChatDraftQueue queue) => ChatStorageIdentity(
+  rawId: queue.chatId,
+  storage: queue.kind == ChatDraftQueueChat.libreChat
+      ? ChatStorageKind.libreChat
+      : ChatStorageKind.openWebUi,
+).scopedId;
+
+/// Where the draft of [queue]'s chat lies.
+ComposerDraftContext _draftOf(
+  ProviderContainer container,
+  ChatDraftQueue queue,
+) => resolveComposerDraftContext(
+  container.read,
+  active: withChatStorageProvenance(
+    Conversation(
+      id: queue.chatId,
+      title: '',
+      createdAt: clock.now(),
+      updatedAt: clock.now(),
+    ),
+    ChatStorageIdentity.parse(_scopedChatOf(queue)).storage!,
+  ),
+  selected: null,
+  pendingFolderId: null,
+  temporaryEnabled: false,
+);
+
+/// Whether [queue]'s chat, which is not stored, is just being made: it is open,
+/// or answered. One deleted elsewhere is neither.
+bool _isBeingMade(ProviderContainer container, ChatDraftQueue queue) {
+  final open = container.read(activeConversationProvider);
+  if (open != null && conversationMatchesScopedId(open, _scopedChatOf(queue))) {
+    return true;
+  }
+  final answering = container.read(answeringChatIdsProvider);
+  return answering.contains(_scopedChatOf(queue)) ||
+      queue.kind == ChatDraftQueueChat.openWebUi &&
+          answering.contains(queue.chatId);
+}
+
+/// Runs [keep] for [queueId]'s chat, again once that is stored: a new chat has
+/// its id, and a message can wait in it, before that. False where the chat was
+/// deleted, which alone has no box. Throws what [keep] does otherwise.
+Future<bool> _keepInStoredChat(
+  Ref ref,
+  String queueId,
+  Future<void> Function(ChatDraftQueue queue) keep,
+) async {
+  final container = ref.container;
+  final over = Completer<void>();
+  final limit = Timer(newChatStoredLimit, over.complete);
+  try {
+    for (var stored = false; ;) {
+      // As it is now: a new chat gets its server's id meanwhile.
+      final queue = container
+          .read(chatDraftQueueProvider)
+          .where((queue) => queue.id == queueId)
+          .firstOrNull;
+      if (queue == null) return false;
+      final database = container.read(
+        queue.kind == ChatDraftQueueChat.libreChat
+            ? libreChatDatabaseProvider
+            : appDatabaseProvider,
+      );
+      final store = database == null
+          ? null
+          : composerDraftStoreOf(ref, database);
+      // Before it is looked for, so that none comes in between.
+      final changed = store?.chatsChanged.then<void>((_) {}, onError: (_) {});
+      try {
+        await keep(queue);
+        return true;
+      } on StateError {
+        if (changed == null) rethrow;
+        final deleted = await store!.chatDeleted(queue.chatId);
+        if (deleted ?? !_isBeingMade(container, queue)) return false;
+        if (stored || over.isCompleted) rethrow;
+        stored = deleted != null;
+        if (stored) {
+          container
+              .read(draftItemsProvider)
+              .readFor(_scopedChatOf(queue), _draftOf(container, queue));
+        } else {
+          await Future.any([changed, over.future]);
+        }
+      }
+    }
+  } finally {
+    limit.cancel();
+  }
+}
+
+/// Puts what waits in the chats of the account that is about to be left into
+/// their message boxes, where it is again with the account. Not to be left if
+/// that fails. For the app's own chat, whose host keeps [draftItemsProvider]
+/// alive.
+final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
+  return () async {
+    final container = ref.container;
+    if (!container.read(chatDraftQueueProvider.exists) ||
+        !container.read(draftItemsProvider.exists)) {
+      return;
+    }
+    await container.read(chatDraftQueueProvider.notifier).keepAll((
+      queue,
+      files,
+    ) async {
+      return _keepInStoredChat(ref, queue.id, (chat) async {
+        final lost = await container
+            .read(draftItemsProvider)
+            .append(
+              _scopedChatOf(chat),
+              texts: [for (final draft in queue.drafts) draft.text],
+              files: files,
+              beside: [
+                for (final draft in queue.drafts) ...draft.contextAttachments,
+              ],
+            );
+        if (lost.isNotEmpty) {
+          DebugLogger.warning(
+            'waiting-files-not-kept',
+            scope: 'auth/accounts',
+            data: {'count': lost.length},
+          );
+        }
+      });
+    });
+  };
+});
+
 /// Called after the active Open WebUI account changed, with the new one (or
 /// null), for the host to follow. Posted notifications stay: each opens in
 /// the account that posted it.
@@ -453,6 +645,12 @@ class OpenWebUiAccountsController {
           ? OpenWebUiAccountChangeResult.done
           : OpenWebUiAccountChangeResult.needsSignIn;
     }
+    if (!force && _ref.read(accountSwitchAsksProvider)()) {
+      return OpenWebUiAccountChangeResult.blockedByActiveReply;
+    }
+    // Before a reply is stopped: failing, it leaves everything as it is.
+    await _ref.read(keepWaitingMessagesProvider)();
+    requireFrom();
     if (!_mayLeaveActiveAccount(force)) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
