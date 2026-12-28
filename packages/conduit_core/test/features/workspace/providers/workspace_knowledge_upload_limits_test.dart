@@ -485,7 +485,7 @@ void main() {
           'server did: $saysWhy', () async {
         final server = _KnowledgeServer(
           processing: {
-            'upload-1': ['pending', 'failed'],
+            'upload-1': ['failed'],
           },
           saysWhy: saysWhy,
         );

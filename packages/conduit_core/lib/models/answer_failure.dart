@@ -45,7 +45,7 @@ enum AnswerErrorCode {
   httpsOnly,
 
   /// The same of a LibreChat server, whose address is no setting of its
-  /// account: signing in at the other one moves the account there.
+  /// account: what is left is to sign in at the other one.
   libreChatHttpsOnly,
   hermesReadOnly,
   hermesChatGone,

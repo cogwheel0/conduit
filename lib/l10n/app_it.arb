@@ -6128,7 +6128,7 @@
   "appleIntelligenceUnsupported": "Questo dispositivo non supporta Apple Intelligence.",
   "appleIntelligenceOff": "Attiva Apple Intelligence per usare Apple On-Device.",
   "appleOnDeviceNotReady": "Il modello sul dispositivo di Apple è ancora in download o non è ancora pronto.",
-  "answerErrorLibreChatHttpsOnly": "Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account. Le tue chat restano con l’account.",
+  "answerErrorLibreChatHttpsOnly": "Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account.",
   "serverTakesFilesHttpsOnly": "Questo server accetta file solo al suo indirizzo https. Cambia il suo indirizzo in Impostazioni › Account › Indirizzi.",
   "shortcutFocusMessageBox": "Vai alla casella del messaggio",
   "shortcutDictate": "Avvia o interrompi la dettatura"

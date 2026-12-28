@@ -8277,7 +8277,7 @@
   "appleIntelligenceUnsupported": "Toto zařízení nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Chcete-li používat Apple On-Device, zapněte Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zařízení se stále stahuje nebo ještě není připraven.",
-  "answerErrorLibreChatHttpsOnly": "Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet. Vaše chaty zůstanou u účtu.",
+  "answerErrorLibreChatHttpsOnly": "Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.",
   "serverTakesFilesHttpsOnly": "Tento server přijímá soubory jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "shortcutFocusMessageBox": "Přejít do pole zprávy",
   "shortcutDictate": "Spustit nebo zastavit diktování"
