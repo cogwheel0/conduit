@@ -52,7 +52,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dar
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
-import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/chat/services/answer_error_words.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -2066,9 +2066,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final error = active.error;
     if (error != null) {
       _assistantFinalized = true;
-      // Without a text the host has its own ("couldn't continue").
-      final text =
-          answerErrorWithoutWords(error, ref.read(coreStringsProvider)) ?? '';
+      final text = answerErrorWords(
+        error,
+        ref.read(coreStringsProvider),
+        serverWords: false,
+      );
       unawaited(_fail(text, _token, ChatVoiceModeError.message));
       return;
     }

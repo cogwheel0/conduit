@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -1997,6 +1999,7 @@ void main() {
 
   _replyEchoTests();
   _fillerSoundTests();
+  _answerErrorTests();
   _holdToTalkTests();
   _muteTests();
   group('the account a call is in', _accountCases);

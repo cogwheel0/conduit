@@ -1239,6 +1239,61 @@ abstract base class CoreStrings {
   /// Shown under an answer that failed. Nothing more is known about why.
   String get answerErrorUnknown;
 
+  /// The model kept using tools without giving an answer. Try again, or turn off web search and tools.
+  ///
+  /// Error shown when a Direct model kept asking for tools instead of answering after Conduit stopped offering them.
+  String get directToolLoopNoAnswer;
+
+  /// The server is still working on this reply. Open this chat again later to see it.
+  ///
+  /// Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it.
+  String get heldReplyStillRunning;
+
+  /// Failed to send message
+  ///
+  /// Error message when a channel message fails to send
+  String get channelSendError;
+
+  /// Couldn't read your settings on the server, so no answer was requested. Try again.
+  ///
+  /// Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent.
+  String get settingsUnread;
+
+  /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
+  ///
+  /// Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it.
+  String get tetherRelayInterrupted;
+
+  /// Your device isn't available through Tether right now. Check that Tether is running on it.
+  ///
+  /// Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated.
+  String get tetherRelayUnavailable;
+
+  /// Your device is busy with other requests through Tether. Try again when they finish.
+  ///
+  /// Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated.
+  String get tetherRelayBusy;
+
+  /// This server is set to always use Tailscale, and Tailscale isn't connected.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error).
+  String get tailscaleAlwaysNotConnected;
+
+  /// This server is set to always use Tailscale, which isn't included in this build.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library.
+  String get tailscaleAlwaysNotInBuild;
+
+  /// This server is set to always use Tailscale, but Tailscale has no route to its address.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
+  String get tailscaleAlwaysNoRoute;
+
+  /// Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only.
+  ///
+  /// Shown where a request was not sent because a list of saved servers could not be read, so Conduit cannot tell whether the address belongs to a server set to Always use Tailscale. Names the way out; use the locale's own words for tailscaleServerRoutingLabel and tailscaleServerRoutingNever.
+  String get savedServersUnread;
+
   /// {name} says: "{words}"
   ///
   /// A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.
@@ -2120,6 +2175,39 @@ final class _CoreStringsEn extends CoreStrings {
   String get answerErrorUnknown => 'Something went wrong with this answer. Try again.';
 
   @override
+  String get directToolLoopNoAnswer => 'The model kept using tools without giving an answer. Try again, or turn off web search and tools.';
+
+  @override
+  String get heldReplyStillRunning => 'The server is still working on this reply. Open this chat again later to see it.';
+
+  @override
+  String get channelSendError => 'Failed to send message';
+
+  @override
+  String get settingsUnread => 'Couldn\'t read your settings on the server, so no answer was requested. Try again.';
+
+  @override
+  String get tetherRelayInterrupted => 'The connection to your device was interrupted. It may have finished anyway, so check before you try again.';
+
+  @override
+  String get tetherRelayUnavailable => 'Your device isn\'t available through Tether right now. Check that Tether is running on it.';
+
+  @override
+  String get tetherRelayBusy => 'Your device is busy with other requests through Tether. Try again when they finish.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'This server is set to always use Tailscale, and Tailscale isn\'t connected.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'This server is set to always use Tailscale, which isn\'t included in this build.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'This server is set to always use Tailscale, but Tailscale has no route to its address.';
+
+  @override
+  String get savedServersUnread => 'Conduit can\'t connect because it couldn\'t read your list of saved servers: restart Conduit, or set this server\'s Tailscale routing to Direct only.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name says: "$words"';
 
   @override
@@ -2938,6 +3026,39 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get answerErrorUnknown => 'U této odpovědi se něco pokazilo. Zkuste to znovu.';
+
+  @override
+  String get directToolLoopNoAnswer => 'Model stále používal nástroje, aniž by odpověděl. Zkuste to znovu, nebo vypněte vyhledávání na webu a nástroje.';
+
+  @override
+  String get heldReplyStillRunning => 'Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli.';
+
+  @override
+  String get channelSendError => 'Zprávu se nepodařilo odeslat';
+
+  @override
+  String get settingsUnread => 'Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu.';
+
+  @override
+  String get tetherRelayInterrupted => 'Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte.';
+
+  @override
+  String get tetherRelayUnavailable => 'Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží.';
+
+  @override
+  String get tetherRelayBusy => 'Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get savedServersUnread => 'Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name hlásí: „$words“';
@@ -3760,6 +3881,39 @@ final class _CoreStringsDe extends CoreStrings {
   String get answerErrorUnknown => 'Bei dieser Antwort ist etwas schiefgegangen. Versuche es erneut.';
 
   @override
+  String get directToolLoopNoAnswer => 'Das Modell hat immer weiter Werkzeuge verwendet, ohne zu antworten. Versuche es erneut oder schalte die Websuche und Werkzeuge aus.';
+
+  @override
+  String get heldReplyStillRunning => 'Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen.';
+
+  @override
+  String get channelSendError => 'Nachricht konnte nicht gesendet werden';
+
+  @override
+  String get settingsUnread => 'Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde keine Antwort angefordert. Versuche es erneut.';
+
+  @override
+  String get tetherRelayInterrupted => 'Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst.';
+
+  @override
+  String get tetherRelayUnavailable => 'Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft.';
+
+  @override
+  String get tetherRelayBusy => 'Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.';
+
+  @override
+  String get savedServersUnread => 'Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name meldet: „$words“';
 
   @override
@@ -4578,6 +4732,39 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get answerErrorUnknown => 'Algo salió mal con esta respuesta. Inténtalo de nuevo.';
+
+  @override
+  String get directToolLoopNoAnswer => 'El modelo siguió usando herramientas sin dar una respuesta. Vuelve a intentarlo o desactiva la búsqueda web y las herramientas.';
+
+  @override
+  String get heldReplyStillRunning => 'El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla.';
+
+  @override
+  String get channelSendError => 'No se pudo enviar el mensaje';
+
+  @override
+  String get settingsUnread => 'No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo.';
+
+  @override
+  String get tetherRelayInterrupted => 'Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo.';
+
+  @override
+  String get tetherRelayUnavailable => 'Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él.';
+
+  @override
+  String get tetherRelayBusy => 'Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.';
+
+  @override
+  String get savedServersUnread => 'Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
@@ -5400,6 +5587,39 @@ final class _CoreStringsFr extends CoreStrings {
   String get answerErrorUnknown => 'Un problème est survenu avec cette réponse. Réessayez.';
 
   @override
+  String get directToolLoopNoAnswer => 'Le modèle a continué d\'utiliser des outils sans donner de réponse. Réessayez ou désactivez la recherche Web et les outils.';
+
+  @override
+  String get heldReplyStillRunning => 'Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir.';
+
+  @override
+  String get channelSendError => 'Impossible d\'envoyer le message';
+
+  @override
+  String get settingsUnread => 'Impossible de lire vos réglages sur le serveur, aucune réponse n\'a donc été demandée. Réessayez.';
+
+  @override
+  String get tetherRelayInterrupted => 'La connexion à votre appareil a été interrompue. L\'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer.';
+
+  @override
+  String get tetherRelayUnavailable => 'Votre appareil n\'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d\'exécution.';
+
+  @override
+  String get tetherRelayBusy => 'Votre appareil traite d\'autres requêtes via Tether. Réessayez lorsqu\'elles seront terminées.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n\'est pas connecté.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Ce serveur est configuré pour toujours utiliser Tailscale, qui n\'est pas inclus dans cette version.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n\'a aucune route vers son adresse.';
+
+  @override
+  String get savedServersUnread => 'Conduit ne peut pas se connecter, car il n\'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name indique : « $words »';
 
   @override
@@ -6218,6 +6438,39 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get answerErrorUnknown => 'Qualcosa è andato storto con questa risposta. Riprova.';
+
+  @override
+  String get directToolLoopNoAnswer => 'Il modello ha continuato a usare strumenti senza dare una risposta. Riprova oppure disattiva la ricerca web e gli strumenti.';
+
+  @override
+  String get heldReplyStillRunning => 'Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla.';
+
+  @override
+  String get channelSendError => 'Impossibile inviare il messaggio';
+
+  @override
+  String get settingsUnread => 'Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova.';
+
+  @override
+  String get tetherRelayInterrupted => 'La connessione al tuo dispositivo si è interrotta. L\'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare.';
+
+  @override
+  String get tetherRelayUnavailable => 'Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione.';
+
+  @override
+  String get tetherRelayBusy => 'Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.';
+
+  @override
+  String get savedServersUnread => 'Conduit non può connettersi perché non è riuscito a leggere l\'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name dice: «$words»';
@@ -7040,6 +7293,39 @@ final class _CoreStringsJa extends CoreStrings {
   String get answerErrorUnknown => 'この回答で問題が発生しました。もう一度お試しください。';
 
   @override
+  String get directToolLoopNoAnswer => 'モデルが回答せずにツールを使い続けました。もう一度お試しいただくか、Web 検索とツールをオフにしてください。';
+
+  @override
+  String get heldReplyStillRunning => 'サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。';
+
+  @override
+  String get channelSendError => 'メッセージの送信に失敗しました';
+
+  @override
+  String get settingsUnread => 'サーバー上の設定を読み込めなかったため、回答をリクエストしませんでした。もう一度お試しください。';
+
+  @override
+  String get tetherRelayInterrupted => 'デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。';
+
+  @override
+  String get tetherRelayUnavailable => '現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。';
+
+  @override
+  String get tetherRelayBusy => 'デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。';
+
+  @override
+  String get savedServersUnread => '保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name からのメッセージ：「$words」';
 
   @override
@@ -7858,6 +8144,39 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get answerErrorUnknown => '이 답변에 문제가 발생했습니다. 다시 시도하세요.';
+
+  @override
+  String get directToolLoopNoAnswer => '모델이 답변하지 않고 도구를 계속 사용했습니다. 다시 시도하거나 웹 검색과 도구를 끄세요.';
+
+  @override
+  String get heldReplyStillRunning => '서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요.';
+
+  @override
+  String get channelSendError => '메시지를 보내지 못했습니다';
+
+  @override
+  String get settingsUnread => '서버에서 설정을 읽을 수 없어 답변을 요청하지 않았습니다. 다시 시도하세요.';
+
+  @override
+  String get tetherRelayInterrupted => '기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요.';
+
+  @override
+  String get tetherRelayUnavailable => '지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요.';
+
+  @override
+  String get tetherRelayBusy => '기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.';
+
+  @override
+  String get savedServersUnread => '저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 \'직접 연결만\'으로 설정하세요.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name의 메시지: “$words”';
@@ -8680,6 +8999,39 @@ final class _CoreStringsNl extends CoreStrings {
   String get answerErrorUnknown => 'Er ging iets mis met dit antwoord. Probeer het opnieuw.';
 
   @override
+  String get directToolLoopNoAnswer => 'Het model bleef hulpmiddelen gebruiken zonder antwoord te geven. Probeer het opnieuw of zet webzoeken en hulpmiddelen uit.';
+
+  @override
+  String get heldReplyStillRunning => 'De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien.';
+
+  @override
+  String get channelSendError => 'Bericht kon niet worden verzonden';
+
+  @override
+  String get settingsUnread => 'Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw.';
+
+  @override
+  String get tetherRelayInterrupted => 'De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert.';
+
+  @override
+  String get tetherRelayUnavailable => 'Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait.';
+
+  @override
+  String get tetherRelayBusy => 'Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.';
+
+  @override
+  String get savedServersUnread => 'Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name meldt: ‘$words’';
 
   @override
@@ -9498,6 +9850,39 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get answerErrorUnknown => 'Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.';
+
+  @override
+  String get directToolLoopNoAnswer => 'Model wciąż używał narzędzi, nie udzielając odpowiedzi. Spróbuj ponownie lub wyłącz wyszukiwanie w sieci i narzędzia.';
+
+  @override
+  String get heldReplyStillRunning => 'Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć.';
+
+  @override
+  String get channelSendError => 'Nie udało się wysłać wiadomości';
+
+  @override
+  String get settingsUnread => 'Nie udało się odczytać Twoich ustawień na serwerze, więc nie poproszono o odpowiedź. Spróbuj ponownie.';
+
+  @override
+  String get tetherRelayInterrupted => 'Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą.';
+
+  @override
+  String get tetherRelayUnavailable => 'Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.';
+
+  @override
+  String get savedServersUnread => 'Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name informuje: „$words”';
@@ -10320,6 +10705,39 @@ final class _CoreStringsRu extends CoreStrings {
   String get answerErrorUnknown => 'С этим ответом что-то пошло не так. Повторите попытку.';
 
   @override
+  String get directToolLoopNoAnswer => 'Модель продолжала использовать инструменты, не давая ответа. Повторите попытку или отключите веб-поиск и инструменты.';
+
+  @override
+  String get heldReplyStillRunning => 'Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его.';
+
+  @override
+  String get channelSendError => 'Не удалось отправить сообщение';
+
+  @override
+  String get settingsUnread => 'Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку.';
+
+  @override
+  String get tetherRelayInterrupted => 'Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять.';
+
+  @override
+  String get tetherRelayUnavailable => 'Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.';
+
+  @override
+  String get savedServersUnread => 'Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name сообщает: «$words»';
 
   @override
@@ -11138,6 +11556,39 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get answerErrorUnknown => 'Pri tejto odpovedi sa niečo pokazilo. Skúste to znova.';
+
+  @override
+  String get directToolLoopNoAnswer => 'Model stále používal nástroje bez toho, aby odpovedal. Skúste to znova alebo vypnite vyhľadávanie na webe a nástroje.';
+
+  @override
+  String get heldReplyStillRunning => 'Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli.';
+
+  @override
+  String get channelSendError => 'Správu sa nepodarilo odoslať';
+
+  @override
+  String get settingsUnread => 'Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova.';
+
+  @override
+  String get tetherRelayInterrupted => 'Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte.';
+
+  @override
+  String get tetherRelayUnavailable => 'Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether.';
+
+  @override
+  String get tetherRelayBusy => 'Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia.';
+
+  @override
+  String get tailscaleAlwaysNotConnected => 'Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => 'Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.';
+
+  @override
+  String get tailscaleAlwaysNoRoute => 'Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get savedServersUnread => 'Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name hlási: „$words“';
@@ -11960,6 +12411,39 @@ final class _CoreStringsZh extends CoreStrings {
   String get answerErrorUnknown => '此回答出了点问题。请重试。';
 
   @override
+  String get directToolLoopNoAnswer => '模型一直在使用工具，没有给出回答。请重试，或关闭网页搜索和工具。';
+
+  @override
+  String get heldReplyStillRunning => '服务器仍在处理此回复。请稍后重新打开此对话查看。';
+
+  @override
+  String get channelSendError => '无法发送消息';
+
+  @override
+  String get settingsUnread => '无法读取你在服务器上的设置，因此没有请求回答。请重试。';
+
+  @override
+  String get tetherRelayInterrupted => '与您设备的连接已中断。操作可能已经完成，请在重试前先确认。';
+
+  @override
+  String get tetherRelayUnavailable => '目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。';
+
+  @override
+  String get tetherRelayBusy => '您的设备正在通过 Tether 处理其他请求。请在完成后重试。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。';
+
+  @override
+  String get savedServersUnread => 'Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。';
+
+  @override
   String answerErrorServerSays(Object name, Object words) => '$name 提示：“$words”';
 
   @override
@@ -12778,6 +13262,39 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get answerErrorUnknown => '此回答發生問題。請再試一次。';
+
+  @override
+  String get directToolLoopNoAnswer => '模型一直在使用工具，沒有給出回答。請再試一次，或關閉網頁搜尋和工具。';
+
+  @override
+  String get heldReplyStillRunning => '伺服器仍在處理此回覆。請稍後重新開啟此對話查看。';
+
+  @override
+  String get channelSendError => '無法傳送訊息';
+
+  @override
+  String get settingsUnread => '無法讀取你在伺服器上的設定，因此沒有請求回答。請再試一次。';
+
+  @override
+  String get tetherRelayInterrupted => '與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。';
+
+  @override
+  String get tetherRelayUnavailable => '目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。';
+
+  @override
+  String get tetherRelayBusy => '您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。';
+
+  @override
+  String get tailscaleAlwaysNotConnected => '此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。';
+
+  @override
+  String get tailscaleAlwaysNotInBuild => '此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。';
+
+  @override
+  String get tailscaleAlwaysNoRoute => '此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。';
+
+  @override
+  String get savedServersUnread => 'Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。';
 
   @override
   String answerErrorServerSays(Object name, Object words) => '$name 表示：「$words」';
