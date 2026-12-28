@@ -30,6 +30,12 @@ impl ConnectionStore {
         let names: Vec<&str> = all.events.iter().map(String::as_str).collect();
         self.client.subscribe(&names, &all.scopes);
     }
+
+    /// Whether the daemon sends this window `event`.
+    #[cfg(test)]
+    pub fn follows(&self, event: &str) -> bool {
+        union(&self.subscriptions).events.iter().any(|e| e == event)
+    }
 }
 
 /// The union of `followers`' events and scopes, and [`WINDOW_EVENTS`].

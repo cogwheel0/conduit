@@ -1,0 +1,227 @@
+//! Says what a server refused of chats (`chats.changeRefused`).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use conduit_protocol::{ChatChangeRefused, ChatRefusalKind, Event, NoticeLevel, events};
+use gpui_kit::{App, Task};
+use unicode_segmentation::UnicodeSegmentation as _;
+
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::stores::Stores;
+use crate::stores::connection::ConnectionEvent;
+use crate::views::notes::refused_delete::on_another_owner;
+
+/// What the notice is about (`ToastStore::add_line`).
+const ABOUT: &str = "chat-change-refused";
+
+/// The first sync after an outage can bring many: those this close together
+/// are said as one, as on the phone.
+const TOGETHER: Duration = Duration::from_secs(2);
+
+const TITLE_LENGTH: usize = 40;
+
+#[derive(Default)]
+struct Waiting {
+    refused: Vec<ChatChangeRefused>,
+    say: Option<Task<()>>,
+}
+
+/// Says them in one notice that stays until it is dismissed, another account
+/// is in charge or the data is reset.
+pub fn install(stores: &Stores, cx: &mut App) {
+    let waiting = Rc::new(RefCell::new(Waiting::default()));
+    let (toasts, dropped) = (stores.toasts.clone(), waiting.clone());
+    on_another_owner(
+        stores,
+        move |cx| {
+            dropped.take();
+            toasts.update(cx, |t, cx| t.dismiss_about(ABOUT, cx));
+        },
+        cx,
+    );
+    let toasts = stores.toasts.clone();
+    cx.subscribe(&stores.connection, move |_, event, cx| {
+        let ConnectionEvent::Daemon(event) = event else {
+            return;
+        };
+        let Event::ChatsChangeRefused(refused) = event.as_ref() else {
+            return;
+        };
+        let (toasts, together) = (toasts.clone(), waiting.clone());
+        let say = cx.spawn(async move |cx| {
+            cx.background_executor().timer(TOGETHER).await;
+            cx.update(|cx| {
+                let refused = std::mem::take(&mut together.borrow_mut().refused);
+                let Some(said) = words(&refused, cx.l10n()) else {
+                    return;
+                };
+                toasts.update(cx, |t, cx| {
+                    t.add_line(NoticeLevel::Warning, ABOUT, &said, cx)
+                });
+            });
+        });
+        let mut waiting = waiting.borrow_mut();
+        waiting.refused.push(refused.clone());
+        waiting.say = Some(say);
+    })
+    .detach();
+    // After the listener: the daemon sends what waited as this arrives.
+    stores.connection.update(cx, |c, _| {
+        c.subscribe("refused-chats", &[events::CHATS_CHANGE_REFUSED], vec![])
+    });
+}
+
+/// Names the chat when it is only one. Two of the same title count as one:
+/// the sentence is true of both.
+fn words(refused: &[ChatChangeRefused], l10n: &L10n) -> Option<String> {
+    let first = refused.first()?;
+    if refused.iter().any(|r| r.title != first.title) {
+        return Some(l10n.chat_changes_refused());
+    }
+    let title = short(&first.title, l10n);
+    let all = |kind| refused.iter().all(|r| r.refusal == kind);
+    Some(
+        if refused.iter().any(|r| r.refusal == ChatRefusalKind::Gone) {
+            l10n.chat_gone_from_server(&title)
+        } else if all(ChatRefusalKind::Moved) {
+            l10n.chat_move_refused(&title)
+        } else {
+            l10n.chat_change_refused(&title)
+        },
+    )
+}
+
+fn short(title: &str, l10n: &L10n) -> String {
+    let whole = title.trim();
+    if whole.is_empty() {
+        return l10n.untitled();
+    }
+    if whole.graphemes(true).count() <= TITLE_LENGTH {
+        return whole.to_string();
+    }
+    let cut: String = whole.graphemes(true).take(TITLE_LENGTH - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::AccountsChanged;
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::shared_cases::{cases, same, str_at, verdict};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    #[test]
+    fn the_core_shared_refused_chat_cases() {
+        const FILE: &str = "refused_chat_notices.json";
+        let l10n = L10n::new("en");
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["refused", "says", "title"]);
+                let refused: Vec<ChatChangeRefused> =
+                    serde_json::from_value(f["refused"].clone()).unwrap();
+                let title = str_at(f, "title").map_or_else(|| l10n.untitled(), str::to_string);
+                let expected = match str_at(f, "says").unwrap() {
+                    "chatChangeRefused" => l10n.chat_change_refused(&title),
+                    "chatMoveRefused" => l10n.chat_move_refused(&title),
+                    "chatGoneFromServer" => l10n.chat_gone_from_server(&title),
+                    _ => l10n.chat_changes_refused(),
+                };
+                (
+                    case.name.clone(),
+                    same(words(&refused, &l10n).unwrap(), expected),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
+
+    struct Bench {
+        stores: Stores,
+    }
+
+    impl Bench {
+        fn new(cx: &mut TestAppContext) -> Self {
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = cx.update(|cx| {
+                cx.set_global(L10n::new("en"));
+                let stores = Stores::for_test(FakeDaemon::new().rpc(), &scratch, cx);
+                install(&stores, cx);
+                stores
+            });
+            Self { stores }
+        }
+
+        fn emit(&self, event: Event, cx: &mut TestAppContext) {
+            let event = ConnectionEvent::Daemon(Box::new(event));
+            self.stores.connection.update(cx, |_, cx| cx.emit(event));
+            cx.run_until_parked();
+        }
+
+        /// As the daemon does: only to a window that subscribed to it.
+        fn refuse(&self, refusal: ChatRefusalKind, title: &str, cx: &mut TestAppContext) {
+            let title = title.to_string();
+            let connection = &self.stores.connection;
+            if !connection.read_with(cx, |c, _| c.follows(events::CHATS_CHANGE_REFUSED)) {
+                return;
+            }
+            self.emit(
+                Event::ChatsChangeRefused(ChatChangeRefused { refusal, title }),
+                cx,
+            );
+        }
+
+        fn in_charge(&self, id: &str, cx: &mut TestAppContext) {
+            let changed = AccountsChanged {
+                active_account_id: Some(id.into()),
+                ..Default::default()
+            };
+            self.emit(Event::AccountsChanged(changed), cx);
+        }
+
+        fn wait(&self, time: Duration, cx: &mut TestAppContext) {
+            cx.executor().advance_clock(time);
+            cx.run_until_parked();
+        }
+
+        fn said(&self, cx: &mut TestAppContext) -> Vec<String> {
+            self.stores.toasts.read_with(cx, |t, _| {
+                t.toasts.iter().map(|t| t.message.clone()).collect()
+            })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn many_at_once_are_said_as_one_that_stays(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let bench = Bench::new(cx);
+        for n in 0..5 {
+            bench.refuse(ChatRefusalKind::Moved, &format!("Chat {n}"), cx);
+            bench.wait(TOGETHER / 2, cx);
+        }
+        assert!(bench.said(cx).is_empty());
+        bench.wait(TOGETHER, cx);
+        assert_eq!(bench.said(cx), [l10n.chat_changes_refused()]);
+        bench.wait(Duration::from_secs(3600), cx);
+        assert_eq!(bench.said(cx), [l10n.chat_changes_refused()]);
+    }
+
+    #[gpui_kit::test]
+    fn a_refusal_is_said_to_its_own_account_only(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let bench = Bench::new(cx);
+        bench.in_charge("a", cx);
+        bench.refuse(ChatRefusalKind::Gone, "Herons", cx);
+        bench.wait(TOGETHER, cx);
+        assert_eq!(bench.said(cx), [l10n.chat_gone_from_server("Herons")]);
+        bench.refuse(ChatRefusalKind::Moved, "Egrets", cx);
+        bench.in_charge("b", cx);
+        assert!(bench.said(cx).is_empty());
+        bench.wait(TOGETHER, cx);
+        assert!(bench.said(cx).is_empty());
+    }
+}
