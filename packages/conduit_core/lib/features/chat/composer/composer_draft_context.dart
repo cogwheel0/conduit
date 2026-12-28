@@ -60,7 +60,7 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore.kept(
+      (ref, database) => ComposerDraftStore(
         database,
         savedHermes: HermesConnectionStore.savedIdentities,
       ),

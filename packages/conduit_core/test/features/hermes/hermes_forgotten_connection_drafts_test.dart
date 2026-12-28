@@ -20,6 +20,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -74,6 +75,15 @@ void main() {
     for (final scope in [gone, _newChat(_beta)]) {
       await _keep(account, scope, 'Kept for $scope');
     }
+    // A page that opens asks where its draft is, and reads it: neither starts
+    // that, so a clock that stands still here holds up nobody.
+    await container.read(activeServerProvider.future);
+    final draft = fakeAsync(
+      (_) => newChatDraftOfAnyModel(container.read, folderId: null),
+    );
+    check(await draft.store!.read(draft.scope, '')).isNull();
+    check(await _scopes(account)).deepEquals({gone, _newChat(_beta)});
+
     check(await _newChatOfAnyModel(container))
         .equals('Kept for ${_newChat(_beta)}');
     check(await _scopes(account)).deepEquals({'new:'});

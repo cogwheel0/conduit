@@ -164,36 +164,36 @@ Map<String, dynamic>? _draftMap(String stored) {
 /// The DAO is captured from the owning account's database, never resolved
 /// again after an asynchronous boundary.
 class ComposerDraftStore {
-  ComposerDraftStore(this._database);
-
-  /// [ComposerDraftStore] for a host. Before anything is read, what is unsent for
-  /// a Hermes connection that isn't saved any more goes: a connection can be
-  /// deleted while this account's storage isn't open, and deleting can fail.
-  /// [savedHermes] are the identities of the saved ones, null while they can't
-  /// be told.
-  factory ComposerDraftStore.kept(
-    AppDatabase database, {
-    required Set<String>? Function() savedHermes,
-  }) {
-    final store = ComposerDraftStore(database);
-    unawaited(
-      store._queue(() async {
-        final saved = savedHermes();
-        if (saved != null) await database.composerDraftsDao.keepHermesOf(saved);
-      }).catchError((Object error) {
-        DebugLogger.warning(
-          'gone-hermes-drafts-not-deleted',
-          scope: 'chat/composer-draft',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      }),
-    );
-    return store;
-  }
+  /// Before the first write, what is unsent for a Hermes connection that isn't
+  /// saved any more goes: a connection can be deleted while this account's
+  /// storage isn't open, and deleting can fail. No read finds it meanwhile, so
+  /// none waits for that. [savedHermes] are the identities of the saved ones,
+  /// null while they can't be told.
+  ComposerDraftStore(this._database, {Set<String>? Function()? savedHermes})
+    : _savedHermes = savedHermes;
 
   final AppDatabase _database;
+  final Set<String>? Function()? _savedHermes;
   late final recordings = ComposerRecordingStore(_database);
-  Future<void> _pending = Future<void>.value();
+
+  /// The writes under way; none before the first.
+  Future<void>? _pending;
+  late final Future<void> _goneCleared = _clearGoneHermes();
+
+  Future<void> _clearGoneHermes() async {
+    final saved = _savedHermes?.call();
+    if (saved == null) return;
+    try {
+      await _database.composerDraftsDao.keepHermesOf(saved);
+    } catch (error) {
+      DebugLogger.warning(
+        'gone-hermes-drafts-not-deleted',
+        scope: 'chat/composer-draft',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   int _lastUpdatedAt = 0;
 
   Future<String?> read(String scope, String chatId) async {
@@ -354,10 +354,19 @@ class ComposerDraftStore {
   }
 
   Future<void> _inTurn(Future<void> Function() operation) {
-    final write = _pending.then((_) => operation());
+    final write = _after(_pending, operation);
     // Later edits still run if an earlier disk write failed.
     _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return write;
+  }
+
+  Future<void> _after(
+    Future<void>? earlier,
+    Future<void> Function() operation,
+  ) async {
+    await earlier;
+    await _goneCleared;
+    await operation();
   }
 
   /// A send may finish after its editor is unmounted or a new editor opens.
@@ -389,5 +398,5 @@ class ComposerDraftStore {
         }),
       );
 
-  Future<void> flush() => _pending;
+  Future<void> flush() async => _pending;
 }
