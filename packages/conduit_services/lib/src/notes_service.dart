@@ -89,6 +89,11 @@ final class NotesService {
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
 
+  /// The next time the right to edit the note opened last is asked for
+  /// ([_askForRight]).
+  Timer? _rightAsked;
+  static const Duration _rightAskedEvery = Duration(minutes: 1);
+
   /// One recordings controller per note asked about.
   final Map<String, _NoteRecorder> _recorders = <String, _NoteRecorder>{};
 
@@ -159,6 +164,7 @@ final class NotesService {
 
   Future<NoteDetail?> get(String requested, {String? pageId}) async {
     var id = requested;
+    _rightAsked?.cancel();
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
     // the core's reader goes to the server, which would hand back the note
@@ -194,6 +200,10 @@ final class NotesService {
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
+        if (noteRowWriteAccess(row, accountId: access.accountId) ==
+            NoteWriteAccess.denied) {
+          unawaited(_askForRight(id, account));
+        }
         return _naming(
           copy,
           _detail(
@@ -1188,6 +1198,7 @@ final class NotesService {
 
   Future<void> _drain() async {
     _closing = true;
+    _rightAsked?.cancel();
     final controllers = [
       for (final recorder in _recorders.values) recorder.controller,
     ];
@@ -1219,6 +1230,28 @@ final class NotesService {
         announcedShare = now;
         changed();
       },
+    );
+  }
+
+  /// Reads the note again: the right to edit it may be back. What is stored of
+  /// it then changes, and the words kept here go out. While it isn't back, asks
+  /// again each [_rightAskedEvery], until a note is opened: no event tells, and
+  /// this host pulls on no timer.
+  Future<void> _askForRight(String id, AccountScope account) async {
+    if (_closing) return;
+    final Note? note;
+    try {
+      account.require('the right to edit note $id was asked for');
+      _container.invalidate(noteByIdProvider(id));
+      note = await readSettled(_container, noteByIdProvider(id).future);
+      if (_closing || note?.writeAccess != false) return;
+    } on Object {
+      return;
+    }
+    _rightAsked?.cancel();
+    _rightAsked = Timer(
+      _rightAskedEvery,
+      () => unawaited(_askForRight(id, account)),
     );
   }
 

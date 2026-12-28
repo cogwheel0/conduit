@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/notes_dao.dart'
+    show kNoteEditRefused;
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
@@ -96,6 +98,29 @@ class NotePullSync {
       );
       return write.mustPush;
     });
+  }
+
+  /// Reads each note again whose edit was refused as it could not be edited
+  /// ([kNoteEditRefused]): the right coming back moves no date, so the list
+  /// doesn't tell. Merged, the words kept here are queued anew.
+  Future<void> readRefusedAgain() async {
+    final parked = await _db.outboxDao.parkedOfKind(OutboxKind.noteUpdate);
+    final ids = {
+      for (final op in parked)
+        if ((op.lastError ?? '').contains(kNoteEditRefused)) ?op.chatId,
+    };
+    for (final id in ids) {
+      try {
+        final raw = await fetchRaw(id);
+        if (raw != null) await mergeNoteResponse(raw);
+      } on Exception catch (error) {
+        DebugLogger.warning(
+          'refused-note-not-read',
+          scope: 'sync/notes',
+          data: {'noteId': id, 'errorType': error.runtimeType.toString()},
+        );
+      }
+    }
   }
 
   /// Whether the stored note is the server's as of [updatedAt], in
@@ -431,7 +456,7 @@ class NotePushSync {
         // server's own 403 produces, reached without sending the edit.
         throw SyncTerminalException(
           statusCode: 403,
-          message: 'updateNote $noteId is read-only for this account',
+          message: 'updateNote $noteId $kNoteEditRefused',
         );
       }
       // The op's payload was the coalesced patch, but §3.iii: rebuild from the

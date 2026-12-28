@@ -939,7 +939,12 @@ Future<Note?> noteById(Ref ref, String asked) async {
     // projection is the one the server just sent.
     final stored = await db.notesDao.getNoteForUser(id, userId: userId);
     if (!isOpeningAccount()) return null;
-    return stored == null || stored.deleted ? note : _noteFromRow(stored);
+    if (stored == null || stored.deleted) return note;
+    // The merge may have queued a refused edit anew, the right being back.
+    if (note.writeAccess == true && (stored.dirtyTitle || stored.dirtyData)) {
+      unawaited(_drainNotes(ref, rests: true));
+    }
+    return _noteFromRow(stored);
   } catch (error) {
     await _retireRefusedRead(
       ref,

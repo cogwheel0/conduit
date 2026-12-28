@@ -1274,6 +1274,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
+        await noteAdapter.readRefusedAgain();
         // Before the outbox: a note whose delete goes out there was held.
         final listed = noteAdapter.listedIds;
         if (listed.isNotEmpty) {

@@ -24,6 +24,10 @@ part 'notes_dao.g.dart';
 /// localization-free; the UI can re-derive/badge from `isConflictCopy`.
 const String kNoteConflictCopySuffix = ' (conflict copy)';
 
+/// Ends the error of a `noteUpdate` refused as the account may not edit the
+/// note. The outbox keeps it, across versions.
+const String kNoteEditRefused = 'is read-only for this account';
+
 /// Exactly the fields the notes-list UI uses (REQ §10.2 parity): metadata plus
 /// a bounded markdown preview. The full `data` blob can be large and is not
 /// materialized into Dart for list rows.
@@ -354,6 +358,9 @@ WHERE deleted = 0
       // A draft kept through a revoked write grant stays dirty in its row but
       // is not queued again: replay would be refused. Pulling a restored grant
       // re-asserts it.
+      if (serverRaw['write_access'] == true) {
+        await _dropRefusedUpdates(serverId);
+      }
       if (decision.mustPush && serverRaw['write_access'] != false) {
         await _enqueueUpdateIfMissing(serverId);
       }
@@ -362,6 +369,17 @@ WHERE deleted = 0
         mustPush: decision.mustPush,
       );
     });
+  }
+
+  /// Lets go of the edits of note [id] refused as it could not be edited
+  /// ([kNoteEditRefused]), which would hold up every later one. The words are
+  /// in the row, and an edit sends the row as it is.
+  Future<void> _dropRefusedUpdates(String id) async {
+    for (final op in await _outboxDao.parkedOfKind(OutboxKind.noteUpdate)) {
+      if (op.chatId == id && (op.lastError ?? '').contains(kNoteEditRefused)) {
+        await _outboxDao.markDone(op.seq);
+      }
+    }
   }
 
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
