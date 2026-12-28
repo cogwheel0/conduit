@@ -112,8 +112,8 @@ class DatabaseManager {
   /// The file names [_serverDatabasesDeletion] deletes; null for all.
   Set<String>? _serverDatabasesDeletionOnly;
 
-  /// The database files a full sign-out could not delete, which stay closed
-  /// until they are: null when there are none, and `files` null for every
+  /// The database files a full sign-out is to delete, which stay closed
+  /// until they are gone: null when there are none, and `files` null for every
   /// account database. Recorded in preferences too, for the next start.
   ({Set<String>? files})? _pendingWipe;
   Future<void>? _pendingWipeFinish;
@@ -566,8 +566,8 @@ class DatabaseManager {
     return sweep;
   }
 
-  /// Records that a full sign-out could not delete [files] -- every account
-  /// database when null. They stay closed until [finishPendingWipe] has
+  /// Records that a full sign-out is to delete [files], or could not -- every
+  /// account database when null. They stay closed until [finishPendingWipe] has
   /// deleted them, in this run or, from the preference, the next.
   ///
   /// An account signed in to again in this run has the same file. Opened
@@ -633,6 +633,16 @@ class DatabaseManager {
         _pendingWipeFinish = null;
       }
     }();
+  }
+
+  /// Names the files a pending wipe of every account's has left, so that the
+  /// others open. None of them is newer than the wipe: until it is named here,
+  /// or over, no file is made.
+  Future<void> namePendingWipe() async {
+    final pending = _pendingWipe;
+    if (pending == null || pending.files != null) return;
+    final left = await serverDatabaseFileNames();
+    if (identical(_pendingWipe, pending)) await recordPendingWipe(left);
   }
 
   bool _heldForPendingWipe(String serverId) {
