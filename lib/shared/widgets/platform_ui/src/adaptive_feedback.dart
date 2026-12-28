@@ -78,6 +78,23 @@ class AdaptiveSnackBar {
       }
 
       final status = _statusColors(context, type);
+      // All of [context] now: one that waits its turn can outlast it.
+      //
+      // Material keeps one with an action until it is used, over whatever
+      // is at the bottom of the screen: a chat's message field. Only a
+      // screen reader's user needs that long to reach the action.
+      final persist =
+          action != null && MediaQuery.accessibleNavigationOf(context);
+      final background =
+          status?.base ??
+          switch (type) {
+            AdaptiveSnackBarType.info => Theme.of(
+              context,
+            ).snackBarTheme.backgroundColor,
+            AdaptiveSnackBarType.success => Colors.green.shade700,
+            AdaptiveSnackBarType.warning => Colors.orange.shade700,
+            AdaptiveSnackBarType.error => Colors.red.shade700,
+          };
       SnackBar snackBar({VoidCallback? dismiss}) => SnackBar(
         onVisible: () {
           visible = true;
@@ -88,22 +105,10 @@ class AdaptiveSnackBar {
           style: status == null ? null : TextStyle(color: status.onBase),
         ),
         duration: duration,
-        // Material keeps one with an action until it is used, over whatever
-        // is at the bottom of the screen: a chat's message field. Only a
-        // screen reader's user needs that long to reach the action.
-        persist: action != null && MediaQuery.accessibleNavigationOf(context),
+        persist: persist,
         // Its own way out ends in a scaffold.
         dismissDirection: over == null ? null : DismissDirection.none,
-        backgroundColor:
-            status?.base ??
-            switch (type) {
-              AdaptiveSnackBarType.info => Theme.of(
-                context,
-              ).snackBarTheme.backgroundColor,
-              AdaptiveSnackBarType.success => Colors.green.shade700,
-              AdaptiveSnackBarType.warning => Colors.orange.shade700,
-              AdaptiveSnackBarType.error => Colors.red.shade700,
-            },
+        backgroundColor: background,
         action: action == null
             ? null
             : SnackBarAction(

@@ -220,6 +220,26 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('one with an action that waits comes also once its sheet has '
+        'closed, and so does the next', (tester) async {
+      await open(tester);
+      AdaptiveSnackBar.show(popup!, message: 'Shared');
+      AdaptiveSnackBar.show(popup!, message: 'Not shared', action: 'Retry');
+      await tester.pumpAndSettle();
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('one said as the sheet closes is the page\'s', (tester) async {
       await open(tester);
       Navigator.of(popup!).pop();
