@@ -3364,8 +3364,8 @@ impl ChatPane {
     /// The pane follows that selection now, not when the update that changed
     /// it ends (its observer runs then), so the ticket is taken before the
     /// next request in a batch runs. A `fresh` request read under this
-    /// account starts a new composition first, its content to replace what
-    /// is shown once it lands (Send waits meanwhile): a request after it in
+    /// account starts a new composition first (Send waits until its content
+    /// lands, below what came from outside before): a request after it in
     /// the batch holds the newer composition, and of two fresh ones the
     /// newest owns the draft. One read under another account changes
     /// nothing here (its content is dropped as it lands).

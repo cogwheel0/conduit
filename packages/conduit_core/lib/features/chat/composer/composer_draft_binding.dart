@@ -49,6 +49,9 @@ class _Draft {
   /// Whether [shown] is a text the app put in, not edited since.
   bool putIn = false;
 
+  /// The last text the app put in, and what the input showed with it.
+  ({String text, String shown})? lastPutIn;
+
   /// Whether [shown] went out, though the input still has it.
   bool sent = false;
 
@@ -200,6 +203,18 @@ class MessageBoxes {
         binding._beginsNewChat &&
         binding._draft?.under != null &&
         !binding._draft!.sent,
+  );
+
+  /// Whether a new chat that was left holds such a text still.
+  bool get leftGiven => _bindings.any(
+    (binding) => binding._drafts.any(
+      (draft) =>
+          draft.context.chatId.isEmpty &&
+          !draft.context.temporary &&
+          draft.under != null &&
+          draft.shown.isNotEmpty &&
+          !draft.sent,
+    ),
   );
 
   /// Whether one hears words now.
@@ -954,6 +969,13 @@ class ComposerDraftBinding {
     _prefillShown = asked;
     _observe();
     final draft = _draft!;
+    // The text that came last, again: once, while nobody changed the words.
+    if (below &&
+        !draft.sent &&
+        draft.shown.isNotEmpty &&
+        draft.lastPutIn == (text: text, shown: draft.shown)) {
+      return true;
+    }
     var joined = below && draft.under != null && !draft.sent
         ? draftWithWords(draft.shown, text)
         : null;
@@ -977,6 +999,7 @@ class ComposerDraftBinding {
         ..shown = _observed
         ..edits += 1;
     }
+    draft.lastPutIn = (text: text, shown: _observed);
     _prefill = follows == null || !draft.putIn
         ? null
         : (snapshot: _observed, follows: follows);

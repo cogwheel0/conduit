@@ -47,6 +47,7 @@ class DraftBoxes {
   final Ref _ref;
   final _boxes = <DraftBox<Object>>{};
   final _whenEmpty = <void Function()>{};
+  final _beforeOpening = <void Function()>{};
 
   bool _apart = false;
   DraftBoxesWatcher? watcher;
@@ -95,9 +96,19 @@ class DraftBoxes {
     }
   }
 
+  /// Runs [leaving] before a chat is opened ([opening]), while everything is
+  /// still the one's on screen; the answer ends that.
+  void Function() beforeOpening(void Function() leaving) {
+    _beforeOpening.add(leaving);
+    return () => _beforeOpening.remove(leaving);
+  }
+
   /// [chat] is about to be opened. Without this word a chat that follows a new
   /// one is the one its send made, and keeps what the boxes hold.
   void opening(Conversation chat) {
+    for (final leaving in [..._beforeOpening]) {
+      leaving();
+    }
     for (final box in _boxes) {
       box._opening = conversationScopedId(chat);
     }
