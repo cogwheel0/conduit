@@ -9,6 +9,7 @@ import 'package:drift/native.dart' show NativeDatabase;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -100,7 +101,7 @@ class DatabaseManager {
   final Map<String, String> _deletingFileOwners = <String, String>{};
   Future<void>? _serverDatabasesDeletion;
 
-  /// The closed databases that [queuedUploadNames] reads now, by file name.
+  /// The closed databases that [storedFileNames] reads now, by file name.
   final Map<String, Future<void>> _reading = <String, Future<void>>{};
 
   /// The file names [_serverDatabasesDeletion] deletes; null for all.
@@ -896,16 +897,16 @@ class DatabaseManager {
     r'^(server_[A-Za-z0-9_-]+)\.sqlite(-journal|-wal|-shm)?$',
   );
 
-  /// The names of the files that uploads are stored for, those of accounts
-  /// which are not open included.
+  /// The names of the files that stored uploads and drafts need, those of
+  /// accounts which are not open included.
   ///
   /// An open database is asked through its own connection: another's read lock
   /// would fail a write of it, as there is no write-ahead log. One that is
   /// closed is not opened before it is read ([openForServerIdIfReady]). It is
   /// read as it is: opening it as an [AppDatabase] would migrate it.
-  Future<Set<String>> queuedUploadNames() async {
+  Future<Set<String>> storedFileNames() async {
     final directory = await _databaseDirectory();
-    final paths = <String>[];
+    final names = <String>{};
     for (final fileName in await serverDatabaseFileNames()) {
       await _closing.values
           .where((entry) => _databaseFileName(entry.serverId) == fileName)
@@ -916,29 +917,33 @@ class DatabaseManager {
           .where((entry) => _databaseFileName(entry.serverId) == fileName)
           .firstOrNull;
       if (open != null) {
-        for (final row in await open.database.attachmentQueueDao.getAll()) {
-          paths.add(row.filePath);
-        }
+        final database = open.database;
+        names.addAll([
+          for (final row in await database.attachmentQueueDao.getAll())
+            p.basename(row.filePath),
+          for (final item in await database.composerItemsDao.everyPayload())
+            ?StoredComposerItem.keptName(item),
+        ]);
         continue;
       }
       final read = Completer<void>();
       _reading[fileName] = read.future;
       try {
-        paths.addAll(
-          await _queuedPathsIn(File(p.join(directory.path, '$fileName.sqlite'))),
+        names.addAll(
+          await _namesIn(File(p.join(directory.path, '$fileName.sqlite'))),
         );
       } finally {
         _reading.remove(fileName);
         read.complete();
       }
     }
-    return {for (final path in paths) p.basename(path)};
+    return names;
   }
 
   @visibleForTesting
   Future<void>? get readingClosed => _reading.values.firstOrNull;
 
-  static Future<List<String>> _queuedPathsIn(File file) async {
+  static Future<Set<String>> _namesIn(File file) async {
     final reader = NativeDatabase.createInBackground(
       file,
       enableMigrations: false,
@@ -946,18 +951,23 @@ class DatabaseManager {
     );
     try {
       await reader.ensureOpen(const _ReadOnly());
-      final tables = await reader.runSelect(
-        "SELECT 1 FROM sqlite_master WHERE name = 'attachment_queue'",
-        const [],
-      );
-      if (tables.isEmpty) return const [];
-      return [
-        for (final row in await reader.runSelect(
-          'SELECT file_path FROM attachment_queue',
-          const [],
-        ))
-          row['file_path']! as String,
+      Future<List<String>> column(String table, String name) async => [
+        if ((await reader.runSelect(
+          'SELECT 1 FROM sqlite_master WHERE name = ?',
+          [table],
+        )).isNotEmpty)
+          for (final row in await reader.runSelect(
+            'SELECT $name FROM $table',
+            const [],
+          ))
+            row[name]! as String,
       ];
+      return {
+        for (final path in await column('attachment_queue', 'file_path'))
+          p.basename(path),
+        for (final item in await column('composer_items', 'payload'))
+          ?StoredComposerItem.keptName(item),
+      };
     } finally {
       await reader.close();
     }

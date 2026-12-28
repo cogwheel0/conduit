@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -7,6 +8,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show openWebUiNotReached;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -72,6 +75,7 @@ void main() {
           (ref) => () async {},
         ),
         apiServiceProvider.overrideWith((ref) => ref.watch(client)),
+        activeServerProvider.overrideWith((ref) async => api.serverConfig),
       ],
     );
     for (final db in [asked, next, direct]) {
@@ -122,6 +126,30 @@ void main() {
       expect(await listed(), 'share-old');
     });
   }
+
+  test('a share that must ask what link there is says that the server was not '
+      'reached', () async {
+    await store(asked, null);
+    final port = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final away = _ShareApi('http://127.0.0.1:${port.port}')
+      ..asksServer = true
+      ..updateAuthToken('synthetic-token');
+    await port.close();
+    addTearDown(away.dispose);
+    final notReached = throwsA(
+      predicate<Object>(openWebUiNotReached, 'not reached'),
+    );
+
+    await container.read(activeServerProvider.future);
+    for (final api in [away, null]) {
+      container.read(client.notifier).put(api);
+      await expectLater(
+        shareConversationLink(container, id, unconfirmedShareId: ''),
+        notReached,
+      );
+    }
+    expect(away.sent, isEmpty);
+  });
 
   test('a link published through a rebuilt client has its address', () async {
     await store(asked, null);
@@ -337,6 +365,9 @@ final class _ShareApi extends ApiService {
       );
 
   String? answer = 'share-kite';
+
+  /// Whether the look for a link goes to the server's address.
+  bool asksServer = false;
   Object? refused;
   final sent = <String>[];
 
@@ -355,6 +386,7 @@ final class _ShareApi extends ApiService {
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    if (asksServer) return super.getChatRaw(id, authSnapshot: authSnapshot);
     await _ask('look up');
     return {'id': id, 'share_id': answer};
   }

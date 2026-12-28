@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/core/utils/account_display.dart';
 import 'package:conduit/core/utils/native_librechat_server_pages.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
@@ -714,6 +715,101 @@ void main() {
       expect(find.text('chat'), findsOneWidget);
     });
   });
+
+  for (final over in [false, true]) {
+    testWidgets('leaving a LibreChat account for another '
+        '${over ? 'leaves a page opened meanwhile' : 'opens chat, with no '
+                  'sidebar over it'}', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      LibreChatAccount account(String id) => LibreChatAccount.forUser(
+        const LibreChatServer(baseUrl: 'https://chat.example.com'),
+        LibreChatUser(id: id, name: id),
+      );
+      final (ada, bo) = (account('ada'), account('bo'));
+      late final GoRouter router;
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore(),
+          ),
+          accountChangeReplyGuardProvider.overrideWithValue(() => false),
+          accountChangeStopRepliesProvider.overrideWithValue(() {
+            if (over) unawaited(router.push(Routes.about));
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final registry = container.read(libreChatRegistryProvider.notifier);
+      await container.read(libreChatRegistryProvider.future);
+      await registry.save(bo);
+      await registry.save(ada, activate: true);
+      await container
+          .read(preferredBackendProvider.notifier)
+          .set(PreferredBackend.libreChat);
+      router = GoRouter(
+        initialLocation: Routes.accounts,
+        routes: [
+          GoRoute(
+            path: Routes.accounts,
+            builder: (context, state) => Consumer(
+              builder: (context, ref, _) => Column(
+                children: [
+                  TextButton(
+                    onPressed: () => switchToLibreChatAccount(
+                      context,
+                      ref,
+                      bo.id,
+                    ),
+                    child: const Text('switch'),
+                  ),
+                  TextButton(
+                    onPressed: () => signOutOfLibreChatAccount(context, bo),
+                    child: const Text('leave'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: Routes.chat,
+            builder: (context, state) => const Text('chat'),
+          ),
+          GoRoute(
+            path: Routes.about,
+            builder: (context, state) => const Text('about'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      int closed() => container.read(sidebarOverlayDismissRequestProvider);
+
+      await tester.tap(find.text('switch'));
+      await tester.pumpAndSettle();
+      expect(find.text(over ? 'about' : 'chat'), findsOneWidget);
+      check(closed()).equals(over ? 0 : 1);
+
+      router.go(Routes.accounts);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('leave'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+      expect(find.text(over ? 'about' : 'chat'), findsOneWidget);
+      check(closed()).equals(over ? 0 : 2);
+    });
+  }
 
   testWidgets('a session that ended leaves the saved accounts in reach', (
     tester,

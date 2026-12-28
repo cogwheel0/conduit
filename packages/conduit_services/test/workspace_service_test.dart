@@ -55,8 +55,11 @@ void main() {
   });
 
   BackendConfig config = BackendConfig(serverId: _server.id);
-  ProviderContainer container() {
+  ProviderContainer container({
+    Duration? Function(int retryCount, Object error)? retry,
+  }) {
     final container = ProviderContainer(
+      retry: retry,
       overrides: [
         apiServiceProvider.overrideWith((ref) => api),
         currentUserProvider2.overrideWith((ref) => _ava),
@@ -72,6 +75,64 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  test('access that may have been saved is told as that', () async {
+    final c = container(retry: (_, _) => null);
+    await c.read(activeServerProvider.future);
+    DioException unanswered(DioExceptionType type) => DioException(
+      requestOptions: RequestOptions(path: '/x', method: 'POST'),
+      type: type,
+    );
+    final asked = RequestOptions(path: '/x');
+    for (final (failure, read, reason) in [
+      (unanswered(DioExceptionType.receiveTimeout), null, 'notConfirmed'),
+      (unanswered(DioExceptionType.connectionError), null, null),
+      // A proxy's page for an answer.
+      (const FormatException('<html>'), null, 'notConfirmed'),
+      // Written, and what it kept can't be read.
+      (null, null, 'notConfirmed'),
+      (null, const FormatException('<html>'), 'notConfirmed'),
+      (
+        null,
+        DioException.badResponse(
+          statusCode: 403,
+          requestOptions: asked,
+          response: Response(requestOptions: asked, statusCode: 403),
+        ),
+        'notConfirmed',
+      ),
+      (
+        null,
+        DioException.badResponse(
+          statusCode: 401,
+          requestOptions: asked,
+          response: Response(requestOptions: asked, statusCode: 401),
+        ),
+        null,
+      ),
+    ]) {
+      final ended = read is DioException && read.response?.statusCode == 401;
+      api
+        ..accessError = failure
+        ..skillReadError = read
+        ..skillReads = [null];
+      await expectLater(
+        WorkspaceService(c).setAccess(
+          const WorkspaceAccessEdit(kind: WorkspaceKind.skills, id: 's1'),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.args['reason'], 'reason', reason)
+              .having(
+                (e) => e.code == ConduitErrorCodes.sessionExpired,
+                'the session ended',
+                ended,
+              ),
+        ),
+        reason: '$failure, $read',
+      );
+    }
+  });
 
   test(
     'a duplicate read under one account is never made under the next',
@@ -289,6 +350,7 @@ final class _Api extends ApiService {
   /// What each skill read answers, in turn (the last one from then on):
   /// null is a 404.
   List<WorkspaceSkillDetail?> skillReads = [];
+  Object? skillReadError;
   final clones = <String>[];
   final createdSkills = <WorkspaceSkillForm>[];
 
@@ -320,12 +382,24 @@ final class _Api extends ApiService {
     return const WorkspacePagedResponse(items: [], total: 0);
   }
 
+  Object? accessError;
+
+  @override
+  Future<WorkspaceSkillDetail?> updateWorkspaceSkillAccess(
+    String id,
+    List<WorkspaceAccessGrantInput> grants,
+  ) async {
+    if (accessError case final error?) throw error;
+    return _skill;
+  }
+
   /// The list was read again after a copy was made; [holdList] keeps it.
   final listAsked = Completer<void>();
   Completer<void>? holdList;
 
   @override
   Future<WorkspaceSkillDetail?> getWorkspaceSkill(String id) async {
+    if (skillReadError case final error?) throw error;
     skillReadCount++;
     // The last answer stays for every read after it.
     final answer = skillReads.length > 1

@@ -5,6 +5,7 @@ import 'daos/app_cache_dao.dart';
 import 'daos/attachment_queue_dao.dart';
 import 'daos/chats_dao.dart';
 import 'daos/composer_drafts_dao.dart';
+import 'daos/composer_items_dao.dart';
 import 'daos/composer_recordings_dao.dart';
 import 'daos/folders_dao.dart';
 import 'daos/messages_dao.dart';
@@ -17,6 +18,7 @@ import 'tables/app_cache.dart';
 import 'tables/attachment_queue.dart';
 import 'tables/chats.dart';
 import 'tables/composer_drafts.dart';
+import 'tables/composer_items.dart';
 import 'tables/composer_recordings.dart';
 import 'tables/folders.dart';
 import 'tables/messages.dart';
@@ -35,6 +37,7 @@ part 'app_database.g.dart';
 /// Version 8 adds crash-safe native-share dedupe receipts to attachment rows.
 /// Version 11 adds local-only composer drafts, outside the sync/outbox data.
 /// Version 12 adds recoverable PCM recording chunks owned by those drafts.
+/// Version 18 adds what those drafts hold beside their words.
 ///
 /// One database file exists per [ServerConfig]; lifecycle (open/close/delete
 /// on server switch or removal) is owned by [DatabaseManager].
@@ -43,6 +46,7 @@ part 'app_database.g.dart';
     SyncMeta,
     Chats,
     ComposerDrafts,
+    ComposerItems,
     ComposerRecordings,
     ComposerRecordingChunks,
     Messages,
@@ -55,6 +59,7 @@ part 'app_database.g.dart';
   daos: [
     ChatsDao,
     ComposerDraftsDao,
+    ComposerItemsDao,
     ComposerRecordingsDao,
     MessagesDao,
     FoldersDao,
@@ -114,7 +119,7 @@ class AppDatabase extends _$AppDatabase {
   }) => AppDatabase(opener.open(serverId));
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 18;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -230,6 +235,13 @@ class AppDatabase extends _$AppDatabase {
           await _hasTable('notes') &&
           !await _hasColumn('notes', 'conflict_fill')) {
         await m.addColumn(notes, notes.conflictFill);
+      }
+      if (from < 18) {
+        await m.createTable(composerItems);
+        if (await _hasTable('attachment_queue') &&
+            !await _hasColumn('attachment_queue', 'source_path')) {
+          await m.addColumn(attachmentQueue, attachmentQueue.sourcePath);
+        }
       }
     },
     beforeOpen: (details) async {

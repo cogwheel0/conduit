@@ -3074,6 +3074,7 @@ final class ChatsService {
         if (request.audience != null) {
           throw RpcError(
             code: failedOrNotReachedCode(error),
+            args: unconfirmedAccess(error),
             debugMessage: 'who may open the chat could not be changed: $error',
           );
         }

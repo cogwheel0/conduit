@@ -80,7 +80,7 @@
   },
   "settingsDataAndConnection": "Connection",
   "@settingsDataAndConnection": {
-    "description": "Settings destination for transport, connectivity, and related server data options."
+    "description": "Settings page about the connection to the server: how live updates arrive, and whether they do. Nothing about data."
   },
   "slidingSidebar": "Combine Sidebar Tabs",
   "@slidingSidebar": {
@@ -8602,6 +8602,8 @@
   "@resourceSharingLoadFailed": {"description": "Message in the access sheet when loading the current access failed."},
   "resourceSharingSaveFailed": "Couldn't save access. Try again.",
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
+  "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
+  "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -10865,18 +10867,6 @@
   "formFieldRequired": "This field is required",
   "@formFieldRequired": {
     "description": "Under an empty field when signing in or adding a server: it must be filled in."
-  },
-  "usernameTooShort": "Username must be at least 3 characters",
-  "@usernameTooShort": {
-    "description": "Under the email or username field when signing in: the username has fewer than 3 characters."
-  },
-  "usernameTooLong": "Username must be at most 20 characters",
-  "@usernameTooLong": {
-    "description": "Under the email or username field when signing in: the username has more than 20 characters."
-  },
-  "usernameInvalidCharacters": "Username can only contain letters, numbers, and underscores",
-  "@usernameInvalidCharacters": {
-    "description": "Under the email or username field when signing in: the username has a character it can't have."
   },
   "authFieldOptional": "Optional",
   "@authFieldOptional": {
