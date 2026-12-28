@@ -2858,7 +2858,7 @@ class HermesTranscriptPaging extends Notifier<HermesTranscriptPagingState?> {
 
 /// Earlier messages of REST copies of other apps' chats, saved on this device.
 final hermesCopiedHistoryStoreProvider = Provider<HermesCopiedHistoryStore>(
-  (ref) => HermesCopiedHistoryStore(ref.watch(directLocalDatabaseProvider)),
+  HermesCopiedHistoryStore.of,
 );
 
 final hermesSessionNavigationEpochProvider =
@@ -3856,8 +3856,8 @@ class HermesSessionsController
     }
     if (connectionIdentity != null) {
       try {
-        await draftDatabase!.composerDraftsDao.deleteDraft(
-          'hermes:$connectionIdentity',
+        await draftDatabase!.composerDraftsDao.forgetHermesChat(
+          connectionIdentity,
           'local:hermes_$id',
         );
       } catch (error) {

@@ -250,6 +250,11 @@ void main() {
         .isTrue();
     check(await words('open')).isNull();
     check(await words('other')).equals('Another one');
+
+    // A save that was still on its way, or an edit since, leaves nothing.
+    await check(words('open', 'Written late')).throws<StateError>();
+    check(await words('open')).isNull();
+    check(await words('other', 'Goes on')).equals('Goes on');
   });
 
   ProviderContainer container(_Server server, {_Delivered? delivered}) {
