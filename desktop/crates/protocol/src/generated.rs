@@ -18615,6 +18615,10 @@ pub struct SpeechProgress {
     /// or `tts_preview` for Settings' preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// The voice heard without choosing it (`SpeechPreview.voice`), while its
+    /// sample plays or has failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_voice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<SpeechEngine>,
     /// The sentence being said, or -1.
@@ -18654,6 +18658,7 @@ impl Default for SpeechProgress {
             reading: Default::default(),
             chat_id: None,
             message_id: None,
+            sample_voice: None,
             engine: None,
             sentence: default_speech_progress_sentence(),
             word_start: None,
@@ -18711,11 +18716,16 @@ pub struct SpeechSeek {
 }
 
 /// Params for `speech.preview`: Settings › Audio's sample, in the chosen
-/// engine, voice and speed. Pressing it again stops it.
+/// engine and speed. Pressing it again stops it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechPreview {
     pub text: String,
+    /// A voice of the engine to hear without choosing it (empty: the engine's
+    /// default). Null reads in the voice chosen. A window offers none during
+    /// a call, which has the speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 /// What `speech.command` asks the window's speech engine to do.
@@ -35130,8 +35140,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2292161bdeae, // dto SkillList
     0x51b3c5867d86, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
-    0xc88e2968cd0b, // dto SpeechPreview
-    0x71289dfe54bc, // dto SpeechProgress
+    0x1b482879ca31, // dto SpeechPreview
+    0xaeaef44f5af9, // dto SpeechProgress
     0x9b8fe71ce732, // dto SpeechReport
     0x05b02f1b9fc7, // dto SpeechSeek
     0xe9e57bfa421d, // dto SpeechState

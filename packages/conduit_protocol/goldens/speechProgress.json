@@ -3,6 +3,7 @@
   "reading": 3,
   "chatId": "chat-harbour",
   "messageId": "answer-harbour",
+  "sampleVoice": "heron",
   "engine": "device",
   "sentence": 1,
   "wordStart": 4,

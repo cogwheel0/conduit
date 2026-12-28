@@ -11909,6 +11909,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "reading": 3,
   "chatId": "chat-harbour",
   "messageId": "answer-harbour",
+  "sampleVoice": "heron",
   "engine": "device",
   "sentence": 1,
   "wordStart": 4,
@@ -11974,7 +11975,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'speechPreview': r'''
 {
-  "text": "This is how I sound."
+  "text": "This is how I sound.",
+  "voice": "heron"
 }''',
 
   'speechCommandSpeak': r'''
