@@ -516,10 +516,11 @@ final class NotesService {
     _ => false,
   };
 
-  /// Gives up the words of note [requested] that its server doesn't take, and
-  /// answers with the note as the server has it; null when it can't be read
-  /// any more. They stay while the server can't be asked.
-  Future<NoteDetail?> discardDraft(String requested) async {
+  /// Gives up the words on page [pageId] of note [requested], the main one unless
+  /// named, that its server doesn't take, and answers with the page as the server
+  /// has it; null when it can't be read any more. They stay while the server
+  /// can't be asked, and those on other pages do in any case.
+  Future<NoteDetail?> discardDraft(String requested, {String? pageId}) async {
     final account = AccountScope.capture(_container);
     await _waitForStorage(account);
     final db = _container.read(appDatabaseProvider);
@@ -531,12 +532,13 @@ final class NotesService {
           _container,
           db,
           id: await db.notesDao.resolveNoteRemapTarget(requested),
+          pageId: pageId ?? kNoteMainPageId,
           accountId: access.accountId,
         )) {
       throw _notReached(requested);
     }
     try {
-      return await get(requested);
+      return await get(requested, pageId: pageId);
     } on Object {
       // The words are gone by now, whether or not the note can be read.
       return null;

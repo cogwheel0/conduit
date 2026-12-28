@@ -508,6 +508,56 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('are given up on the page shown, and stay offered on the '
+        'other', (tester) async {
+      Map<String, dynamic> page(String id, String text) => {
+        'id': id,
+        'title': id,
+        'content': {'md': text, 'html': '', 'json': null},
+        'revision': 1,
+      };
+      Future<void> go(String id) async {
+        await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey<String>('note-page-$id')));
+        await tester.pumpAndSettle();
+      }
+
+      void type(String text) => tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, text);
+
+      api
+        ..owner = 'rae'
+        ..pages = [page('main', 'High at six'), page('p2', 'Buoys')]
+        ..text = '## main\n\nHigh at six\n\n## p2\n\nBuoys';
+      await open(tester);
+      type('Wind. ');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      await go('p2');
+      await write(tester, opens: false);
+      expect(shown(tester), 'Low at noon. Buoys');
+
+      await tester.tap(find.byKey(discard));
+      await tester.pumpAndSettle();
+      expect(shown(tester), 'Buoys');
+      expect(find.byKey(discard), findsNothing);
+      await go('main');
+      expect(shown(tester), 'Wind. High at six');
+      expect(find.byKey(discard), findsOneWidget);
+      await go('p2');
+      expect(find.byKey(discard), findsNothing);
+      await go('main');
+      await tester.tap(find.byKey(discard));
+      await tester.pumpAndSettle();
+      expect(shown(tester), 'High at six');
+      expect(find.byKey(discard), findsNothing);
+      expect((await db.notesDao.getNote(_tides))!.dirtyData, isFalse);
+      await close(tester);
+    });
+
     testWidgets('leave what was recorded on another page with the shared note', (
       tester,
     ) async {

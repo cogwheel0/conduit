@@ -466,6 +466,8 @@ fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
     discard(&pane, vcx);
     assert_eq!(bench::text(&pane, vcx).trim(), "Ridge at dawn");
     assert!(pane.read_with(vcx, |p, _| p.refused.is_none()));
+    let asked = daemon.calls::<methods::NotesDiscardDraft>();
+    assert_eq!(asked.last().unwrap()["pageId"], "main", "this page's alone");
 
     // The right comes back while such words are shown: they are the note's.
     {

@@ -1765,7 +1765,7 @@
     },
     {
       "name": "notes.discardDraft",
-      "params": "NoteRef",
+      "params": "NoteOpen",
       "result": "NoteResult"
     },
     {

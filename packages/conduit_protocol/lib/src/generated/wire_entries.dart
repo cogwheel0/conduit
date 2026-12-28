@@ -1472,7 +1472,7 @@ const Map<String, int> wireEntries = <String, int>{
   'method notes.attach': 0xdaa245430dfb,
   'method notes.delete': 0x86b5f288f29b,
   'method notes.detach': 0x9085d6359bba,
-  'method notes.discardDraft': 0x9b1229b33420,
+  'method notes.discardDraft': 0xf1dfd0e36724,
   'method notes.enhance': 0x35e4955f0f4f,
   'method notes.generateTitle': 0x3013dfb5e895,
   'method notes.get': 0xe8acbb4e5dcd,

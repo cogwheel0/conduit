@@ -164,7 +164,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// Words of the note shown are stored here that its server doesn't take, as
   /// the right to edit it is gone.
   StoredNoteStanding? _standing;
-  bool get _draftStored => _standing?.unsent ?? false;
+  bool get _draftStored => _standing?.unsentOn(_pageId) ?? false;
   ProviderSubscription<AsyncValue<StoredNoteStanding>>? _standingSub;
 
   bool get _unsent => _persistence.dirty || _draftStored;
@@ -668,6 +668,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       if (stored != null) _setNote(stored);
       _pageId = pageId;
       _settlePage(note);
+      // What to do with refused words is offered on the pages that hold them.
+      _persistence.writeRefused = _draftStored;
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
       _persistence.tookStored(
         _contentMarkdown,
@@ -752,7 +754,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// taken is offered as after a refused save.
   void _onStanding(StoredNoteStanding? standing) {
     if (!mounted || standing == null || standing == _standing) return;
-    final offered = standing.unsent && !_draftStored;
+    final offered = standing.unsentOn(_pageId) && !_draftStored;
     setState(() {
       _standing = standing;
       if (offered) {
@@ -3102,6 +3104,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         ref,
         db,
         id: id,
+        pageId: _pageId,
         accountId: _openUserId,
       );
     } catch (error, stackTrace) {

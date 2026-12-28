@@ -88,6 +88,9 @@ final class _Api extends ApiService {
   /// What a read of the note is answered with; null while nothing answers.
   int? status = 200;
 
+  /// The note's text there, where it is another than [_there]'s.
+  Map<String, dynamic>? data;
+
   /// Whether the server lets Ren edit the note.
   bool write = false;
 
@@ -97,7 +100,7 @@ final class _Api extends ApiService {
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
     onRead?.call();
-    if (status == 200) return _there(write: write);
+    if (status == 200) return {..._there(write: write), 'data': ?data};
     final options = RequestOptions(path: '/api/v1/notes/$id');
     throw DioException(
       requestOptions: options,
@@ -348,6 +351,61 @@ void main() {
         );
         api.write = false;
       }
+    }
+  });
+
+  test('given up on one page, they stay on the other, with what to do with '
+      'them there', () async {
+    Map<String, dynamic> page(String id, String md) => {
+      'id': id,
+      'title': id,
+      'content': {'md': md},
+      'revision': 1,
+    };
+    for (final readable in [true, false]) {
+      await db.notesDao.purgeReconciledNote('rope-list');
+      api
+        ..status = readable ? 200 : 403
+        ..data = {
+          'content': {'md': 'Two ropes\n\nOne hook'},
+          'pages': [page('main', 'Two ropes'), page('p2', 'One hook')],
+        };
+      final pages = [page('main', 'Three ropes'), page('p2', 'Three hooks')];
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow({
+              ..._there(),
+              'data': {
+                'content': {'md': noteCombinedMarkdown(pages)},
+                'pages': pages,
+                kNoteDirtyPagesKey: ['main', 'p2'],
+              },
+            }).copyWith(
+              title: const Value('My rope list'),
+              dirtyData: const Value(true),
+              dirtyTitle: const Value(true),
+            ),
+          );
+      final after = await notes.discardDraft('rope-list', pageId: 'p2');
+      final row = (await db.select(db.notes).get()).single;
+      final data = decodeNoteData(row.data);
+      check(notePageMarkdown(data, 'main')).equals('Three ropes');
+      check(noteDirtyPageIds(data)).deepEquals(['main']);
+      check(row.dirtyData).isTrue();
+      check(row.dirtyTitle).isFalse();
+      if (!readable) continue;
+      check(row.title).equals('Rope list');
+      check(after!.markdown).equals('One hook');
+      check(after.unsentDraft).isFalse();
+      final other = (await notes.get('rope-list', pageId: 'main'))!;
+      check(other.markdown).equals('Three ropes');
+      check(other.unsentDraft).isTrue();
+      // Then on that one, too.
+      await notes.discardDraft('rope-list', pageId: 'main');
+      check((await notes.get('rope-list', pageId: 'main'))!.markdown)
+          .equals('Two ropes');
+      check((await db.notesDao.getNote('rope-list'))!.dirtyData).isFalse();
     }
   });
 
