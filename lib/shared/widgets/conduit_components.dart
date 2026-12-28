@@ -495,13 +495,15 @@ class ConduitButton extends StatelessWidget {
     final textColor = nativeGlass && isDestructive
         ? backgroundColor
         : variant.foreground;
+    final unfilled =
+        nativeGlass || variant.adaptiveStyle == AdaptiveButtonStyle.bordered;
     final displayedBackgroundColor = isEnabled
         ? backgroundColor
         : context.conduitTheme.buttonDisabled;
     final displayedTextColor = isEnabled
         ? textColor
         // Without a fill, only its label says that the button is off.
-        : isSecondary && !isLoading
+        : unfilled && !isLoading
         ? context.conduitTheme.iconDisabled
         : context.conduitTheme.buttonDisabledText;
     final height = isCompact ? TouchTarget.minimum : TouchTarget.comfortable;
@@ -1021,11 +1023,12 @@ class ConduitIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = context.conduitButtonStyles;
     final variant = isActive ? styles.primary() : styles.ghost();
-    final effectiveIconColor =
-        iconColor ??
-        (isActive
-            ? context.conduitTheme.accentTextOnTint
-            : context.conduitTheme.iconSecondary);
+    final effectiveIconColor = onPressed == null
+        ? context.conduitTheme.iconDisabled
+        : iconColor ??
+              (isActive
+                  ? context.conduitTheme.accentTextOnTint
+                  : context.conduitTheme.iconSecondary);
     final effectiveBackgroundColor =
         backgroundColor ??
         (isActive
@@ -1146,7 +1149,9 @@ class ConduitTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final styles = context.conduitButtonStyles;
     final Color textColor;
-    if (isDestructive) {
+    if (onPressed == null) {
+      textColor = context.conduitTheme.iconDisabled;
+    } else if (isDestructive) {
       textColor = styles.destructive().background;
     } else if (isPrimary) {
       textColor = context.conduitTheme.accentText;
