@@ -200,6 +200,10 @@ class FakeSyncApiClient implements SyncApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>?> getFolderRaw(String id) async =>
+      server.getFolders().where((folder) => folder['id'] == id).firstOrNull;
+
+  @override
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
     foldersRequests++;
     if (failFolders) {
@@ -421,6 +425,17 @@ class FakeSyncApiClient implements SyncApiClient {
     Map<String, dynamic>? meta,
   }) async {
     await Future<void>.delayed(Duration.zero);
+    if (server.getFolders().any(
+      (folder) =>
+          folder['shared'] != true &&
+          folder['parent_id'] == parentId &&
+          '${folder['name']}'.toLowerCase() == name.toLowerCase(),
+    )) {
+      throw const SyncTerminalException(
+        statusCode: 400,
+        message: '[ERROR: Folder already exists]',
+      );
+    }
     return server.createFolder(
       name: name,
       parentId: parentId,

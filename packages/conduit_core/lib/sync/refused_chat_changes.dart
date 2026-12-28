@@ -26,6 +26,10 @@ enum ChatRefusal {
 
   /// Any change: the server no longer has it.
   gone,
+
+  /// The folder it was put into here, which is named in place of the chat: a
+  /// chat the server has is where it was, a new one outside any folder.
+  folder,
 }
 
 /// Tells the changes of chats that Open WebUI refused from those that wait.
@@ -144,13 +148,13 @@ class RefusedChatChanges {
     });
   }
 
-  /// What tells of a move refused by a 404 and put back, to the session in use
-  /// now and no other ([PushSync.onMoveRefused]).
-  void Function(String title) moveTeller() {
+  /// What tells the session in use now, and no other, of a chat that is not in
+  /// the folder it was put into ([PushSync.onRefused]).
+  void Function(ChatRefusal refusal, String title) teller() {
     final session = _session();
-    return (title) {
+    return (refusal, title) {
       if (session == null || !identical(_session(), session)) return;
-      _tell?.call(ChatRefusal.moved, title);
+      _tell?.call(refusal, title);
     };
   }
 

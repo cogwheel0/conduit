@@ -32,9 +32,11 @@ import 'package:conduit_core/sync/chat_merger.dart'
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
+import 'package:conduit_core/sync/folder_create.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
 import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/server_print.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart' show chatIsGone;
@@ -91,9 +93,9 @@ class PushSync {
   /// without one.
   final MessagePrintsOffload? _printsOffload;
 
-  /// Asked as a push starts: what to tell the title of its chat, should the
-  /// server refuse the move and the chat be put back.
-  void Function(String title) Function()? onMoveRefused;
+  /// Asked as a push starts: what to tell, should the server refuse the move of
+  /// its chat, with the chat's title, or the folder it is in, with its name.
+  void Function(ChatRefusal refusal, String title) Function()? onRefused;
 
   /// [SyncEngine.folderIdNow].
   final String Function(String id) _folderIdNow;
@@ -149,8 +151,9 @@ class PushSync {
     }
 
     final client = _ownedClient(localId);
+    final tellRefused = onRefused?.call();
     return _chatLocks.runExclusive(localId, () async {
-      final (:chat, :folderGone) = await _chatAndFolder(localId);
+      final (:chat, :folderGone, :refusedFolder) = await _chatAndFolder(localId);
       if (chat == null) {
         // Annihilated by a delete before we ran, or already remapped.
         return null;
@@ -162,6 +165,9 @@ class PushSync {
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+        if (refusedFolder != null) {
+          tellRefused?.call(ChatRefusal.folder, refusedFolder);
+        }
       } else if (chat.folderId?.startsWith('local:') ?? false) {
         DebugLogger.log(
           'create-defer-local-folder',
@@ -263,21 +269,32 @@ class PushSync {
   /// began before. It takes the id the folder has now, where this session saw
   /// it change; otherwise nothing says which folder it was. One still waiting
   /// to be made has its row. In one transaction, as the remap moves a folder's
-  /// chats and drops its row in one.
-  Future<({ChatRow? chat, bool folderGone})> _chatAndFolder(String chatId) =>
-      _db.transaction(() async {
-        final chat = await _db.chatsDao.getChat(chatId);
-        final folderId = chat?.folderId;
-        if (folderId == null ||
-            !folderId.startsWith('local:') ||
-            await _db.foldersDao.getFolder(folderId) != null) {
-          return (chat: chat, folderGone: false);
-        }
-        final now = _folderIdNow(folderId);
-        if (now == folderId) return (chat: chat, folderGone: true);
-        await _db.chatsDao.updateEnvelope(chatId, folderId: Value(now));
-        return (chat: await _db.chatsDao.getChat(chatId), folderGone: false);
-      });
+  /// chats and drops its row in one. A folder the server refused has its row,
+  /// too: the chat goes without it, and `refusedFolder` is its name.
+  Future<({ChatRow? chat, bool folderGone, String? refusedFolder})> _chatAndFolder(
+    String chatId,
+  ) => _db.transaction(() async {
+    final chat = await _db.chatsDao.getChat(chatId);
+    final folderId = chat?.folderId;
+    if (folderId == null || !folderId.startsWith('local:')) {
+      return (chat: chat, folderGone: false, refusedFolder: null);
+    }
+    if (await _db.foldersDao.getFolder(folderId) case final folder?) {
+      final refused = await _db.outboxDao.folderRefused(folderId);
+      return (
+        chat: chat,
+        folderGone: refused,
+        refusedFolder: refused ? folder.name : null,
+      );
+    }
+    final now = _folderIdNow(folderId);
+    if (now == folderId) {
+      return (chat: chat, folderGone: true, refusedFolder: null);
+    }
+    await _db.chatsDao.updateEnvelope(chatId, folderId: Value(now));
+    final moved = await _db.chatsDao.getChat(chatId);
+    return (chat: moved, folderGone: false, refusedFolder: null);
+  });
 
   // ---- updateChat (§3.iii + §7.2) ----
 
@@ -290,7 +307,7 @@ class PushSync {
     int? opSeq,
   }) async {
     final client = _ownedClient(chatId);
-    final tellMoveRefused = onMoveRefused?.call();
+    final tellRefused = onRefused?.call();
     await _chatLocks.runExclusive(chatId, () async {
       var found = await _chatAndFolder(chatId);
       bool waitsForFolder() =>
@@ -305,7 +322,7 @@ class PushSync {
         await client.getChatRaw(chatId);
         found = await _chatAndFolder(chatId);
       }
-      final (:chat, :folderGone) = found;
+      final (:chat, :folderGone, :refusedFolder) = found;
       if (chat == null || chat.deleted) {
         // A deleteChat op will handle a tombstoned/absent chat.
         return;
@@ -649,7 +666,11 @@ class PushSync {
             chatId,
             folderId: Value(serverFolderId),
           );
-          if (!folderGone) tellMoveRefused?.call(chat.title);
+          if (refusedFolder != null) {
+            tellRefused?.call(ChatRefusal.folder, refusedFolder);
+          } else if (!folderGone) {
+            tellRefused?.call(ChatRefusal.moved, chat.title);
+          }
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless
@@ -1155,9 +1176,11 @@ class PushSync {
     await _folderLocks.runExclusive(folderId, () async {
       final createIfAbsent = payload['createIfAbsent'] == true;
       final name = payload['name'] is String ? payload['name'] as String : null;
-      final parentId = payload['parentId'] is String
-          ? payload['parentId'] as String
-          : null;
+      final parentId = await folderParentNow(
+        _db,
+        folderId,
+        payload['parentId'],
+      );
       final data = _asMap(payload['data']);
       final meta = _asMap(payload['meta']);
 
@@ -1179,7 +1202,9 @@ class PushSync {
             'createFolder deferred until parent remap completes: $folderId',
           );
         }
-        final resp = await client.createFolder(
+        final resp = await createFolderOrTakeOwn(
+          client,
+          _db,
           name: resolvedName,
           parentId: parentId,
           data: data,

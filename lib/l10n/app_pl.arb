@@ -7818,6 +7818,7 @@
       "title": {"type": "String"}
     }
   },
+  "chatFolderRefused": "Serwer nie przyjął folderu „{name}”, więc jego czaty są teraz poza nim.",
   "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
   "@chatGoneFromServer": {
     "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",

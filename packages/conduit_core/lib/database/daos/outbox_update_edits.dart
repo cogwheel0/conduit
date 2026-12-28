@@ -89,4 +89,60 @@ extension OutboxUpdateEdits on OutboxDao {
             id,
     };
   }
+
+  Future<OutboxOp?> _refusedFolderCreate(String folderId) async {
+    if (!folderId.startsWith('local:')) return null;
+    final ops =
+        await (select(outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(folderId) &
+                  t.kind.equals(OutboxKind.folderUpsert.name) &
+                  t.status.equals(OutboxStatus.failed),
+            ))
+            .get();
+    return ops.firstOrNull;
+  }
+
+  /// Whether the server refused to make folder [folderId], made here: no chat
+  /// waits for it.
+  Future<bool> folderRefused(String folderId) async =>
+      await _refusedFolderCreate(folderId) != null;
+
+  /// Has a refused folder made again as [payload] changes it, and returns its
+  /// op; null when none was refused. The server knows no such folder to change.
+  Future<int?> retryRefusedFolder(
+    String folderId,
+    Map<String, dynamic> payload,
+  ) async {
+    final op = await _refusedFolderCreate(folderId);
+    if (op == null) return null;
+    await (update(outboxOps)..where((t) => t.seq.equals(op.seq))).write(
+      OutboxOpsCompanion(
+        payload: Value(jsonEncode(mergeFolderPatches(op.payload, payload))),
+        status: const Value(OutboxStatus.pending),
+        attempts: const Value(0),
+        nextAttemptAt: const Value(null),
+        lastError: const Value(null),
+      ),
+    );
+    return op.seq;
+  }
+}
+
+/// The payload of two `folderUpsert`s of one folder: [newer] over [older]. The
+/// server merges `data` and `meta` key by key, so patches to different keys
+/// must both reach it. One that makes the folder still does.
+Map<String, dynamic> mergeFolderPatches(
+  String older,
+  Map<String, dynamic> newer,
+) {
+  final prior = jsonDecode(older) as Map<String, dynamic>;
+  return {
+    ...prior,
+    ...newer,
+    for (final key in const ['data', 'meta'])
+      if ((prior[key], newer[key]) case (final Map a, final Map b))
+        key: <String, dynamic>{...a, ...b},
+    if (prior['createIfAbsent'] == true) 'createIfAbsent': true,
+  };
 }

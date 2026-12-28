@@ -4002,6 +4002,7 @@
   "noteReadOnlyNotice": "此筆記為唯讀。您可以閱讀，但無法變更。",
   "chatChangeRefused": "伺服器未接受對「{title}」的變更，因此變更未儲存到伺服器。",
   "chatMoveRefused": "伺服器未移動「{title}」。對話已回到原來的位置。",
+  "chatFolderRefused": "伺服器未接受資料夾「{name}」，因此其中的對話現在位於該資料夾之外。",
   "chatGoneFromServer": "「{title}」已不在伺服器上，因此變更未儲存到伺服器。",
   "chatChangesRefused": "伺服器未接受對多個對話的變更。",
   "noteDeleteRefused": "Conduit 無法刪除「{title}」。只有可以編輯該筆記的人才能刪除它。",

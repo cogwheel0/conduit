@@ -4002,6 +4002,7 @@
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
   "chatChangeRefused": "Tu servidor no aceptó el cambio en «{title}», así que no está guardado allí.",
   "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
+  "chatFolderRefused": "Tu servidor no aceptó la carpeta «{name}», así que sus conversaciones están ahora fuera de ella.",
   "chatGoneFromServer": "«{title}» ya no está en tu servidor, así que el cambio no se guardó allí.",
   "chatChangesRefused": "Tu servidor no aceptó cambios en varias conversaciones.",
   "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",

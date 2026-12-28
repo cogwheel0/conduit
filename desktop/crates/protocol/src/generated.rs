@@ -5739,6 +5739,10 @@ pub enum ChatRefusalKind {
     /// Any change: the server no longer has it.
     #[serde(rename = "gone")]
     Gone,
+    /// The folder it was put into: a chat the server has is where it was, a new
+    /// one outside any folder.
+    #[serde(rename = "folder")]
+    Folder,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -5751,7 +5755,8 @@ pub enum ChatRefusalKind {
 #[serde(rename_all = "camelCase")]
 pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
-    /// The chat's title. Empty when it has none.
+    /// The chat's title, empty when it has none. For `folder` the folder's
+    /// name.
     pub title: String,
 }
 
@@ -35432,7 +35437,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9e46906c0e97, // enum ChatElicitationFormat
     0xe3f26cfcf37c, // enum ChatExportFormat
     0x09dc6a41be91, // enum ChatPromptKind
-    0xfba2106c512d, // enum ChatRefusalKind
+    0x1d0ac8fd6b40, // enum ChatRefusalKind
     0x8141bb0fc8d0, // enum ChatSettingError
     0x06251c8a3824, // enum ChatSettingKind
     0xa9817153a761, // enum ChatSettingMode

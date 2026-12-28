@@ -27,6 +27,7 @@ final class ChatRefusalsPort {
         ChatRefusal.changed => ChatRefusalKind.changed,
         ChatRefusal.moved => ChatRefusalKind.moved,
         ChatRefusal.gone => ChatRefusalKind.gone,
+        ChatRefusal.folder => ChatRefusalKind.folder,
       },
       title: title,
     );

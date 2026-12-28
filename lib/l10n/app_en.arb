@@ -8588,6 +8588,11 @@
       "title": {"type": "String"}
     }
   },
+  "chatFolderRefused": "Your server didn't accept the folder “{name}”, so its chats are outside it now.",
+  "@chatFolderRefused": {
+    "description": "Notice once the server refused a folder that was made in the app. The folder stays on the device, empty; a chat moved into it is back where it was, one made in it is outside any folder.",
+    "placeholders": {"name": {"type": "String"}}
+  },
   "chatGoneFromServer": "“{title}” is no longer on your server, so the change wasn't saved there.",
   "@chatGoneFromServer": {
     "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",

@@ -53,6 +53,7 @@ import 'package:test/test.dart';
 
 import '../support/on_fake_time.dart';
 
+part 'outbox_new_folder_cases.dart';
 part 'outbox_proxy_sign_in_server.dart';
 
 const _chatId = 'chat-heron';
@@ -1394,6 +1395,7 @@ void main() {
     given: (server) {
       const gone = (401, '{"detail":"Chat not found"}');
       final there = (200, jsonEncode(_chat));
+      server.folderStatus = 500;
       server.chatReads.addAll([there, gone, (500, '{}'), gone, gone]);
     },
     (server, op, drain, _) async {
@@ -1403,6 +1405,8 @@ void main() {
       check(server.chatReads).isEmpty();
     },
   );
+
+  _newFolderCases();
 
   test('changes set aside are looked at again only once something can go', () {
     onFakeTime(() async {

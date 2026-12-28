@@ -13247,6 +13247,9 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
   case moved
   /// Any change: the server no longer has it.
   case gone
+  /// The folder it was put into: a chat the server has is where it was, a new
+  /// one outside any folder.
+  case folder
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -13255,6 +13258,7 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     case "changed": self = .changed
     case "moved": self = .moved
     case "gone": self = .gone
+    case "folder": self = .folder
     default: self = .unknown(rawValue)
     }
   }
@@ -13265,6 +13269,7 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     case .changed: return "changed"
     case .moved: return "moved"
     case .gone: return "gone"
+    case .folder: return "folder"
     case .unknown(let raw): return raw
     }
   }
@@ -13283,7 +13288,8 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
 /// says so. It changes no list: `chats.changed` does.
 public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
-  /// The chat's title. Empty when it has none.
+  /// The chat's title, empty when it has none. For `folder` the folder's
+  /// name.
   public var title: String
 
   public init(
@@ -61308,7 +61314,7 @@ let wireEntries: [UInt64] = [
   0x9e46906c0e97, // enum ChatElicitationFormat
   0xe3f26cfcf37c, // enum ChatExportFormat
   0x09dc6a41be91, // enum ChatPromptKind
-  0xfba2106c512d, // enum ChatRefusalKind
+  0x1d0ac8fd6b40, // enum ChatRefusalKind
   0x8141bb0fc8d0, // enum ChatSettingError
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode

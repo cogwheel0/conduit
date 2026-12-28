@@ -3774,6 +3774,7 @@
   "noteReadOnlyNotice": "이 노트는 읽기 전용입니다. 읽을 수는 있지만 변경할 수는 없습니다.",
   "chatChangeRefused": "서버가 “{title}” 채팅의 변경을 받아들이지 않아 변경 내용이 서버에 저장되지 않았습니다.",
   "chatMoveRefused": "서버가 “{title}” 채팅을 이동하지 않았습니다. 채팅이 원래 위치로 돌아갔습니다.",
+  "chatFolderRefused": "서버가 “{name}” 폴더를 받아들이지 않아 폴더 안의 채팅이 이제 폴더 밖에 있습니다.",
   "chatGoneFromServer": "“{title}” 채팅이 더 이상 서버에 없어 변경 내용이 서버에 저장되지 않았습니다.",
   "chatChangesRefused": "서버가 여러 채팅의 변경을 받아들이지 않았습니다.",
   "noteDeleteRefused": "“{title}”을(를) 삭제하지 못했습니다. 노트를 편집할 수 있는 사람만 삭제할 수 있습니다.",

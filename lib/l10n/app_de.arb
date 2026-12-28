@@ -4002,6 +4002,7 @@
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
   "chatChangeRefused": "Dein Server hat die Änderung an „{title}“ nicht angenommen, daher ist sie dort nicht gespeichert.",
   "chatMoveRefused": "Dein Server hat „{title}“ nicht verschoben. Der Chat ist wieder dort, wo er war.",
+  "chatFolderRefused": "Dein Server hat den Ordner „{name}“ nicht angenommen, daher sind seine Chats jetzt außerhalb davon.",
   "chatGoneFromServer": "„{title}“ ist nicht mehr auf deinem Server, deshalb wurde die Änderung dort nicht gespeichert.",
   "chatChangesRefused": "Dein Server hat Änderungen an mehreren Chats nicht angenommen.",
   "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",

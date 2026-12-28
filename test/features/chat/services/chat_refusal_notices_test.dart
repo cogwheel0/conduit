@@ -68,11 +68,27 @@ void main() {
   testWidgets('ten at the first start are said once', (tester) async {
     await start(tester);
     for (var i = 0; i < 10; i++) {
-      notices.add(ChatRefusal.values[i % ChatRefusal.values.length], 'Chat $i');
+      const of = [ChatRefusal.changed, ChatRefusal.moved, ChatRefusal.gone];
+      notices.add(of[i % of.length], 'Chat $i');
       await tester.pump(const Duration(seconds: 1));
     }
     await tester.pump(quiet);
     expect(requests.said, [en.chatChangesRefused]);
+  });
+
+  testWidgets('a folder is named once for its chats, whatever else was '
+      'refused', (tester) async {
+    await start(tester);
+    notices
+      ..add(ChatRefusal.folder, 'Reeds')
+      ..add(ChatRefusal.changed, 'Herons')
+      ..add(ChatRefusal.folder, 'Reeds')
+      ..add(ChatRefusal.gone, 'Egrets');
+    await tester.pump(quiet);
+    expect(requests.said, [
+      en.chatFolderRefused('Reeds'),
+      en.chatChangesRefused,
+    ]);
   });
 
   for (final (refusals, sentence) in [

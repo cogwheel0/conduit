@@ -5845,6 +5845,7 @@
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
   "chatChangeRefused": "サーバーが「{title}」の変更を受け付けなかったため、変更はサーバーに保存されていません。",
   "chatMoveRefused": "サーバーが「{title}」を移動しませんでした。チャットは元の場所に戻りました。",
+  "chatFolderRefused": "サーバーがフォルダ「{name}」を受け付けなかったため、中のチャットは現在フォルダの外にあります。",
   "chatGoneFromServer": "「{title}」はサーバーにもうないため、変更はサーバーに保存されませんでした。",
   "chatChangesRefused": "サーバーが複数のチャットの変更を受け付けませんでした。",
   "noteDeleteRefused": "「{title}」を削除できませんでした。ノートを削除できるのは、編集できる人だけです。",

@@ -15,7 +15,8 @@ import '../../../shared/services/navigation_service.dart';
 ///
 /// The first sync after an outage can bring many refusals: those that come
 /// close together are said as one, which names the chat when it is only one.
-/// Two chats of the same title count as one: the sentence is true of both. What
+/// Two chats of the same title count as one: the sentence is true of both. A
+/// folder the server refused is always named, once for all of its chats. What
 /// nobody would see (the app is in the background, or has no screen yet) waits,
 /// and is dropped once its session has ended or another account is in charge
 /// ([chatRefusalOwnerProvider]).
@@ -71,14 +72,29 @@ class ChatRefusalNotices {
     ];
     _waiting.clear();
     if (said.isEmpty) return;
-    final refusals = {for (final (refusal, _) in said) refusal};
-    _requests.notify(
-      UiNoticeLevel.warning,
-      {for (final (_, title) in said) title}.length > 1
-          ? l10n.chatChangesRefused
-          : _sentence(l10n, _oneOf(refusals), said.first.$2),
-      whileMeant: () => _owner() == owner,
-    );
+    final chats = [
+      for (final it in said)
+        if (it.$1 != ChatRefusal.folder) it,
+    ];
+    final sentences = {
+      for (final (refusal, name) in said)
+        if (refusal == ChatRefusal.folder) _sentence(l10n, refusal, name),
+      if (chats.isNotEmpty)
+        {for (final (_, title) in chats) title}.length > 1
+            ? l10n.chatChangesRefused
+            : _sentence(
+                l10n,
+                _oneOf({for (final (refusal, _) in chats) refusal}),
+                chats.first.$2,
+              ),
+    };
+    for (final sentence in sentences) {
+      _requests.notify(
+        UiNoticeLevel.warning,
+        sentence,
+        whileMeant: () => _owner() == owner,
+      );
+    }
   }
 
   /// What is true of a chat with all of [refusals].
@@ -103,6 +119,7 @@ class ChatRefusalNotices {
       ChatRefusal.changed => l10n.chatChangeRefused(name),
       ChatRefusal.moved => l10n.chatMoveRefused(name),
       ChatRefusal.gone => l10n.chatGoneFromServer(name),
+      ChatRefusal.folder => l10n.chatFolderRefused(name),
     };
   }
 }

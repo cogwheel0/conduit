@@ -101,10 +101,10 @@ void main() {
   test('one from before the services were there reaches a window that listens '
       'already', () {
     open('one');
-    refuse(ChatRefusal.moved, 'Tide tables');
+    refuse(ChatRefusal.folder, 'Tide tables');
     check(said).isEmpty();
     attach();
-    check(said).deepEquals([(ChatRefusalKind.moved, 'Tide tables')]);
+    check(said).deepEquals([(ChatRefusalKind.folder, 'Tide tables')]);
   });
 
   test('one that waited is not said once its session has ended, the account '

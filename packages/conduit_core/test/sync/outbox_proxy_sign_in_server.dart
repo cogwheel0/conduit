@@ -57,6 +57,10 @@ final class _Server implements HttpClientAdapter {
   /// How many requests had arrived when the first was answered so.
   int? refusedAfter;
 
+  /// Why the server makes no folder, and those it lists.
+  int folderStatus = 400;
+  List<Map<String, Object?>> folders = const [];
+
   /// The folder each chat was made in.
   final madeIn = <Object?>[];
 
@@ -162,6 +166,14 @@ final class _Server implements HttpClientAdapter {
       final (status, body) = chatReads.removeAt(0);
       return _answer(body, status);
     }
+    if (path == '/api/v1/folders/') {
+      return options.method == 'GET'
+          ? _answer(jsonEncode(folders))
+          : _answer(
+              '{"detail":"[ERROR: Folder already exists]"}',
+              folderStatus,
+            );
+    }
     return switch (path) {
       _whoIsSignedIn => _answer(
         jsonEncode({
@@ -180,7 +192,13 @@ final class _Server implements HttpClientAdapter {
       '/api/v1/chats/$_chatId/messages/a2' => _answer(
         options.method == 'DELETE' && !path.contains('/messages/')
             ? 'true'
-            : jsonEncode({..._chat, 'pinned': pinned, 'archived': archived}),
+            : jsonEncode({
+                ..._chat,
+                'pinned': pinned,
+                'archived': archived,
+                if (path.endsWith('/folder'))
+                  'folder_id': (options.data as Map)['folder_id'],
+              }),
       ),
       _completions => _answer('{"choices":[{"message":{"content":"Yes"}}]}'),
       '/api/v1/chats/$_chatId/pinned' => _answer('$pinned'),
