@@ -143,7 +143,7 @@ void main() {
 
     final newerFencePersisted = await container
         .read(incompleteLogoutFenceProvider.notifier)
-        .persist(true);
+        .mark();
     expect(newerFencePersisted, isTrue);
     releaseClear.complete();
 

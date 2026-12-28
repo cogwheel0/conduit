@@ -7971,6 +7971,7 @@
   "appleIntelligenceUnsupported": "このデバイスでは Apple Intelligence を利用できません。",
   "appleIntelligenceOff": "Apple On-Device を使うには Apple Intelligence をオンにしてください。",
   "appleOnDeviceNotReady": "Apple のオンデバイスモデルはダウンロード中か、まだ準備ができていません。",
+  "serverTakesChangesHttpsOnly": "このサーバーは https のアドレスでのみ変更を受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "shortcutFocusMessageBox": "メッセージ入力欄へ移動",
   "shortcutDictate": "音声入力を開始または停止"

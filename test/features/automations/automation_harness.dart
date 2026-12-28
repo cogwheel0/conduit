@@ -429,6 +429,12 @@ final class AutomationSession {
   NativeSheetDetailConfig page(String id) =>
       container.read(settingsPagesProvider)[id]!;
 
+  /// [page]'s error is the app's sentence [what] with the server's [words].
+  void expectRefused(String page, String what, String words) => expect(
+    row(page, '$page-error')!.title,
+    '$what\nTest Server says: "$words"',
+  );
+
   List<NativeSheetItemConfig> rows(String id) {
     final detail = page(id);
     return [...detail.items, for (final s in detail.sections) ...s.items];

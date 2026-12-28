@@ -62,7 +62,14 @@ final class PreferenceKeys {
   /// Fail-closed marker set before logout touches any remote or local state.
   /// It prevents bearer/credential restoration and proxy-cookie attachment
   /// after a process death or incomplete secure-storage cleanup.
+  ///
+  /// It is a full sign-out's, and one that names nobody: every saved sign-in
+  /// goes. An account's own sign-out has [incompleteLogoutAccounts].
   static const String incompleteLogoutFence = 'incomplete_logout_fence_v1';
+
+  /// The accounts whose own sign-out has not finished: what is left of their
+  /// sign-ins goes, and no other account's.
+  static const String incompleteLogoutAccounts = 'incomplete_logout_accounts_v1';
 
   /// Set by earlier builds when a sign-in window's web view store could not
   /// be wiped. Now only read: the phone keeps that debt in a file it syncs

@@ -5906,12 +5906,46 @@ public struct AutomationSummary: Codable, Equatable, Sendable {
   }
 }
 
+/// What a server said as it refused something, and what the person calls it.
+/// Untrusted: plain text for a line under the app's own sentence, never alone.
+public struct ServerSaidDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var words: String
+
+  public init(
+    name: String,
+    words: String
+  ) {
+    self.name = name
+    self.words = words
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case words
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.words = try container.decode(String.self, forKey: .words)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.words, forKey: .words)
+  }
+}
+
 /// Reply to `automations.list` and the calls that change the list.
 public struct AutomationList: Codable, Equatable, Sendable {
   /// The server and account allow scheduled tasks.
   public var available: Bool
   /// Nothing could be read: `unavailable`, `accountChanged` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
   /// A change went through but reading the list back failed.
   public var stale: Bool
   public var query: String
@@ -5925,6 +5959,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   public init(
     available: Bool = false,
     failure: String? = nil,
+    said: ServerSaidDto? = nil,
     stale: Bool = false,
     query: String = "",
     status: String = "all",
@@ -5934,6 +5969,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   ) {
     self.available = available
     self.failure = failure
+    self.said = said
     self.stale = stale
     self.query = query
     self.status = status
@@ -5945,6 +5981,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case available
     case failure
+    case said
     case stale
     case query
     case status
@@ -5957,6 +5994,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
     self.stale = try container.decodeIfPresent(Bool.self, forKey: .stale) ?? false
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
     self.status = try container.decodeIfPresent(String.self, forKey: .status) ?? "all"
@@ -5969,6 +6007,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.available, forKey: .available)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
     try container.encode(self.stale, forKey: .stale)
     try container.encode(self.query, forKey: .query)
     try container.encode(self.status, forKey: .status)
@@ -6323,20 +6362,24 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
   public var phase: String
   /// The run it produced, once recorded.
   public var run: AutomationRunDto?
-  /// Why the request was refused, when it was: the server's own words,
-  /// or `accountChanged` / `unavailable`.
+  /// Why the request was refused, when it was: `accountChanged`,
+  /// `unavailable`, `notFound` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
 
   public init(
     id: String,
     phase: String = "idle",
     run: AutomationRunDto? = nil,
-    failure: String? = nil
+    failure: String? = nil,
+    said: ServerSaidDto? = nil
   ) {
     self.id = id
     self.phase = phase
     self.run = run
     self.failure = failure
+    self.said = said
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -6344,6 +6387,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     case phase
     case run
     case failure
+    case said
   }
 
   public init(from decoder: Decoder) throws {
@@ -6352,6 +6396,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     self.phase = try container.decodeIfPresent(String.self, forKey: .phase) ?? "idle"
     self.run = try container.decodeIfPresent(AutomationRunDto.self, forKey: .run)
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -6360,6 +6405,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     try container.encode(self.phase, forKey: .phase)
     try container.encodeIfPresent(self.run, forKey: .run)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
   }
 }
 
@@ -6710,8 +6756,11 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
   /// `automations.save` went through; [id] is the task.
   public var saved: Bool
   public var id: String?
-  /// The server refused the save, in its own words when it gave some.
+  /// Why the save was refused, when it was: `accountChanged`,
+  /// `unavailable`, `notFound` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
 
   public init(
     fields: AutomationFields,
@@ -6719,7 +6768,8 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     changed: Bool = false,
     saved: Bool = false,
     id: String? = nil,
-    failure: String? = nil
+    failure: String? = nil,
+    said: ServerSaidDto? = nil
   ) {
     self.fields = fields
     self.issues = issues
@@ -6727,6 +6777,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     self.saved = saved
     self.id = id
     self.failure = failure
+    self.said = said
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -6736,6 +6787,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     case saved
     case id
     case failure
+    case said
   }
 
   public init(from decoder: Decoder) throws {
@@ -6746,6 +6798,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     self.saved = try container.decodeIfPresent(Bool.self, forKey: .saved) ?? false
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -6756,6 +6809,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     try container.encode(self.saved, forKey: .saved)
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
   }
 }
 
@@ -16351,19 +16405,24 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
   /// or found only by the server), which a window can open but has no
   /// menu rules for.
   public var summary: ChatSummary?
+  /// Whether the account may delete it (`ChatMenuAbilities.delete`), also
+  /// without a [summary].
+  public var deletable: Bool
 
   public init(
     chatId: String,
     title: String,
     snippet: String? = nil,
     updatedAtMs: Int,
-    summary: ChatSummary? = nil
+    summary: ChatSummary? = nil,
+    deletable: Bool = false
   ) {
     self.chatId = chatId
     self.title = title
     self.snippet = snippet
     self.updatedAtMs = updatedAtMs
     self.summary = summary
+    self.deletable = deletable
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -16372,6 +16431,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     case snippet
     case updatedAtMs
     case summary
+    case deletable
   }
 
   public init(from decoder: Decoder) throws {
@@ -16381,6 +16441,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
     self.updatedAtMs = try container.decode(Int.self, forKey: .updatedAtMs)
     self.summary = try container.decodeIfPresent(ChatSummary.self, forKey: .summary)
+    self.deletable = try container.decodeIfPresent(Bool.self, forKey: .deletable) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16390,6 +16451,7 @@ public struct ChatSearchHit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.snippet, forKey: .snippet)
     try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
     try container.encodeIfPresent(self.summary, forKey: .summary)
+    try container.encode(self.deletable, forKey: .deletable)
   }
 }
 
@@ -17648,9 +17710,13 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   public var imageConversions: [String]
   /// "Compare Models" may send one message to two models: an Open WebUI
   /// account that may, and its model, a stored chat, and the Advanced setting
-  /// on, as the core's `comparisonCommandAvailableProvider` decides. Two
-  /// models chosen before: the first one answers, and the composer says so.
+  /// on, as the core's `comparisonCommandAvailableProvider` decides. It says
+  /// whether the command shows; what was chosen goes by [comparedAnswer].
   public var compareModels: Bool
+  /// Models chosen to answer beside this one may do so (the core's
+  /// `comparisonAnswersFor`), also with Advanced off, which only hides the
+  /// command. If not, the first one answers, and the composer says so.
+  public var comparedAnswer: Bool
   /// The quick pills Settings › Chats chose that this model can turn on,
   /// in their order (the core's `composerQuickPills`, as mobile's composer
   /// draws them); none outside Open WebUI.
@@ -17717,6 +17783,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     directLimits: DirectAttachmentLimitsDto? = nil,
     imageConversions: [String] = [],
     compareModels: Bool = false,
+    comparedAnswer: Bool = false,
     quickPills: [QuickPillOption] = [],
     voiceCall: Bool = false,
     voiceCallAllowed: Bool = true,
@@ -17749,6 +17816,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.directLimits = directLimits
     self.imageConversions = imageConversions
     self.compareModels = compareModels
+    self.comparedAnswer = comparedAnswer
     self.quickPills = quickPills
     self.voiceCall = voiceCall
     self.voiceCallAllowed = voiceCallAllowed
@@ -17783,6 +17851,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case directLimits
     case imageConversions
     case compareModels
+    case comparedAnswer
     case quickPills
     case voiceCall
     case voiceCallAllowed
@@ -17818,6 +17887,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.directLimits = try container.decodeIfPresent(DirectAttachmentLimitsDto.self, forKey: .directLimits)
     self.imageConversions = try container.decodeIfPresent([String].self, forKey: .imageConversions) ?? []
     self.compareModels = try container.decodeIfPresent(Bool.self, forKey: .compareModels) ?? false
+    self.comparedAnswer = try container.decodeIfPresent(Bool.self, forKey: .comparedAnswer) ?? false
     self.quickPills = try container.decodeIfPresent([QuickPillOption].self, forKey: .quickPills) ?? []
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
     self.voiceCallAllowed = try container.decodeIfPresent(Bool.self, forKey: .voiceCallAllowed) ?? true
@@ -17853,6 +17923,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.directLimits, forKey: .directLimits)
     try container.encode(self.imageConversions, forKey: .imageConversions)
     try container.encode(self.compareModels, forKey: .compareModels)
+    try container.encode(self.comparedAnswer, forKey: .comparedAnswer)
     try container.encode(self.quickPills, forKey: .quickPills)
     try container.encode(self.voiceCall, forKey: .voiceCall)
     try container.encode(self.voiceCallAllowed, forKey: .voiceCallAllowed)
@@ -59489,6 +59560,7 @@ public enum Conformance {
     "ServerHttpsAddress",
     "ServerHttpsOfferRequest",
     "ServerRef",
+    "ServerSaidDto",
     "ServerStatus",
     "ServerSummary",
     "ServerUseHttpsRequest",
@@ -60379,6 +60451,7 @@ public enum Conformance {
     case "ServerHttpsAddress": return try json.roundTrip(ServerHttpsAddress.self)
     case "ServerHttpsOfferRequest": return try json.roundTrip(ServerHttpsOfferRequest.self)
     case "ServerRef": return try json.roundTrip(ServerRef.self)
+    case "ServerSaidDto": return try json.roundTrip(ServerSaidDto.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
     case "ServerUseHttpsRequest": return try json.roundTrip(ServerUseHttpsRequest.self)
@@ -60691,16 +60764,16 @@ let wireEntries: [UInt64] = [
   0xfbfcf623c66b, // dto AuthUser
   0x1d6c8ea73ad9, // dto AutomationDetail
   0x42525286adaf, // dto AutomationDraftEdit
-  0x684d227f7ed9, // dto AutomationDraftState
+  0x50272304d03f, // dto AutomationDraftState
   0xc5d02f6a75a3, // dto AutomationEditor
   0xcd728e0a8ebf, // dto AutomationEditorOpen
   0xdfdc3fd31b62, // dto AutomationFields
-  0x63d6418c402a, // dto AutomationList
+  0x71374a96e3f9, // dto AutomationList
   0x916afe56ac65, // dto AutomationOption
   0x07a256c38685, // dto AutomationQuery
   0xfca52d183f3a, // dto AutomationRef
   0x6f57ad6f55c8, // dto AutomationRunDto
-  0x26a997c80a9b, // dto AutomationRunProgress
+  0xdfb275a8e193, // dto AutomationRunProgress
   0xf2460538fb93, // dto AutomationRuns
   0x66531ae54fca, // dto AutomationRunsQuery
   0xf66546453088, // dto AutomationScheduleDto
@@ -60808,7 +60881,7 @@ let wireEntries: [UInt64] = [
   0xf0c457294ff7, // dto ChatPromptState
   0x2cd3cdac5452, // dto ChatRef
   0x77effc7cf97d, // dto ChatResult
-  0x92b4741fb781, // dto ChatSearchHit
+  0x02990aa3c539, // dto ChatSearchHit
   0x0a642ccb7d35, // dto ChatSearchQuery
   0x019a2faa1a16, // dto ChatSearchResults
   0xbbbe620a7f85, // dto ChatSettingApplied
@@ -60834,7 +60907,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x54d8957460c3, // dto ComposerOptions
+  0x9ca38fe65eeb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -61282,6 +61355,7 @@ let wireEntries: [UInt64] = [
   0x1080aeb744aa, // dto ServerHttpsAddress
   0x185c5f308f1f, // dto ServerHttpsOfferRequest
   0x4dd05af60b7d, // dto ServerRef
+  0x9783b750a5cc, // dto ServerSaidDto
   0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
   0x811b8fabe2bc, // dto ServerUseHttpsRequest

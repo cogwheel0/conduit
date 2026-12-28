@@ -29,7 +29,7 @@ use gpui_kit::{
     div, img, px, relative,
 };
 
-use super::editor::{self, EditorEvent, Frame, ItemEditor};
+use super::editor::{self, EditorEvent, Frame, ItemEditor, refused_text};
 use super::{WorkspacePane, prompt::command_from_name};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -1236,7 +1236,7 @@ impl ItemEditor for ModelEditor {
                         }
                         Err(e) => {
                             log::warn!("workspace.save model: {e}");
-                            s.failure = Some(editor::failure_text(&e, &l));
+                            s.failure = Some(refused_text(&e, l.workspace_model_save_failed(), &l));
                         }
                     }
                     cx.notify();

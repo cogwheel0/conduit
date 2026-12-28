@@ -272,10 +272,12 @@ impl KnowledgeEditor {
     }
 
     /// Runs a call that answers with the folder as it is now; `done` is
-    /// what a toast says once it went through.
+    /// what a toast says once it went through, and `failed` what did not work
+    /// otherwise.
     fn files_call(
         &mut self,
         busy: String,
+        failed: String,
         call: impl std::future::Future<Output = Result<WorkspaceFiles, conduit_daemon::RpcError>>
         + 'static,
         done: Option<String>,
@@ -302,7 +304,7 @@ impl KnowledgeEditor {
                     }
                     Err(e) => {
                         log::warn!("knowledge files: {e}");
-                        s.files_failure = Some(editor::failure_text(&e, &l));
+                        s.files_failure = Some(editor::refused_text(&e, failed, &l));
                     }
                 }
                 cx.notify();
@@ -392,6 +394,7 @@ impl KnowledgeEditor {
         });
         self.files_call(
             l.desktop_workspace_knowledge_uploading(&first),
+            l.workspace_knowledge_upload_failed(),
             call,
             None,
             cx,
@@ -433,6 +436,7 @@ impl KnowledgeEditor {
             });
         self.files_call(
             l.desktop_workspace_knowledge_attaching(&file.name),
+            l.workspace_knowledge_attach_failed(),
             call,
             None,
             cx,
@@ -629,6 +633,7 @@ impl KnowledgeEditor {
                 ));
                 self.files_call(
                     l.desktop_loading(),
+                    l.artifact_save_failed(),
                     call,
                     Some(l.desktop_workspace_knowledge_file_reindexed()),
                     cx,
@@ -670,8 +675,9 @@ impl KnowledgeEditor {
                     if ask.await {
                         let _ = this.update(cx, |s, cx| {
                             let call = s.rpc.call::<methods::WorkspaceFileAction>(&request);
-                            let busy = cx.l10n().desktop_loading();
-                            s.files_call(busy, call, None, cx)
+                            let l = cx.l10n().clone();
+                            let failed = l.workspace_knowledge_file_detach_failed();
+                            s.files_call(l.desktop_loading(), failed, call, None, cx)
                         });
                     }
                 })
@@ -684,7 +690,8 @@ impl KnowledgeEditor {
                         None,
                         Some(target.to_string()),
                     ));
-                    self.files_call(l.desktop_loading(), call, None, cx);
+                    let failed = l.workspace_knowledge_file_move_failed();
+                    self.files_call(l.desktop_loading(), failed, call, None, cx);
                 }
             }
         }
@@ -749,8 +756,9 @@ impl KnowledgeEditor {
                     if ask.await {
                         let _ = this.update(cx, |s, cx| {
                             let call = s.rpc.call::<methods::WorkspaceDirectoryAction>(&request);
-                            let busy = cx.l10n().desktop_loading();
-                            s.files_call(busy, call, None, cx)
+                            let l = cx.l10n().clone();
+                            let failed = l.workspace_knowledge_folder_delete_failed();
+                            s.files_call(l.desktop_loading(), failed, call, None, cx)
                         });
                     }
                 })
@@ -823,7 +831,13 @@ impl KnowledgeEditor {
                 kind: WorkspaceKind::Knowledge,
                 id,
             });
-        self.files_call(l.desktop_loading(), call, None, cx);
+        self.files_call(
+            l.desktop_loading(),
+            l.artifact_save_failed(),
+            call,
+            None,
+            cx,
+        );
     }
 
     fn file_menu(
@@ -1448,7 +1462,11 @@ impl ItemEditor for KnowledgeEditor {
                         }
                         Err(e) => {
                             log::warn!("workspace.save knowledge: {e}");
-                            s.failure = Some(editor::failure_text(&e, &l));
+                            s.failure = Some(editor::refused_text(
+                                &e,
+                                l.workspace_knowledge_save_failed(),
+                                &l,
+                            ));
                         }
                     }
                     cx.notify();

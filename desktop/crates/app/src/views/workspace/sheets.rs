@@ -449,7 +449,10 @@ pub fn new_knowledge(
             }
             Err(e) => {
                 log::warn!("workspace.save knowledge: {e}");
-                Err(cx.update(|cx| editor::failure_text(&e, &cx.l10n().clone())))
+                Err(cx.update(|cx| {
+                    let l = cx.l10n().clone();
+                    editor::refused_text(&e, l.workspace_knowledge_save_failed(), &l)
+                }))
             }
         })
     });

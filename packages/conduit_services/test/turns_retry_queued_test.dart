@@ -26,6 +26,7 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
+import 'package:conduit_core/sync/clock.dart' show syncClockProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -75,6 +76,7 @@ void main() {
     runtime = await startTestCore(
       temporary,
       overrides: [
+        syncClockProvider.overrideWithValue(OutboxClock()),
         openWebUiChatSettingsAccessProvider.overrideWith(
           (ref) async => ref.watch(_access),
         ),

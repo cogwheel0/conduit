@@ -327,6 +327,7 @@ final class ProtocolByteRoutes {
         // A channel's attachment: filed under the channel so its members
         // may read it.
         channelId: request.headers['x-conduit-channel'],
+        forMessage: request.headers['x-conduit-message'] != null,
         account: account,
       );
       return ByteResponse(
@@ -341,9 +342,15 @@ final class ProtocolByteRoutes {
       final status = switch (error.code) {
         ConduitErrorCodes.unauthenticated => 401,
         ConduitErrorCodes.invalidParams => 400,
+        ConduitErrorCodes.unsupported => 403,
         _ => 502,
       };
-      return _problem(status, error.code, error.debugMessage);
+      return _problem(
+        status,
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         502,

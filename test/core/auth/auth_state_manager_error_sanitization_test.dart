@@ -266,6 +266,7 @@ final class _Storage extends Mock implements OptimizedStorageService {
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
+    NamedSignOut? named,
   }) async {
     await markIncomplete();
     try {
@@ -284,7 +285,10 @@ final class _Storage extends Mock implements OptimizedStorageService {
   /// cleared ([clearAuthData], which each test stubs) while [canClear] says
   /// the marker is still set.
   @override
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+  Future<bool> clearAuthDataIf({
+    required bool Function() canClear,
+    Set<String>? Function()? whose,
+  }) {
     if (!canClear()) return Future.value(false);
     return clearAuthData().then((_) => true);
   }

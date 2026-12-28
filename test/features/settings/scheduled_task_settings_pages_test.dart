@@ -443,7 +443,7 @@ void main() {
 
       await session.change(_row('active'), false);
 
-      expect(session.row(_pageA, '$_pageA-error')!.title, 'Not now');
+      session.expectRefused(_pageA, 'Could not change this task.', 'Not now');
       expect(session.row(_pageA, _row('active'))!.value, isTrue);
     });
 
@@ -573,7 +573,7 @@ void main() {
 
         await session.change(_row('run'));
 
-        expect(session.row(_pageA, '$_pageA-error')!.title, 'Already running');
+        session.expectRefused(_pageA, 'Could not request a run.', 'Already running');
         expect(session.row(_pageA, _row('run'))!.disabled, isFalse);
       });
     });
@@ -1154,7 +1154,7 @@ void main() {
         await session.change(_row('name'), 'Evening digest');
         await session.change(_row('save'));
 
-        expect(session.row(_editA, '$_editA-error')!.title, 'Bad rule');
+        session.expectRefused(_editA, 'Could not save this task.', 'Bad rule');
         expect(session.row(_editA, _row('name'))!.value, 'Evening digest');
         expect(session.page(_editA).busy, isFalse);
         expect(session.closed, isEmpty);

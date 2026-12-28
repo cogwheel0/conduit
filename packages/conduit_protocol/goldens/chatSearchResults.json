@@ -3,7 +3,8 @@
     {
       "chatId": "chat-7c1f0b2a",
       "title": "Rewriting the sync engine",
-      "updatedAtMs": 1758412800000
+      "updatedAtMs": 1758412800000,
+      "deletable": false
     }
   ],
   "complete": false

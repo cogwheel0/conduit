@@ -51,6 +51,7 @@ use gpui_kit::{
 
 mod approval;
 mod aside;
+mod compare_with;
 mod comparison;
 mod kind;
 mod lasting;
@@ -585,6 +586,8 @@ pub enum Refusal {
     /// Uploaded to Open WebUI for an Open WebUI model; the next message goes
     /// elsewhere, and its file never rides along.
     OpenWebUiOnly,
+    /// The Open WebUI account may not add files: the core refused it.
+    NotAllowed,
     /// Something is wrong with the file itself: the core's
     /// `FileRefusalReason`, with the limit it met.
     File { reason: String, limit: Option<u64> },
@@ -837,6 +840,9 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// Several models were chosen where only one may answer now: the message
+    /// went to `answers`, the first of them.
+    ComparisonOff { answers: String },
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -917,11 +923,16 @@ struct MentionAnswer {
     /// Where its files go ([`ComposerStore::route`]).
     route: Option<AttachmentRouteDto>,
     limits: Option<DirectAttachmentLimitsDto>,
-    /// Whether it takes `#` context ([`ComposerStore::takes_context`]).
-    context: bool,
+    /// Its `#` context ([`ComposerStore::context_answer`]).
+    context: ContextAnswer,
     /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
     account_auto_send: Option<bool>,
+    /// Whether models chosen beside it may answer too.
+    compared: bool,
 }
+
+/// Whether the model takes `#` context, and whether the account may add some.
+type ContextAnswer = (bool, bool);
 
 pub struct ComposerStore {
     rpc: Rpc,
@@ -2085,7 +2096,11 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
-        // The options are the shown model's: the next turn goes to it.
+        // The options are the shown model's: the next turn goes to it, or to
+        // an `@` one, whose own are asked again with them.
+        if self.mention_answer().is_some() {
+            self.read_mention_route(cx);
+        }
         let answers = self.options_key();
         self.route_pending = true;
         let (chat, model_id, folder, temporary) = answers.clone();
@@ -2518,19 +2533,33 @@ impl ComposerStore {
         Some((chat, Some(model.id.clone()), folder, temporary))
     }
 
+    /// The core's answer for the `@` model, once it has one.
+    fn mention_answer(&self) -> Option<&MentionAnswer> {
+        let key = self.mention_key()?;
+        self.mention_route.as_ref().filter(|m| m.key == key)
+    }
+
     /// Asks the core where an `@` model's files go (`composer.options` for
     /// that model): until it answers, they wait.
     fn ask_mention_route(&mut self, cx: &mut Context<Self>) {
+        let key = self.mention_key();
+        if key.is_some()
+            && (self.mention_answer().is_some()
+                || self._mention_route.as_ref().map(|(k, _)| k) == key.as_ref())
+        {
+            return;
+        }
+        self.read_mention_route(cx);
+    }
+
+    /// Asks also where there is an answer, which can have changed: that one
+    /// stands until the new one is there.
+    fn read_mention_route(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.mention_key() else {
             self.mention_route = None;
             self._mention_route = None;
             return;
         };
-        if self.mention_route.as_ref().is_some_and(|m| m.key == key)
-            || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
-        {
-            return;
-        }
         let (chat, model_id, folder, temporary) = key.clone();
         let call =
             self.rpc
@@ -2573,12 +2602,14 @@ impl ComposerStore {
                     match options {
                         Ok(o) => {
                             let placed = o.attachment_route.is_some();
+                            let context = Self::context_of(&o);
                             s.mention_route = Some(MentionAnswer {
                                 key,
                                 route: o.attachment_route,
                                 limits: o.direct_limits,
-                                context: o.context,
+                                context,
                                 account_auto_send: o.account_auto_send,
+                                compared: o.compared_answer,
                             });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
@@ -2650,10 +2681,10 @@ impl ComposerStore {
         self.answered_options()?.direct_limits.as_ref()
     }
 
-    /// Whether the next message's model takes `#` context: the core's
-    /// answer for it (`composer.options`, an `@` model's own), None until
-    /// it has answered, as for [`Self::route`].
-    pub fn takes_context(&self) -> Option<bool> {
+    /// Whether the next message's model takes `#` context, and whether the
+    /// account may add some: the core's answer for it (`composer.options`, an
+    /// `@` model's own), None until it has answered, as for [`Self::route`].
+    fn context_answer(&self) -> Option<ContextAnswer> {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
@@ -2664,7 +2695,7 @@ impl ComposerStore {
         if !self.models_settled() || self.route_pending {
             return None;
         }
-        Some(self.answered_options()?.context)
+        self.answered_options().map(Self::context_of)
     }
 
     /// Whether a finished dictation is sent (Auto-Send): by the `account`'s
@@ -2686,9 +2717,19 @@ impl ComposerStore {
         by_account.is_some_and(|by_account| if by_account { account } else { here })
     }
 
-    /// Whether `#` lists context for the next message.
+    fn context_of(options: &ComposerOptions) -> ContextAnswer {
+        (options.context, options.attachments.notes_and_knowledge)
+    }
+
+    /// Whether the next message may carry `#` context, None until known.
+    pub fn takes_context(&self) -> Option<bool> {
+        self.context_answer().map(|(takes, _)| takes)
+    }
+
+    /// Whether `#` lists context for the next message. What it has already
+    /// goes also where the account may add no more.
     pub fn context_offered(&self) -> bool {
-        self.takes_context() == Some(true)
+        self.context_answer() == Some((true, true))
     }
 
     /// `#` context chosen that the next message's model takes none of: it
@@ -4158,7 +4199,10 @@ impl ComposerStore {
                 let name = a.name.clone();
                 // Not a failure: the model does not take it (the chip says
                 // so, the notice says what to do).
-                a.refused = Some(Refusal::NotYetForModel);
+                a.refused = Some(match e.reason.as_deref() {
+                    Some("uploadsNotAllowed") => Refusal::NotAllowed,
+                    _ => Refusal::NotYetForModel,
+                });
                 a.over_limit = over_limit;
                 // About the model, not the file or how many there are.
                 a.refused_by = matches!(
@@ -4566,55 +4610,6 @@ impl ComposerStore {
         }
     }
 
-    /// Compare Models: the models the next message goes to, the one it goes
-    /// to first, each once; none unless at least two answer. Never beside a
-    /// coding agent, which answers alone.
-    fn compare_models(&self) -> Vec<String> {
-        let Some(first) = self.next_model() else {
-            return vec![];
-        };
-        if first.agent.is_some() || self.compare_with.iter().any(|m| m.agent.is_some()) {
-            return vec![];
-        }
-        let mut ids = vec![first.id.clone()];
-        for m in &self.compare_with {
-            if !ids.contains(&m.id) {
-                ids.push(m.id.clone());
-            }
-        }
-        if ids.len() < 2 { vec![] } else { ids }
-    }
-
-    /// Compare Models: the next message is also answered by `model`, side by
-    /// side with the others chosen; chosen again, it no longer is.
-    pub fn toggle_compare_with(&mut self, model: ModelSummary, cx: &mut Context<Self>) {
-        self.chosen_to_compare(&model);
-        match self.compare_with.iter().position(|m| m.id == model.id) {
-            Some(at) => {
-                self.compare_with.remove(at);
-            }
-            None => self.compare_with.push(model),
-        }
-        cx.notify();
-    }
-
-    /// Compare Models: `id` no longer answers the next message.
-    pub fn remove_compare_with(&mut self, id: &str, cx: &mut Context<Self>) {
-        let before = self.compare_with.len();
-        self.compare_with.retain(|m| m.id != id);
-        if self.compare_with.len() != before {
-            cx.notify();
-        }
-    }
-
-    /// Compare Models: the next message goes to its one model only.
-    pub fn clear_compare(&mut self, cx: &mut Context<Self>) {
-        if !self.compare_with.is_empty() {
-            self.compare_with.clear();
-            cx.notify();
-        }
-    }
-
     /// The folder's model for a new chat, when this account is offered it
     /// (as [`Self::selected_model`] shows it); otherwise the turn goes to
     /// the model the composer shows.
@@ -4787,6 +4782,9 @@ impl ComposerStore {
         if self.refused_for_comparison() {
             cx.emit(ComposerEvent::HeldFilesNotCompared);
             return None;
+        }
+        if let Some(answers) = self.comparison_off() {
+            cx.emit(ComposerEvent::ComparisonOff { answers });
         }
         let options = self.turn_options(mentions);
         self.clear_message(cx);
@@ -8710,7 +8708,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -8758,7 +8756,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -8784,7 +8782,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -10916,6 +10914,16 @@ mod tests {
         verdicts_with(ComposerOptions {
             hermes_files,
             ..ComposerOptions::default()
+        })
+    }
+
+    fn comparing()
+    -> impl Fn(&serde_json::Value) -> Result<serde_json::Value, RpcError> + Send + Sync + 'static
+    {
+        verdicts_with(ComposerOptions {
+            compare_models: true,
+            compared_answer: true,
+            ..Default::default()
         })
     }
 

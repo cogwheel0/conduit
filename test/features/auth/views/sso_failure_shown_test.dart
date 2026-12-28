@@ -103,7 +103,7 @@ void main() {
       );
       registerFallbackValue(() => true);
       when(
-        () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+        () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear'), whose: any(named: 'whose')),
       ).thenAnswer((call) async {
         check(rig.webViewsBuilt).equals(0);
         final clear = (call.namedArguments[#canClear] as bool Function())();

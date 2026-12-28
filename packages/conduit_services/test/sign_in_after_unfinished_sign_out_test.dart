@@ -59,7 +59,7 @@ void main() {
     await keychain.write(key: _leftover, value: 'left-over');
     await runtime.container
         .read(incompleteLogoutFenceProvider.notifier)
-        .persist(true);
+        .mark();
     owui.headersSeen.clear();
   }
 
@@ -198,7 +198,7 @@ void main() {
         if (!unfinished) {
           await runtime.container
               .read(incompleteLogoutFenceProvider.notifier)
-              .persist(false);
+              .retire();
         }
         owui.requests.clear();
         owui.headersSeen.clear();

@@ -31,6 +31,7 @@ fn its_new_chat_is_temporary_and_stays_so(cx: &mut TestAppContext) {
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({
             "compareModels": true,
+            "comparedAnswer": true,
             "context": true,
             "attachmentRoute": {"destination": "openWebUi"},
         }))

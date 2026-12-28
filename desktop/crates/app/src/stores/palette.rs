@@ -417,6 +417,7 @@ mod tests {
         let results = ChatSearchResults {
             hits: vec![
                 ChatSearchHit {
+                    deletable: false,
                     chat_id: "a".into(),
                     title: "New sourdough".into(),
                     snippet: Some("\u{2068}New\u{2069} sourdough".into()),
@@ -424,6 +425,7 @@ mod tests {
                     summary: None,
                 },
                 ChatSearchHit {
+                    deletable: false,
                     chat_id: "b".into(),
                     title: "Bread".into(),
                     snippet: Some("a \u{2068}new\u{2069} starter".into()),

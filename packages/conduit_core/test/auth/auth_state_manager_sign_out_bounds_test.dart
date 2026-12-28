@@ -112,7 +112,7 @@ void main() {
             final process = await device.start(openWebUi: server);
             await process.container
                 .read(incompleteLogoutFenceProvider.notifier)
-                .persist(true);
+                .mark();
             if (read) {
               await process.container.read(activeServerProvider.future);
               // Not in storage's cache, as five minutes after they were read.
@@ -151,7 +151,7 @@ void main() {
       await process.container.read(activeServerProvider.future);
       await process.container
           .read(incompleteLogoutFenceProvider.notifier)
-          .persist(true);
+          .mark();
       device.secure.stalledDeleteKey = 'auth_token_v2';
       unawaited(device.storage.clearAuthDataIf(canClear: () => true));
       await pumpEventQueue();
@@ -204,7 +204,7 @@ void main() {
       final process = await device.start(openWebUi: server);
       await process.container
           .read(incompleteLogoutFenceProvider.notifier)
-          .persist(true);
+          .mark();
       final held = preferences.holdRemoval = Completer<void>();
       Future<Object?> signIn() => process.auth
           .login('a@example.test', 'invented-a')
@@ -290,7 +290,7 @@ void main() {
       process = await device.start(openWebUi: server);
       await process.container
           .read(incompleteLogoutFenceProvider.notifier)
-          .persist(true);
+          .mark();
       final held = device.webView.holdPending = Completer<void>();
       await process.auth.beginOpenWebUiWebSignIn();
       held.complete();
@@ -403,6 +403,7 @@ void main() {
           ..holdSignOutsTo = 'b.example'
           ..failSignOutsTo = 'b.example';
         device.webView.purgeSucceeds = false;
+        await device.markUnfinishedForAll();
         await process.auth.logout();
         check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
             .isTrue();

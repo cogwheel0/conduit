@@ -368,7 +368,7 @@ String? answerServerWords(
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
   final safe = withoutKeys(
-    raw.replaceAll(_invisible, ''),
+    raw.replaceAll(invisibleCharacters, ''),
     sensitiveValues: sensitiveValues,
   );
   if (safe == null) return null;
@@ -415,7 +415,7 @@ String? withoutSecrets(String? text, Iterable<String> secrets) {
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
-final RegExp _invisible = RegExp(
+final RegExp invisibleCharacters = RegExp(
   r'[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]'
   r'|[\u{E0000}-\u{E007F}]',
   unicode: true,
