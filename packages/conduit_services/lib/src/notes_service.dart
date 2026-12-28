@@ -207,18 +207,17 @@ final class NotesService {
             NoteWriteAccess.allowed) {
           _askForHeld();
         }
-        return _naming(
-          copy,
-          _detail(
-            Note.fromJson(noteRowToServer(row)),
-            access,
-            pageId: pageId,
-            scope: scope,
-          ),
-        ).copyWith(
+        final detail = _detail(
+          Note.fromJson(noteRowToServer(row)),
+          access,
+          pageId: pageId,
+          scope: scope,
+        );
+        return _naming(copy, detail).copyWith(
           unsentDraft: noteRowHoldsUnsentDraft(
             row,
             accountId: access.accountId,
+            pageId: detail.pageId,
           ),
         );
       }

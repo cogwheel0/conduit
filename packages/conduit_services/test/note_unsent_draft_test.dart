@@ -263,6 +263,47 @@ void main() {
     }
   });
 
+  test('of a note with several pages, they are told of on the pages that hold '
+      'some', () async {
+    for (final (dirty, title, told) in [
+      (['main'], false, ['main']),
+      (['p2'], false, ['p2']),
+      (['main', 'p2'], false, ['main', 'p2']),
+      // The title, and a text of an earlier build, are every page's.
+      (['p2'], true, ['main', 'p2']),
+      (const <String>[], false, ['main', 'p2']),
+    ]) {
+      await db.notesDao.purgeReconciledNote('rope-list');
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow(_there()).copyWith(
+              data: Value(
+                jsonEncode({
+                  'content': {'md': ''},
+                  'pages': [
+                    for (final id in ['main', 'p2'])
+                      {
+                        'id': id,
+                        'title': id,
+                        'content': {'md': id},
+                        'revision': 1,
+                      },
+                  ],
+                  kNoteDirtyPagesKey: dirty,
+                }),
+              ),
+              dirtyData: const Value(true),
+              dirtyTitle: Value(title),
+            ),
+          );
+      check(because: '$dirty, title: $title', [
+        for (final id in ['main', 'p2'])
+          if ((await notes.get('rope-list', pageId: id))!.unsentDraft) id,
+      ]).deepEquals(told);
+    }
+  });
+
   test('of a note opened under another account, nothing is kept or let go '
       'of', () async {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
