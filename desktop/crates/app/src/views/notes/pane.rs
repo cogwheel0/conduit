@@ -1321,6 +1321,10 @@ impl Render for NotePane {
                     )
                     .child(
                         div()
+                            .id("note-title")
+                            .debug_selector(|| "note-title".into())
+                            // Not the page's click, which goes to the text.
+                            .on_click(|_, _, cx| cx.stop_propagation())
                             .pb(px(10.))
                             // A wrapping field insets its text by its size's
                             // padding: undo it, so the title lines up with
