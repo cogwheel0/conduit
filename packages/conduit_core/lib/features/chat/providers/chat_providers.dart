@@ -383,6 +383,7 @@ part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
 part 'chat_generation_control.dart';
 part 'chat_headless_completion.dart';
+part 'chat_local_save.dart';
 part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
 part 'chat_hermes_decisions.dart';
