@@ -63,6 +63,7 @@ final class ChatDraftQueue {
     required this.drafts,
     required this.kind,
     required this.account,
+    this.person,
     this.temporary = false,
     this.phase = ChatDraftQueuePhase.idle,
     this.frozenDraftIds = const <String>[],
@@ -84,6 +85,11 @@ final class ChatDraftQueue {
   /// The account or connection the queue was made under, as [kind] names it
   /// ([chatDraftQueueAccount]): another one never shows or drains it.
   final Object? account;
+
+  /// Who signed in to [account] in an Open WebUI chat, and where: the same once
+  /// they have signed in again, which makes it another account. Null once what
+  /// waits is not to come back.
+  final Object? person;
 
   /// A temporary chat's: it goes with the chat, which cannot be opened again.
   final bool temporary;
@@ -144,6 +150,7 @@ final class ChatDraftQueue {
       ChatMutationOwnerToken token,
     })?
     owner,
+    Object? Function()? person,
     bool? temporary,
     List<QueuedChatDraft>? drafts,
     ChatDraftQueuePhase? phase,
@@ -158,6 +165,7 @@ final class ChatDraftQueue {
     bool? answerUnseen,
   }) => ChatDraftQueue._(
     id: id,
+    person: person == null ? this.person : person(),
     chatId: chatId ?? this.chatId,
     database: owner == null ? database : owner.token.openWebUiDatabase,
     api: owner == null ? api : owner.token.openWebUiApi,

@@ -26,7 +26,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
@@ -150,6 +153,17 @@ Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
       ChatDraftQueueChat.hermes => read(hermesActiveConnectionIdProvider),
       ChatDraftQueueChat.device => null,
     };
+
+/// Who is signed in where, for a [kind] chat whose account is another one with
+/// each sign-in; null for the others, and while it is not known.
+Object? _personOf(dynamic read, ChatDraftQueueChat kind) {
+  if (kind != ChatDraftQueueChat.openWebUi) return null;
+  final server = read(apiServiceProvider);
+  final user = read(currentUserProvider2)?.id;
+  return server is ApiService && user != null
+      ? (server.serverConfig.id, user)
+      : null;
+}
 
 /// Whether the conversation on screen takes queued turns: any chat, on every
 /// backend, but one whose answers come from a Hermes Desktop Gateway, which
@@ -395,6 +409,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           drafts: [draft],
           kind: kind,
           account: chatDraftQueueAccount(ref.read, kind),
+          person: _personOf(ref.read, kind),
           temporary: _temporary(ref.read, active, kind),
           answerUnseen: true,
         ),
@@ -525,6 +540,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           database: from.database,
           api: from.api,
           authSessionEpoch: from.authSessionEpoch,
+          person: from.person,
           drafts: [draft],
           kind: from.kind,
           account: from.account,
@@ -1025,6 +1041,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   }
 
   Future<void> _drainActive() async {
+    _comeBack();
     final queue = _active;
     if (queue == null ||
         queue.drafts.isEmpty ||

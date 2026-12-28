@@ -95,6 +95,7 @@ final class SignOutCoordinator {
     }
     final over = Completer<void>();
     _ref.read(endVoiceCallsProvider)(over: over.future);
+    forgetWaitingMessages(_ref.container);
     late final Future<SignOutRequestResult> operation;
     operation = _signOut(keepServerDetails: keepServerDetails)
         .then((_) => SignOutRequestResult.completed)

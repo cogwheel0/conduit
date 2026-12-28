@@ -95,6 +95,47 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
     }
   }
 
+  /// The user signs out: what waits does not come back with the account.
+  void forgetAccount() {
+    state = [
+      for (final queue in state)
+        if (queue.person == null)
+          queue
+        else
+          queue._copyWith(person: () => null),
+    ];
+  }
+
+  /// Whose session had ended, and who has signed in there again, has what
+  /// waited: it goes once they ask for it.
+  void _comeBack() {
+    const kind = ChatDraftQueueChat.openWebUi;
+    final person = _personOf(ref.read, kind);
+    if (person == null || ref.read(appDatabaseProvider) == null) return;
+    final account = chatDraftQueueAccount(ref.read, kind);
+    for (final queue in state) {
+      if (queue.person != person ||
+          queue.account == account ||
+          queue.temporary ||
+          queue.phase != ChatDraftQueuePhase.idle) {
+        continue;
+      }
+      _left.add(queue.id);
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(
+          owner: (
+            kind: kind,
+            account: account,
+            token: captureChatMutationOwner(ref, null),
+          ),
+          admissionFailed: true,
+          refusal: () => null,
+        ),
+      );
+    }
+  }
+
   /// Another account has the chats now. One not known yet is no other.
   void _leaveLibreChat() {
     final other =

@@ -6,8 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show composerDraftContextProvider;
 import 'package:conduit_core/features/chat/composer/draft_items.dart'
@@ -18,7 +23,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show accountChangeStopRepliesProvider;
+    show accountChangeStopRepliesProvider, openWebUiAccountsControllerProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -187,6 +192,89 @@ void main() {
     check(app.read(contextAttachmentsProvider).single.displayName)
         .equals('Tea times');
     check(asked()).deepEquals(['Is the kettle on?']);
+  });
+
+  /// The server ends Ada's session, with nothing saved that signs in again.
+  Future<void> sessionEnds() async {
+    owui
+      ..revokeSessions()
+      ..changePassword('ada@example.com', 'pw-ada-new');
+    runtime.container
+        .read(authStateManagerProvider.notifier)
+        .onAuthIssue(AuthFailureKind.sessionRejected);
+    await until(
+      runtime.container,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.credentialError,
+    );
+    owui.changePassword('ada@example.com', 'pw-ada');
+  }
+
+  test("in the app's own chat, it waits there again once the same person has "
+      'signed in after the session ended', () async {
+    final app = runtime.container;
+    final answer = owui.chats.holdStream!;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge(ada);
+    await openChat();
+    final waiting = Completer<ChatDraftQueue>();
+    final watch = app.listen(activeChatDraftQueueProvider, (_, queue) {
+      if (queue != null && queue.admissionFailed && !waiting.isCompleted) {
+        waiting.complete(queue);
+      }
+    }, fireImmediately: true);
+    addTearDown(watch.close);
+    check((await waiting.future).drafts.single.text).equals('And the lid?');
+    check(asked()).deepEquals(['Is the kettle on?']);
+
+    // Sent once the answer it waited for is there.
+    final models = await readSettled(app, modelsProvider.future);
+    app.read(selectedModelProvider.notifier).set(models.single);
+    owui.chats.taskStarted = Completer<void>();
+    app.read(chatDraftQueueProvider.notifier).retryAdmission();
+    answer.complete();
+    await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
+    await owui.chats.taskStarted.future;
+    check(asked()).deepEquals(['Is the kettle on?', 'And the lid?']);
+  });
+
+  test("in the app's own chat, somebody else who signs in there after the "
+      'session ended never has it', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'bo@example.com', password: 'pw-bo'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    check(app.read(currentUserProvider2)?.id).equals('user-bo');
+    await pumpEventQueue();
+    check(app.read(chatDraftQueueProvider).single.account).not(
+      (it) => it.equals(
+        chatDraftQueueAccount(app.read, ChatDraftQueueChat.openWebUi),
+      ),
+    );
+  });
+
+  test("in the app's own chat, it does not come back after a sign-out",
+      () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await app
+        .read(openWebUiAccountsControllerProvider)
+        .signOut(ada, force: true);
+    await signIn('ada');
+    await openChat();
+    await pumpEventQueue();
+    check(app.read(activeChatDraftQueueProvider)).isNull();
   });
 
   test("in a window's chat, too", () async {

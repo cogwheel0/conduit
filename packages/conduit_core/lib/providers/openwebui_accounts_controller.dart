@@ -257,6 +257,13 @@ void leaveWaitingMessages(ProviderContainer container) {
   }
 }
 
+/// The user signs out: what waits in the app's own chats goes with that.
+void forgetWaitingMessages(ProviderContainer container) {
+  if (container.read(chatDraftQueueProvider.exists)) {
+    container.read(chatDraftQueueProvider.notifier).forgetAccount();
+  }
+}
+
 /// What a change of account does with the messages that wait in the app's own
 /// chats: [kept] says that some go to their message boxes
 /// ([keepWaitingMessagesProvider]), [lost] that some wait in a temporary chat,
@@ -781,6 +788,7 @@ class OpenWebUiAccountsController {
   /// and its voice calls end.
   bool _mayLeaveActiveAccount(bool force, {bool deletes = false}) {
     if (!force && _ref.read(accountChangeReplyGuardProvider)()) return false;
+    if (deletes) forgetWaitingMessages(_ref.container);
     _ref.read(endAccountCallsProvider)(
       AccountChange.openWebUiSession,
       deletes: deletes,
