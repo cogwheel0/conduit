@@ -1511,6 +1511,10 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Copy with Thinking",
+  "@copyWithThinking": {
+    "description": "In the More menu of an answer that holds the model's thinking: copies the answer with that thinking in it. Beside it, Copy takes the answer alone. The word for thinking is the one of chatExportIncludeThinking."
+  },
   "ttsSkipBackward": "Go Back 15 Seconds",
   "@ttsSkipBackward": {"description": "Accessibility label for jumping backward 15 seconds in read-aloud audio."},
   "ttsSkipForward": "Go Forward 15 Seconds",

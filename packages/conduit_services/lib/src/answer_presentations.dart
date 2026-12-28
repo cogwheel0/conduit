@@ -287,6 +287,7 @@ final class AnswerPresentations {
       hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(
         message.content,
       ),
+      hasThinking: hasThinking(message.content),
     ), rejectsReasoningEffort: () => retryWithoutEffort);
     final layout = messageActionLayout([
       for (final a in actions) a.action.id,

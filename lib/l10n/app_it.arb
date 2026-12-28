@@ -290,6 +290,7 @@
   "imageGeneration": "Generazione immagini",
   "imageGenerationDescription": "Crea immagini dai tuoi prompt.",
   "copy": "Copia",
+  "copyWithThinking": "Copia con il ragionamento",
   "ttsSkipBackward": "Indietro di 15 secondi",
   "ttsSkipForward": "Avanti di 15 secondi",
   "ttsListen": "Ascolta",

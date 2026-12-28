@@ -77,25 +77,31 @@ String _openerSource(String tag) => RegExp(r'^<\w+>$').hasMatch(tag)
 /// tools it used and the code it ran, in order; joined, the sources are
 /// [content] exactly. A tag shown in code is text, and a section that was cut
 /// off goes on to the end.
-List<AnswerPart> answerParts(String content) {
+List<AnswerPart> answerParts(String content) => _cut(content).toList();
+
+/// Whether [content], an answer as stored, has thinking to read.
+bool hasThinking(String content) => _cut(content).any(
+  (part) => part.kind == AnswerPartKind.thinking && part.body.trim().isNotEmpty,
+);
+
+Iterable<AnswerPart> _cut(String content) sync* {
   final openers = [
     for (final match in _opener.allMatches(content))
       if (match.namedGroup('details') == null ||
           _kinds.containsKey(semanticDetailsAt(content, match.start)?.type))
         match,
   ];
-  final parts = <AnswerPart>[];
   var start = 0;
   while (true) {
     openers.removeWhere((opener) => opener.start < start);
     final opener = _firstOutsideCode(content, start, openers);
     final words = content.substring(start, opener?.start);
-    if (words.isNotEmpty) parts.add(AnswerPart(AnswerPartKind.text, words));
-    if (opener == null) return parts;
+    if (words.isNotEmpty) yield AnswerPart(AnswerPartKind.text, words);
+    if (opener == null) return;
     final part = opener.namedGroup('details') == null
         ? _tagged(content, opener)
         : _details(content, opener.start);
-    parts.add(part);
+    yield part;
     start = opener.start + part.source.length;
   }
 }

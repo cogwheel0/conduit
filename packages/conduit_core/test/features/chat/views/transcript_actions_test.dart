@@ -6,6 +6,9 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
+import 'package:conduit_markdown/conduit_markdown.dart' show hasThinking;
 import 'package:test/test.dart';
 
 /// Runs the shared cases for a transcript's actions in
@@ -13,9 +16,34 @@ import 'package:test/test.dart';
 void main() {
   group('footer actions', () {
     final file = _file('footer_actions.json');
-    for (final testCase in _list(file['cases'])) {
+    // The iPhone's native page runs the shared cases, and still owes Copy with
+    // Thinking (docs/parity), so its cases are here alone.
+    for (final testCase in [
+      ..._list(file['cases']),
+      for (final (name, facts, offered) in [
+        ('an answer with thinking', <String, dynamic>{}, true),
+        ('one still being written', {'responseCompleted': false}, false),
+        ('one that is not copied', {'copyAvailable': false}, false),
+      ])
+        <String, dynamic>{
+          'name': 'copy with thinking: $name',
+          'facts': {
+            'hasThinking': true,
+            'hasText': false,
+            'hasShareableText': false,
+            'readOnly': true,
+            ...facts,
+          },
+          'expected': [
+            {'id': 'copy', 'enabled': offered, 'stop': false},
+            if (offered)
+              {'id': 'copy-with-thinking', 'enabled': true, 'stop': false},
+          ],
+        },
+    ]) {
       test(testCase['name'] as String, () {
         final f = {
+          'hasThinking': false,
           ...file['base'] as Map<String, dynamic>,
           ...testCase['facts'] as Map<String, dynamic>,
         };
@@ -47,6 +75,7 @@ void main() {
           hermesUndo: f['hermesUndo'] as bool,
           previewingVersion: f['previewingVersion'] as bool,
           hasShareableText: f['hasShareableText'] as bool,
+          hasThinking: f['hasThinking'] as bool,
         ), rejectsReasoningEffort: () => f['rejectsReasoningEffort'] as bool);
         check([
           for (final action in actions)
@@ -171,6 +200,62 @@ void main() {
           .equals('Measure the pond.\n\n$toolCall\n\nThen the liner.');
       check(messageCopyText(rows))
           .equals('Measure the pond.\n\nThen the liner.');
+    });
+    test('with its thinking, each stretch of it stands where it was, as an '
+        'exported chat has it', () {
+      const answer =
+          '<details type="reasoning" done="true" duration="3">\n'
+          '<summary>Thought for 3 seconds</summary>\n'
+          '&gt; Is it deep?\n&gt;\n&gt; Perhaps &lt; 2 m.\n</details>\n'
+          'Measure it &quot;first&quot;.\n\n$toolCall\n\n'
+          '<think>Now the liner.</think>\nThen the liner.';
+      check(messageCopyTextWithThinking([answer])).equals(
+        '> **Thought for 3 seconds**\n>\n> Is it deep?\n>\n> Perhaps < 2 m.\n\n'
+        'Measure it "first".\n\n'
+        '> **Thinking**\n>\n> Now the liner.\n\n'
+        'Then the liner.',
+      );
+      check(messageCopyText([answer]))
+          .equals('Measure it "first".\n\nThen the liner.');
+      // Over a grouped response's rows, too.
+      check(messageCopyTextWithThinking(['<think>Hm.</think>', 'Yes. ']))
+          .equals('> **Thinking**\n>\n> Hm.\n\nYes.');
+      // What only looks like thinking is the answer's.
+      const shown = 'Write `<think>` first.';
+      check(messageCopyTextWithThinking([shown])).equals(shown);
+    });
+    test('thinking a provider keeps to itself is none to copy', () {
+      for (final (item, copied) in [
+        (
+          {
+            'content': [
+              {'type': 'output_text', 'text': 'Is it deep?'},
+            ],
+          },
+          '> **Thought for 3 seconds**\n>\n> Is it deep?\n\nMeasure it.',
+        ),
+        ({'encrypted_content': 'c2VhbGVk', 'summary': <Object>[]}, null),
+      ]) {
+        final answer = renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput([
+            {
+              'type': 'reasoning',
+              'duration': 3,
+              'status': 'completed',
+              ...item,
+            },
+            {
+              'type': 'message',
+              'content': [
+                {'type': 'output_text', 'text': 'Measure it.'},
+              ],
+            },
+          ]),
+        );
+        check(hasThinking(answer)).equals(copied != null);
+        check(messageCopyTextWithThinking([answer]))
+            .equals(copied ?? 'Measure it.');
+      }
     });
     test('a question is copied exactly as typed', () {
       const typed = '  Is &lt;b&gt; bold?\n\n\n';

@@ -120,6 +120,8 @@ void main() {
             ? ''
             : rejected
             ? 'Error'
+            : row['thinking'] == true
+            ? '<think>What was sown?</think>A small seedling.'
             : 'A small seedling.',
         model: row['model'] as String? ?? 'm',
         isStreaming: row['streaming'] == true,

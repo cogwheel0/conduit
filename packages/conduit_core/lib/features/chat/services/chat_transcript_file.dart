@@ -121,14 +121,7 @@ String _answerPart(
   required bool thinking,
 }) => switch (part.kind) {
   AnswerPartKind.text => _words(part.source),
-  AnswerPartKind.thinking =>
-    thinking && part.body.isNotEmpty
-        ? _quote(
-            part.title.isEmpty ? 'Thinking' : part.title,
-            part.body,
-            hidesUnused: true,
-          )
-        : '',
+  AnswerPartKind.thinking => thinking ? quotedThinking(part) : '',
   AnswerPartKind.tool =>
     part.title.trim().isEmpty
         ? '*Used a tool*'
@@ -138,6 +131,16 @@ String _answerPart(
         ? ''
         : _quote(part.title.isEmpty ? 'Code' : part.title, part.body),
 };
+
+/// A [part] of an answer that is thinking, as a quote under its label; empty
+/// when there is nothing to read in it.
+String quotedThinking(AnswerPart part) => part.body.trim().isEmpty
+    ? ''
+    : _quote(
+        part.title.isEmpty ? 'Thinking' : part.title,
+        part.body,
+        hidesUnused: true,
+      );
 
 /// [body], as a quote under its [title]. [hidesUnused] is for what the chat
 /// draws as Markdown, not for what a program printed.

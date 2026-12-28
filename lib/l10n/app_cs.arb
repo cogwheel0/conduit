@@ -1142,6 +1142,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopírovat s uvažováním",
   "ttsSkipBackward": "O 15 sekund zpět",
   "ttsSkipForward": "O 15 sekund vpřed",
   "ttsListen": "Poslechnout",
