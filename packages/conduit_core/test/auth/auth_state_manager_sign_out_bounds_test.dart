@@ -403,6 +403,7 @@ void main() {
           ..holdSignOutsTo = 'b.example'
           ..failSignOutsTo = 'b.example';
         device.webView.purgeSucceeds = false;
+        await device.markUnfinishedForAll();
         await process.auth.logout();
         check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))
             .isTrue();

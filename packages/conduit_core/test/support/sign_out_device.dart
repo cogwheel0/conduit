@@ -25,6 +25,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/cookie_jar_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -186,8 +187,39 @@ final class SignOutDevice {
     workerManager: _workers,
   );
 
-  bool get markerSet =>
-      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+  bool get markerSet => UnfinishedSignOuts.stored().any;
+
+  /// An earlier version's sign-out, or a full one, left unfinished: whose it
+  /// was isn't said.
+  Future<void> markUnfinishedForAll() =>
+      PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+
+  /// The app ends, for good, as it is about to make the write after the next
+  /// [writes], to the keychain or the preferences. Completes once it does. It
+  /// starts again with [startsAgain].
+  Future<void> endsAfter(int writes) {
+    final end = DeviceEnd(writes);
+    secure.end = end;
+    PreferencesStore.debugOverride(
+      _EndingPreferences(end, {
+        for (final key in PreferencesStore.keys())
+          key: PreferencesStore.getRaw(key),
+      }),
+    );
+    return end.reached.future;
+  }
+
+  Future<SignOutProcess> startsAgain() async {
+    secure.end = null;
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({
+        for (final key in PreferencesStore.keys())
+          key: PreferencesStore.getRaw(key),
+      }),
+    );
+    await restart();
+    return start();
+  }
 
   /// The next hold of browser renewals waits until released: a renewal
   /// running when the sign-out began.
@@ -659,11 +691,17 @@ final class _Storage extends OptimizedStorageService {
   }
 
   @override
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+  Future<bool> clearAuthDataIf({
+    required bool Function() canClear,
+    Set<String>? Function()? whose,
+  }) async {
     final before = _device.beforeNextClear;
     _device.beforeNextClear = null;
     await before?.call();
-    final cleared = await super.clearAuthDataIf(canClear: canClear);
+    final cleared = await super.clearAuthDataIf(
+      canClear: canClear,
+      whose: whose,
+    );
     _device.afterClear?.call();
     return cleared;
   }
@@ -722,6 +760,7 @@ final class _Storage extends OptimizedStorageService {
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
+    NamedSignOut? named,
   }) {
     if (_device.signOutThrows) {
       _device.signOutThrows = false;
@@ -734,6 +773,7 @@ final class _Storage extends OptimizedStorageService {
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
       markerFound: markerFound,
+      named: named,
       serverId: serverId,
       webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
@@ -840,9 +880,47 @@ final class _ServerTransport implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// The end of the app after some more writes; those after it never answer.
+final class DeviceEnd {
+  DeviceEnd(this._left);
+
+  int _left;
+  final reached = Completer<void>();
+
+  /// Null while the app goes on.
+  Future<Never>? write() {
+    if (_left-- > 0) return null;
+    if (!reached.isCompleted) reached.complete();
+    return Completer<Never>().future;
+  }
+}
+
+final class _EndingPreferences extends InMemoryKeyValueStore {
+  _EndingPreferences(this._end, super.seed);
+
+  final DeviceEnd _end;
+
+  @override
+  Future<bool> setBool(String key, bool value) =>
+      _end.write() ?? super.setBool(key, value);
+
+  @override
+  Future<bool> setString(String key, String value) =>
+      _end.write() ?? super.setString(key, value);
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) =>
+      _end.write() ?? super.setStringList(key, value);
+
+  @override
+  Future<bool> remove(String key) => _end.write() ?? super.remove(key);
+}
+
 /// The secure store, with one read that can be held and one delete that is
 /// refused, once.
 final class GatedSecureStore extends InMemorySecureKeyValueStore {
+  DeviceEnd? end;
+
   String? refusedDeleteKey;
 
   /// Read as failing while set.
@@ -882,6 +960,7 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
   @override
   Future<void> write({required String key, required String? value}) {
     if (key == unwritableKey) throw StateError('keychain locked');
+    if (end?.write() case final ended?) return ended;
     return super.write(key: key, value: value);
   }
 
@@ -895,6 +974,7 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
       refusedDeleteKey = null;
       throw StateError('keychain refused $key');
     }
+    if (end?.write() case final ended?) return ended;
     return super.delete(key: key);
   }
 }

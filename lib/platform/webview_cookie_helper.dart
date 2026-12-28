@@ -4,8 +4,7 @@ import 'package:conduit_core/auth/webview_cookie_identity.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import 'package:conduit_core/persistence/persistence_keys.dart';
-import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/persistence/unfinished_sign_outs.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -149,7 +148,7 @@ class WebViewCookieHelper {
   /// was open.
   static bool get requiresSuccessfulFullClear =>
       _fullClearRequired ||
-      PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
+      UnfinishedSignOuts.stored().any ||
       (SignInStoreMark.owed ?? SignInStoreDebt.none) != SignInStoreDebt.none;
 
   /// Whether an earlier sign-in's data is still owed a clear now, after every

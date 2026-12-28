@@ -458,7 +458,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       AuthStateManager._incompleteSignOutMarkerStored();
 
   /// Finishes the sign-out an earlier try left unfinished on this device:
-  /// what is left of every saved sign-in goes, as at the next start, and only
+  /// what is left of the sign-ins it is for goes, as at the next start, and only
   /// then may a proxy's cookie be sent again. True once none is owed.
   ///
   /// Only as a sign-in begins, once it is known to be current and for the
@@ -538,7 +538,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       // Asked under the lock every sign-in commits in.
       await _ref
           .read(optimizedStorageServiceProvider)
-          .clearAuthDataIf(canClear: () => began = mine());
+          .clearAuthDataIf(
+            canClear: () => began = mine(),
+            whose: () =>
+                _ref.read(incompleteLogoutFenceProvider.notifier).left.whose,
+          );
     } finally {
       run.storageAnswered = !began;
       // Also after a clear that failed half-way: the client in memory may
@@ -574,7 +578,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       await clearing;
     } catch (_) {
       // A refused write may have dropped the marker from memory: set again.
-      if (fence.ownsRequest(request)) await fence.persist(true);
+      if (fence.ownsRequest(request)) await fence.restore();
       rethrow;
     }
     if (!_ref.mounted || fence.desiredSuppressed) return;

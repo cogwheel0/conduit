@@ -876,10 +876,10 @@ final deviceConnectionsHeldProvider = Provider<bool>(
 /// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
 /// it only after taking that lock, so a refresh never sees it mid-sign-out.
 /// It is left set when a process died in that hold, or when the sign-out
-/// could not finish: then every saved sign-in is cleared (in the same hold,
-/// or by the next refresh or start), as a failed sign-out always has.
-/// Signing out of every account (Reset) sets it before asking the servers
-/// and wipes everything.
+/// could not finish: then what is left of that account's sign-in is cleared
+/// (in the same hold, or by the next refresh or start), and the others go on.
+/// Signing out of every account (Reset) sets its own before asking the servers
+/// and wipes everything; so does what names no account.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
@@ -888,8 +888,7 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
 
   @override
   bool build() {
-    final stored =
-        PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ?? false;
+    final stored = UnfinishedSignOuts.stored().any;
     _desiredSuppressed = stored;
     return stored;
   }
@@ -910,27 +909,89 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
     state = suppressed;
   }
 
+  /// Those asked for and not cleared since, whether or not they could be written.
+  var _asked = const UnfinishedSignOuts(all: false, accounts: {});
+
+  /// Whose sign-outs are unfinished.
+  UnfinishedSignOuts get left => UnfinishedSignOuts.stored().and(_asked);
+
+  /// What the last clear took from the marker.
+  UnfinishedSignOuts? _taken;
+
+  /// Sets the marker again as it was before a clear that did not hold.
+  Future<bool> restore() async {
+    final taken = _taken;
+    if (taken == null || !taken.any) return persist(true);
+    var kept = true;
+    if (taken.accounts.isNotEmpty) {
+      kept = await persist(true, accounts: taken.accounts);
+    }
+    return taken.all ? await persist(true) && kept : kept;
+  }
+
+  /// The account in use is none of those with a sign-out unfinished: it goes on,
+  /// and their marker stays.
+  void letOthersGoOn() {
+    _desiredSuppressed = false;
+    setSuppressed(false);
+  }
+
   /// Updates the live request boundary first, then makes the fail-safe marker
   /// durable. Callers may recover from a failed preference flush while the
   /// in-memory suppression remains active.
-  Future<bool> persist(bool suppressed, {bool publishState = true}) async {
+  ///
+  /// With [accounts], it is set for their own sign-outs, beside those still
+  /// unfinished, or cleared for them alone; one that names nobody is cleared
+  /// with any.
+  Future<bool> persist(
+    bool suppressed, {
+    bool publishState = true,
+    Set<String>? accounts,
+  }) async {
     final generation = ++_writeGeneration;
     // A checked clear is not safe until its write succeeds. Keep both pending
     // intent and (when requested) the live boundary fail-closed while it is
     // queued/in flight. A newer request owns the final desired state.
     _desiredSuppressed = true;
+    if (suppressed) {
+      _asked = _asked.and(
+        UnfinishedSignOuts(all: accounts == null, accounts: {...?accounts}),
+      );
+    }
     if (publishState) setSuppressed(true);
     final operation = _writeTail.then<bool>((_) async {
       if (!PreferencesStore.isReady) return false;
-      final admitted = await PreferencesStore.putCheckedIf(
-        PreferenceKeys.incompleteLogoutFence,
-        suppressed ? true : null,
-        // A fail-closed write is always safe. A clear must still own the most
-        // recent request at SharedPreferences' synchronous mutation boundary.
-        canWrite: () => suppressed || generation == _writeGeneration,
-        bypassAppDataClearBarrier: true,
-      );
-      return admitted;
+      Future<bool> put(String key, Object? value) =>
+          PreferencesStore.putCheckedIf(
+            key,
+            value,
+            // A fail-closed write is always safe. A clear must still own the
+            // most recent request at SharedPreferences' synchronous mutation
+            // boundary.
+            canWrite: () => suppressed || generation == _writeGeneration,
+            bypassAppDataClearBarrier: true,
+          );
+      final stored = UnfinishedSignOuts.stored();
+      if (suppressed) {
+        return accounts == null
+            ? put(PreferenceKeys.incompleteLogoutFence, true)
+            : put(
+                PreferenceKeys.incompleteLogoutAccounts,
+                {...stored.accounts, ...accounts}.toList(),
+              );
+      }
+      if (generation == _writeGeneration) _taken = left;
+      final others = accounts == null
+          ? const <String>{}
+          : stored.accounts.difference(accounts);
+      if (others.length != stored.accounts.length &&
+          !await put(
+            PreferenceKeys.incompleteLogoutAccounts,
+            others.isEmpty ? null : others.toList(),
+          )) {
+        return false;
+      }
+      return put(PreferenceKeys.incompleteLogoutFence, null);
     });
     // A failed write must not poison the queue: later fail-closed writes still
     // need to reach durable preferences in invocation order.
@@ -947,6 +1008,12 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
       // Security-sensitive publishers separately require desiredSuppressed to
       // be false before exposing authentication.
       if (generation == _writeGeneration) {
+        _asked = UnfinishedSignOuts(
+          all: false,
+          accounts: accounts == null
+              ? const {}
+              : _asked.accounts.difference(accounts),
+        );
         _desiredSuppressed = false;
         if (publishState) setSuppressed(false);
       }
