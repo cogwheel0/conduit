@@ -162,7 +162,7 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         codeExecutionAvailableProvider,
         runCodeOnServer;
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, chatOwnerOf;
+    show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show anyDetailsBlocks, withoutBlocks;
@@ -1167,11 +1167,7 @@ final class ChatsService {
     final openWebUiChat = _runsCode(conversation, temporary: temporary);
     // Whose it is says more: the account's too once the account answered in it,
     // whoever else did.
-    final owner = temporary
-        ? TemporaryChats.ownerOfChat(
-            _temporary.conversation(conversation.id) ?? conversation,
-          )
-        : chatOwnerOf(conversation);
+    final owner = _temporary.ownerNow(conversation, temporary: temporary);
     final openWebUi =
         _container.read(apiServiceProvider) != null &&
         !native &&

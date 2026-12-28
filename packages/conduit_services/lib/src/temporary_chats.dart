@@ -71,6 +71,11 @@ final class TemporaryChats {
   ChatOwner ownerOf(String chatId, Iterable<ChatMessage> messages) =>
       ownerOfChat(_held(chatId).copyWith(messages: List.of(messages)));
 
+  /// Whose [chat] is, with what is in it now if it is a [temporary] one.
+  ChatOwner ownerNow(Conversation chat, {required bool temporary}) => temporary
+      ? ownerOfChat(conversation(chat.id) ?? chat)
+      : chatOwnerOf(chat);
+
   /// Whose the temporary [chat] is. One in which only this device's models
   /// answered is the device's, however it is kept; any other is decided as the
   /// open chat is ([chatOwnerOf]).
