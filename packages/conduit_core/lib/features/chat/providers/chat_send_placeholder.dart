@@ -923,6 +923,7 @@ Future<void> durableSend(
               await db.chatsDao.getChatParams(chatId) ??
               activeConversation!.chatParams;
           sendHandle._beginStoring();
+          noteChatConnection(ref, chatId, null);
           await db.chatsDao.appendMessagesWithUpdateOp(
             chatId: chatId,
             messages: [userRow, asstRow],

@@ -55,6 +55,9 @@ extension type const ModelService._(String _name) {
         : _openWebUi;
   }
 
+  /// The Direct connection [profileId].
+  const ModelService.direct(String profileId) : this._('direct:$profileId');
+
   static const _hermes = ModelService._('hermes');
   static const _libreChat = ModelService._('libreChat');
   static const _openWebUi = ModelService._('openWebUi');

@@ -4,6 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/app_cache_dao.dart'
+    show kChatConnectionKeyPrefix;
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -217,6 +221,32 @@ final class _Chats implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+final class _Connections extends OpenWebUiDirectConnectionsController {
+  _Connections(this.profiles);
+  final List<DirectConnectionProfile> profiles;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async =>
+      OpenWebUiDirectConnectionsSnapshot(
+        serverId: _server.id,
+        accountId: 'user',
+        documentRevision: '1',
+        ui: const {},
+        records: [
+          for (final (index, profile) in profiles.indexed)
+            OpenWebUiDirectConnectionRecord(
+              index: index,
+              profile: profile,
+              revision: '1',
+              contentRevision: '1',
+              rawConfig: const {},
+              authType: 'bearer',
+              compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+            ),
+        ],
+      );
+}
+
 typedef _App = ({
   ProviderContainer container,
   _Discovery discovery,
@@ -236,6 +266,7 @@ void main() {
     required bool signedIn,
     PreferredBackend? primary,
     bool gateway = false,
+    AppDatabase? database,
     List<Override> overrides = const [],
   }) async {
     _Api.more = const [];
@@ -266,7 +297,7 @@ void main() {
         socketServiceProvider.overrideWithValue(null),
         appSettingsProvider.overrideWith(_Settings.new),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-        ...openWebUiStorageOpenOverrides(),
+        ...openWebUiStorageOpenOverrides(database: database),
         activeConversationProvider.overrideWith(_OpenChat.new),
         hermesConfigProvider.overrideWith(
           gateway || primary == PreferredBackend.hermes
@@ -597,6 +628,13 @@ void main() {
       check(await saveTemporaryChat(app.container))
           .equals(TemporaryChatSaveOutcome.saved);
       check(selected(app)?.id).equals(picked.id);
+      await pumpEventQueue();
+      final note = (await app.container.read(
+        chatConnectionNotesProvider.future,
+      ))['server-chat'];
+      check(note?.profileId).equals(
+        source == DirectModelSource.openWebUi ? 'local' : null,
+      );
 
       // A device's connection is told apart; the account knows its own by the
       // provider's id.
@@ -1259,5 +1297,201 @@ void main() {
     app.discovery.list([local]);
     await preparing;
     check(selected(app)).identicalTo(local);
+  });
+
+  group('with the note of its connection,', () {
+    /// [profile]'s models, kept in Open WebUI.
+    List<Model> kept(
+      _App app,
+      String profile, {
+      List<String> ids = const ['shared'],
+    }) => app.registry.replaceProfileModels(
+      _profile(profile),
+      [for (final id in ids) DirectRemoteModel(id: id)],
+      source: DirectModelSource.openWebUi,
+      openWebUiUrlIndex: 0,
+    );
+
+    Conversation account(String model) =>
+        withChatStorageProvenance(_chat(model), ChatStorageKind.openWebUi);
+
+    String address(String profile) =>
+        ChatConnectionNote.hashAddress(_profile(profile).baseUrl);
+
+    /// An account whose database already holds [note] for the chat, as after a
+    /// restart.
+    Future<_App> noted(
+      ChatConnectionNote note, {
+      List<String> connections = const [],
+    }) async {
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      await database.appCacheDao.setValue(
+        '${kChatConnectionKeyPrefix}saved',
+        note.encode(),
+      );
+      final app = await start(
+        signedIn: true,
+        database: database,
+        overrides: [
+          openWebUiDirectConnectionsProvider.overrideWith(
+            () => _Connections([for (final id in connections) _profile(id)]),
+          ),
+        ],
+      );
+      await app.container.read(openWebUiDirectConnectionsProvider.future);
+      return app;
+    }
+
+    ChatConnectionNote on(String profile, {String model = 'shared'}) =>
+        ChatConnectionNote(
+          modelId: model,
+          profileId: profile,
+          address: address(profile),
+        );
+
+    test('of two connections that offer the model, the one that answered is '
+        'taken, whichever is listed last', () async {
+      for (final reversed in [false, true]) {
+        final app = await noted(on('first'), connections: ['first', 'second']);
+        final both = [...kept(app, 'first'), ...kept(app, 'second')];
+        app.discovery.list(reversed ? both.reversed.toList() : both);
+        await pumpEventQueue();
+        open(app, account('shared'));
+        await prepareChatTurnBackend(app.container);
+        check(selected(app)).identicalTo(both.first);
+      }
+    });
+
+    test('a chat whose connection is gone is not answered by the default, by '
+        'the server\'s model of that id, or by another connection', () async {
+      for (final (:others, :servers) in [
+        (others: <String>[], servers: const <Model>[]),
+        (others: <String>[], servers: const [Model(id: 'shared', name: 'S')]),
+        (others: ['second'], servers: const <Model>[]),
+      ]) {
+        final app = await noted(on('first'), connections: others);
+        _Api.more = servers;
+        app.discovery.list([for (final other in others) ...kept(app, other)]);
+        await app.container.read(modelsProvider.notifier).refresh();
+        await pumpEventQueue();
+        open(app, account('shared'));
+        await pumpEventQueue();
+        await refused(app);
+      }
+    });
+
+    test('a stand-in of the same connection goes on answering', () async {
+      final app = await noted(on('first'), connections: ['first']);
+      final other = kept(app, 'first', ids: ['other']).single;
+      app.discovery.list([other]);
+      await pumpEventQueue();
+      (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+        other.id,
+      );
+      await pumpEventQueue();
+      open(app, account('shared'));
+      for (var send = 0; send < 2; send++) {
+        await prepareChatTurnBackend(app.container);
+        check(selected(app)).identicalTo(other);
+        await pumpEventQueue();
+      }
+    });
+
+    test('the model shown before, of another connection with the same id, is '
+        'not taken for the chat\'s', () async {
+      final app = await noted(on('first'), connections: ['first', 'second']);
+      final [first, second] = [...kept(app, 'first'), ...kept(app, 'second')];
+      app.discovery.list([first, second]);
+      await pumpEventQueue();
+      pick(app, second);
+      open(app, account('shared'));
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)).identicalTo(first);
+    });
+
+    test(
+      'a connection whose key was edited is found by its address, unless two '
+      'have it',
+      () async {
+        for (final twice in [false, true]) {
+          final note = ChatConnectionNote(
+            modelId: 'shared',
+            profileId: 'before',
+            address: address('after'),
+          );
+          final app = await noted(
+            note,
+            connections: ['after', if (twice) 'after'],
+          );
+          final now = kept(app, 'after');
+          app.discovery.list(now);
+          await pumpEventQueue();
+          open(app, account('shared'));
+          await pumpEventQueue();
+          if (twice) {
+            await refused(app);
+          } else {
+            await prepareChatTurnBackend(app.container);
+            check(selected(app)).identicalTo(now.single);
+          }
+        }
+      },
+    );
+
+    test('a note counts only while the chat is saved with its model, and ends '
+        'when the account\'s own is picked', () async {
+      final app = await noted(on('first'));
+      _Api.more = const [Model(id: 'shared', name: 'Server\'s')];
+      app.discovery.list(const []);
+      await app.container.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      // Went on with another model on another device.
+      open(app, account(_accountDefault.id));
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)?.id).equals(_accountDefault.id);
+
+      app.container.read(activeConversationProvider.notifier).set(null);
+      open(app, account('shared'));
+      await pumpEventQueue();
+      await refused(app);
+      await app.container
+          .read(chatConnectionNotesProvider.notifier)
+          .put('saved', null);
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)?.id).equals('shared');
+      check(selected(app))
+          .isNotNull()
+          .has(isLocallyMintedDirectModel, 'Direct')
+          .isFalse();
+    });
+
+    test('notes put while they are still being read are all kept, and one goes '
+        'with its chat', () async {
+      final app = await noted(on('first'));
+      final notes = app.container.read(chatConnectionNotesProvider.notifier);
+      app.container.invalidate(chatConnectionNotesProvider);
+      await Future.wait([
+        notes.put('one', on('first')),
+        notes.put('two', on('second')),
+      ]);
+      check(app.container.read(chatConnectionNotesProvider).value!.keys)
+          .unorderedEquals(['saved', 'one', 'two']);
+
+      final database = app.container.read(appDatabaseProvider)!;
+      await database.chatsDao.hardDelete('one');
+      check([
+        for (final row in await database.appCacheDao.entriesWithPrefix(
+          kChatConnectionKeyPrefix,
+        ))
+          row.key.substring(kChatConnectionKeyPrefix.length),
+      ]).unorderedEquals(['saved', 'two']);
+    });
+
+    test('a note that cannot be read is none', () {
+      for (final value in ['', '{', '[]', '{"model":1}', 'null']) {
+        check(ChatConnectionNote.decode(value)).isNull();
+      }
+    });
   });
 }

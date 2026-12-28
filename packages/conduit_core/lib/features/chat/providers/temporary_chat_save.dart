@@ -267,6 +267,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     }
     // It exists now, whoever asked for it is gone or not.
     if (!sameSession()) return TemporaryChatSaveOutcome.skipped;
+    noteChatConnection(ref, created.id, selectedModel);
     (ref.read(draftBoxesProvider) as DraftBoxes).moved(
       sourceId,
       conversationScopedId(created),

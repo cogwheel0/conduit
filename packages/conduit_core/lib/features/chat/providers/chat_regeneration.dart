@@ -1269,6 +1269,12 @@ Future<void> regenerateMessage(
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
+  noteChatConnection(
+    ref,
+    activeConversation.id,
+    openWebUiDirectRoute?.model,
+    address: openWebUiDirectRoute?.profile.baseUrl,
+  );
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
     chatId: activeConversation.id,

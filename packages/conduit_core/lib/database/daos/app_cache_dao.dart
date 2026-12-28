@@ -5,6 +5,10 @@ import '../tables/app_cache.dart';
 
 part 'app_cache_dao.g.dart';
 
+/// Before a chat's id: the note of which Direct connection answers it
+/// (`ChatConnectionNote`), kept on this device only.
+const String kChatConnectionKeyPrefix = 'chat.connection.v1:';
+
 /// Accessor for the per-server [AppCache] key-value table (offline-fallback
 /// caches: local user, avatar, backend config, tools, default model, models).
 @DriftAccessor(tables: [AppCache])

@@ -1380,6 +1380,15 @@ Future<void> _sendMessageInternal(
 
   final isTemporary = isTemporaryChat(activeConversation?.id);
 
+  if (openWebUiDirectRoute != null && activeConversation != null) {
+    noteChatConnection(
+      ref,
+      activeConversation.id,
+      openWebUiDirectRoute.model,
+      address: openWebUiDirectRoute.profile.baseUrl,
+    );
+  }
+
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
   final history = <(ChatMessage, Map<String, dynamic>)>[];

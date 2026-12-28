@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -302,6 +303,9 @@ Future<void> saveChatModelChoice(dynamic ref, Model model) async {
             if (message.role == 'user') message.id,
         },
       );
+
+  // The account's own now, though a Direct one of the same id answered before.
+  unawaited(ref.read(chatConnectionNotesProvider.notifier).put(chatId, null));
 
   // The queue outlives [ref], which may belong to a sheet closing now.
   return ref.read(chatModelSaveQueueProvider.notifier).save(chatId, models);
