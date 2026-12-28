@@ -2813,6 +2813,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// Whether a question is the last of [messages] to say anything: an answer
+  /// without words is one still to come.
+  static bool _endsInOwnWords(List<MessageRowData> messages) =>
+      messages
+          .lastWhereOrNull((m) => m.role == 'user' || m.content.isNotEmpty)
+          ?.role ==
+      'user';
+
   /// Offline compose (W3.b): inserts the `local:` chat row + its message rows
   /// (all `dirty=true`) and enqueues a `createChat` op carrying [contentHash],
   /// then — when an assistant placeholder is present — a `requestCompletion`
@@ -2847,6 +2855,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           bodySynced: const Value(true),
           rawExtra: Value(jsonEncode(chat.rawExtra)),
           blobMeta: Value(jsonEncode(blobMetaJson(blobRows))),
+          lastReadAt: Value(_endsInOwnWords(messages) ? chat.updatedAt : null),
         ),
       );
       await _insertMessages(messages, allDirty: true);
@@ -2991,6 +3000,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
         }
       }
 
+      if (updatedAt != null && _endsInOwnWords(messages)) {
+        await keepReadThroughOwnPush(chatId, updatedAt);
+      }
       await (update(chats)..where((t) => t.id.equals(chatId))).write(
         ChatsCompanion(
           currentMessageId: currentMessageId == null

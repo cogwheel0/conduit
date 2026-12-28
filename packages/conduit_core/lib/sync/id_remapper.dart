@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
@@ -250,6 +251,11 @@ class IdRemapper {
         serverCreatedAt: serverCreatedAt,
         serverUpdatedAt: serverUpdatedAt,
         base: asSent ? serverUpdatedAt : null,
+        // The server's answer to a create dates what was sent from here: a
+        // chat read here has nothing new to read.
+        lastReadAt: isReply && _isRead(envelope)
+            ? math.max(envelope.lastReadAt!, serverUpdatedAt)
+            : envelope.lastReadAt,
         dirty:
             await _db.outboxDao.hasUnconfirmedUpdate(localId) ||
             await _db.outboxDao.hasUnconfirmedUpdate(serverId),
@@ -671,12 +677,16 @@ class IdRemapper {
     )..where((t) => t.chatId.equals(chatId))).get();
   }
 
+  static bool _isRead(ChatRow chat) =>
+      !chat.heldUnread && (chat.lastReadAt ?? -1) >= chat.updatedAt;
+
   Future<void> _insertChatCopy({
     required ChatRow from,
     required String newId,
     required int serverCreatedAt,
     required int serverUpdatedAt,
     required int? base,
+    required int? lastReadAt,
     required bool dirty,
   }) async {
     await _db
@@ -700,7 +710,7 @@ class IdRemapper {
             shareId: Value(from.shareId),
             userId: Value(from.userId),
             meta: Value(from.meta),
-            lastReadAt: Value(from.lastReadAt),
+            lastReadAt: Value(lastReadAt),
           ),
         );
   }
