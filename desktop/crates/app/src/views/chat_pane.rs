@@ -60,6 +60,7 @@ use crate::stores::connection::{ConnectionEvent, ConnectionStore};
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
+use crate::stores::session::SessionEvent;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
@@ -250,6 +251,7 @@ pub struct ChatPane {
 pub mod earlier;
 mod first_message;
 pub mod more_items;
+mod not_loaded;
 mod queue;
 mod send_here;
 pub mod send_refusal;
@@ -708,6 +710,10 @@ impl ChatPane {
                 this.follow_temporary_rule(cx);
                 cx.notify();
             }),
+            // The server is back while the network never went.
+            cx.subscribe(&stores.session, |this, _, event, cx| match event {
+                SessionEvent::ServerBack => this.read_failed_chat_again(cx),
+            }),
             cx.observe(&composer_store, |this, _, cx| {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
@@ -854,8 +860,7 @@ impl ChatPane {
     ) -> Option<Entity<crate::views::chat::branches::BranchesSheet>> {
         let chat = self.chat.as_ref()?;
         let store = chat.store.downgrade();
-        let chat_id = chat.store.read(cx).chat_id().to_string();
-        let tree = self.stores.chat_list.read(cx).tree(&chat_id, cx);
+        let list = self.stores.chat_list.clone();
         let names: std::collections::HashMap<String, String> = self
             .composer_store
             .read(cx)
@@ -876,7 +881,7 @@ impl ChatPane {
             &title,
             cx,
             move |window, cx| {
-                crate::views::chat::branches::BranchesSheet::new(store, tree, names, window, cx)
+                crate::views::chat::branches::BranchesSheet::new(store, list, names, window, cx)
             },
         )
     }
@@ -1985,6 +1990,7 @@ impl ChatPane {
                         ChatStoreEvent::ArtifactCompleted { .. } => {}
                         ChatStoreEvent::Failed {
                             action,
+                            code,
                             reason,
                             args,
                             ..
@@ -1992,6 +1998,10 @@ impl ChatPane {
                             // Not read again: a held command stays in the draft.
                             if *action == ChatAction::Load {
                                 this.held_command = None;
+                                // The page says so itself.
+                                if store_for_finish.read(cx).load_failed.is_some() {
+                                    return;
+                                }
                             }
                             let models = this.composer_store.read(cx).models_to_name();
                             let text = send_refusal::action_failure_text(
@@ -1999,6 +2009,12 @@ impl ChatPane {
                                 reason.as_deref(),
                                 args,
                                 models.as_ref(),
+                                &l10n,
+                            );
+                            let text = send_refusal::or_by_code(
+                                text,
+                                code.as_ref(),
+                                reason.as_deref(),
                                 &l10n,
                             );
                             this.tell_failure(text, cx);
@@ -2165,7 +2181,8 @@ impl ChatPane {
                 }
             }
             ConnectionEvent::Reachable => {
-                self.composer_store.update(cx, |c, cx| c.look_for_model(cx))
+                self.composer_store.update(cx, |c, cx| c.look_for_model(cx));
+                self.read_failed_chat_again(cx);
             }
             ConnectionEvent::LocalDataReset { .. } => {}
         }
@@ -2407,6 +2424,12 @@ impl ChatPane {
                             let msg = send_refusal::send_failure_text(
                                 &e.args,
                                 models.as_ref(),
+                                cx.l10n(),
+                            );
+                            let msg = send_refusal::or_by_code(
+                                msg,
+                                Some(&e.code),
+                                e.args.get("reason").map(String::as_str),
                                 cx.l10n(),
                             );
                             this.toast(NoticeLevel::Warning, msg, cx);
@@ -4655,6 +4678,7 @@ impl Render for ChatPane {
                 (
                     s.title()
                         .map(str::to_string)
+                        .or_else(|| not_loaded::listed_title(&self.stores, s, cx))
                         .filter(|t| !t.is_empty())
                         .unwrap_or_else(|| l10n.desktop_new_conversation()),
                     s.temporary,
@@ -5109,6 +5133,10 @@ impl Render for ChatPane {
                         .text_color(r.text_subtle)
                         .child(SharedString::from(l10n.desktop_chat_missing()))
                         .into_any_element()
+                } else if let Some(failed) =
+                    (self.chat.as_ref()).and_then(|chat| not_loaded::page(&chat.store, &t, cx))
+                {
+                    failed
                 } else {
                     self.handed_over(transcript.into_any_element(), &t, window, cx)
                 })
@@ -5974,6 +6002,7 @@ mod tests {
         mod draft_read;
         mod keyboard;
         mod live_escape;
+        mod not_loaded;
         mod outside_text;
         mod picker;
         mod reading_order;
@@ -6182,7 +6211,7 @@ mod tests {
                 p.composer_store.update(cx, |c, cx| c.reconnected(cx))
             });
             vcx.run_until_parked();
-            let failed = vcx.update(|_, cx| cx.l10n().desktop_model_not_selected());
+            let failed = vcx.update(|_, cx| cx.l10n().unable_to_load_models());
             let toasts: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
                 t.toasts.iter().map(|t| t.message.clone()).collect()
             });

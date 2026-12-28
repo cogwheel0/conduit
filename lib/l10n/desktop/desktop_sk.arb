@@ -1942,6 +1942,8 @@
   "desktopPreviewSave": "Uložiť…",
   "desktopPreviewOpenInBrowser": "Otvoriť v prehliadači",
   "desktopPreviewSaveFailed": "Súbor sa nepodarilo uložiť.",
+  "desktopCopyImageFailed": "Obrázok sa nepodarilo skopírovať.",
+  "desktopNotesSearchFailed": "Poznámky sa nepodarilo prehľadať.",
   "desktopShortcutFixedNote": "Stlmené skratky patria k lište ponúk a nedajú sa zmeniť.",
   "desktopAboutVersionLine": "Verzia {version}",
   "desktopTryAgain": "Skúsiť znova",
@@ -2727,5 +2729,7 @@
   "desktopHermesContinueChoiceExplanation": "Pokračovaním tu sa tento chat v druhej aplikácii ukončí a tá pri ďalšej správe začne nový. Kópia ten chat ponechá bez zmeny, ale staršie správy uloží iba na tomto Macu. Uchová najviac 1 000 najnovších správ (1 MB), a to pri 32 naposledy otvorených kópiách.",
   "desktopHermesContinueChoiceExplanationPc": "Pokračovaním tu sa tento chat v druhej aplikácii ukončí a tá pri ďalšej správe začne nový. Kópia ten chat ponechá bez zmeny, ale staršie správy uloží iba v tomto počítači. Uchová najviac 1 000 najnovších správ (1 MB), a to pri 32 naposledy otvorených kópiách.",
   "desktopTailscalePrivacyNote": "Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku Macu.",
-  "desktopTailscalePrivacyNotePc": "Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku počítača."
+  "desktopTailscalePrivacyNotePc": "Po zapnutí sa Conduit pripojí k riadiacej rovine Tailscale a relé DERP (alebo k vášmu vlastnému serveru Headscale). Telemetrické logovanie Tailscale je zakázané a kľúče uzla zostávajú v zabezpečenom úložisku počítača.",
+  "desktopSettingsNotLoaded": "Tieto nastavenia sa nepodarilo načítať.",
+  "desktopVoicesNotLoaded": "Hlasy servera sa nepodarilo načítať."
 }

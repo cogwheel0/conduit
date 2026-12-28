@@ -208,16 +208,16 @@ final class WorkspaceService {
   Future<WorkspaceDetail> _detail(WorkspaceKind kind, String id) async {
     switch (kind) {
       case WorkspaceKind.models:
-        final model = await readSettled(
+        final model = await readFirstAnswer(
           _container,
-          workspaceModelDetailProvider(id).future,
+          workspaceModelDetailProvider(id),
         );
         if (model == null) throw _notFound(kind, id);
         return _modelDetail(model);
       case WorkspaceKind.knowledge:
-        final knowledge = await readSettled(
+        final knowledge = await readFirstAnswer(
           _container,
-          workspaceKnowledgeDetailProvider(id).future,
+          workspaceKnowledgeDetailProvider(id),
         );
         if (knowledge == null) throw _notFound(kind, id);
         final summary = knowledge.summary;
@@ -238,9 +238,9 @@ final class WorkspaceService {
           updatedAtMs: _ms(summary.updatedAt),
         );
       case WorkspaceKind.prompts:
-        final prompt = await readSettled(
+        final prompt = await readFirstAnswer(
           _container,
-          workspacePromptDetailProvider(id).future,
+          workspacePromptDetailProvider(id),
         );
         if (prompt == null) throw _notFound(kind, id);
         return WorkspaceDetail(
@@ -260,9 +260,9 @@ final class WorkspaceService {
           updatedAtMs: _ms(prompt.updatedAt),
         );
       case WorkspaceKind.tools:
-        final tool = await readSettled(
+        final tool = await readFirstAnswer(
           _container,
-          workspaceToolDetailProvider(id).future,
+          workspaceToolDetailProvider(id),
         );
         if (tool == null) throw _notFound(kind, id);
         final tools = _container.read(workspaceToolsProvider.notifier);
@@ -293,9 +293,9 @@ final class WorkspaceService {
           updatedAtMs: _ms(tool.updatedAt),
         );
       case WorkspaceKind.skills:
-        final skill = await readSettled(
+        final skill = await readFirstAnswer(
           _container,
-          workspaceSkillDetailProvider(id).future,
+          workspaceSkillDetailProvider(id),
         );
         if (skill == null) throw _notFound(kind, id);
         return _skillDetail(skill);
@@ -1115,7 +1115,8 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> files(WorkspaceFilesQuery query) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(query.knowledgeId);
-    var state = await readSettled(_container, provider.future);
+    forgetFailure(_container, provider);
+    var state = await readFirstAnswer(_container, provider);
     final notifier = _container.read(provider.notifier);
     if (query.more && state.directoryId == query.directoryId) {
       await notifier.loadMore();

@@ -1,4 +1,6 @@
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'dart:async';
+
+import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 /// Awaits [provider]'s value while holding a listener on it.
@@ -28,4 +30,45 @@ Future<T> readSettled<T>(
   } finally {
     subscription.close();
   }
+}
+
+/// The first answer of [provider]: its value, or why it could not be read.
+/// Its `.future` waits for every try after a failure, and is disposed before
+/// it says why when nobody listens.
+Future<T> readFirstAnswer<T>(
+  ProviderContainer container,
+  ProviderListenable<AsyncValue<T>> provider,
+) {
+  final answer = Completer<T>();
+  // An earlier load's failure is kept while this one goes on. This one can
+  // fail with the very same object (a const), but is thrown anew.
+  AsyncValue<T>? earlier;
+  bool isEarlier(AsyncValue<T> load) =>
+      load.isLoading &&
+      identical(load.error, earlier?.error) &&
+      identical(load.stackTrace, earlier?.stackTrace);
+  void take(AsyncValue<T> load) {
+    if (answer.isCompleted) return;
+    if (load.hasError && !isEarlier(load)) {
+      answer.completeError(load.error!, load.stackTrace);
+    } else if (load.hasValue && !load.isLoading) {
+      answer.complete(load.requireValue);
+    }
+  }
+
+  final subscription = container.listen(provider, (_, next) => take(next));
+  final now = subscription.read();
+  if (now.isLoading) earlier = now;
+  take(now);
+  return answer.future.whenComplete(subscription.close);
+}
+
+/// Makes the next read of [provider] ask again when the last one failed. One
+/// that is kept alive keeps its failure too, and once Riverpod's own tries have
+/// ended, reading it only gives that failure back.
+void forgetFailure(
+  ProviderContainer container,
+  ProviderBase<AsyncValue<Object?>> provider,
+) {
+  if (container.read(provider).hasError) container.invalidate(provider);
 }

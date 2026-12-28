@@ -23,6 +23,7 @@
 //! [`McpServerSheet`]); its switch turns it on or off in place.
 
 mod history;
+mod not_loaded;
 
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
@@ -73,6 +74,8 @@ pub struct DirectPane {
     pub list_failed: bool,
     pub mcp: Option<McpServerList>,
     pub mcp_failed: bool,
+    pub search_failed: bool,
+    pub options_failed: bool,
     pub options: Option<DirectOptions>,
     pub search: Option<WebSearchSettings>,
     pub reloading: bool,
@@ -101,6 +104,8 @@ impl DirectPane {
             list_failed: false,
             mcp: None,
             mcp_failed: false,
+            search_failed: false,
+            options_failed: false,
             options: None,
             search: None,
             reloading: false,
@@ -174,14 +179,8 @@ impl DirectPane {
                 s.mcp_failed = true;
             }
         });
-        self.land(search, window, cx, |s, search, _| match search {
-            Ok(w) => s.search = Some(w),
-            Err(e) => log::warn!("webSearch.get: {e}"),
-        });
-        self.land(options, window, cx, |s, options, _| match options {
-            Ok(o) => s.options = Some(o),
-            Err(e) => log::warn!("direct.options: {e}"),
-        });
+        self.land(search, window, cx, |s, search, _| s.take_search(search));
+        self.land(options, window, cx, |s, options, _| s.take_options(options));
     }
 
     /// Takes `call`'s answer with `apply` when it lands, then redraws.
@@ -287,12 +286,11 @@ impl DirectPane {
         if let Some(search) = search {
             cx.spawn(
                 async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
-                    if let Ok(w) = search.await {
-                        let _ = this.update(cx, |s, cx| {
-                            s.search = Some(w);
-                            cx.notify();
-                        });
-                    }
+                    let search = search.await;
+                    let _ = this.update(cx, |s, cx| {
+                        s.take_search(search);
+                        cx.notify();
+                    });
                 },
             )
             .detach();
@@ -322,12 +320,11 @@ impl DirectPane {
                         cx.notify();
                     });
                 }
-                if let Ok(o) = options.await {
-                    let _ = this.update(cx, |s, cx| {
-                        s.options = Some(o);
-                        cx.notify();
-                    });
-                }
+                let options = options.await;
+                let _ = this.update(cx, |s, cx| {
+                    s.take_options(options);
+                    cx.notify();
+                });
             },
         )
         .detach();
@@ -1413,9 +1410,11 @@ impl Render for DirectPane {
                 .into_any_element(),
             );
         }
+        sections.extend(self.options_not_loaded(&l10n, cx));
         if let Some(w) = self.search.clone() {
             sections.push(self.web_search_section(&w, &l10n, window, cx));
         }
+        sections.extend(self.search_not_loaded(&l10n, cx));
         div().flex().flex_col().gap(px(22.)).children(sections)
     }
 }
