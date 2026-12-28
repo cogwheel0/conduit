@@ -36,9 +36,6 @@ final class ChatRefusalsPort {
   bool _reaches(ChatChangeRefused refused) =>
       (_events?.emit(ConduitEventSpecs.chatsChangeRefused, refused) ?? 0) > 0;
 
-  /// Whether one waits for a window that listens.
-  bool get owes => _owed.isNotEmpty;
-
   /// What no window has heard yet, for one that listens now: nothing of an
   /// session that has ended or an account no longer in charge.
   List<ChatChangeRefused> takeOwed() {

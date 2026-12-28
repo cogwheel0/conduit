@@ -42,12 +42,9 @@ void main() {
     );
     addTearDown(server.stop);
     final port = await server.start();
-    final runtime = await startTestRuntime(
-      folder,
-      config: config,
-      directories: directories,
+    server.attachCore(
+      await startTestRuntime(folder, config: config, directories: directories),
     );
-    server.attachCore(runtime);
     final owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
@@ -142,6 +139,14 @@ void main() {
     );
     expect(jsonEncode(await read()), contains('A day.'));
 
+    // The daemon offers a refusal to the windows as it records it.
+    final recorded = Completer<void>();
+    addTearDown(
+      server.events.tap((event, _, _) {
+        if (event != ConduitEvents.chatsChangeRefused) return;
+        if (!recorded.isCompleted) recorded.complete();
+      }),
+    );
     owui.chats.stored.remove(chatId);
     await window.sendRequest(
       ConduitMethods.messagesEditAnswer,
@@ -156,9 +161,7 @@ void main() {
     // hears of none; the first that does is told.
     expect(jsonEncode(await read()), contains('Two days, somewhere cool.'));
     // The answer to the edit may be sent before the refusal is in.
-    while (!runtime.window.chatRefusals.owes) {
-      await read();
-    }
+    await recorded.future;
     expect(refused, isEmpty);
     await follow([ConduitEvents.chatsChangeRefused]);
     await told.future;
