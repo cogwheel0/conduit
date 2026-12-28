@@ -9,6 +9,7 @@ class SocketHealth {
     required this.transport,
     required this.reconnectCount,
     this.lastHeartbeat,
+    this.tried = true,
   });
 
   /// Round-trip latency in milliseconds from last heartbeat (-1 if unknown).
@@ -16,6 +17,10 @@ class SocketHealth {
 
   /// Whether the socket is currently connected.
   final bool isConnected;
+
+  /// Whether it is known if the server can be reached: false while the very
+  /// first try is still on its way.
+  final bool tried;
 
   /// Current transport type: 'websocket', 'polling', or 'unknown'.
   final String transport;

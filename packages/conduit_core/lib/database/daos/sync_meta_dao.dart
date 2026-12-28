@@ -24,6 +24,13 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     return row?.value;
   }
 
+  /// Whether [key] has a value, now and as that changes.
+  Stream<bool> watchHas(String key) => (select(syncMeta)
+        ..where((t) => t.key.equals(key)))
+      .watchSingleOrNull()
+      .map((row) => row != null)
+      .distinct();
+
   Future<void> setValue(String key, String value) {
     return into(
       syncMeta,

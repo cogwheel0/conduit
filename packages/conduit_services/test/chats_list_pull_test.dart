@@ -36,6 +36,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -418,6 +419,35 @@ void main() {
       scoped.invalidate(primaryAccountProvider);
       check(service.syncState().lastError).isNull();
     });
+  });
+
+  test('a LibreChat account\'s first sync is told once its list was read', () async {
+    final read = StreamController<bool>();
+    addTearDown(read.close);
+    final scoped = ProviderContainer(
+      parent: container,
+      overrides: [
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        accountChatListReadProvider.overrideWith((ref) => read.stream),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    final events = EventBus();
+    final said = <bool>[];
+    events.attach('window', (e) {
+      if (e.event == ConduitEvents.syncStatus) {
+        said.add(SyncState.fromJson(e.payload).everCompleted);
+      }
+    });
+    final service = ChatsService(scoped, events: events, now: () => now);
+    read.add(false);
+    await pumpEventQueue();
+    check(service.syncState().everCompleted).isFalse();
+    read.add(true);
+    await pumpEventQueue();
+    check(said).deepEquals([true]);
   });
 
   group('chats.refresh', () {

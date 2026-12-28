@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 class _Socket extends Fake implements SocketService {
   final health = StreamController<SocketHealth>.broadcast();
   bool connected = true;
+  bool tried = true;
   int attempts = 0;
   Completer<bool>? pending;
 
@@ -28,6 +29,7 @@ class _Socket extends Fake implements SocketService {
     transport: 'websocket',
     reconnectCount: 2,
     lastHeartbeat: DateTime.now(),
+    tried: tried,
   );
   @override
   Stream<SocketHealth> get healthStream => health.stream;
@@ -95,6 +97,23 @@ void main() {
     addTearDown(sub.close);
     await container.pump();
     expect(container.read(liveConnectionDisconnectedProvider).value, isNull);
+  });
+
+  testWidgets('a first try still on its way shows no warning, a failed one '
+      'does', (tester) async {
+    final socket = _Socket()
+      ..connected = false
+      ..tried = false;
+    addTearDown(socket.health.close);
+    await tester.pumpWidget(_harness(socket));
+    await tester.pumpAndSettle();
+    final warning = find.byKey(const ValueKey('live-connection-retry'));
+    expect(warning, findsNothing);
+    socket
+      ..tried = true
+      ..changeHealth(false);
+    await tester.pumpAndSettle();
+    expect(warning, findsOneWidget);
   });
 
   testWidgets(

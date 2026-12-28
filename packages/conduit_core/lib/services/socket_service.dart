@@ -117,6 +117,9 @@ class SocketService {
   bool _resumeReconnectInFlight = false;
   bool _signalReconnectOnConnect = false;
   bool _hasConnected = false;
+
+  /// Whether a try has failed for good, with no other transport left to try.
+  bool _hasFailed = false;
   bool _hasNetwork = true;
   int _backgroundActivityLeases = 0;
   final Set<String> _backgroundLeaseHandlerIds = <String>{};
@@ -182,6 +185,7 @@ class SocketService {
     transport: currentTransport,
     reconnectCount: _reconnectCount,
     lastHeartbeat: _lastSuccessfulHeartbeat,
+    tried: _hasConnected || _hasFailed || !_hasNetwork,
   );
 
   final Map<String, _ChatEventRegistration> _chatEventHandlers = {};
@@ -819,6 +823,7 @@ class SocketService {
     // says nothing about it once the network is back.
     if (!available) _forcePollingFallback = false;
     _applyTransportActivityPolicy();
+    if (!isConnected) _emitHealthUpdate();
     if (_mayMaintainTransport && !isConnected) {
       connectBestEffort(force: true, reason: 'network-available');
     }
@@ -1584,6 +1589,10 @@ class SocketService {
         reason: 'websocket-polling-fallback',
       );
       return;
+    }
+    if (!_hasFailed) {
+      _hasFailed = true;
+      _emitHealthUpdate();
     }
     _runPendingForcedConnectBestEffort(reason: 'connect-error');
   }

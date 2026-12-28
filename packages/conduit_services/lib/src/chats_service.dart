@@ -132,6 +132,8 @@ import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart'
+    show accountChatListReadProvider;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
@@ -370,7 +372,11 @@ final class ChatsService {
   SyncState _describe(SyncStatus status) => SyncState(
     running: status.phase == SyncPhase.running,
     progress: status.progress,
-    everCompleted: status.lastSuccessUpdatedAtWatermark != null,
+    everCompleted:
+        _container.read(primaryAccountKindProvider) ==
+            PrimaryAccountKind.libreChat
+        ? _container.read(accountChatListReadProvider).value ?? false
+        : status.lastSuccessUpdatedAtWatermark != null,
     lastError: _container.read(chatListFailedProvider)
         ? ConduitErrorCodes.connectionFailed
         : status.lastError,
@@ -448,10 +454,15 @@ final class ChatsService {
       syncEngineProvider,
       (_, next) => changed(next),
     );
-    _container.listen<bool>(
-      chatListFailedProvider,
-      (_, _) => changed(_container.read(syncEngineProvider)),
-    );
+    _container
+      ..listen<bool>(
+        chatListFailedProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      )
+      ..listen<AsyncValue<bool>>(
+        accountChatListReadProvider,
+        (_, _) => changed(_container.read(syncEngineProvider)),
+      );
   }
 
   /// Publishes `chats.changed` whenever the list itself changes.
