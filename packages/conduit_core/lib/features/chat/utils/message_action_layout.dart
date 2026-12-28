@@ -13,9 +13,10 @@ String messageActionPreferenceId(String actionId) => switch (actionId) {
   _ => actionId,
 };
 
-/// Actions the automatic layout never draws inline: Share, Delete and the
-/// Hermes history actions.
+/// Actions the automatic layout never draws inline: Copy with Thinking, Share,
+/// Delete and the Hermes history actions.
 bool messageActionIsOverflowOnly(String actionId) =>
+    actionId == 'copy-with-thinking' ||
     actionId == 'share' ||
     actionId == 'delete' ||
     actionId.startsWith('hermes-');

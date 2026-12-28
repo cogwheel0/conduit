@@ -81,6 +81,15 @@ NoteWriteAccess noteRowWriteAccess(NoteRow row, {required String? accountId}) {
   );
 }
 
+/// Whether [row] holds words written here that its server doesn't take: the
+/// right to edit the note went away before they were sent. They stay in the
+/// row until the right is back, or the user keeps them in a note of their own
+/// or gives them up.
+bool noteRowHoldsUnsentDraft(NoteRow row, {required String? accountId}) =>
+    !row.deleted &&
+    (row.dirtyTitle || row.dirtyData) &&
+    noteRowWriteAccess(row, accountId: accountId) == NoteWriteAccess.denied;
+
 /// Whether [row] is the account's own note, as opposed to one shared with it.
 /// Replay checks a shared note with the server before sending an edit.
 bool noteRowIsOwnedBy(NoteRow row, {required String? accountId}) =>

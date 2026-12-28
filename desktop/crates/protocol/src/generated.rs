@@ -7767,6 +7767,11 @@ pub struct ComposerOptions {
     /// account's. The composer's call button and Start Voice Call follow it.
     #[serde(default)]
     pub voice_call: bool,
+    /// False where the Open WebUI account may not call its models. A call
+    /// that cannot start for another reason (`voiceCall`) leaves this true:
+    /// a composer that says why keeps its button.
+    #[serde(default = "default_composer_options_voice_call_allowed")]
+    pub voice_call_allowed: bool,
     /// False where the Open WebUI account may not dictate to its models: no
     /// microphone then, though this device could listen itself.
     #[serde(default = "default_composer_options_dictation")]
@@ -7817,12 +7822,17 @@ impl Default for ComposerOptions {
             compare_models: Default::default(),
             quick_pills: Default::default(),
             voice_call: Default::default(),
+            voice_call_allowed: default_composer_options_voice_call_allowed(),
             dictation: default_composer_options_dictation(),
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
             folder_terminal: None,
         }
     }
+}
+
+fn default_composer_options_voice_call_allowed() -> bool {
+    true
 }
 
 fn default_composer_options_dictation() -> bool {
@@ -15299,6 +15309,13 @@ pub struct NoteDetail {
     /// that a text went into the copy since. Null when the answer doesn't say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflict_fills: Option<i64>,
+    /// Words written here that are stored on this device only, as the account
+    /// may no longer edit the note: they are in `ops`, and the server gets
+    /// them only if the right comes back. Until then the user can keep them in a
+    /// note of their own (`notes.save` with `draftOf`, which lets go of them
+    /// here) or give them up (`notes.discardDraft`).
+    #[serde(default)]
+    pub unsent_draft: bool,
 }
 
 fn default_note_detail_page_id() -> String {
@@ -15452,7 +15469,12 @@ pub struct NoteDetach {
 /// the account may no longer edit the note (the text stays in the
 /// editor); `resource.notFound` with `reason: page` when the page was
 /// removed elsewhere. A note deleted elsewhere is not refused: the text
-/// is kept as a new note (`NoteDetail.recoveredFrom`).
+/// is kept as a new note (`NoteDetail.recoveredFrom`). Only when the text is
+/// that of `baseOps` still is there nothing to keep: `resource.notFound` with
+/// `reason: note`.
+///
+/// `draftOf`: with no `id`, the note the text was written in, on page
+/// `pageId`. What was not edited since `baseOps` is stored as it stands there.
 ///
 /// `accountId`: the account the editor opened the note under (an account's
 /// id, as `AccountRef.accountId`). When another account is active, the save
@@ -15480,6 +15502,8 @@ pub struct NoteSave {
     pub base_ops: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_of: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
 }
@@ -26496,6 +26520,18 @@ pub mod methods {
         type Result = super::DeletedResult;
     }
 
+    /// Gives up a note's `NoteDetail.unsentDraft`, once the server can be read.
+    ///
+    /// `notes.discardDraft`: NoteRef -> NoteResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct NotesDiscardDraft;
+
+    impl RpcMethod for NotesDiscardDraft {
+        const NAME: &'static str = "notes.discardDraft";
+        type Params = super::NoteRef;
+        type Result = super::NoteResult;
+    }
+
     /// Pins or unpins a note; answers with it. A state rather than a toggle,
     /// so a second window acting on a stale list cannot undo the first.
     ///
@@ -30582,6 +30618,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("DeletedResult"),
     },
     MethodSpec {
+        name: "notes.discardDraft",
+        params: Some("NoteRef"),
+        result: Some("NoteResult"),
+    },
+    MethodSpec {
         name: "notes.setPinned",
         params: Some("NotePin"),
         result: Some("NoteSummary"),
@@ -34661,7 +34702,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x83a095545aec, // dto ComposerOptions
+    0xfa0307b2f64c, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -34997,7 +35038,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55254dcaab, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
     0x1ae7c0b62dd4, // dto NoteDetach
-    0x482cdef270c6, // dto NoteDetail
+    0x9c6e3bc238e4, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
     0xee8e2c20dc1e, // dto NoteOpen
@@ -35010,7 +35051,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2f4b4a29dbae, // dto NoteRecordings
     0xf1df1ce7f5b0, // dto NoteRef
     0xabbdfc42705b, // dto NoteResult
-    0x72d6a75cc9ee, // dto NoteSave
+    0x09cd116383a7, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
     0x4ef4844b8ec7, // dto NotesChanged
@@ -35870,6 +35911,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdaa245430dfb, // method notes.attach
     0x86b5f288f29b, // method notes.delete
     0x9085d6359bba, // method notes.detach
+    0x9b1229b33420, // method notes.discardDraft
     0x35e4955f0f4f, // method notes.enhance
     0x3013dfb5e895, // method notes.generateTitle
     0xe8acbb4e5dcd, // method notes.get
@@ -36558,6 +36600,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xeb5302c040f8, // name ConduitMethods.notesAttach
     0xe20622545c5e, // name ConduitMethods.notesDelete
     0xe9c038f8537f, // name ConduitMethods.notesDetach
+    0x9ddd7361bc04, // name ConduitMethods.notesDiscardDraft
     0x601a4d5046c2, // name ConduitMethods.notesEnhance
     0xe4600153d8ba, // name ConduitMethods.notesGenerateTitle
     0x8ddd18dc684e, // name ConduitMethods.notesGet

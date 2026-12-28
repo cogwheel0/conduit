@@ -30,6 +30,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'pdf_sharing.dart';
 
 import '../../../theme/theme_extensions.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 const Duration _pdfCacheStalePeriod = Duration(days: 7);
 const Duration _pdfCacheNamespaceSweepInterval = Duration(minutes: 15);
@@ -1100,6 +1101,7 @@ class _PdfInlineViewState extends ConsumerState<PdfInlineView> {
     final cacheKey = _cacheNamespaceLease?.cacheKey;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
+        settings: const ClosesForChat(),
         builder: (_) => _PdfFullscreenPage(
           path: filePath,
           title: title,

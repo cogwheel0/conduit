@@ -4,14 +4,17 @@ import 'dart:io';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart';
 import 'package:conduit/platform/android_assistant_handler.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -94,14 +97,11 @@ void main() {
       pendingAction: const {'method': 'startVoiceCall', 'arguments': null},
       launcher: (ref) => _RecordingVoiceCallLauncher(ref, launches),
     );
-    unawaited(NavigationService.pushTo(Routes.profile));
-    await tester.pumpAndSettle();
 
     container.read(androidAssistantProvider);
     await tester.pumpAndSettle();
 
     expect(launches, [isTrue]);
-    expect(find.text('Settings'), findsNothing);
   });
 
   testWidgets('a cold-start voice call waits until chat is ready', (
@@ -124,6 +124,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(launches, [isTrue]);
+  });
+
+  testWidgets('a chat opened while the assistant waits for the app stays', (
+    tester,
+  ) async {
+    final resets = <int>[];
+    final container = await _pumpApp(tester, resets: resets);
+    container.read(androidAssistantProvider);
+    final chat = withChatStorageProvenance(
+      Conversation(
+        id: 'direct-local:1',
+        title: 'Harbour',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+      ChatStorageKind.directLocal,
+    );
+    final conversations = container.read(activeConversationProvider.notifier);
+    for (final opens in [true, false]) {
+      container.read(_chatReady.notifier).set(false);
+      if (!opens) conversations.set(chat);
+      unawaited(
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              AndroidAssistantHandler.platform.name,
+              _codec.encodeMethodCall(const MethodCall('startNewChat')),
+              (_) {},
+            ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resets, isEmpty);
+      container.read(conversationSelectionProvider.notifier).cancel();
+      // A sign-in puts the open chat away, which is no choice of the user's.
+      opens ? conversations.set(chat) : conversations.clear();
+      container.read(_chatReady.notifier).set(true);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(resets, hasLength(opens ? 0 : 1));
+    }
   });
 
   testWidgets('the sidebar closes when asked to, from outside the drawer', (

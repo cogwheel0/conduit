@@ -175,6 +175,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       branches: [
         StatefulShellBranch(
+          navigatorKey: NavigationService.chatNavigatorKey,
           observers: [
             if (kNativeScreensBuilt)
               NativeChatPage.instance.watchNavigator('chat-branch'),

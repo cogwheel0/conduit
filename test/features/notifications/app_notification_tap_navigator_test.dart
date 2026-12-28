@@ -414,8 +414,8 @@ void main() {
     late _Switches connections;
 
     /// The app under an open Settings: what happens to it, in order. iOS
-    /// answers a request to close it after [answers], and says that it has
-    /// gone after [gone].
+    /// answers a request to close it after [answers], once it has gone after
+    /// [gone].
     Future<(AppNotificationTapNavigator, List<String>)> underSettings(
       WidgetTester tester, {
       ConversationSelectionResult answer = committed,
@@ -426,20 +426,17 @@ void main() {
       final bridge = NativeSheetBridge.instance;
       final messenger = tester.binding.defaultBinaryMessenger;
       final dismissal = BasicMessageChannel<Object?>(
-        'dev.flutter.pigeon.conduit.NativeSheetHostApi.dismiss',
+        'dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover',
         NativeSheetHostApi.pigeonChannelCodec,
       );
       messenger.setMockDecodedMessageHandler<Object?>(dismissal, (_) async {
         order.add('asked to close');
         await answers?.call();
-        unawaited(
-          Future(() async {
-            await gone;
-            if (!bridge.settingsSheetOpen) return;
-            order.add('closed');
-            bridge.onDismissed();
-          }),
-        );
+        await gone;
+        if (bridge.settingsSheetOpen) {
+          order.add('closed');
+          bridge.onDismissed();
+        }
         return <Object?>[true];
       });
       bridge

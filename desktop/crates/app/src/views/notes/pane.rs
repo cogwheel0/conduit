@@ -11,7 +11,9 @@
 //! * **Refusals.** A save the server refuses because the account may no
 //!   longer edit the note, or because the page was removed elsewhere,
 //!   keeps the text read-only in place with Save as My Own Note and
-//!   Discard Changes, the phone's choices. A note deleted elsewhere is not
+//!   Discard Changes, the phone's choices. So do words that were stored
+//!   before the server could refuse them (`NoteDetail.unsentDraft`), each
+//!   time the note is open. A note deleted elsewhere is not
 //!   refused: the daemon keeps the text as a new note
 //!   (`NoteDetail.recoveredFrom`), and the pane says so.
 //! * **Read-only notes** (shared with the account to read) say who shared
@@ -46,9 +48,9 @@ use conduit_components::views::kit::{
 };
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    NoteAi, NoteAttach, NoteDetach, NoteDetail, NoteFile, NoteOpen, NotePageDto, NoteRecordingAdd,
-    NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave, NoticeLevel, events,
-    methods,
+    ErrorCode, NoteAi, NoteAttach, NoteDetach, NoteDetail, NoteFile, NoteOpen, NotePageDto,
+    NoteRecordingAdd, NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave,
+    NoticeLevel, events, methods,
 };
 use gpui_kit::component::input::{Enter, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -513,13 +515,19 @@ impl NotePane {
         self.stores.accounts.read(cx).active().map(|a| &a.id) == Some(opened)
     }
 
+    /// A refused text that only this pane holds.
     pub fn has_refused_draft(&self) -> bool {
-        self.refused.is_some()
+        self.refused.is_some() && !self.draft_stored()
+    }
+
+    /// The refused text is stored here: opened again, the note offers it again.
+    pub(super) fn draft_stored(&self) -> bool {
+        self.detail.as_ref().is_some_and(|d| d.unsent_draft)
     }
 
     /// The title of a draft that could not be saved where it was.
     pub fn refused_draft(&self) -> Option<String> {
-        self.refused.map(|_| {
+        self.has_refused_draft().then(|| {
             self.detail
                 .as_ref()
                 .map(|d| d.summary.title.clone())
@@ -611,9 +619,9 @@ impl NotePane {
         self.recovered |= detail.recovered_from.is_some();
         self.follow_id(&detail.summary.id, cx);
         self.copy.named(&detail);
+        self.set_stored_draft(&detail);
         self.detail = Some(detail);
         self.set_load(Load::Ready, cx);
-        self.save = SaveState::Saved;
         if fresh {
             self.refresh_recordings(cx);
             if self.focus_body && !read_only {
@@ -650,7 +658,7 @@ impl NotePane {
             || self.page_loading
             || self.saving_rev.is_some()
             || self.dirty(cx)
-            || self.refused.is_some()
+            || self.has_refused_draft()
             || self.ai.is_some()
             || self.run.is_some()
         {
@@ -784,9 +792,21 @@ impl NotePane {
         self.recovered |= detail.recovered_from.is_some();
         self.follow_id(&detail.summary.id, cx);
         self.copy.named(&detail);
+        self.set_stored_draft(&detail);
         self.detail = Some(detail);
         self.playable_changed(cx);
         cx.notify();
+    }
+
+    /// Whether the words shown are ones the server doesn't take, as the right to
+    /// edit went away once they were stored: what to do with them is offered.
+    fn set_stored_draft(&mut self, detail: &NoteDetail) {
+        self.refused = detail.unsent_draft.then_some(Refusal::ReadOnly);
+        self.save = if detail.unsent_draft {
+            SaveState::Failed
+        } else {
+            SaveState::Saved
+        };
     }
 
     /// The daemon answers for a `local:` note the outbox has since created
@@ -1321,6 +1341,10 @@ impl Render for NotePane {
                     )
                     .child(
                         div()
+                            .id("note-title")
+                            .debug_selector(|| "note-title".into())
+                            // Not the page's click, which goes to the text.
+                            .on_click(|_, _, cx| cx.stop_propagation())
                             .pb(px(10.))
                             // A wrapping field insets its text by its size's
                             // padding: undo it, so the title lines up with

@@ -1,5 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/adaptive_date_time_picker.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,6 +115,20 @@ void main() {
   });
 
   group('showAdaptiveTimePicker', () {
+    testWidgets('a wheel stays when a chat has to be seen: its time is taken '
+        'only by OK', (tester) async {
+      await pumpOpener(
+        tester,
+        platform: TargetPlatform.iOS,
+        open: (context) => showAdaptiveTimePicker(
+          context,
+          initial: const TimeOfDay(hour: 9, minute: 30),
+        ),
+      );
+      final wheel = tester.element(find.byType(CupertinoDatePicker));
+      expect(ModalRoute.of(wheel)!.settings, isNot(isA<ClosesForChat>()));
+    });
+
     testWidgets('uses the Material clock off iOS', (tester) async {
       final results = await pumpOpener(
         tester,

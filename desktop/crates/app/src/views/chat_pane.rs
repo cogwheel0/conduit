@@ -1068,11 +1068,20 @@ impl ChatPane {
         !self.no_temporary(cx) || models.is_none_or(|l| l.models.iter().any(|m| m.from_device))
     }
 
+    /// Whether the new chat's model is Hermes's or LibreChat's, which keep every
+    /// chat, though the switch is on.
+    fn kept_elsewhere(&self, cx: &App) -> bool {
+        let next = self.composer_store.read(cx).next_model();
+        next.is_some_and(|m| beyond_account_rights(m) && !m.from_device)
+    }
+
     /// Whether this new chat shows the switch: where it may be temporary, and
-    /// to turn it off where it is all the same.
+    /// to turn it off where it is all the same. Hermes keeps every chat.
     fn temporary_switch(&self, cx: &App) -> bool {
         let next = self.composer_store.read(cx).next_model();
-        self.composer.read(cx).temporary || !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
+        self.composer.read(cx).temporary
+            || !next.is_some_and(|m| is_hermes_agent_id(&m.id))
+                && !self.temporary_off_for(next.map(|m| m.id.as_str()), cx)
     }
 
     /// Whether a new chat whose message goes to `model` is a temporary one: the
@@ -2701,6 +2710,7 @@ impl ChatPane {
             page_id: None,
             base_ops: None,
             base_title: None,
+            draft_of: None,
             // Made under the account the words were written under, or
             // refused (a switch conduitd heard of first).
             account_id: self.stores.accounts.read(cx).active().map(|a| a.id.clone()),
@@ -5005,7 +5015,7 @@ impl Render for ChatPane {
                         // At the optical centre: a little above the middle.
                         .pb(px(EMPTY_LIFT))
                         .child(empty_chat_words(self.greeting(cx), &t))
-                        .when(temporary, |d| {
+                        .when(temporary && !self.kept_elsewhere(cx), |d| {
                             d.child(
                                 div()
                                     .max_w(px(420.))
@@ -5686,6 +5696,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
     match (action, reason) {
         (ChatAction::Load, _) => l10n.desktop_chat_load_failed(),
         (ChatAction::Send, Some("libreChatTemporaryChat")) => l10n.libre_chat_temporary_chat_off(),
+        (ChatAction::Send, Some("hermesTemporaryChat")) => l10n.hermes_temporary_chat_off(),
         (ChatAction::Send, Some("temporaryChatNotAllowed")) => l10n.temporary_chat_not_allowed(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
         (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),

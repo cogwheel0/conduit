@@ -32,6 +32,8 @@ private final class NativeImageViewerSession {
     weak var controller: QLPreviewController?
     /// Set once UIKit finishes presenting the viewer.
     var isPresented = false
+    /// Who asked to close it before that; told when it has gone, or never came.
+    var closeOncePresented: [() -> Void] = []
     let initialIndex: Int
     /// Window-space frame of the tapped thumbnail.
     let sourceFrame: CGRect?
@@ -51,6 +53,9 @@ private final class NativeImageViewerSession {
     }
 
     func finish(_ result: Result<Void, Error>) {
+        let waiting = closeOncePresented
+        closeOncePresented = []
+        waiting.forEach { $0() }
         guard let completion else { return }
         self.completion = nil
         completion(result)
@@ -183,7 +188,27 @@ final class NativeImageViewerBridge: NSObject, ConduitBridge, NativeImageViewerH
                 return
             }
             session.isPresented = true
+            let waiting = session.closeOncePresented
+            session.closeOncePresented = []
+            if !waiting.isEmpty {
+                self.dismissViewer { waiting.forEach { $0() } }
+            }
         }
+    }
+
+    /// Whether something stands over the viewer, such as a share sheet with a
+    /// message begun in it: closing the viewer would take it along.
+    var isCovered: Bool { session?.controller?.presentedViewController != nil }
+
+    /// Closes the viewer, if there is one, and completes once it has gone. One
+    /// still on its way up closes as soon as it is there.
+    func dismissViewer(completion: @escaping () -> Void) {
+        guard let session, let controller = session.controller else { return completion() }
+        guard session.isPresented, let presenter = controller.presentingViewController else {
+            session.closeOncePresented.append(completion)
+            return
+        }
+        presenter.dismiss(animated: true, completion: completion)
     }
 
     /// Completes `present` so Dart can delete the files and open the next viewer.

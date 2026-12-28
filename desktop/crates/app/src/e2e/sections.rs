@@ -575,6 +575,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             page_id: None,
             base_ops: None,
             base_title: None,
+            draft_of: None,
             account_id: None,
         },
         cx,

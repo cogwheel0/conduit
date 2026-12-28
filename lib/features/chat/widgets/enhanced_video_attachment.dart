@@ -25,6 +25,7 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../services/native_image_viewer_bridge.dart';
 import '../services/video_attachment_cache.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// Inline video player for chat attachments (generated clips, tool output).
 ///
@@ -548,6 +549,7 @@ class _EnhancedVideoAttachmentState
     }
     final nav = Navigator.of(context);
     final route = buildPlatformPageRoute<void>(
+      settings: const ClosesForChat(),
       fullscreenDialog: true,
       builder: (_) => _FullscreenVideoPage(
         controller: controller,

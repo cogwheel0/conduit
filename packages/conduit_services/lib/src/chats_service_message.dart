@@ -12,6 +12,7 @@ extension _ChatsServiceMessage on ChatsService {
     Map<String, Model> models = const <String, Model>{},
     QueuedCompletionDto? queued,
     List<String>? answerParts,
+    String? wholeText,
     String? regenerateFrom,
     DateTime? timeLine,
     Map<String, AnswerState> states = const <String, AnswerState>{},
@@ -122,6 +123,7 @@ extension _ChatsServiceMessage on ChatsService {
       answer: answers.at(
         index,
         message,
+        wholeText: wholeText,
         queued: queued != null,
         retryWithoutEffort: retry,
         mergeable:
@@ -171,6 +173,28 @@ extension _ChatsServiceMessage on ChatsService {
       );
     } on Object {
       return false;
+    }
+  }
+
+  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
+  /// undo left stale, only what its gateway answers now.
+  Future<List<core.ChatMessage>> _hermesAnswers(
+    String chatId,
+    String sessionId,
+    HermesService hermes,
+  ) async {
+    final other = await hermes.elsewhere(sessionId);
+    if (turns?.staleHermesRevision(chatId) == null) {
+      return other?.messages ?? await hermes.transcript(sessionId);
+    }
+    if (other != null) throw ChatsService._staleNotRead(null);
+    try {
+      final read = await hermes.gatewayTranscript(sessionId, reload: true);
+      return read ?? (throw ChatsService._staleNotRead(null));
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      throw ChatsService._staleNotRead(error);
     }
   }
 }

@@ -43,6 +43,7 @@ import 'package:conduit/shared/utils/platform_utils.dart';
 import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 typedef MarkdownLinkTapCallback = void Function(String url, String title);
 
@@ -800,6 +801,7 @@ class ConduitMarkdown {
 
     return ThemedSheets.showRoundedPage<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (sheetContext) {
         final l10n = AppLocalizations.of(sheetContext);
         final conduitTheme = sheetContext.conduitTheme;

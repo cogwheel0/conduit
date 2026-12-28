@@ -218,6 +218,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Coś jest jeszcze otwarte. Najpierw to zamknij.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Szukaj modeli…",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1419,6 +1423,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopiuj z myśleniem",
   "ttsSkipBackward": "Cofnij o 15 sekund",
   "ttsSkipForward": "Przewiń do przodu o 15 sekund",
   "ttsListen": "Odsłuchaj",

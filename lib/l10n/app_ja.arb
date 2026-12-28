@@ -116,6 +116,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "まだ開いているものがあります。先に閉じてください。",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "モデルを検索...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1144,6 +1148,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "思考を含めてコピー",
   "ttsSkipBackward": "15秒戻る",
   "ttsSkipForward": "15秒進む",
   "ttsListen": "聞く",

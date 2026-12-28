@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:test/test.dart';
 
 import '../support/two_kinds_device.dart';
@@ -78,6 +80,50 @@ void main() {
     await app.arrived(Routes.authentication);
     check(app.visited).deepEquals([Routes.authentication]);
   });
+
+  for (final back in [false, true]) {
+    test('a pull that still runs as its LibreChat account is left is none of '
+        "the next account's${back ? ', and is its own again once back' : ''}",
+        () async {
+      final (app, account) = await inOpenWebUi();
+      final list = Completer<void>();
+      addTearDown(() {
+        if (!list.isCompleted) list.complete();
+      });
+      device.libreChat.on('GET', '/api/convos', (_, _) async {
+        await list.future;
+        return FakeLibreChatResponse.json({
+          'conversations': <Object>[],
+          'nextCursor': null,
+        });
+      });
+      Future<void> pulls(bool wanted) async {
+        final reached = Completer<void>();
+        final watch = app.container.listen(libreChatPullingProvider, (_, now) {
+          if (now == wanted && !reached.isCompleted) reached.complete();
+        }, fireImmediately: true);
+        await reached.future;
+        watch.close();
+      }
+
+      await app.switcher.useLibreChat(account.id);
+      await app.arrived();
+      await pulls(true);
+      await app.switcher.useOpenWebUi('owui');
+      await app.arrived();
+      check(app.container.read(libreChatPullingProvider)).isFalse();
+
+      if (back) {
+        await app.switcher.useLibreChat(account.id);
+        await app.arrived();
+        await pulls(true);
+      }
+      list.complete();
+      if (back) await pulls(false);
+      await pumpEventQueue();
+      check(app.container.read(libreChatPullingProvider)).isFalse();
+    });
+  }
 
   test(
     'signing out of the last account ends on the page for new users',

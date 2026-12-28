@@ -10,12 +10,13 @@ import 'package:path/path.dart' as path;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
-    show takePickedFile;
+    show cleanupTerminalAttachmentFile, takePickedFile;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
+import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
 import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
@@ -268,6 +269,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is VoiceCallStartException && error.chatCovered) return;
       // Fall back to opening chat with focus
       await ref
           .read(appIntentCoordinatorProvider.notifier)
@@ -283,9 +285,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    await ref
+    final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
+    if (request == null) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -295,6 +298,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       DebugLogger.log('Widget: Chat not ready for camera', scope: 'widget');
       return;
     }
+    if (!request.stands) return;
 
     try {
       final image = await openPhotoPicker(
@@ -302,7 +306,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       );
 
       if (image != null) {
-        _attach(await compressPickedImage(await _pickedAttachment(image)));
+        final picked = await compressPickedImage(await _pickedAttachment(image));
+        // The chat it is for may have given way to another.
+        if (!request.stands) return await _drop([picked]);
+        _attach(picked);
         _focusComposer();
       }
     } catch (error, stackTrace) {
@@ -320,9 +327,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await _waitForNavigation();
 
     // Navigate to chat first
-    await ref
+    final request = await ref
         .read(appIntentCoordinatorProvider.notifier)
         .openChatFromExternal(focusComposer: false, resetChat: true);
+    if (request == null) return;
 
     // Wait for navigation to settle
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -332,6 +340,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       DebugLogger.log('Widget: Chat not ready for photos', scope: 'widget');
       return;
     }
+    if (!request.stands) return;
 
     try {
       final images = await openPhotoPicker(
@@ -344,6 +353,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
             (image) async => compressPickedImage(await _pickedAttachment(image)),
           ),
         );
+        if (!request.stands) return await _drop(attachments);
         attachments.forEach(_attach);
         _focusComposer();
       }
@@ -400,6 +410,13 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     // Wait for bindings to be initialized
     WidgetsBinding.instance.addPostFrameCallback((_) {});
     await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
+  /// The app's copies of what was picked: nothing else takes them away.
+  Future<void> _drop(List<LocalAttachment> picked) async {
+    for (final attachment in picked) {
+      await cleanupTerminalAttachmentFile(attachment.file.path);
+    }
   }
 
   Future<LocalAttachment> _pickedAttachment(XFile image) async =>

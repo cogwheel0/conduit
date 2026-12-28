@@ -257,6 +257,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Something is still open. Close it first.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Search models...",
   "@searchModels": {
     "description": "Hint text for model search input."
@@ -1518,6 +1522,10 @@
   "copy": "Copy",
   "@copy": {
     "description": "Action to copy text to clipboard."
+  },
+  "copyWithThinking": "Copy with Thinking",
+  "@copyWithThinking": {
+    "description": "In the More menu of an answer that holds the model's thinking: copies the answer with that thinking in it. Beside it, Copy takes the answer alone. The word for thinking is the one of chatExportIncludeThinking."
   },
   "ttsSkipBackward": "Go Back 15 Seconds",
   "@ttsSkipBackward": {"description": "Accessibility label for jumping backward 15 seconds in read-aloud audio."},

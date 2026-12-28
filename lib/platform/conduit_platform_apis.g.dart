@@ -299,8 +299,7 @@ enum PlatformNativeChatReadAloud {
 /// The app's dictation in the composer, as the native chat page draws it.
 enum PlatformNativeChatDictation {
   idle,
-  /// Asked to start: permissions, the engine and the recording getting
-  /// ready.
+  /// Asked to start: permissions, the engine and the recording getting ready.
   starting,
   /// Listening: the words reach the draft as they come.
   listening,
@@ -2671,8 +2670,7 @@ class PlatformNativeSheetMonthCalendar {
   String id;
 
   /// The language the grid's month and weekday names are in, as a BCP 47
-  /// tag: the app's own, which may not be the device's. Null for the
-  /// device's.
+  /// tag: the app's own, which may not be the device's. Null for the device's.
   String? locale;
 
   /// The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
@@ -8142,6 +8140,26 @@ class NativeSheetHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  Future<bool> uncover(String? tell) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[tell]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

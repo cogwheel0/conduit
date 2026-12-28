@@ -188,8 +188,17 @@ class AdaptiveSnackBar {
         return notice.takeAway;
       }
       _onPage.add(notice..messenger = messenger);
+      // Each scaffold that draws it finds that it means nothing any more. Taken
+      // away twice, it would take the one behind it along.
+      var taken = false;
       bar = messenger!.showSnackBar(
-        snackBar(meant: whileMeant, unmeant: messenger.removeCurrentSnackBar),
+        snackBar(
+          meant: whileMeant,
+          unmeant: () {
+            if (!taken) messenger.removeCurrentSnackBar();
+            taken = true;
+          },
+        ),
       );
       bar.closed.then((_) {
         gone = true;
@@ -416,7 +425,6 @@ class _WhileMeantState extends State<_WhileMeant> {
     super.initState();
     if (widget.meant?.call() ?? true) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Another scaffold may show it too: it goes once.
       if (mounted) widget.unmeant?.call();
     });
   }

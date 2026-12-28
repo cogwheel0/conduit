@@ -121,20 +121,23 @@ void main() {
   void choose(Model model) =>
       container.read(selectedModelProvider.notifier).set(model);
 
+  /// Completes once every file was taken or refused, and none is tried again.
   Future<void> settle() async {
-    // The file is read from the disk, which no count of turns covers.
-    for (var i = 0; i < 400; i++) {
-      await pumpEventQueue(times: 5);
-      if (container
-          .read(attachedFilesProvider)
-          .every(
+    await pumpEventQueue();
+    // A file is read from the disk, which no number of turns covers.
+    final settled = Completer<void>();
+    final files = container.listen(attachedFilesProvider, (_, files) {
+      if (!settled.isCompleted &&
+          files.every(
             (file) =>
                 file.status == FileUploadStatus.completed ||
                 file.status == FileUploadStatus.failed,
           )) {
-        break;
+        settled.complete();
       }
-    }
+    }, fireImmediately: true);
+    await settled.future;
+    files.close();
     await pumpEventQueue();
   }
 
@@ -249,8 +252,9 @@ void main() {
     },
   );
 
-  test('a model chosen at any moment of a refusal is asked', () async {
-    for (var turns = 0; turns < 40; turns++) {
+  test('a model chosen before, right at and after a refusal is asked', () async {
+    // The refusal is over within a turn: no step of it waits here.
+    for (var turns = 0; turns < 4; turns++) {
       choose(blind);
       final refused = attach('river-$turns.png');
       for (var i = 0; i < turns; i++) {
@@ -265,5 +269,33 @@ void main() {
       ).equals(_picture);
       container.read(attachedFilesProvider.notifier).clearAll();
     }
+  });
+
+  test('a model chosen while the refusal waits for another file to be prepared '
+      'is asked', () async {
+    final preparing = Completer<void>();
+    final prepared = Completer<String?>();
+    encode = () {
+      preparing.complete();
+      return prepared.future;
+    };
+    choose(sighted);
+    final first = attach('first.png');
+    await preparing.future;
+    encode = () async => _picture;
+
+    choose(blind);
+    final refused = attach('river.png');
+    await pumpEventQueue();
+    check(container.read(attachedFilesProvider).last.status)
+        .equals(FileUploadStatus.pending);
+    choose(sighted);
+    prepared.complete(_picture);
+    await first;
+    await refused;
+    await settle();
+    check([
+      for (final file in container.read(attachedFilesProvider)) file.fileId,
+    ]).deepEquals([_picture, _picture]);
   });
 }
