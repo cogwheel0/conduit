@@ -920,6 +920,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ops: <Map<String, dynamic>>[
       <String, dynamic>{'insert': 'Hello'},
     ],
+    draftOf: 'n1',
   ),
   'noteSavePage': const NoteSave(
     id: 'n1',
@@ -951,6 +952,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     conflictCopyId: 'n3',
     conflictCopyFill: 4,
     conflictFills: 5,
+    unsentDraft: true,
   ),
   'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2'),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),

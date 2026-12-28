@@ -2581,7 +2581,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "pages": [],
   "pageId": "main",
-  "markdown": ""
+  "markdown": "",
+  "unsentDraft": false
 }''',
 
   'noteSave': r'''
@@ -2591,7 +2592,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "insert": "Hello"
     }
-  ]
+  ],
+  "draftOf": "n1"
 }''',
 
   'noteSavePage': r'''
@@ -2648,7 +2650,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "recoveredFrom": "n0",
   "conflictCopyId": "n3",
   "conflictCopyFill": 4,
-  "conflictFills": 5
+  "conflictFills": 5,
+  "unsentDraft": true
 }''',
 
   'noteOpen': r'''
@@ -9072,7 +9075,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "files": [],
     "pages": [],
     "pageId": "main",
-    "markdown": ""
+    "markdown": "",
+    "unsentDraft": false
   }
 }''',
 
