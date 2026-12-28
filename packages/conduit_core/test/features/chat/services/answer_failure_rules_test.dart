@@ -226,6 +226,15 @@ void main() {
       }
     });
 
+    test('lose a secret also as JSON spells it', () {
+      const own = r'tide"at\pier';
+      for (final spelled in [own, r'tide\"at\\pier']) {
+        check(
+          answerServerWords('Bad token $spelled.', sensitiveValues: const [own]),
+        ).equals('Bad token [REDACTED].');
+      }
+    });
+
     test('a secret split by an invisible character is still found', () {
       check(
         answerServerWords(
