@@ -17675,6 +17675,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// coding agent's, or a `model_controls` entry: `models.controls`), which
   /// takes the place of the app's Reasoning Effort.
   public var ownEffortControl: Bool
+  /// The account keeps a new chat on this model, so it goes in the folder
+  /// it is sent with. False where chats have none: one kept on this device,
+  /// a Hermes or a LibreChat one, and for a chat that is open already.
+  public var chatInFolder: Bool
   /// The machine the chat's folder holds every chat in it to (Open WebUI
   /// 0.13.5), which its turns run on whatever the account selects: the
   /// Terminal section offers no other. Null when the folder fixes none.
@@ -17709,6 +17713,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     dictation: Bool = true,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
+    chatInFolder: Bool = false,
     folderTerminal: FolderTerminal? = nil
   ) {
     self.placeholderName = placeholderName
@@ -17739,6 +17744,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.dictation = dictation
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
+    self.chatInFolder = chatInFolder
     self.folderTerminal = folderTerminal
   }
 
@@ -17771,6 +17777,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case dictation
     case agentChat
     case ownEffortControl
+    case chatInFolder
     case folderTerminal
   }
 
@@ -17804,6 +17811,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
+    self.chatInFolder = try container.decodeIfPresent(Bool.self, forKey: .chatInFolder) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
   }
 
@@ -17837,6 +17845,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.dictation, forKey: .dictation)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
+    try container.encode(self.chatInFolder, forKey: .chatInFolder)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
   }
 }
@@ -41686,6 +41695,11 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   public var advancedFeaturesEnabled: Bool
   /// The model new chats start with; null picks one automatically.
   public var defaultModel: String?
+  /// The folder new chats start in, by id; null when they start outside
+  /// every folder. One that is gone, or that the account may only read, is
+  /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+  /// the host puts none there by itself.
+  public var newChatFolder: String?
   /// The model OpenRouter generates images with; null is the default.
   public var openRouterImageGenerationModel: String?
   public var socketTransportMode: String
@@ -41730,6 +41744,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     citationBackground: Bool = true,
     advancedFeaturesEnabled: Bool = false,
     defaultModel: String? = nil,
+    newChatFolder: String? = nil,
     openRouterImageGenerationModel: String? = nil,
     socketTransportMode: String = "ws",
     voiceCallMode: String = "auto",
@@ -41760,6 +41775,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.citationBackground = citationBackground
     self.advancedFeaturesEnabled = advancedFeaturesEnabled
     self.defaultModel = defaultModel
+    self.newChatFolder = newChatFolder
     self.openRouterImageGenerationModel = openRouterImageGenerationModel
     self.socketTransportMode = socketTransportMode
     self.voiceCallMode = voiceCallMode
@@ -41792,6 +41808,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case citationBackground
     case advancedFeaturesEnabled
     case defaultModel
+    case newChatFolder
     case openRouterImageGenerationModel
     case socketTransportMode
     case voiceCallMode
@@ -41825,6 +41842,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.citationBackground = try container.decodeIfPresent(Bool.self, forKey: .citationBackground) ?? true
     self.advancedFeaturesEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedFeaturesEnabled) ?? false
     self.defaultModel = try container.decodeIfPresent(String.self, forKey: .defaultModel)
+    self.newChatFolder = try container.decodeIfPresent(String.self, forKey: .newChatFolder)
     self.openRouterImageGenerationModel = try container.decodeIfPresent(String.self, forKey: .openRouterImageGenerationModel)
     self.socketTransportMode = try container.decodeIfPresent(String.self, forKey: .socketTransportMode) ?? "ws"
     self.voiceCallMode = try container.decodeIfPresent(String.self, forKey: .voiceCallMode) ?? "auto"
@@ -41858,6 +41876,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.citationBackground, forKey: .citationBackground)
     try container.encode(self.advancedFeaturesEnabled, forKey: .advancedFeaturesEnabled)
     try container.encodeIfPresent(self.defaultModel, forKey: .defaultModel)
+    try container.encodeIfPresent(self.newChatFolder, forKey: .newChatFolder)
     try container.encodeIfPresent(self.openRouterImageGenerationModel, forKey: .openRouterImageGenerationModel)
     try container.encode(self.socketTransportMode, forKey: .socketTransportMode)
     try container.encode(self.voiceCallMode, forKey: .voiceCallMode)
@@ -41895,6 +41914,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var citationBackground: Bool?
   public var advancedFeaturesEnabled: Bool?
   public var defaultModel: String?
+  public var newChatFolder: String?
   public var openRouterImageGenerationModel: String?
   public var socketTransportMode: String?
   public var voiceCallMode: String?
@@ -41926,6 +41946,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     citationBackground: Bool? = nil,
     advancedFeaturesEnabled: Bool? = nil,
     defaultModel: String? = nil,
+    newChatFolder: String? = nil,
     openRouterImageGenerationModel: String? = nil,
     socketTransportMode: String? = nil,
     voiceCallMode: String? = nil,
@@ -41955,6 +41976,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.citationBackground = citationBackground
     self.advancedFeaturesEnabled = advancedFeaturesEnabled
     self.defaultModel = defaultModel
+    self.newChatFolder = newChatFolder
     self.openRouterImageGenerationModel = openRouterImageGenerationModel
     self.socketTransportMode = socketTransportMode
     self.voiceCallMode = voiceCallMode
@@ -41986,6 +42008,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case citationBackground
     case advancedFeaturesEnabled
     case defaultModel
+    case newChatFolder
     case openRouterImageGenerationModel
     case socketTransportMode
     case voiceCallMode
@@ -42018,6 +42041,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.citationBackground = try container.decodeIfPresent(Bool.self, forKey: .citationBackground)
     self.advancedFeaturesEnabled = try container.decodeIfPresent(Bool.self, forKey: .advancedFeaturesEnabled)
     self.defaultModel = try container.decodeIfPresent(String.self, forKey: .defaultModel)
+    self.newChatFolder = try container.decodeIfPresent(String.self, forKey: .newChatFolder)
     self.openRouterImageGenerationModel = try container.decodeIfPresent(String.self, forKey: .openRouterImageGenerationModel)
     self.socketTransportMode = try container.decodeIfPresent(String.self, forKey: .socketTransportMode)
     self.voiceCallMode = try container.decodeIfPresent(String.self, forKey: .voiceCallMode)
@@ -42050,6 +42074,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.citationBackground, forKey: .citationBackground)
     try container.encodeIfPresent(self.advancedFeaturesEnabled, forKey: .advancedFeaturesEnabled)
     try container.encodeIfPresent(self.defaultModel, forKey: .defaultModel)
+    try container.encodeIfPresent(self.newChatFolder, forKey: .newChatFolder)
     try container.encodeIfPresent(self.openRouterImageGenerationModel, forKey: .openRouterImageGenerationModel)
     try container.encodeIfPresent(self.socketTransportMode, forKey: .socketTransportMode)
     try container.encodeIfPresent(self.voiceCallMode, forKey: .voiceCallMode)
@@ -60345,8 +60370,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0x1a65073bd89d, // dto AppSettingsDto
-  0xf730bcef2f24, // dto AppSettingsPatch
+  0x640ffb0a52dc, // dto AppSettingsDto
+  0x6b10af56e5bd, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -60510,7 +60535,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0xfa0307b2f64c, // dto ComposerOptions
+  0x09e8eee650cb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
