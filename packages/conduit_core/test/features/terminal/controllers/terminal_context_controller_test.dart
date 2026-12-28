@@ -1404,6 +1404,8 @@ final class _FakeTerminalGateway
   @override
   String currentPath = '/';
   @override
+  bool currentPathChosen = false;
+  @override
   bool autoConnect = false;
   @override
   bool systemTerminalLiveFeatures = false;
@@ -1430,7 +1432,10 @@ final class _FakeTerminalGateway
   }
 
   @override
-  void setCurrentPath(String path) => currentPath = path;
+  void setCurrentPath(String path, {bool chosen = false}) {
+    currentPath = path;
+    currentPathChosen = chosen;
+  }
 
   @override
   void requestRefresh() {}

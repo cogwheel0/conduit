@@ -17,6 +17,9 @@ final class FakeEventsChannel implements WebSocketChannel {
   final List<Object?> sent = <Object?>[];
   late final _FakeSink _sink = _FakeSink(this);
   bool sinkClosed = false;
+
+  /// Holds the end of the client's close.
+  Future<void>? closes;
   int? _closeCode;
 
   List<Object?> get decodedSent =>
@@ -63,6 +66,7 @@ final class _FakeSink implements WebSocketSink {
   @override
   Future<void> close([int? closeCode, String? closeReason]) async {
     channel.sinkClosed = true;
+    await channel.closes;
   }
 
   @override

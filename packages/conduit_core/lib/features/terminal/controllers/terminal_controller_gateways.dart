@@ -35,6 +35,9 @@ abstract interface class TerminalBrowserGateway {
   String get sessionScopeId;
   String get currentPath;
 
+  /// Whether the user or a chat went to [currentPath].
+  bool get currentPathChosen;
+
   /// Whether the Open WebUI server relays its terminals' events socket and
   /// browser sessions (0.13 and later). Direct terminals do not go through
   /// it.
@@ -47,7 +50,7 @@ abstract interface class TerminalBrowserGateway {
   /// The host names of the app's Open WebUI servers, lower case.
   Set<String> get openWebUiHosts;
 
-  void setCurrentPath(String path);
+  void setCurrentPath(String path, {bool chosen});
   abstract TerminalList<TerminalFileEntry> files;
   abstract TerminalList<TerminalListeningPort> ports;
   void requestRefresh();
@@ -80,8 +83,11 @@ abstract interface class TerminalContextGateway {
   bool get autoConnect;
   String get currentPath;
 
+  /// Whether the user or a chat went to [currentPath].
+  bool get currentPathChosen;
+
   Future<void> selectServer(TerminalServerInfo server);
-  void setCurrentPath(String path);
+  void setCurrentPath(String path, {bool chosen});
   void setConnectionState(TerminalConnectionState state);
 }
 
@@ -160,8 +166,12 @@ final class RiverpodTerminalControllerGateway
       _read(terminalSelectionControllerProvider).select(server);
 
   @override
-  void setCurrentPath(String path) =>
-      _read(terminalCurrentPathProvider.notifier).set(path);
+  bool get currentPathChosen =>
+      _read(terminalCurrentPathProvider.notifier).chosen;
+
+  @override
+  void setCurrentPath(String path, {bool chosen = false}) =>
+      _read(terminalCurrentPathProvider.notifier).set(path, chosen: chosen);
 
   @override
   TerminalList<TerminalFileEntry> get files => _read(terminalEntriesProvider);

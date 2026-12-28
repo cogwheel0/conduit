@@ -64,6 +64,24 @@ void main() {
   /// The terminal open with the settings of [before].
   late TerminalCoordinator<FakeTerminalScreen> terminal;
   late List<TerminalBrowserFailure> told;
+  TerminalCoordinator<FakeTerminalScreen> openPage(
+    ProviderContainer container,
+  ) {
+    final coordinator = TerminalCoordinator<FakeTerminalScreen>(
+      read: container.read,
+      listen: container.listen,
+      screen: FakeTerminalScreen(),
+      isActive: () => true,
+      disconnectedLabel: () => 'Disconnected',
+      shellGoesOnLabel: () => 'Still running',
+      onBrowserFailure: (failure) => told.add(failure),
+      onContextFailure: (_) {},
+      platformGateway: _Platform(),
+    )..start();
+    addTearDown(coordinator.dispose);
+    return coordinator;
+  }
+
   ProviderContainer openTerminal({bool autoConnect = false}) {
     told = [];
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -92,19 +110,7 @@ void main() {
       retry: (_, _) => null,
     );
     addTearDown(container.dispose);
-    final coordinator = TerminalCoordinator<FakeTerminalScreen>(
-      read: container.read,
-      listen: container.listen,
-      screen: FakeTerminalScreen(),
-      isActive: () => true,
-      disconnectedLabel: () => 'Disconnected',
-      shellGoesOnLabel: () => 'Still running',
-      onBrowserFailure: (failure) => told.add(failure),
-      onContextFailure: (_) {},
-      platformGateway: _Platform(),
-    )..start();
-    addTearDown(coordinator.dispose);
-    terminal = coordinator;
+    terminal = openPage(container);
     return container;
   }
 
@@ -299,13 +305,32 @@ void main() {
 
         await container.read(terminalSelectionControllerProvider).select(box);
         await pumpEventQueue();
-        while (files._waiting.isNotEmpty || ports._waiting.isNotEmpty) {
-          if (files._waiting.isNotEmpty) await files.answer(0, null);
-          if (ports._waiting.isNotEmpty) await ports.answer(0, null);
-        }
+        // Once for the change of terminal, once as the page starts with it.
+        await files.answerAll(2, null);
+        await ports.answerAll(2, null);
         bothAre(TerminalListState.failed);
       },
     );
+
+    test('is read anew by a page opened after another', () async {
+      await open();
+      await files.answer(0, [file]);
+      await ports.answer(0, [port]);
+      // The first page has asked more often than the next one will.
+      for (var read = 0; read < 5; read++) {
+        unawaited(terminal.reloadBrowser());
+        await files.answer(0, [file]);
+        await ports.answer(0, [port]);
+      }
+      terminal.dispose();
+      terminal = openPage(container);
+      await pumpEventQueue();
+      await files.answer(0, const []);
+      await ports.answer(0, const []);
+      bothAre(TerminalListState.read);
+      check(container.read(terminalEntriesProvider).items).isEmpty();
+      check(container.read(terminalListeningPortsProvider).items).isEmpty();
+    });
 
     test('is not undone by an older read that fails late', () async {
       await open();
@@ -342,7 +367,7 @@ void main() {
       unawaited(terminal.navigateTo('/work/sea'));
       unawaited(terminal.reloadBrowser());
       await files.answer(0, null);
-      check(told).deepEquals([TerminalBrowserFailure.loadFiles]);
+      check(told).deepEquals([TerminalBrowserFailure.open]);
       await files.answer(0, [file]);
       check(terminal.filesState).equals(TerminalListState.read);
     });
@@ -374,9 +399,7 @@ void main() {
       when(() => before.buildWebSocketUri(box, 'shell'))
           .thenReturn(Uri.parse('wss://before.test/shell'));
       await pumpEventQueue();
-      while (folder._waiting.isNotEmpty) {
-        await folder.answer(0, null);
-      }
+      await folder.answerAll(1, null);
       check(terminal.filesState).equals(TerminalListState.failed);
     }
 
@@ -416,19 +439,106 @@ void main() {
       });
     }
 
+    void chatWrites() => container
+        .read(terminalDisplayFileProvider.notifier)
+        .handleEvent('terminal:write_file', {'path': '/notes/tides.txt'});
+    void isIn(String path) =>
+        check(container.read(terminalCurrentPathProvider)).equals(path);
+
     test(
-      'lands in the folder a chat wrote to, however often it takes',
+      'is not what a chat does by writing a file, whose folder shows',
       () async {
         await open();
-        container.read(terminalDisplayFileProvider.notifier).handleEvent(
-          'terminal:write_file',
-          {'path': '/notes/tides.txt'},
-        );
+        chatWrites();
         await pumpEventQueue();
-        await folder.answer(0, null);
+        check(terminal.filesState).equals(TerminalListState.read);
+        isIn('/notes/');
+        check(shells()).equals(0);
+
+        // Retry goes on there, and has no other folder to ask for.
+        unawaited(terminal.reloadBrowser());
+        await pumpEventQueue();
+        await folder.answerAll(0, null);
+        isIn('/notes/');
+        check(shells()).equals(1);
+      },
+    );
+
+    for (final answer in ['/work', null]) {
+      test('stays in the folder a chat wrote to meanwhile ($answer)', () async {
+        await open();
+        unawaited(terminal.reloadBrowser());
+        await pumpEventQueue();
+        chatWrites();
+        await folder.answerAll(1, answer);
+        isIn('/notes/');
+        unawaited(terminal.reloadBrowser());
+        await pumpEventQueue();
+        await folder.answerAll(0, null);
+        check(terminal.filesState).equals(TerminalListState.read);
+        isIn('/notes/');
+      });
+    }
+
+    test('stays in the folder the user went to', () async {
+      await open();
+      await terminal.navigateTo('/sea');
+      unawaited(terminal.reloadBrowser());
+      await pumpEventQueue();
+      await folder.answerAll(0, null);
+      isIn('/sea/');
+    });
+
+    test(
+      'is still to come where nothing answers in the folder gone to',
+      () async {
+        await open();
+        final lists = [
+          () => before.listFiles(
+            box,
+            any(),
+            sessionScopeId: any(named: 'sessionScopeId'),
+          ),
+          () => before.getListeningPorts(
+            box,
+            sessionScopeId: any(named: 'sessionScopeId'),
+          ),
+        ];
+        for (final list in lists) {
+          when(list).thenThrow(StateError('unreachable'));
+        }
+        chatWrites();
+        await pumpEventQueue();
+        await terminal.reloadBrowser();
         check(terminal.filesState).equals(TerminalListState.failed);
+        check(shells()).equals(0);
+
+        when(lists.first).thenAnswer((_) async => const <TerminalFileEntry>[]);
+        when(lists.last)
+            .thenAnswer((_) async => const <TerminalListeningPort>[]);
+        await terminal.reloadBrowser();
+        isIn('/notes/');
+        check(shells()).equals(1);
+      },
+    );
+
+    test(
+      'leaves a shell alone that was asked for as the last one closes',
+      () async {
+        await open();
         await retry();
-        check(container.read(terminalCurrentPathProvider)).equals('/notes/');
+        final closes = Completer<void>();
+        opened.singleWhere((o) => o.$1.path == '/shell').$3.closes =
+            closes.future;
+        terminal.activate();
+        await pumpEventQueue();
+        await terminal.connect();
+        closes.complete();
+        await pumpEventQueue();
+        await folder.answerAll(1, '/work');
+        check(shells()).equals(2);
+        check(container.read(terminalConnectionStateProvider).isConnected)
+            .isTrue();
       },
     );
   });
@@ -441,6 +551,14 @@ final class _Asked<T> {
   Future<T> call() {
     _waiting.add(Completer<T>());
     return _waiting.last.future;
+  }
+
+  /// Answers the requests not answered yet, which are [expected] in number.
+  Future<void> answerAll(int expected, T? value) async {
+    check(_waiting).length.equals(expected);
+    for (var i = 0; i < expected; i++) {
+      await answer(0, value);
+    }
   }
 
   /// Answers the request [index] of those not answered yet.

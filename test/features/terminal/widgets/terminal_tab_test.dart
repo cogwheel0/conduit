@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'package:conduit_core/services/api_service.dart';
@@ -493,7 +494,7 @@ void main() {
 
       container.read(sidebarSearchFieldControllerProvider).text = 'zebra';
       await tester.pumpAndSettle();
-      expect(find.text('No results'), findsOneWidget);
+      check(find.text('No results').evaluate()).length.equals(1);
       container.read(sidebarSearchFieldControllerProvider).clear();
       await tester.pumpAndSettle();
     });

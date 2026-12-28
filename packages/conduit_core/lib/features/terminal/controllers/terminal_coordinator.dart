@@ -94,7 +94,8 @@ final class TerminalCoordinator<S extends TerminalScreen>
       next,
     ) {
       if (previous != next && _gateway.isActive) {
-        unawaited(_contextController.reloadBrowser(folderAsked: true));
+        // Only read: a chat can ask for this, and starting over may connect.
+        unawaited(_browserController.reload());
       }
     });
     _sessionScopeSubscription = listen<String>(terminalSessionScopeIdProvider, (

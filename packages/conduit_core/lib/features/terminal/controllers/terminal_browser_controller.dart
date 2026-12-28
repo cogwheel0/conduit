@@ -16,7 +16,11 @@ import 'terminal_events_watcher.dart';
 import 'terminal_session_controller.dart';
 
 enum TerminalBrowserFailure {
+  /// Of the current directory: its list says so where it has nothing to show.
   loadFiles,
+
+  /// Another directory, or a file.
+  open,
   loadPorts,
   download,
   rename,
@@ -65,7 +69,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
   final void Function(TerminalBrowserFailure failure) _onFailure;
 
   int _directoryLoadGeneration = 0;
-  int _loadSequence = 0;
+
+  /// Of all controllers: the lists they number their requests for outlive them.
+  static int _loadSequence = 0;
 
   /// The request a spinner stands for, the newest that shows one; null for
   /// none.
@@ -89,21 +95,28 @@ class TerminalBrowserController with TerminalChangeNotifier {
   bool get loadingPorts => _awaitedPorts != null;
 
   /// Of the current directory's files.
-  TerminalListState get filesState => loadingFiles
-      ? TerminalListState.loading
-      : _gateway.files.stateFor(
-          _filesPlace(
-            _selectedServer,
-            _gateway.sessionScopeId,
-            ensureTerminalDirectoryPath(_gateway.currentPath),
-          ),
-        );
+  TerminalListState get filesState =>
+      loadingFiles ? TerminalListState.loading : _filesKnown;
 
-  TerminalListState get portsState => loadingPorts
-      ? TerminalListState.loading
-      : _gateway.ports.stateFor(
-          _portsPlace(_selectedServer, _gateway.sessionScopeId),
-        );
+  TerminalListState get portsState =>
+      loadingPorts ? TerminalListState.loading : _portsKnown;
+
+  TerminalListState get _filesKnown => _gateway.files.stateFor(
+    _filesPlace(
+      _selectedServer,
+      _gateway.sessionScopeId,
+      ensureTerminalDirectoryPath(_gateway.currentPath),
+    ),
+  );
+
+  TerminalListState get _portsKnown => _gateway.ports.stateFor(
+    _portsPlace(_selectedServer, _gateway.sessionScopeId),
+  );
+
+  /// Whether one of the lists for the place shown now was read.
+  bool get anyRead =>
+      _filesKnown == TerminalListState.read ||
+      _portsKnown == TerminalListState.read;
 
   static Object? _filesPlace(
     TerminalServerInfo? server,
@@ -224,7 +237,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
 
     if (!quiet) _await(files: sequence, ports: _awaitedPorts);
     final place = _filesPlace(server, sessionScopeId, normalizedPath)!;
-    var failed = false;
+    TerminalBrowserFailure? failed;
     try {
       final entries = await service.listFiles(
         server,
@@ -237,7 +250,12 @@ class TerminalBrowserController with TerminalChangeNotifier {
       final files = _gateway.files.answered(place, sequence, entries);
       if (identical(files, _gateway.files)) return;
 
-      _gateway.setCurrentPath(normalizedPath);
+      _gateway.setCurrentPath(
+        normalizedPath,
+        chosen:
+            updateServerCwd ||
+            _gateway.currentPathChosen && _isCurrentPath(normalizedPath),
+      );
       _gateway.files = files;
       _fileEvents?.watchPath(normalizedPath);
 
@@ -259,15 +277,15 @@ class TerminalBrowserController with TerminalChangeNotifier {
       }
     } catch (_) {
       if (!quiet && isCurrentLoad()) {
-        if (ensureTerminalDirectoryPath(_gateway.currentPath) ==
-            normalizedPath) {
+        if (_isCurrentPath(normalizedPath)) {
           final files = _gateway.files.answered(place, sequence, null);
           // Read again since, or being read: that says how it ends.
-          failed =
-              !identical(files, _gateway.files) && sequence == _awaitedFiles;
+          if (!identical(files, _gateway.files) && sequence == _awaitedFiles) {
+            failed = TerminalBrowserFailure.loadFiles;
+          }
           _gateway.files = files;
         } else {
-          failed = true;
+          failed = TerminalBrowserFailure.open;
         }
       }
     } finally {
@@ -278,7 +296,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
         _await(files: null, ports: _awaitedPorts);
       }
     }
-    if (failed) _onFailure(TerminalBrowserFailure.loadFiles);
+    if (failed != null) _onFailure(failed);
   }
 
   /// Records what [server] can do in [sessionScopeId], for live updates and
@@ -482,7 +500,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
       return _isCurrentOperationContext(operationContext) ? preview : null;
     } catch (_) {
       if (_isCurrentOperationContext(operationContext)) {
-        _onFailure(TerminalBrowserFailure.loadFiles);
+        _onFailure(TerminalBrowserFailure.open);
       }
       return null;
     }
@@ -731,6 +749,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
   }
 
   TerminalServerInfo? get _selectedServer => _gateway.selectedServer;
+
+  bool _isCurrentPath(String normalizedPath) =>
+      ensureTerminalDirectoryPath(_gateway.currentPath) == normalizedPath;
 
   bool _isCurrentServer(TerminalServerInfo server) =>
       _isCurrentContext(server, _gateway.sessionScopeId);

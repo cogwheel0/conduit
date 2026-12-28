@@ -222,7 +222,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
     if (failure == TerminalBrowserFailure.loadFiles) return _tellFilesFailed();
     final l10n = AppLocalizations.of(context)!;
     final message = switch (failure) {
-      TerminalBrowserFailure.loadFiles => l10n.terminalFailedToLoadFiles,
+      TerminalBrowserFailure.loadFiles ||
+      TerminalBrowserFailure.open => l10n.terminalFailedToLoadFiles,
       TerminalBrowserFailure.loadPorts => l10n.terminalFailedToLoadPorts,
       TerminalBrowserFailure.download => l10n.terminalDownloadFailed,
       TerminalBrowserFailure.rename => l10n.terminalRenameFailed,
@@ -399,7 +400,7 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   entries: filteredEntries,
                   noServersConfigured: noServersConfigured,
                   state: _coordinator.filesState,
-                  searching: filteredEntries.length != entries.length,
+                  searching: query.isNotEmpty,
                 ),
         );
       },

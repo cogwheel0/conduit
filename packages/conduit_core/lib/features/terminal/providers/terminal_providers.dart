@@ -531,7 +531,14 @@ class TerminalCurrentPathNotifier extends Notifier<String> {
   @override
   String build() => '/';
 
-  void set(String path) => state = path;
+  /// Whether the user or a chat went to the directory. Otherwise it is only
+  /// where the terminal began.
+  bool chosen = false;
+
+  void set(String path, {bool chosen = false}) {
+    this.chosen = chosen;
+    state = path;
+  }
 }
 
 class TerminalEntriesNotifier
@@ -631,7 +638,10 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
       if (type != 'terminal:run_command' && path.isEmpty) return;
       ref
           .read(terminalCurrentPathProvider.notifier)
-          .set(type == 'terminal:run_command' ? '/' : parentTerminalPath(path));
+          .set(
+            type == 'terminal:run_command' ? '/' : parentTerminalPath(path),
+            chosen: type != 'terminal:run_command',
+          );
       ref.read(terminalBrowserRefreshTokenProvider.notifier).increment();
     }
   }
