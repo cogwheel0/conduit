@@ -15141,9 +15141,9 @@
   "@appleOnDeviceNotReady": {
     "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
   },
-  "serverTakesChangesHttpsOnly": "This server only takes changes at its https address. Change its address in Settings › Accounts › Addresses.",
-  "@serverTakesChangesHttpsOnly": {
-    "description": "Why a change was not saved, as of a memory in Settings: the LibreChat server is saved with an http address and takes changes only at its https one. Name the pages as they are called in Settings."
+  "answerErrorLibreChatHttpsOnly": "This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account. Your chats stay with the account.",
+  "@answerErrorLibreChatHttpsOnly": {
+    "description": "Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. Signing in at that address moves the account there, with its chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does."
   },
   "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesFilesHttpsOnly": {

@@ -6128,7 +6128,7 @@
   "appleIntelligenceUnsupported": "此裝置不支援 Apple Intelligence。",
   "appleIntelligenceOff": "請開啟 Apple Intelligence 以使用 Apple On-Device。",
   "appleOnDeviceNotReady": "Apple 的裝置端模型仍在下載或尚未就緒。",
-  "serverTakesChangesHttpsOnly": "此伺服器只在其 https 位址接收變更。請在「設定 › 帳戶 › 位址」中變更其位址。",
+  "answerErrorLibreChatHttpsOnly": "此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。你的聊天會保留在帳戶中。",
   "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "shortcutFocusMessageBox": "前往訊息框",
   "shortcutDictate": "開始或停止聽寫"
