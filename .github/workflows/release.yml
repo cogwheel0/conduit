@@ -64,6 +64,11 @@ jobs:
         run: |
           notes="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
             -f tag_name="$TAG" --jq .body)"
+          # GitHub refuses a release text over 125,000 characters, and the
+          # full link on every entry took a long list past it.
+          notes="$(printf '%s\n' "$notes" | sed -E \
+            -e "s| by @${GITHUB_REPOSITORY_OWNER} in https://github.com/${GITHUB_REPOSITORY}/pull/([0-9]+)\$| (#\1)|" \
+            -e "s| in https://github.com/${GITHUB_REPOSITORY}/pull/([0-9]+)\$| (#\1)|")"
           {
             echo '<details>'
             echo '<summary>All changes</summary>'
