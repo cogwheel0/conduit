@@ -17,9 +17,14 @@ use crate::stores::navigation::hermes_session_of;
 /// Again; None while there is something of it to show.
 pub(super) fn page(store: &Entity<ChatStore>, t: &ConduitTheme, cx: &App) -> Option<AnyElement> {
     let l10n = cx.l10n();
-    let code = store.read(cx).load_failed.as_ref()?.code.clone();
+    let error = store.read(cx).load_failed.clone()?;
     let failed = l10n.desktop_chat_load_failed();
-    let why = send_refusal::or_by_code(failed.clone(), Some(&code), l10n);
+    let why = send_refusal::or_by_code(
+        failed.clone(),
+        Some(&error.code),
+        error.args.get("reason").map(String::as_str),
+        l10n,
+    );
     let text = if why == failed {
         failed
     } else {

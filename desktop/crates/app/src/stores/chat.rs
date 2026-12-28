@@ -1641,7 +1641,7 @@ impl ChatStore {
                     action: ChatAction::Load,
                     error: e.to_string(),
                     code: Some(e.code.clone()),
-                    reason: None,
+                    reason: e.args.get("reason").cloned(),
                     args: Default::default(),
                 });
             }

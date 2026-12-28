@@ -722,7 +722,12 @@ impl QuickAskView {
                             models.as_ref(),
                             cx.l10n(),
                         );
-                        this.notice = Some(or_by_code(said, code.as_ref(), cx.l10n()));
+                        this.notice = Some(or_by_code(
+                            said,
+                            code.as_ref(),
+                            reason.as_deref(),
+                            cx.l10n(),
+                        ));
                         cx.notify();
                     }
                     _ => {}
@@ -835,7 +840,12 @@ impl QuickAskView {
                         {
                             let models = this.composer_store.read(cx).models.clone();
                             let said = send_failure_text(&e.args, models.as_ref(), cx.l10n());
-                            this.notice = Some(or_by_code(said, Some(&e.code), cx.l10n()));
+                            this.notice = Some(or_by_code(
+                                said,
+                                Some(&e.code),
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            ));
                         }
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).

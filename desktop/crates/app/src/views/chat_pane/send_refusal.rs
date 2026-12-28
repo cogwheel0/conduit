@@ -65,14 +65,24 @@ pub fn send_failure_text(
 }
 
 /// `said`, or where that is no more than that it failed, what the daemon's
-/// `code` tells: the server wasn't reached, or the session there ended.
-pub fn or_by_code(said: String, code: Option<&ErrorCode>, l10n: &L10n) -> String {
+/// `code` tells: the server wasn't reached, or the session there ended. That
+/// code with the `reason` "account" is no ended session: another account was
+/// signed in meanwhile, or was about to be.
+pub fn or_by_code(
+    said: String,
+    code: Option<&ErrorCode>,
+    reason: Option<&str>,
+    l10n: &L10n,
+) -> String {
     if said != l10n.desktop_action_failed() && said != l10n.desktop_chat_load_failed() {
         return said;
     }
     match code {
         Some(ErrorCode::ConnectionFailed | ErrorCode::Offline) => {
             l10n.desktop_couldnt_reach_server()
+        }
+        Some(ErrorCode::SessionExpired) if reason == Some("account") => {
+            l10n.chat_data_controls_owner_changed()
         }
         Some(ErrorCode::Unauthenticated | ErrorCode::SessionExpired) => {
             l10n.desktop_sign_in_again_body()
@@ -268,20 +278,26 @@ mod tests {
     fn a_plain_failure_says_what_its_code_tells() {
         let l10n = L10n::new("en");
         let plain = l10n.desktop_action_failed();
-        for (code, want) in [
+        let away = l10n.desktop_couldnt_reach_server();
+        let changed = l10n.chat_data_controls_owner_changed();
+        for (code, reason, want) in [
+            (ErrorCode::ConnectionFailed, None, away.clone()),
+            (ErrorCode::Offline, None, away.clone()),
             (
-                ErrorCode::ConnectionFailed,
-                l10n.desktop_couldnt_reach_server(),
+                ErrorCode::SessionExpired,
+                None,
+                l10n.desktop_sign_in_again_body(),
             ),
-            (ErrorCode::Offline, l10n.desktop_couldnt_reach_server()),
-            (ErrorCode::SessionExpired, l10n.desktop_sign_in_again_body()),
-            (ErrorCode::ServerError, plain.clone()),
+            (ErrorCode::SessionExpired, Some("account"), changed),
+            (ErrorCode::ConnectionFailed, Some("account"), away),
+            (ErrorCode::ServerError, None, plain.clone()),
         ] {
-            assert_eq!(or_by_code(plain.clone(), Some(&code), &l10n), want);
+            let by_code = |said: String| or_by_code(said, Some(&code), reason, &l10n);
+            assert_eq!(by_code(plain.clone()), want);
             let said = l10n.settings_unread();
-            assert_eq!(or_by_code(said.clone(), Some(&code), &l10n), said);
+            assert_eq!(by_code(said.clone()), said);
         }
-        assert_eq!(or_by_code(plain.clone(), None, &l10n), plain);
+        assert_eq!(or_by_code(plain.clone(), None, None, &l10n), plain);
     }
 
     /// A chat kept on this computer, asked to go on with a server's model.

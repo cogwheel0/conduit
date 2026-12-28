@@ -822,7 +822,7 @@ pub enum ComposerEvent {
     /// can't be read either.
     ApprovalModeNotChanged { kept: Option<String> },
     /// The chat's models couldn't be read, and none are held for it.
-    ModelsNotRead(conduit_protocol::ErrorCode),
+    ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
     /// The new chat has a model by now: what was said of it goes.
@@ -1545,7 +1545,8 @@ impl ComposerStore {
                         // so (Send or the picker asks again). A dropped
                         // connection asks again itself once it is back.
                         if !s.list_answered() && !e.is(codes::DISCONNECTED) {
-                            cx.emit(ComposerEvent::ModelsNotRead(e.code.clone()));
+                            let reason = e.args.get("reason").cloned();
+                            cx.emit(ComposerEvent::ModelsNotRead(e.code.clone(), reason));
                         }
                     }
                 });

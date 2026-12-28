@@ -2011,7 +2011,12 @@ impl ChatPane {
                                 models.as_ref(),
                                 &l10n,
                             );
-                            let text = send_refusal::or_by_code(text, code.as_ref(), &l10n);
+                            let text = send_refusal::or_by_code(
+                                text,
+                                code.as_ref(),
+                                reason.as_deref(),
+                                &l10n,
+                            );
                             this.tell_failure(text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -2421,7 +2426,12 @@ impl ChatPane {
                                 models.as_ref(),
                                 cx.l10n(),
                             );
-                            let msg = send_refusal::or_by_code(msg, Some(&e.code), cx.l10n());
+                            let msg = send_refusal::or_by_code(
+                                msg,
+                                Some(&e.code),
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            );
                             this.toast(NoticeLevel::Warning, msg, cx);
                         }
                     }

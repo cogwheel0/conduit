@@ -29,7 +29,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
-        | ComposerEvent::ModelsNotRead(_)
+        | ComposerEvent::ModelsNotRead(..)
         | ComposerEvent::NoModelChosen { .. }
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
@@ -86,9 +86,9 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             _ => l10n.desktop_attachment_failed(name),
         },
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-        ComposerEvent::ModelsNotRead(code) => {
+        ComposerEvent::ModelsNotRead(code, reason) => {
             let plain = l10n.desktop_action_failed();
-            match or_by_code(plain.clone(), Some(code), l10n) {
+            match or_by_code(plain.clone(), Some(code), reason.as_deref(), l10n) {
                 why if why != plain => format!("{} {why}", l10n.unable_to_load_models()),
                 _ => l10n.unable_to_load_models(),
             }
