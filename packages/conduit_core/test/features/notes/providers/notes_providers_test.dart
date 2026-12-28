@@ -71,54 +71,62 @@ void main() {
       await db.close();
     });
 
-    test('renders cached Drift notes when the API is unavailable', () async {
-      await db
-          .into(db.notes)
-          .insertOnConflictUpdate(
-            serverToNoteRow({
-              'id': 'cached-note',
-              'user_id': 'user-1',
-              'title': 'Offline note',
-              'data': {
-                'content': {'md': 'available offline', 'html': ''},
-              },
-              'meta': {},
-              'is_pinned': false,
-              'created_at': 1713786305000000000,
-              'updated_at': 1713786305000000000,
-            }),
-          );
-
+    /// The list over what is stored, with no API.
+    ProviderContainer stored([SyncEngine Function()? engine]) {
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) => db),
           apiServiceProvider.overrideWithValue(null),
           isAuthenticatedProvider2.overrideWithValue(true),
           currentUserProvider2.overrideWithValue(_testUser),
+          if (engine != null) syncEngineProvider.overrideWith(engine),
         ],
       );
       addTearDown(container.dispose);
+      return container;
+    }
 
-      final notes = await container.read(notesListProvider.future);
+    test('renders cached Drift notes when the API is unavailable, with the '
+        'right to edit them as far as it is known', () async {
+      for (final (id, write) in [
+        ('allowed', true),
+        ('denied', false),
+        ('unknown', null),
+      ]) {
+        await db
+            .into(db.notes)
+            .insertOnConflictUpdate(
+              serverToNoteRow({
+                'id': id,
+                'user_id': 'someone-else',
+                'title': 'Offline note',
+                'data': {
+                  'content': {'md': 'available offline', 'html': ''},
+                },
+                'write_access': ?write,
+                'created_at': 1713786305000000000,
+                'updated_at': 1713786305000000000,
+              }, readAccounts: [_testUser.id]),
+            );
+      }
 
-      check(notes).length.equals(1);
-      check(notes.single.id).equals('cached-note');
-      check(notes.single.markdownContent).isEmpty();
-      check(notes.single.listPreviewMarkdown).equals('available offline');
+      final notes = await stored().read(notesListProvider.future);
+
+      check([
+        for (final note in notes)
+          (note.id, noteWriteAccess(note, accountId: _testUser.id).name),
+      ]).deepEquals([
+        ('allowed', 'allowed'),
+        ('denied', 'denied'),
+        ('unknown', 'unknown'),
+      ]);
+      check(notes.first.markdownContent).isEmpty();
+      check(notes.first.listPreviewMarkdown).equals('available offline');
     });
 
     test('manual refresh runs the unthrottled deletion reconcile', () async {
       final syncEngine = _NoDrainSyncEngine();
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(null),
-          isAuthenticatedProvider2.overrideWithValue(true),
-          currentUserProvider2.overrideWithValue(_testUser),
-          syncEngineProvider.overrideWith(() => syncEngine),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = stored(() => syncEngine);
       await container.read(notesListProvider.future);
 
       await container.read(notesListProvider.notifier).refresh();
@@ -128,16 +136,7 @@ void main() {
     });
 
     test('manual refresh reads a list anew that failed, once it can be read', () async {
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(null),
-          isAuthenticatedProvider2.overrideWithValue(true),
-          currentUserProvider2.overrideWithValue(_testUser),
-          syncEngineProvider.overrideWith(_NoDrainSyncEngine.new),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = stored(_NoDrainSyncEngine.new);
       await container.read(notesListProvider.future);
       await db.customStatement('ALTER TABLE notes RENAME TO notes_away');
       db.markTablesUpdated({db.notes});
