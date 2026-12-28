@@ -64,7 +64,10 @@ abstract final class ConduitHttpRoutes {
   /// message is sent (`turns.send` names it by the id this answers, as an
   /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
   /// that names it is refused. Refused (400) while the connection takes no
-  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
+  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits. A file
+  /// that is too large, empty or no PDF is refused with `reason:
+  /// fileRefused`, as `turns.send` refuses one: `refusal` (the core's
+  /// `FileRefusalReason`), `name` and `limit` (MB).
   ///
   /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
   /// the file's name, percent-encoded (required); `content-type`, the

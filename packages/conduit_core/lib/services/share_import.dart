@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show messageBoxesProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -423,7 +425,23 @@ final class ShareImport {
   /// The share, or its id, that went into a new chat last, and which new chat
   /// that is. Tried again, it goes into that chat, with the model chosen there
   /// meanwhile, and a word of it only once.
-  ({Object share, Object draft, bool joined, bool worded})? _opened;
+  ({Object share, Object draft, bool worded})? _opened;
+
+  /// Whether the new chat a share went into last is the one open.
+  bool get _stillOpen =>
+      ref.read(activeConversationProvider) == null &&
+      identical(
+        _opened?.draft,
+        ref.read(chatPicksSessionProvider.notifier).conversation,
+      );
+
+  /// Whether the open new chat still holds what was shared into it: the next
+  /// share joins it, with the model and settings chosen there.
+  bool get unsentIsOpen =>
+      _stillOpen &&
+      (ref.read(attachedFilesProvider).isNotEmpty ||
+          ref.read(prefilledInputTextProvider) != null ||
+          ref.read(messageBoxesProvider).holdGiven);
 
   /// Whether [payload], tried before, would find its new chat's default model
   /// still being worked out and none chosen by hand. A host tries it again only
@@ -595,14 +613,11 @@ final class ShareImport {
           importStatus.preparedComposer;
       final share = payload.id ?? payload;
       final elsewhere = ref.read(activeConversationProvider) != null;
-      Object draft() =>
-          ref.read(chatPicksSessionProvider.notifier).conversation;
-      final last = _opened;
-      final there =
-          last != null && !elsewhere && identical(last.draft, draft());
-      final again = there && last.share == share;
-      final joins = there && after != null && last.share == (after.id ?? after);
-      if (!(joins || again || shouldUsePreparedComposer) ||
+      final last = _stillOpen ? _opened : null;
+      final again = last != null && last.share == share;
+      final behind =
+          last != null && after != null && last.share == (after.id ?? after);
+      if (!(again || behind || unsentIsOpen || shouldUsePreparedComposer) ||
           attachments.isNotEmpty && elsewhere) {
         final moved = ref.read(frontRequestsProvider).moving();
         startNewChat(ref);
@@ -610,8 +625,7 @@ final class ShareImport {
       }
       final opened = _opened = (
         share: share,
-        draft: draft(),
-        joined: joins || again && last.joined,
+        draft: ref.read(chatPicksSessionProvider.notifier).conversation,
         worded: again && last.worded,
       );
 
@@ -751,14 +765,8 @@ final class ShareImport {
 
       // Prefill text in the composer (do not auto-send) and request focus
       if (hasText && !opened.worded) {
-        final box = ref.read(prefilledInputTextProvider.notifier);
-        opened.joined ? box.add(text) : box.set(text);
-        _opened = (
-          share: share,
-          draft: opened.draft,
-          joined: opened.joined,
-          worded: true,
-        );
+        ref.read(prefilledInputTextProvider.notifier).add(text);
+        _opened = (share: share, draft: opened.draft, worded: true);
         // Bump focus trigger to ensure input focuses after navigation/build
         final current = ref.read(inputFocusTriggerProvider);
         ref.read(inputFocusTriggerProvider.notifier).set(current + 1);
