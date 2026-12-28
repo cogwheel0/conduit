@@ -13,6 +13,9 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -87,8 +90,21 @@ final class _Api extends ApiService {
     final waits = held;
     held = null;
     await waits?.future;
-    return now;
+    return includeHidden
+        ? now
+        : now.where((model) => !model.isHidden).toList();
   }
+}
+
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example/v1',
+    apiKey: 'key',
+  );
+
+  void turnOff() => state = state.copyWith(enabled: false);
 }
 
 final class _Notes extends ChatConnectionNotes {
@@ -322,7 +338,11 @@ void main() {
       api = _Api(workers);
     });
 
-    Future<void> attachIn({required bool signedIn, bool noted = true}) async {
+    Future<void> attachIn({
+      required bool signedIn,
+      bool noted = true,
+      void Function()? once,
+    }) async {
       final date = DateTime(2026);
       container.dispose();
       containerWith(signedIn ? api : null, [
@@ -332,6 +352,9 @@ void main() {
         chatConnectionNotesProvider.overrideWith(
           () => notes = _Notes(readable: noted),
         ),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesSecretsLoadingProvider.overrideWithBuild((_, _) => false),
+        hermesDesktopModelsProvider.overrideWith((ref) async => const []),
       ]);
       container
           .read(activeConversationProvider.notifier)
@@ -345,8 +368,37 @@ void main() {
             ),
           );
       standIn.complete(null);
+      once?.call();
       attach('river.png').ignore();
       await pumpEventQueue();
+    }
+
+    for (final attached in [true, false]) {
+      test('is refused once Hermes, whose model was picked in it, is turned '
+          'off${attached ? ', and waits until then' : ''}', () async {
+        void turnOff() =>
+            (container.read(hermesConfigProvider.notifier) as _Hermes)
+                .turnOff();
+        await attachIn(
+          signedIn: true,
+          once: () {
+            applyChatModelPick(
+              container,
+              hermesDesktopModel(modelId: 'tern', name: 'Tern', provider: ''),
+              target: captureChatModelPickTarget(container),
+            );
+            if (!attached) turnOff();
+          },
+        );
+        if (attached) {
+          check(only().status).equals(FileUploadStatus.pending);
+          turnOff();
+          // The list is put together again without Hermes's models.
+          container.invalidate(modelsProvider);
+          await pumpEventQueue();
+        }
+        check(only().status).equals(FileUploadStatus.failed);
+      });
     }
 
     test('is refused at once while signed out', () async {
@@ -358,10 +410,12 @@ void main() {
       await attachIn(signedIn: true);
       check(only().status).equals(FileUploadStatus.pending);
 
-      api.models = const [gone];
-      container
-          .read(serverModelsReadAtProvider.notifier)
-          .set(DateTime(2026, 1, 2));
+      api.models = const [
+        Model(id: 'gone', name: 'Gone', metadata: {'hidden': true}),
+      ];
+      await container.read(modelsProvider.notifier).refresh();
+      check(container.read(modelsProvider).value!.map((model) => model.id))
+          .not((ids) => ids.contains('gone'));
       await settle();
       check(sent).deepEquals(['river.png']);
     });

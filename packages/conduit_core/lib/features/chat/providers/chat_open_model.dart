@@ -956,25 +956,25 @@ FutureOr<Model?> _askChatModel(
   return ask(maxModelQuestions);
 }
 
-/// The chat's own backend being off or signed out, where that is why.
+/// The missing model's backend being off or signed out, where that is why.
 ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) {
-  final id = _savedModelId(chat);
-  // One picked in it instead is what is missing.
-  final savedInOpenWebUi =
-      id.isNotEmpty &&
-      ModelService.saved(id, chat).isOpenWebUi &&
-      _pickIn(ref.read, chat) == null;
-  return (isNativeHermesConversation(chat) ||
-              isLibreChatConversation(chat) ||
-              savedInOpenWebUi
-          ? chatBackendNotReady(
-              ref,
-              Model(id: id, name: ''),
-              conversation: chat,
-              openChatDecides: true,
-            )
-          : null) ??
-      whyModelIsGone(ref, id);
+  final own = isNativeHermesConversation(chat) || isLibreChatConversation(chat);
+  final pick = own ? null : _pickIn(ref.read, chat);
+  final gone = pick ?? Model(id: _savedModelId(chat), name: '');
+  if (own ||
+      pick != null ||
+      gone.id.isNotEmpty && ModelService.saved(gone.id, chat).isOpenWebUi) {
+    final off = chatBackendNotReady(
+      ref,
+      gone,
+      conversation: chat,
+      openChatDecides: pick == null,
+    );
+    if (off != null && off != ChatBackendNotReady.directChatOtherModel) {
+      return off;
+    }
+  }
+  return whyModelIsGone(ref, gone.id);
 }
 
 /// Notes that chat [chat], of the account whose store is [database], is
