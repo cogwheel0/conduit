@@ -66,7 +66,7 @@ use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
 };
-use crate::views::chat::rows::{RowHost, RowSink};
+use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
 use crate::views::main_window::SidebarReveal;
 
@@ -1327,6 +1327,11 @@ impl ChatPane {
     /// "Copied", after a copy action.
     pub fn notify_copied(&mut self, cx: &mut Context<Self>) {
         let text = cx.l10n().desktop_copied();
+        self.toast(NoticeLevel::Info, text, cx);
+    }
+
+    pub fn notify_nothing_to_copy(&mut self, cx: &mut Context<Self>) {
+        let text = cx.l10n().desktop_nothing_to_copy();
         self.toast(NoticeLevel::Info, text, cx);
     }
 
@@ -3931,7 +3936,11 @@ impl ChatPane {
             return;
         }
         if interface.response_auto_copy {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            let store = self.chat.as_ref().map(|c| c.store.read(cx));
+            let words = store.map(|s| s.finished_words(&message_id, &text));
+            if let Some(words) = words.filter(|w| !w.trim().is_empty()) {
+                cx.write_to_clipboard(ClipboardItem::new_string(words));
+            }
         }
         // The acted-on record goes with the chat's last window: an answer
         // still waiting, or being read, when the chat is opened again is not
@@ -4013,35 +4022,46 @@ impl ChatPane {
         }
     }
 
-    fn last_reply(&self, cx: &App) -> Option<String> {
-        self.chat.as_ref()?.store.read(cx).last_reply()
+    /// Hands the newest answer's words to `then` as its Copy reads them; says
+    /// that there is nothing to copy where it has none.
+    fn copy_from_last_answer(
+        &mut self,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let store = self.chat.as_ref().map(|c| c.store.clone());
+        let last = store.and_then(|s| Some((s.downgrade(), s.read(cx).last_answer()?)));
+        let Some((store, item)) = last else {
+            crate::copy_turn::CopyTurn::begin(cx);
+            self.notify_nothing_to_copy(cx);
+            return;
+        };
+        let (shown, parts) = (whole_markdown(&item), item.group.parts());
+        let pane = cx.entity().downgrade();
+        with_copied_words(&store, &item.key, parts, shown, cx, move |text, cx| {
+            let _ = pane.update(cx, |p, cx| match text.is_empty() {
+                true => p.notify_nothing_to_copy(cx),
+                false => then(p, text, cx),
+            });
+        });
     }
 
     pub fn copy_last_response(&mut self, cx: &mut Context<Self>) {
-        match self.last_reply(cx) {
-            Some(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.notify_copied(cx);
-            }
-            None => {
-                let text = cx.l10n().desktop_nothing_to_copy();
-                self.toast(NoticeLevel::Info, text, cx);
-            }
-        }
+        self.copy_from_last_answer(cx, |p, text, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            p.notify_copied(cx);
+        });
     }
 
     pub fn copy_last_code_block(&mut self, cx: &mut Context<Self>) {
-        match self.last_reply(cx).as_deref().and_then(last_code_block) {
-            Some(code) => {
+        self.copy_from_last_answer(cx, |p, text, cx| match last_code_block(&text) {
+            Some(code) if !code.trim().is_empty() => {
                 cx.write_to_clipboard(ClipboardItem::new_string(code));
                 let text = cx.l10n().desktop_code_copied();
-                self.toast(NoticeLevel::Info, text, cx);
+                p.toast(NoticeLevel::Info, text, cx);
             }
-            None => {
-                let text = cx.l10n().desktop_nothing_to_copy();
-                self.toast(NoticeLevel::Info, text, cx);
-            }
-        }
+            _ => p.notify_nothing_to_copy(cx),
+        });
     }
 
     // ── Find in Chat ────────────────────────────────────────────────────

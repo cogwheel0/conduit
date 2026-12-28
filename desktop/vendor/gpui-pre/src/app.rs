@@ -970,6 +970,7 @@ pub struct App {
     #[cfg(any(test, feature = "test-support", debug_assertions))]
     pub(crate) name: Option<&'static str>,
     pub(crate) text_rendering_mode: Rc<Cell<TextRenderingMode>>,
+    clipboard_writes: Cell<u64>,
 
     pub(crate) window_update_stack: Vec<WindowId>,
     pub(crate) mode: GpuiMode,
@@ -1024,6 +1025,7 @@ impl App {
                 platform: platform.clone(),
                 text_system,
                 text_rendering_mode: Rc::new(Cell::new(TextRenderingMode::default())),
+                clipboard_writes: Cell::new(0),
                 mode: GpuiMode::Production,
                 actions: Rc::new(ActionRegistry::default()),
                 pending_updates: 0,
@@ -1873,7 +1875,13 @@ impl App {
 
     /// Writes data to the platform clipboard.
     pub fn write_to_clipboard(&self, item: ClipboardItem) {
+        self.clipboard_writes.set(self.clipboard_writes.get() + 1);
         self.platform.write_to_clipboard(item)
+    }
+
+    /// How many times this app has written the clipboard.
+    pub fn clipboard_writes(&self) -> u64 {
+        self.clipboard_writes.get()
     }
 
     /// Reads data from the primary selection buffer.
