@@ -348,6 +348,67 @@ fn a_file_with_something_wrong_says_what(cx: &mut TestAppContext) {
     }
 }
 
+/// A file its Hermes gateway refused is not there: Try Again sends it where the
+/// next message goes, to the gateway again or to another model's server.
+#[gpui_kit::test]
+fn a_file_its_gateway_refused_is_tried_where_the_message_goes(cx: &mut TestAppContext) {
+    const AGENT: &str = "hermes:agent:default";
+    const LISTS: &[(&str, &[&str])] = &[("", &["kestrel", AGENT])];
+    for (then, sent) in [
+        (Some(AGENT), UploadTo::HermesGateway),
+        (None, UploadTo::OpenWebUi),
+    ] {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        models_by_chat(&daemon, LISTS);
+        let asked: Arc<Mutex<Vec<UploadTo>>> = Arc::default();
+        let log = asked.clone();
+        let uploader: Uploader = Arc::new(move |req: UploadRequest| {
+            log.lock().unwrap().push(req.to);
+            let refused = req.to == UploadTo::HermesGateway;
+            Box::pin(async move {
+                if !refused {
+                    return uploaded("owui-tides");
+                }
+                Err(UploadError {
+                    refusal: Some("fileEmpty".into()),
+                    ..UploadError::manual("refused")
+                })
+            })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let mention = |id: Option<&str>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                let listed = &s.models.as_ref().unwrap().models;
+                let model = listed.iter().find(|m| Some(m.id.as_str()) == id).cloned();
+                assert_eq!(model.is_some(), id.is_some());
+                s.set_mention(model, cx)
+            });
+            cx.run_until_parked();
+        };
+        mention(Some(AGENT), cx);
+        let tides = a_file("Tides.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), [UploadTo::HermesGateway]);
+
+        mention(then, cx);
+        assert_eq!(asked.lock().unwrap().len(), 1, "only Try Again sends it");
+        store.update(cx, |s, cx| {
+            s.retry_attachment(s.attachments[0].local_id, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), [UploadTo::HermesGateway, sent]);
+        store.read_with(cx, |s, _| {
+            let refused = matches!(s.attachments[0].refusal(), Some(Refusal::File { .. }));
+            assert_eq!(refused, then.is_some());
+        });
+    }
+}
+
 /// Review (4875553449, 4877531528): every way a chip leaves the
 /// composer, or is tried again, says which chip, so what was said about
 /// it goes too; two files of one name are two chips.

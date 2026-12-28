@@ -4142,12 +4142,14 @@ impl ComposerStore {
         let Some(a) = self.get(local_id) else {
             return;
         };
-        // Only a file for the Hermes gateway keeps its destination: one for
-        // Open WebUI goes where the next message goes now.
-        if matches!(
-            a.to,
-            Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
-        ) {
+        // Only a file for the Hermes gateway keeps its destination, unless that
+        // refused it: one for Open WebUI goes where the next message goes now.
+        if matches!(a.refused, Some(Refusal::File { .. }))
+            || matches!(
+                a.to,
+                Some(UploadTo::OpenWebUi | UploadTo::Device | UploadTo::LibreChat)
+            )
+        {
             a.to = None;
         }
         // Try Again sends it where the message goes now: bound to the model
