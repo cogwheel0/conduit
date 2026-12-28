@@ -1,6 +1,6 @@
 //! Says what a server refused of chats (`chats.changeRefused`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -67,10 +67,18 @@ pub fn install(stores: &Stores, cx: &mut App) {
         waiting.say = Some(say);
     })
     .detach();
-    // After the listener: the daemon sends what waited as this arrives.
-    stores.connection.update(cx, |c, _| {
-        c.subscribe("refused-chats", &[events::CHATS_CHANGE_REFUSED], vec![])
-    });
+    // After the listener, as the daemon sends what waited when this arrives; and
+    // only once it is known who is in charge: said before, it couldn't be taken
+    // back from another account.
+    let (connection, asked) = (stores.connection.clone(), Cell::new(false));
+    cx.observe(&stores.accounts, move |accounts, cx| {
+        if accounts.read(cx).list.is_some() && !asked.replace(true) {
+            connection.update(cx, |c, _| {
+                c.subscribe("refused-chats", &[events::CHATS_CHANGE_REFUSED], vec![])
+            });
+        }
+    })
+    .detach();
 }
 
 /// Names the chat when it is only one. Two of the same title count as one:
@@ -112,6 +120,7 @@ mod tests {
 
     use super::*;
     use crate::shared_cases::{cases, same, str_at, verdict};
+    use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
 
     #[test]
@@ -156,6 +165,22 @@ mod tests {
             Self { stores }
         }
 
+        /// One that has read its accounts: `a` is in charge.
+        fn listed(cx: &mut TestAppContext) -> Self {
+            let bench = Self::new(cx);
+            bench.stores.accounts.update(cx, |a, cx| {
+                a.list = Some(list(vec![account("a", "Avery", true, true)]));
+                cx.notify();
+            });
+            cx.run_until_parked();
+            bench
+        }
+
+        fn asks(&self, cx: &mut TestAppContext) -> bool {
+            let connection = &self.stores.connection;
+            connection.read_with(cx, |c, _| c.follows(events::CHATS_CHANGE_REFUSED))
+        }
+
         fn emit(&self, event: Event, cx: &mut TestAppContext) {
             let event = ConnectionEvent::Daemon(Box::new(event));
             self.stores.connection.update(cx, |_, cx| cx.emit(event));
@@ -165,8 +190,7 @@ mod tests {
         /// As the daemon does: only to a window that subscribed to it.
         fn refuse(&self, refusal: ChatRefusalKind, title: &str, cx: &mut TestAppContext) {
             let title = title.to_string();
-            let connection = &self.stores.connection;
-            if !connection.read_with(cx, |c, _| c.follows(events::CHATS_CHANGE_REFUSED)) {
+            if !self.asks(cx) {
                 return;
             }
             self.emit(
@@ -195,10 +219,24 @@ mod tests {
         }
     }
 
+    /// What waits at the daemon is asked for once the window knows who is in
+    /// charge: from then on a change of account takes it away.
+    #[gpui_kit::test]
+    fn nothing_is_asked_for_before_the_accounts_are_read(cx: &mut TestAppContext) {
+        assert!(!Bench::new(cx).asks(cx));
+        let bench = Bench::listed(cx);
+        assert!(bench.asks(cx));
+        bench.refuse(ChatRefusalKind::Gone, "Herons", cx);
+        bench.wait(TOGETHER, cx);
+        assert_eq!(bench.said(cx).len(), 1);
+        bench.in_charge("b", cx);
+        assert!(bench.said(cx).is_empty());
+    }
+
     #[gpui_kit::test]
     fn many_at_once_are_said_as_one_that_stays(cx: &mut TestAppContext) {
         let l10n = L10n::new("en");
-        let bench = Bench::new(cx);
+        let bench = Bench::listed(cx);
         for n in 0..5 {
             bench.refuse(ChatRefusalKind::Moved, &format!("Chat {n}"), cx);
             bench.wait(TOGETHER / 2, cx);
@@ -213,8 +251,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_refusal_is_said_to_its_own_account_only(cx: &mut TestAppContext) {
         let l10n = L10n::new("en");
-        let bench = Bench::new(cx);
-        bench.in_charge("a", cx);
+        let bench = Bench::listed(cx);
         bench.refuse(ChatRefusalKind::Gone, "Herons", cx);
         bench.wait(TOGETHER, cx);
         assert_eq!(bench.said(cx), [l10n.chat_gone_from_server("Herons")]);
