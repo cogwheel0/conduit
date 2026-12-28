@@ -285,9 +285,10 @@ abstract class ChatMessageVersion with _$ChatMessageVersion {
     @JsonKey(fromJson: _safeJsonMap) Map<String, dynamic>? merged,
 
     /// How this device asked for the answer: its message's
-    /// `metadata['transport']`. In memory only, for a temporary chat's owner
-    /// (`temporaryChatIsTheDevices`).
-    @JsonKey(includeFromJson: false, includeToJson: false) String? transport,
+    /// `metadata['transport']`. Of a stored answer, only that it came over a
+    /// Direct connection, as its own message says; a version is never stored
+    /// with it.
+    @JsonKey(includeToJson: false) String? transport,
   }) = _ChatMessageVersion;
 
   factory ChatMessageVersion.fromJson(Map<String, dynamic> json) =>

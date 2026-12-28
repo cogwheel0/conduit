@@ -22,6 +22,7 @@ export 'src/chat_prompts.dart';
 export 'src/channels.dart';
 export 'src/chat_settings.dart';
 export 'src/chat_refusals.dart';
+export 'src/chat_sharing.dart';
 export 'src/chats.dart';
 export 'src/comparison_slot.dart';
 export 'src/composer.dart';

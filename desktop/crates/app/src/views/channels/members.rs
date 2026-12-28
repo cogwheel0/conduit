@@ -60,6 +60,8 @@ pub struct MembersSheet {
     pub found: Vec<AccessPrincipal>,
     /// The last search didn't reach the server.
     find_failure: Option<String>,
+    /// Counts the searches that failed: each is heard, also in the same words.
+    failed_searches: u64,
     pub chosen: Vec<AccessPrincipal>,
     pub busy: bool,
     pub error: Option<String>,
@@ -107,6 +109,7 @@ impl MembersSheet {
             search,
             found: vec![],
             find_failure: None,
+            failed_searches: 0,
             chosen: vec![],
             busy: false,
             error: None,
@@ -170,7 +173,7 @@ impl MembersSheet {
     pub fn stop_adding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = Mode::Members;
         self.chosen.clear();
-        self.found.clear();
+        self.end_search();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
         self.load(String::new(), false, cx);
         cx.notify();
@@ -188,6 +191,7 @@ impl MembersSheet {
                 let _ = this.update(cx, |s, cx| {
                     s.find_failure =
                         words::search_not_reached(&result, |kind| s.may_add(kind), cx.l10n());
+                    s.failed_searches += u64::from(s.find_failure.is_some());
                     // Not the matches of the search before a failed one.
                     s.found = match result {
                         Ok(list) => list.items,
@@ -200,6 +204,13 @@ impl MembersSheet {
                 });
             }),
         );
+    }
+
+    /// Nothing a search found, or still finds, is offered any more.
+    fn end_search(&mut self) {
+        self._find = None;
+        self.find_failure = None;
+        self.found.clear();
     }
 
     fn is_member(&self, id: &str) -> bool {
@@ -265,7 +276,7 @@ impl MembersSheet {
                                 s.clear_search = true;
                                 s.mode = Mode::Members;
                                 s.chosen.clear();
-                                s.found.clear();
+                                s.end_search();
                                 s.load(String::new(), false, cx);
                             } else {
                                 s.failed(change_failure(change.result, cx.l10n()));
@@ -710,9 +721,10 @@ impl Render for MembersSheet {
             Mode::Adding => {
                 if let Some(failure) = &self.find_failure {
                     list.push(
-                        crate::views::forms::form_error(
+                        crate::views::forms::form_error_answered(
                             "members-search-failure",
                             failure.clone(),
+                            self.failed_searches,
                             cx,
                         )
                         .into_any_element(),
@@ -831,5 +843,15 @@ mod tests {
                 assert_eq!(s.chosen[0].id, "noor");
             });
         }
+
+        // Back to the members with a search still out: it finds nothing more.
+        daemon.once::<methods::AccessPrincipals>(found("late", &[]));
+        let held = daemon.hold::<methods::AccessPrincipals>();
+        sheet.update(vcx, |s, cx| s.find("la".into(), cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| sheet.update(cx, |s, cx| s.stop_adding(window, cx)));
+        drop(held);
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| assert!(s.found.is_empty()));
     }
 }

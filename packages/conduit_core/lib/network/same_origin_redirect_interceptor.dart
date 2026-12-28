@@ -153,22 +153,27 @@ Uri sameOriginRedirectStart(RequestOptions options) {
 /// is and will be: an account saved again, or routed another way, gets a new
 /// client, and its server is the same.
 abstract final class HttpsOnlyOrigins {
-  /// Where each sent the last such request on to, at the same path.
-  static final Map<String, Uri> _seen = {};
+  /// By its origin, the https port that the last such request of each server
+  /// there was sent on to, by the server's own path: one server can stand below
+  /// the path of another, and go to a port of its own.
+  static final Map<String, Map<String, int>> _seen = {};
 
   /// [url], a server's address, at the https one its requests were last sent on
-  /// to; null when none was, or one of another server at its origin was since.
-  /// Another route may be sent on than one asked now.
+  /// to; null when none was. Another route may be sent on than one asked now.
   static String? httpsOf(String url) {
     final from = Uri.parse(url.split(RegExp('[?#]')).first);
-    final to = from.hasAuthority ? _seen[from.origin] : null;
-    final path = from.path.endsWith('/') ? from.path : '${from.path}/';
-    return to == null || !to.path.startsWith(path)
+    if (!from.hasAuthority) return null;
+    final port = _seen[from.origin]?[_pathOf(from)];
+    return port == null
         ? null
-        : from.replace(scheme: 'https', port: to.port).toString();
+        : from.replace(scheme: 'https', port: port).toString();
   }
 
-  /// Notes the origin of [response] if that sends the request on. For a client
+  static String _pathOf(Uri server) =>
+      '${server.path.replaceFirst(RegExp(r'/+$'), '')}/';
+
+  /// Notes the origin of [response] if that sends the request on, and its server
+  /// if the request is under the address its client was made for. For a client
   /// without a [SameOriginRedirectInterceptor], which does it by itself: a check
   /// of its own may be all the app asks a server before a file.
   static void note(Response<dynamic> response) {
@@ -176,7 +181,19 @@ abstract final class HttpsOnlyOrigins {
     if (method == 'GET' || method == 'HEAD'
         ? sameAddressAtHttps(response)
         : redirectsToHttps(response)) {
-      _seen[response.requestOptions.uri.origin] = _httpsOfItsHost(response)!;
+      final asked = response.requestOptions.uri;
+      final ports = _seen[asked.origin] ??= {};
+      final server = Uri.tryParse(response.requestOptions.baseUrl);
+      if (server == null ||
+          !server.isScheme('http') ||
+          !server.hasAuthority ||
+          server.origin != asked.origin) {
+        return;
+      }
+      final path = _pathOf(server);
+      if (asked.path.startsWith(path)) {
+        ports[path] = _httpsOfItsHost(response)!.port;
+      }
     }
   }
 

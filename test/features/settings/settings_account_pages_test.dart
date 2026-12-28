@@ -3,10 +3,13 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/server_address_settings_pages.dart'
+    show serverAddressesPageId;
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
 import 'package:conduit/features/settings/views/settings_profile_editors.dart';
+import 'package:conduit/features/settings/views/settings_rows.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/app_package_info.dart';
@@ -16,7 +19,18 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/conduit_core.dart'
+    show InMemorySecureKeyValueStore;
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show appLanguageTagProvider;
 
@@ -184,6 +198,9 @@ final class _Rig {
   final NotifierProvider<_SignedIn, User?> signedIn;
   final _Profile profile;
 
+  /// The saved Open WebUI accounts.
+  List<OpenWebUiAccountEntry> accounts = const [];
+
   SettingsPages get pages => container.read(settingsPagesProvider.notifier);
 
   NativeSheetDetailConfig? page(String id) =>
@@ -192,6 +209,12 @@ final class _Rig {
   List<NativeSheetItemConfig> rows(String id) => [
     ...page(id)!.items,
     for (final section in page(id)!.sections) ...section.items,
+  ];
+
+  /// The accounts ticked on Accounts.
+  List<String> ticked() => [
+    for (final row in rows(nativeAccountsDetailId))
+      if (row.checked) row.title,
   ];
 
   void signIn(User? user) => container.read(signedIn.notifier).use(user);
@@ -260,6 +283,78 @@ Future<_Rig> _pump(
   return _Rig(tester, container, signedIn, profile);
 }
 
+OpenWebUiAccountEntry _savedAccount(String id, {required bool isActive}) =>
+    OpenWebUiAccountEntry(
+      account: OpenWebUiAccount(id: id, serverId: 'server', userId: id),
+      server: OpenWebUiServer(
+        id: 'server',
+        name: 'Server',
+        endpoints: [OpenWebUiEndpoint(id: 'lan', url: 'https://example.com')],
+      ),
+      summary: OpenWebUiAccountSummary(name: 'Account $id'),
+      isActive: isActive,
+      hasSession: true,
+    );
+
+/// LibreChat accounts 'one' and 'two', the first in charge.
+final class _LibreChat extends LibreChatRegistryController {
+  static final _accounts = [
+    for (final name in ['one', 'two'])
+      LibreChatAccount.forUser(
+        const LibreChatServer(baseUrl: 'https://chat.example.com'),
+        LibreChatUser(id: name, name: name),
+      ),
+  ];
+
+  @override
+  Future<LibreChatRegistry> build() async {
+    await reading?.future;
+    return LibreChatRegistry(accounts: _accounts, activeId: _accounts.first.id);
+  }
+
+  void add(String name) => state = AsyncData(
+    LibreChatRegistry(
+      accounts: [
+        ..._accounts,
+        LibreChatAccount.forUser(
+          const LibreChatServer(baseUrl: 'https://chat.example.com'),
+          LibreChatUser(id: name, name: name),
+        ),
+      ],
+      activeId: _accounts.first.id,
+    ),
+  );
+
+  /// While set, the accounts are being read.
+  static Completer<void>? reading;
+
+  void useSecond() => state = AsyncData(
+    LibreChatRegistry(accounts: _accounts, activeId: _accounts.last.id),
+  );
+}
+
+/// The first LibreChat account's session.
+final class _LibreChatSession extends LibreChatSessionController {
+  @override
+  Future<LibreChatSessionState> build() async => LibreChatSignedInState(
+    _LibreChat._accounts.first,
+    LibreChatSessionHandle(
+      session: const LibreChatSession(
+        accessToken: 'synthetic',
+        user: LibreChatUser(id: 'one', name: 'one'),
+      ),
+      store: SecureLibreChatSessionStore(
+        InMemorySecureKeyValueStore(),
+        _LibreChat._accounts.first.id,
+      ),
+      renew: (session) async => session,
+    ),
+  );
+
+  void ends() =>
+      state = AsyncData(LibreChatNeedsSignIn(_LibreChat._accounts.first));
+}
+
 /// The models listed, the same for every account.
 final class _Listed extends Models {
   @override
@@ -313,6 +408,153 @@ void main() {
     // Back on its loading row, until it is filled in for the new account.
     check(find.text('Chats of a').evaluate()).isEmpty();
     check(rig.page(NativeSheetRoutes.chats)).isNotNull();
+  });
+
+  testWidgets('Accounts left open ticks the account that took over, once the '
+      'accounts are read again', (tester) async {
+    var active = 'a';
+    Completer<void>? reading;
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsDetailId),
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        openWebUiAccountsProvider.overrideWith((ref) async {
+          await reading?.future;
+          return [
+            for (final id in ['a', 'b'])
+              _savedAccount(id, isActive: id == active),
+          ];
+        }),
+      ],
+    );
+    await rig.container.read(openWebUiAccountsProvider.future);
+    await rig.container
+        .read(nativeSheetHydrationServiceProvider)
+        .openDetail(nativeAccountsDetailId);
+    check(rig.ticked()).deepEquals(['Account a']);
+    await tester.pumpAndSettle();
+    final page = find.byType(SettingsPageView);
+    // What is on screen: the title, the rows and how many lead on.
+    (int, int, int) drawn() => (
+      find.text(_l10n.accountsTitle).evaluate().length,
+      find.text('Account a').evaluate().length,
+      find
+          .byWidgetPredicate((row) => row is SettingsRow && row.navigable)
+          .evaluate()
+          .length,
+    );
+    final before = drawn();
+    check(before.$2).equals(1);
+    check(before.$3).isGreaterThan(0);
+    final state = tester.state(page);
+
+    active = 'b';
+    final read = reading = Completer<void>();
+    rig.container.invalidate(openWebUiAccountsProvider);
+    // It stays drawn as it was, frame by frame, while it is described again.
+    rig.signIn(_user('b'));
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump();
+      check(because: 'frame $frame', drawn()).equals(before);
+    }
+    check(identical(tester.state(page), state)).isTrue();
+    await tester.pumpAndSettle();
+    read.complete();
+    await tester.pumpAndSettle();
+    check(rig.ticked()).deepEquals(['Account b']);
+  });
+
+  testWidgets('Add Account fills itself in, opened while Settings has '
+      'forgotten its pages and left open as it forgets them', (tester) async {
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsAddItemId),
+      overrides: [optimizedStorageServiceProvider.overrideWithValue(_Storage())],
+    );
+    // Hermes and a provider: the forms that open in Settings.
+    final forms = find.byWidgetPredicate(
+      (row) => row is SettingsRow && row.navigable,
+    );
+    check(because: 'opened', forms.evaluate()).length.equals(2);
+    rig.signIn(_user('b'));
+    await tester.pumpAndSettle();
+    check(because: 'left open', forms.evaluate()).length.equals(2);
+  });
+
+  group('Accounts left open, with a LibreChat account in charge,', () {
+    late _Rig rig;
+
+    Future<void> open(WidgetTester tester) async {
+      rig = await _pump(
+        tester,
+        home: const SettingsDetailPage(detailId: nativeAccountsDetailId),
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+          openWebUiAccountsProvider.overrideWith((ref) async => rig.accounts),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatRegistryProvider.overrideWith(_LibreChat.new),
+          libreChatSessionProvider.overrideWith(_LibreChatSession.new),
+        ],
+      );
+    }
+
+    _LibreChat registry() =>
+        rig.container.read(libreChatRegistryProvider.notifier) as _LibreChat;
+
+    NativeSheetItemConfig one() => rig
+        .rows(nativeAccountsDetailId)
+        .singleWhere((row) => row.title == 'one');
+
+    testWidgets('ticks the one that took over', (tester) async {
+      await open(tester);
+      check(rig.ticked()).deepEquals(['one']);
+
+      registry().useSecond();
+      await tester.pumpAndSettle();
+      check(rig.ticked()).deepEquals(['two']);
+    });
+
+    testWidgets('lists one that was added', (tester) async {
+      await open(tester);
+      registry().add('three');
+      await tester.pumpAndSettle();
+      check(rig.rows(nativeAccountsDetailId).map((row) => row.title))
+          .contains('three');
+    });
+
+    testWidgets('offers to sign in once its session ends', (tester) async {
+      await open(tester);
+      check(one().actionId).isNull();
+      (rig.container.read(
+        libreChatSessionProvider.notifier,
+      ) as _LibreChatSession).ends();
+      await tester.pumpAndSettle();
+      check(one().actionId).isNotNull();
+    });
+
+    testWidgets('puts nothing over the page opened from it', (tester) async {
+      await open(tester);
+      final server = serverAddressesPageId('server');
+      final reading = _LibreChat.reading = Completer<void>();
+      addTearDown(() => _LibreChat.reading = null);
+      final hydration = rig.container.read(nativeSheetHydrationServiceProvider);
+      final accounts = [_savedAccount('a', isActive: false)];
+      rig.accounts = accounts;
+      rig.container
+        ..invalidate(libreChatRegistryProvider)
+        ..invalidate(openWebUiAccountsProvider);
+      await tester.pump();
+      rig.pages.register([
+        NativeSheetDetailConfig(id: server, title: 'Read', items: const []),
+      ]);
+      hydration.stopFollowing(nativeAccountsDetailId);
+      reading.complete();
+      await tester.pumpAndSettle();
+      check(rig.page(server)!.title).equals('Read');
+    });
   });
 
   group("after the device's language changes", () {

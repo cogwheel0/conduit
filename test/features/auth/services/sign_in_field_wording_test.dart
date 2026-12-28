@@ -9,20 +9,6 @@ void main() {
   test('sign-in fields say what is wrong in the language of the app', () {
     check(requiredFieldError(' ', de)).equals('Dieses Feld ist erforderlich');
     check(requiredFieldError('x', de)).isNull();
-
-    final cases = <String, String?>{
-      '': 'Dieses Feld ist erforderlich',
-      'wren@': 'Bitte gib eine gültige E-Mail-Adresse ein.',
-      'ab': 'Der Benutzername muss mindestens 3 Zeichen lang sein',
-      'a' * 21: 'Der Benutzername darf höchstens 20 Zeichen lang sein',
-      'wren tide':
-          'Der Benutzername darf nur Buchstaben, Ziffern und Unterstriche '
-          'enthalten',
-      'wren@example.com': null,
-    };
-    for (final MapEntry(:key, :value) in cases.entries) {
-      check(because: key, emailOrUsernameFieldError(key, de)).equals(value);
-    }
   });
 
   test('a server address says what is wrong in the language of the app', () {

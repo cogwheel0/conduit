@@ -14,6 +14,8 @@ String? voiceInputFailureText(AppLocalizations l10n, Object error) =>
         serverTakesSpeech
             ? l10n.onDeviceSpeechNotWorkingUseServer
             : l10n.onDeviceSpeechNotWorking,
+      VoiceInputLanguageMissingException() =>
+        l10n.onDeviceSpeechLanguageMissing,
       _ => null,
     };
 

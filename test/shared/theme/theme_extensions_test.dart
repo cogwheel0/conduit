@@ -75,6 +75,17 @@ void main() {
         check(because: '$label tertiary', tertiary).isGreaterOrEqual(3.0);
         check(because: label, conduit.inputPlaceholder)
             .equals(conduit.textTertiary);
+
+        // What is off is weaker than what is on, and still there.
+        for (final surface in [page, conduit.surfaceContainerHighest]) {
+          final off = contrastRatio(
+            Color.alphaBlend(conduit.iconDisabled, surface),
+            surface,
+          );
+          final on = contrastRatio(conduit.iconSecondary, surface);
+          check(because: '$label off', off).isGreaterOrEqual(1.7);
+          check(because: '$label on > off', on / off).isGreaterThan(1.5);
+        }
       }
     }
   });

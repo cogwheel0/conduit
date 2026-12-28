@@ -68,7 +68,7 @@ class VoiceCallLauncher {
       unawaited(socketService.connect());
     }
 
-    if (NavigationService.currentRoute != Routes.chat) {
+    if (!NavigationService.isChatOnTop) {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }

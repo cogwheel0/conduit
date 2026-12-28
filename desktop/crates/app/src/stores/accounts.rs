@@ -758,9 +758,11 @@ impl AccountsStore {
     }
 }
 
-/// The accounts in use, by the server a file goes to.
+/// The accounts in use, by the server a file goes to, and which of them has the
+/// chats.
 #[derive(Clone, Debug, Default)]
 pub struct UploadAccounts {
+    pub in_charge: Option<String>,
     pub open_web_ui: Option<String>,
     pub libre_chat: Option<String>,
 }
@@ -768,6 +770,7 @@ pub struct UploadAccounts {
 impl UploadAccounts {
     pub fn now(accounts: &AccountsStore) -> Self {
         Self {
+            in_charge: accounts.in_charge_id(),
             open_web_ui: accounts.active().map(|a| a.id.clone()),
             libre_chat: accounts.libre_chat_active().map(|a| a.id.clone()),
         }

@@ -22,14 +22,17 @@ import 'package:conduit/features/chat/voice_mode/voice_mode_error_text.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
-import 'package:flutter/widgets.dart' show Locale;
+import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:flutter/widgets.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../support/attached_router.dart';
 import '../../../support/fake_time.dart';
 
 const _model = Model(id: 'test-model', name: 'Test Model');
@@ -159,6 +162,45 @@ void main() {
     check(controller.accounts).isNotNull();
     // A call from a widget or shortcut shows over a phone's open sidebar.
     check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
+  });
+
+  testWidgets('a call closes a page opened over the chat', (tester) async {
+    final router = GoRouter(
+      initialLocation: Routes.chat,
+      routes: [
+        for (final path in [Routes.chat, Routes.profile])
+          GoRoute(path: path, builder: (_, _) => const SizedBox()),
+      ],
+    );
+    addTearDown(router.dispose);
+    attachRouterForTest(router);
+    await tester.pumpWidget(
+      WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+    );
+    unawaited(router.push<void>(Routes.profile));
+    await tester.pumpAndSettle();
+    final controller = _RecordingVoiceStartController();
+    final container = ProviderContainer(
+      overrides: [
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        reviewerModeProvider.overrideWithValue(true),
+        selectedModelProvider.overrideWith(() => _SeededSelectedModel(_model)),
+        socketServiceProvider.overrideWithValue(null),
+        chatVoiceModeControllerProvider.overrideWith(() => controller),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final launched = container
+        .read(voiceCallLauncherProvider)
+        .launch(startNewConversation: true);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await launched;
+
+    check(controller.admittedModels).length.equals(1);
+    check(NavigationService.topMatchedLocation).equals(Routes.chat);
   });
 
   test('launcher refuses a LibreChat chat\'s call in the app\'s words, not '

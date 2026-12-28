@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -182,6 +184,17 @@ class DrawerTestExternalDrawer implements ExternalDrawer {
   @override
   void close() {
     calls.add('close');
+    shown = false;
+  }
+
+  /// Closing takes until this completes.
+  Completer<void>? leaving;
+
+  @override
+  Future<void> closeAndWait() async {
+    if (!shown) return;
+    calls.add('close');
+    await leaving?.future;
     shown = false;
   }
 

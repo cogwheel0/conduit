@@ -70,6 +70,17 @@ class _Runner implements RequestCompletionRunner {
   }
 }
 
+/// Notes each chat it runs.
+class _Chats implements RequestCompletionRunner {
+  final List<String> ran = [];
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async => ran.add(chatId);
+}
+
 /// Its first try lasts until [first].
 class _Held extends _Runner {
   _Held(super.times, super.error);
@@ -131,6 +142,25 @@ class _DownClient extends FakeSyncApiClient {
   }) async {
     tried.add(clock.now());
     throw StateError('502');
+  }
+}
+
+/// Makes each chat once its entry in [held] is over, if it has one, by title.
+class _SlowSaves extends FakeSyncApiClient {
+  _SlowSaves(this.held) : super(FakeOpenWebUiServer());
+
+  final Map<String, Completer<void>> held;
+  final List<String> asked = [];
+
+  @override
+  Future<Map<String, dynamic>> createChat(
+    Map<String, dynamic> chatBlob, {
+    String? folderId,
+  }) async {
+    final title = chatBlob['title'] as String;
+    asked.add(title);
+    await held[title]?.future;
+    return super.createChat(chatBlob, folderId: folderId);
   }
 }
 
@@ -236,6 +266,79 @@ void main() {
         ).toJson(),
       );
 
+  /// A chat made here, called [title], to be saved.
+  Future<void> make(AppDatabase db, String title) {
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: 'local:$title',
+      title: title,
+      createdAt: 1,
+      updatedAt: 1,
+      blob: {
+        'title': title,
+        'history': const {'messages': <String, dynamic>{}, 'currentId': null},
+      },
+    );
+    return db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: 'hash',
+    );
+  }
+
+  wakeTest('a message goes at once beside another chat\'s slow save, and one '
+      'in that chat after it', (db, open) async {
+    final slow = Completer<void>();
+    final client = _SlowSaves({'heron': slow});
+    await make(db, 'heron');
+    final runner = _Chats();
+    final app = open(runner, client: client);
+    final drained = app.engine.drainOutbox();
+    await _seconds(1);
+
+    await send(db, 'local:heron');
+    await app.engine.drainOutbox();
+    await send(db, 'chat-egret');
+    await app.engine.drainOutbox();
+    await _seconds(1);
+    check(runner.ran).deepEquals(['chat-egret']);
+
+    slow.complete();
+    await drained;
+    check(runner.ran).length.equals(2);
+    check(runner.ran.last).not((it) => it.startsWith('local:'));
+    check(client.asked).deepEquals(['heron']);
+  });
+
+  wakeTest('no more than two go at once, and the next as one ends', (
+    db,
+    open,
+  ) async {
+    final heron = Completer<void>(), egret = Completer<void>();
+    final client = _SlowSaves({'heron': heron, 'egret': egret});
+    await make(db, 'heron');
+    final runner = _Chats();
+    final app = open(runner, client: client);
+    final drained = app.engine.drainOutbox();
+    await _seconds(1);
+    await make(db, 'egret');
+    await app.engine.drainOutbox();
+    await _seconds(1);
+    check(client.asked).deepEquals(['heron', 'egret']);
+    for (final chat in ['chat-crane', 'chat-stork']) {
+      await send(db, chat);
+      await app.engine.drainOutbox();
+    }
+    await _seconds(1);
+    check(runner.ran).isEmpty();
+
+    egret.complete();
+    await _seconds(1);
+    check(runner.ran).deepEquals(['chat-crane', 'chat-stork']);
+    heron.complete();
+    await drained;
+  });
+
   wakeTest('a request that failed is tried again as each wait ends, and then '
       'given up on', (db, open) async {
     final seq = await send(db);
@@ -248,22 +351,7 @@ void main() {
   });
 
   wakeTest('a chat\'s save that failed is tried again too', (db, open) async {
-    final rows = ChatBlobMapper.blobToRows(
-      chatId: 'local:heron',
-      title: 'Herons',
-      createdAt: 1,
-      updatedAt: 1,
-      blob: const {
-        'title': 'Herons',
-        'history': {'messages': <String, dynamic>{}, 'currentId': null},
-      },
-    );
-    await db.chatsDao.insertLocalChatWithCreateOp(
-      chat: rows.chat,
-      messages: rows.messages,
-      blobRows: rows,
-      contentHash: 'hash',
-    );
+    await make(db, 'heron');
     final client = _DownClient();
     await open(_Runner(0), client: client).engine.drainOutbox();
     await _seconds(40);

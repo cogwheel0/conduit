@@ -23,11 +23,17 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/account_change_chats.dart' show asToldTo;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -36,6 +42,8 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+part 'temporary_chat_hermes_session_cases.dart';
 
 const _home = ServerConfig(
   id: 'home',
@@ -64,6 +72,9 @@ final class _Config extends HermesConfigController {
   _Config(this.mode);
   final HermesBackendMode mode;
 
+  void use(String? profile) =>
+      state = _configOf(mode).copyWith(desktopProfile: profile);
+
   @override
   HermesConfig build() => _configOf(mode);
 
@@ -71,9 +82,52 @@ final class _Config extends HermesConfigController {
   Future<String> ensureSessionKey() async => 'memory';
 }
 
+/// The sessions a Hermes keeps: what was asked in each, oldest first.
+mixin _Sessions on HermesApiService {
+  final kept = <String, List<Map<String, dynamic>>>{};
+
+  /// The session each turn went to.
+  final wentTo = <String?>[];
+  HermesConfig? inUse;
+  int _made = 0;
+
+  @override
+  HermesConfig get config => inUse ?? super.config;
+  int _rows = 0;
+
+  String make() {
+    final id = 'session-${++_made}';
+    kept[id] = [];
+    return id;
+  }
+
+  void take(String? id, String question, {int? before}) {
+    wentTo.add(id);
+    final rows = kept[id];
+    if (rows == null) return;
+    if (before != null) rows.removeWhere((row) => row['id'] as int >= before);
+    rows
+      ..add({'id': ++_rows, 'role': 'user', 'content': question})
+      ..add({'id': ++_rows, 'role': 'assistant', 'content': 'Low at six.'});
+  }
+
+  List<Object?> asked(String id) => [
+    for (final row in kept[id] ?? const [])
+      if (row['role'] == 'user') row['content'],
+  ];
+
+  @override
+  Future<Map<String, dynamic>?> getSession(String id) async =>
+      kept.containsKey(id) ? {'id': id} : null;
+}
+
 /// The Hermes API: keeps what each run was told before its question.
-final class _Api extends HermesApiService {
-  _Api() : super(config: _configOf(HermesBackendMode.responsesApi), dio: Dio());
+final class _Api extends HermesApiService with _Sessions {
+  _Api([HermesConfig? config])
+    : super(
+        config: config ?? _configOf(HermesBackendMode.responsesApi),
+        dio: Dio(),
+      );
 
   final runs = <(List<String> before, String question)>[];
 
@@ -84,7 +138,7 @@ final class _Api extends HermesApiService {
   Future<String> createSession({
     String? title,
     CancelToken? cancelToken,
-  }) async => 'session-1';
+  }) async => make();
 
   @override
   Future<String> createRun({
@@ -103,6 +157,7 @@ final class _Api extends HermesApiService {
       input,
     ));
     if (startFails case final error?) throw error;
+    take(sessionId, input);
     return 'run-${runs.length}';
   }
 
@@ -121,15 +176,19 @@ final class _Api extends HermesApiService {
 
 /// Hermes Desktop: keeps what it was asked, and of which model.
 final class _Desktop extends HermesApiService
+    with _Sessions
     implements HermesDesktopTurnService {
   _Desktop()
     : super(config: _configOf(HermesBackendMode.desktopGateway), dio: Dio());
 
-  final asked = <String?>[];
+  final models = <String?>[];
   bool opensSessions = true;
 
   /// Whether the gateway took the prompt; where not, the turn ends without it.
   bool takesPrompts = true;
+
+  /// Whether an edit cut the session, though the answer to that was lost.
+  bool losesCuts = false;
 
   /// What the start of a turn waits for.
   Future<void>? hold;
@@ -137,7 +196,7 @@ final class _Desktop extends HermesApiService
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
     String id,
-  ) async => const [];
+  ) async => [...?kept[id]];
 
   @override
   Future<String> createDesktopSession({
@@ -145,7 +204,7 @@ final class _Desktop extends HermesApiService
     required HermesDesktopSessionOptions options,
     CancelToken? cancelToken,
   }) async =>
-      opensSessions ? 'session-1' : throw StateError('No session was opened.');
+      opensSessions ? make() : throw StateError('No session was opened.');
 
   @override
   Future<HermesResponseStream> streamDesktopResponse(
@@ -157,14 +216,25 @@ final class _Desktop extends HermesApiService
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
   }) async {
-    asked.add(options.model);
+    models.add(options.model);
     await hold;
+    if (takesPrompts) {
+      take(
+        sessionId,
+        (input as HermesTextChatInput).text,
+        before: truncateBeforeRowId,
+      );
+    } else if (losesCuts && truncateBeforeRowId != null) {
+      kept[sessionId]!.removeWhere(
+        (row) => row['id'] as int >= truncateBeforeRowId,
+      );
+    }
     return HermesResponseStream(
       events: Stream.fromIterable([
         if (takesPrompts) const HermesTokenDelta('Low at six.'),
         const HermesRunDone(),
       ]),
-      sessionId: 'session-1',
+      sessionId: sessionId,
       promptAccepted: () => takesPrompts,
     );
   }
@@ -432,13 +502,13 @@ void main() {
       final earlier = await askedBy(start(container, null));
       check((earlier.server, earlier.goAlong, earlier.hermesKeeps))
           .equals(('Heron', false, true));
-      check(service.asked).isEmpty();
+      check(service.models).isEmpty();
 
       pick(container, egret);
       await start(container, EarlierMessagesYes(earlier));
-      check(service.asked).deepEquals(['heron-large']);
+      check(service.models).deepEquals(['heron-large']);
       await durableSend(container, 'And neap?', null);
-      check(service.asked).deepEquals(['heron-large', 'egret-small']);
+      check(service.models).deepEquals(['heron-large', 'egret-small']);
 
       pick(container, reef);
       final onReef = await askedBy(durableSend(container, 'And there?', null));
@@ -456,9 +526,59 @@ void main() {
         messageId: container.read(chatMessagesProvider).first.id,
         newText: 'Any tide?',
       );
-      check(service.asked).length.equals(3);
+      check(service.models).length.equals(3);
     });
   }
+
+  test('what Hermes answers or asks in such a chat is not announced while the '
+      'chat is on screen, and is once it is not', () async {
+    final container = await opened(_Desktop());
+    final finished = <AppNotification>[];
+    final completions = container
+        .read(hermesRunRegistryProvider)
+        .completions
+        .listen((turn) => finished.add(appNotificationForHermesTurn(turn)!));
+    addTearDown(completions.cancel);
+    // Begun on a connection of this device's.
+    final open = container.read(activeConversationProvider.notifier);
+    open.set(asToldTo(container.read(activeConversationProvider)!, _reef));
+    void show(String? chat) =>
+        container.read(shownChatsProvider.notifier).show('page', chat);
+    show(_chatId);
+    pick(container, heron);
+    final earlier = await askedBy(durableSend(container, 'Low tide?', null));
+    await durableSend(
+      container,
+      'Low tide?',
+      null,
+      agreed: EarlierMessagesYes(earlier),
+    );
+    await pumpEventQueue();
+    final waiting = appNotificationForWaitingPrompt(
+      const WaitingPromptOpened(
+        'heron:1',
+        scope: NotificationScope.hermes('heron'),
+        chatId: 'session-1',
+        group: 'hermes:session-1',
+      ),
+      '1',
+    );
+    final alerts = [finished.single, waiting];
+    List<bool> viewing() => [
+      for (final alert in alerts)
+        container.read(activeViewProvider).isViewing(alert),
+    ];
+    check(finished.single.sourceId).equals('session-1');
+    check(viewing()).deepEquals([true, true]);
+    // Under another page, or with the app away.
+    show(null);
+    check(viewing()).deepEquals([false, false]);
+    show(_chatId);
+    check(viewing()).deepEquals([true, true]);
+    // Another chat has nothing to do with the session.
+    open.clear();
+    check(viewing()).deepEquals([false, false]);
+  });
 
   test('Hermes gives no answer again in such a chat, so nothing is asked '
       'about', () async {
@@ -487,7 +607,7 @@ void main() {
           agreed: EarlierMessagesYes(earlier),
         );
       } catch (_) {}
-      check(service.asked).isEmpty();
+      check(service.models).isEmpty();
       check(earlierMessagesNotSent(container)?.hermesKeeps).equals(true);
       // Its words are in the chat, and were for Hermes alone.
       check(container.read(chatMessagesProvider).map((m) => m.content))
@@ -508,7 +628,7 @@ void main() {
       null,
       agreed: EarlierMessagesYes(earlier),
     );
-    check(service.asked).length.equals(1);
+    check(service.models).length.equals(1);
     check(earlierMessagesNotSent(container)?.hermesKeeps).equals(true);
     check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
   });
@@ -526,7 +646,7 @@ void main() {
       null,
       agreed: EarlierMessagesYes(earlier),
     );
-    while (service.asked.isEmpty) {
+    while (service.models.isEmpty) {
       await pumpEventQueue();
     }
     container.read(stopGenerationProvider)();
@@ -588,6 +708,14 @@ void main() {
       check(earlierMessagesNotSent(container, model: _harbor)).isNotNull();
     });
   }
+
+  _sessionCases(
+    opened: opened,
+    pick: pick,
+    askedBy: askedBy,
+    heron: heron,
+    reef: () => reef,
+  );
 
   group('a new chat with Temporary Chat on', () {
     test('is not started, and goes once the switch is off', () async {

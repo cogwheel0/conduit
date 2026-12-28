@@ -75,9 +75,9 @@
   "@settingsCategorySupport": {
     "description": "Settings category for project support and app information."
   },
-  "settingsDataAndConnection": "Dane i połączenie",
+  "settingsDataAndConnection": "Połączenie",
   "@settingsDataAndConnection": {
-    "description": "Settings destination for transport, connectivity, and related server data options."
+    "description": "Settings page about the connection to the server: how live updates arrive, and whether they do. Nothing about data."
   },
   "slidingSidebar": "Połącz karty panelu bocznego",
   "slidingSidebarDescription": "Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.",
@@ -2484,6 +2484,10 @@
   "noteNotOnDevice": "Tej notatki nie ma jeszcze na tym urządzeniu. Połącz się, aby ją otworzyć.",
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "noteRecovered": "Ta notatka została usunięta na innym urządzeniu. Twoje zmiany zachowano jako nową notatkę.",
+  "@noteRecovered": {
+    "description": "Said in a note that is open: it was deleted elsewhere while it had changes made here, which were kept as a new note."
   },
   "madeItemCanvas": "Tablica",
   "@madeItemCanvas": {
@@ -7840,6 +7844,7 @@
   "resourceSharingMissing": "Ten element już nie istnieje.",
   "resourceSharingLoadFailed": "Nie udało się wczytać listy osób z dostępem.",
   "resourceSharingSaveFailed": "Nie udało się zapisać dostępu. Spróbuj ponownie.",
+  "resourceSharingNotConfirmed": "Serwer nie potwierdził zmiany, więc nie wiadomo, czy została zapisana. Zanim spróbujesz ponownie, sprawdź, kto ma dostęp.",
   "resourceAudiencePrivateHint": "Otworzyć mogą to tylko osoby i grupy wymienione poniżej.",
   "resourceAudienceOpenHint": "Każdy, kto ma link, może to wyświetlić.",
   "channelMembersSearchHint": "Szukaj członków",
@@ -9079,12 +9084,6 @@
   "authFieldRequired": "Wymagane",
   "formFieldRequired": "To pole jest wymagane",
   "@formFieldRequired": {"description": "Under an empty field when signing in or adding a server: it must be filled in."},
-  "usernameTooShort": "Nazwa użytkownika musi mieć co najmniej 3 znaki",
-  "@usernameTooShort": {"description": "Under the email or username field when signing in: the username has fewer than 3 characters."},
-  "usernameTooLong": "Nazwa użytkownika może mieć co najwyżej 20 znaków",
-  "@usernameTooLong": {"description": "Under the email or username field when signing in: the username has more than 20 characters."},
-  "usernameInvalidCharacters": "Nazwa użytkownika może zawierać tylko litery, cyfry i podkreślenia",
-  "@usernameInvalidCharacters": {"description": "Under the email or username field when signing in: the username has a character it can't have."},
   "authFieldOptional": "Opcjonalne",
   "authEmailPlaceholder": "name@example.com",
   "authTokenFieldLabel": "Token",
@@ -11199,6 +11198,7 @@
     "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
   },
   "onDeviceSpeechNotWorkingUseServer": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu. Przełącz opcję Zamiana mowy na tekst na Serwer w Ustawienia → Głos.",
+  "onDeviceSpeechLanguageMissing": "Rozpoznawania mowy dla tego języka nie ma na tym urządzeniu. Pobierz je w ustawieniach Androida lub wybierz inny język rozpoznawania.",
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },

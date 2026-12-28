@@ -65,6 +65,7 @@ final class NotesService {
           ? null
           : NoteAudioUploadStore.withPaths(paths) {
     if (events != null) _announceChanges(events);
+    _held = _followHeldNotes();
   }
 
   final ProviderContainer _container;
@@ -88,6 +89,11 @@ final class NotesService {
   /// under: a draft is recovered only under that account, never into the
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
+
+  /// Asks for the held notes ([_followHeldNotes]), until this ends.
+  late final ProviderSubscription<AsyncValue<List<String>>> _held;
+  Timer? _heldAsked;
+  static const Duration _heldAskedEvery = Duration(minutes: 1);
 
   /// One recordings controller per note asked about.
   final Map<String, _NoteRecorder> _recorders = <String, _NoteRecorder>{};
@@ -179,9 +185,25 @@ final class NotesService {
       id = await db.notesDao.resolveNoteRemapTarget(id);
       final (row, copy) = await db.notesDao.getNoteWithCopy(id);
       if (row != null && row.deleted) return null;
+      // Deleted elsewhere, with words of an editor here that never got there.
+      final left = row == null ? await db.notesDao.copyLeftOf(id) : null;
+      if (left != null) {
+        account.require('note $id was read');
+        final copy = Note.fromJson(noteRowToServer(left));
+        _moveRecordings(requested, copy);
+        return _detail(
+          copy,
+          access,
+          scope: scope,
+        ).copyWith(recoveredFrom: requested);
+      }
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
+        if (noteRowWriteAccess(row, accountId: access.accountId) !=
+            NoteWriteAccess.allowed) {
+          _askForHeld();
+        }
         return _naming(
           copy,
           _detail(
@@ -568,6 +590,20 @@ final class NotesService {
     final given = [
       for (final note in {id, resolved}) ...?_given[(note, pageId)]?.reversed,
     ];
+    if (existing == null) {
+      // What the editor shows is in the copy that is left of it: that is
+      // written on in.
+      final row = await db.notesDao.copyLeftOf(id);
+      account.require('note $id was saved');
+      final left = row == null ? null : Note.fromJson(noteRowToServer(row));
+      if (left != null &&
+          base != null &&
+          sameNoteText(left.markdownContent, base, rewritten: _rewritten)) {
+        final saved = await save(request.copyWith(id: left.id, pageId: null));
+        _moveRecordings(id, left);
+        return saved.copyWith(recoveredFrom: id);
+      }
+    }
     if (existing == null || existing.deleted) {
       return _recover(
         id,
@@ -686,16 +722,20 @@ final class NotesService {
     if (recovered == null) throw _saveFailed(creating: true);
     _container.invalidate(noteByIdProvider(id));
     _container.invalidate(noteByIdProvider(recovered.id));
-    // Recordings still waiting move with the text.
-    final recorder = _recorders.remove(id);
-    if (recorder != null) {
-      _recorders[recovered.id] = recorder;
-      recorder.note = recovered;
-      // Its news is the recovered note's from now on.
-      recorder.noteId = recovered.id;
-      unawaited(recorder.controller.rebindTo(previous, recovered));
-    }
+    _moveRecordings(id, recovered, previous: previous);
     return _detail(recovered, access).copyWith(recoveredFrom: id);
+  }
+
+  /// Recordings still waiting for note [id] move with its text to [to].
+  void _moveRecordings(String id, Note to, {Note? previous}) {
+    final recorder = _recorders.remove(id);
+    if (recorder == null) return;
+    previous ??= recorder.note ?? _seen[id] ?? to;
+    _recorders[to.id] = recorder;
+    recorder.note = to;
+    // Its news is the other note's from now on.
+    recorder.noteId = to.id;
+    unawaited(recorder.controller.rebindTo(previous, to));
   }
 
   /// Refuses work for note [id] when it was handed out under another
@@ -1128,6 +1168,8 @@ final class NotesService {
 
   /// Stops every recordings controller (the daemon is stopping).
   void dispose() {
+    _held.close();
+    _heldAsked?.cancel();
     for (final recorder in _recorders.values) {
       recorder.controller.dispose();
     }
@@ -1158,6 +1200,8 @@ final class NotesService {
 
   Future<void> _drain() async {
     _closing = true;
+    _held.close();
+    _heldAsked?.cancel();
     final controllers = [
       for (final recorder in _recorders.values) recorder.controller,
     ];
@@ -1191,6 +1235,22 @@ final class NotesService {
       },
     );
   }
+
+  /// While notes hold words that the server refused, asks each [_heldAskedEvery]
+  /// whether the right to edit them is back: no event tells, and this host
+  /// pulls on no timer.
+  ProviderSubscription<AsyncValue<List<String>>> _followHeldNotes() =>
+      _container.listen(heldNotesProvider, fireImmediately: true, (_, next) {
+        if (next.value?.isNotEmpty ?? false) {
+          _heldAsked ??= Timer.periodic(_heldAskedEvery, (_) => _askForHeld());
+        } else {
+          _heldAsked?.cancel();
+          _heldAsked = null;
+        }
+      });
+
+  void _askForHeld() =>
+      _container.read(syncEngineProvider.notifier).askForHeldNotes().ignore();
 
   static NoteSummary _summarize(Note note, _Access access) {
     final writeAccess = noteWriteAccess(note, accountId: access.accountId);

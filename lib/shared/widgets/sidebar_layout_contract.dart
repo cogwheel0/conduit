@@ -35,6 +35,9 @@ abstract interface class ExternalDrawer {
 
   void close();
 
+  /// Closes, and completes once it has gone.
+  Future<void> closeAndWait();
+
   void dragStarted(TextDirection direction);
 
   /// The drag is [offset] points toward open from where it began, at the
@@ -282,6 +285,14 @@ class DrawerChromeCompositionScope extends InheritedWidget {
   static bool shouldCompose(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<DrawerChromeCompositionScope>()
+          ?.composeNativeChrome ??
+      true;
+
+  /// Whether [context] is in no closed drawer, asked once: later changes do
+  /// not rebuild it.
+  static bool isOpenAround(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<DrawerChromeCompositionScope>()
           ?.composeNativeChrome ??
       true;
 

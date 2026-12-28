@@ -12,6 +12,7 @@ import 'package:conduit_core/services/file_refusal.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachedFor, AttachmentDestination;
@@ -145,6 +146,10 @@ class FileUploadState {
   /// which then sets it, once.
   AttachedFor? attachedFor;
 
+  /// What its draft stores it by. The states that take this one's place have the
+  /// same.
+  late String storedId = const Uuid().v4();
+
   FileUploadState({
     required this.file,
     required this.fileName,
@@ -197,6 +202,11 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
 
   @override
   void forgotten(List<FileUploadState> items) => onForgotten?.call(items);
+
+  /// A file that is on the server already is there once ([addRemoteFile]).
+  @override
+  bool sameThing(FileUploadState one, FileUploadState other) =>
+      one.fileId != null && one.fileId == other.fileId;
 
   /// What an upload of [file] that begins once its chat is left goes by; null
   /// while the file is in the shown box.
@@ -289,6 +299,7 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
   FileUploadState _succeed(FileUploadState previous, FileUploadState next) {
     if (!identical(previous, next)) {
       _successors[previous] = next;
+      next.storedId = previous.storedId;
       _addedIn[next] ??= _addedIn[previous];
       replaced(previous, next);
     }
@@ -393,7 +404,11 @@ final class QueuedDraftAttachment {
   bool get retriesUpload => upload.retriesUpload;
 
   QueuedDraftAttachment _withUpload(FileUploadState next) =>
-      QueuedDraftAttachment(id: id, queueId: queueId, upload: next);
+      QueuedDraftAttachment(
+        id: id,
+        queueId: queueId,
+        upload: next..storedId = upload.storedId,
+      );
 }
 
 /// Files of queued drafts. Their uploads keep running after they leave the

@@ -160,7 +160,7 @@ Future<bool> fenceTerminalNativeSharePayloadUntilAcknowledgedForTest({
 }
 
 /// Brings the chat in front of an incoming share and reports whether it is
-/// the current route.
+/// the page on top.
 ///
 /// On iOS, Settings and the other menus are native sheets presented over the
 /// chat, so the route can already be `/chat` while a sheet still covers it.
@@ -172,7 +172,7 @@ Future<bool> revealChatForIncomingShare(
   Future<bool> Function()? dismissNativeSheet,
 }) async {
   await (dismissNativeSheet ?? NativeSheetBridge.instance.dismiss)();
-  if (NavigationService.currentRoute != Routes.chat) {
+  if (!NavigationService.isChatOnTop) {
     await NavigationService.navigateToChat();
     await Future<void>.delayed(const Duration(milliseconds: 75));
   }
@@ -180,7 +180,7 @@ Future<bool> revealChatForIncomingShare(
   // and closes its sidebar. One built by this navigation may not be
   // listening yet, but its sidebar starts closed.
   ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
-  return NavigationService.currentRoute == Routes.chat;
+  return NavigationService.isChatOnTop;
 }
 
 /// Holds a pending shared payload until the app is ready (e.g., authed + model loaded)
@@ -722,6 +722,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   // A share that waits for sign-in is stored on Android's side, and names its
   // files there: nothing goes then. Asked before anything here takes it.
   Future<void> sweepLeftBehind() async {
+    final runBegan = DateTime.now();
     final storedNames = ref.read(storedFileNamesProvider);
     try {
       if (Platform.isAndroid &&
@@ -734,7 +735,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     } on Exception {
       return;
     }
-    await sweepStagedFiles(queuedNames: storedNames);
+    await sweepStagedFiles(storedNames: storedNames, runBegan: runBegan);
   }
 
   unawaited(sweepLeftBehind());

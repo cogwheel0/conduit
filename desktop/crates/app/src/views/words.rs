@@ -170,10 +170,12 @@ pub fn queued_always(offline: bool, reason: AlwaysReason, l10n: &L10n) -> (Strin
 }
 
 /// What an answer that stopped retrying says: that it failed, and why when
-/// its account's settings could not be read.
-pub fn queued_failed(settings_unread: bool, l10n: &L10n) -> (String, String) {
+/// its account's settings could not be read or it may not do this there.
+pub fn queued_failed(settings_unread: bool, not_allowed: bool, l10n: &L10n) -> (String, String) {
     let message = if settings_unread {
         l10n.settings_unread()
+    } else if not_allowed {
+        l10n.auth_forbidden()
     } else {
         l10n.desktop_queued_failed_message()
     };

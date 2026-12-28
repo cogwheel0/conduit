@@ -55,8 +55,10 @@ pub struct FileBytes {
 /// and none hears one of a chat that names neither.
 #[derive(Clone, Copy, Debug)]
 pub enum TranscribeFor<'a> {
-    /// A chat's: `model`'s backend, or that of the model it was saved with.
+    /// A chat's: `model`'s backend, or that of the model it was saved with;
+    /// refused once another account than `account` is in charge of the chats.
     Chat {
+        account: Option<&'a str>,
         model: Option<&'a str>,
         chat_id: Option<&'a str>,
     },
@@ -442,7 +444,12 @@ impl HttpClient {
             query.push(format!("engine={}", encode_component(engine)));
         }
         match for_ {
-            TranscribeFor::Chat { model, chat_id } => {
+            TranscribeFor::Chat {
+                account,
+                model,
+                chat_id,
+            } => {
+                headers = named(account);
                 if let Some(model) = model {
                     query.push(format!("model={}", encode_component(model)));
                 }

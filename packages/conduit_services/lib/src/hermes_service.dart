@@ -34,7 +34,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider;
+    show activeServerProvider, shownTemporaryChatsProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -620,6 +620,9 @@ final class HermesService {
   /// The session each window's view shows on screen, by `<window>/<view>`.
   final Map<String, String> _shown = <String, String>{};
 
+  /// The session a window's temporary chat asks Hermes in.
+  String? Function(String chatId)? sessionAskedIn;
+
   /// Sessions marked unread while on screen: they keep their dot until
   /// shown again.
   final Set<String> _unreadHere = <String>{};
@@ -633,7 +636,7 @@ final class HermesService {
   /// reads a session it opens, and while on screen it stays read: a turn
   /// that lands in it is read too.
   void setShown(String view, String? chatId) {
-    final sessionId = chatId == null ? null : hermesSessionOf(chatId);
+    final sessionId = _sessionReadIn(chatId);
     final before = _shown[view];
     if (sessionId == null) {
       _shown.remove(view);
@@ -763,7 +766,7 @@ final class HermesService {
     if (!identical(_known[session.id], session) ||
         session.unread != true ||
         _unreadHere.contains(session.id) ||
-        !_shown.containsValue(session.id)) {
+        !_isOnScreen(session.id)) {
       return false;
     }
     if (!_reading.containsKey(session.id)) {

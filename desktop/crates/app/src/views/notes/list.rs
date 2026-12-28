@@ -245,6 +245,8 @@ pub struct NotesList {
     /// answer, when it comes.
     answered: Option<String>,
     answers: u64,
+    /// The search for `query` failed: that nothing was found isn't known.
+    search_failed: bool,
     closed: HashSet<Group>,
     rows: Vec<Row>,
     list: ListState,
@@ -297,6 +299,7 @@ impl NotesList {
             results: None,
             answered: None,
             answers: 0,
+            search_failed: false,
             closed: HashSet::new(),
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
@@ -444,13 +447,21 @@ impl NotesList {
                 }
                 match result {
                     Ok(list) => {
+                        this.search_failed = false;
                         this.results = Some(list.notes);
                         this.answered = Some(query);
                         if heard {
                             this.answers += 1;
                         }
                     }
-                    Err(e) => log::warn!("notes.list (search): {e}"),
+                    Err(e) => {
+                        log::warn!("notes.list (search): {e}");
+                        // Matches held for this query stay.
+                        if heard {
+                            this.results = None;
+                            this.search_failed = true;
+                        }
+                    }
                 }
                 this.rebuild(cx);
             });
@@ -613,7 +624,7 @@ impl NotesList {
         if let Some(owner) = &note.owner {
             label.push_str(&format!(", {}", l.shared_folder_owner(owner)));
         }
-        if !note.can_edit {
+        if read_only(note) {
             label.push_str(&format!(", {}", l.read_only()));
         }
         if !preview.is_empty() {
@@ -749,7 +760,7 @@ impl NotesList {
                                             }),
                                     ),
                             )
-                            .when(note.owner.is_some() || !note.can_edit, |d| {
+                            .when(note.owner.is_some() || read_only(note), |d| {
                                 // Who shared it, and that it only reads, as
                                 // the phone's row badges it.
                                 let mut line = note
@@ -757,7 +768,7 @@ impl NotesList {
                                     .as_ref()
                                     .map(|o| l.shared_folder_owner(o))
                                     .unwrap_or_default();
-                                if !note.can_edit {
+                                if read_only(note) {
                                     if !line.is_empty() {
                                         line.push_str(" \u{00b7} ");
                                     }
@@ -821,6 +832,12 @@ impl NotesList {
                 }),
             )
     }
+}
+
+/// Whether the server says that `note` may only be read. Until it has said
+/// either, nothing is claimed.
+fn read_only(note: &NoteSummary) -> bool {
+    !note.can_edit && !note.access_unverified
 }
 
 fn heading_row(
@@ -986,10 +1003,17 @@ impl Render for NotesList {
                 .failed
                 .contains(&crate::stores::navigation::Area::Notes),
         );
-        let body = if shown == Shown::Failed {
-            // The notes could not be read (and none are held): the old
-            // Notes section's line and its Try Again, not "Loading" for ever.
+        let search_failed = searching && self.search_failed;
+        let body = if shown == Shown::Failed || search_failed {
+            // The notes could not be read (and none are held), or searched: a
+            // line and its Try Again, not "Loading" for ever or none found.
+            let text = if search_failed {
+                l.desktop_notes_search_failed()
+            } else {
+                l.failed_to_load_notes()
+            };
             let areas = self.stores.areas.downgrade();
+            let this = cx.entity().downgrade();
             div()
                 .id("notes-failed")
                 .flex_1()
@@ -1002,13 +1026,17 @@ impl Render for NotesList {
                     div()
                         .id("notes-failed-text")
                         .role(gpui_kit::Role::Status)
-                        .aria_label(SharedString::from(l.failed_to_load_notes()))
+                        .aria_label(SharedString::from(text.clone()))
                         .text_color(r.text_subtle)
-                        .child(l.failed_to_load_notes()),
+                        .child(text),
                 )
                 .child(
                     Button::new("notes-retry", l.desktop_try_again()).on_click(Rc::new(
                         move |_, _, cx| {
+                            if search_failed {
+                                let _ = this.update(cx, |s, cx| s.refresh_search(true, cx));
+                                return;
+                            }
                             let _ = areas.update(cx, |a, cx| {
                                 a.refresh(crate::stores::navigation::Area::Notes, cx)
                             });
@@ -1239,5 +1267,32 @@ mod tests {
             "Beans along the fence"
         );
         assert_eq!(without_title("Beans", "Garden plan"), "Beans");
+    }
+
+    /// A search that fails isn't one that found nothing; Try Again asks once
+    /// more, and the notes found show.
+    #[gpui_kit::test]
+    fn a_failed_search_is_not_an_empty_one(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.once::<methods::NotesList>(Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "no",
+        )));
+        let list = vcx.update(|window, cx| cx.new(|cx| NotesList::new(stores, window, cx)));
+        let searched = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_millis(200));
+            vcx.run_until_parked();
+        };
+        list.update(vcx, |s, cx| s.set_query("tide".into(), cx));
+        searched(vcx);
+        assert!(list.read_with(vcx, |s, _| s.search_failed));
+        let found = note("n1", NoteSection::Today, false);
+        daemon.returns::<methods::NotesList>(conduit_protocol::NoteList { notes: vec![found] });
+        list.update(vcx, |s, cx| s.refresh_search(true, cx));
+        searched(vcx);
+        list.read_with(vcx, |s, _| {
+            assert!(!s.search_failed);
+            assert!(!s.rows.is_empty());
+        });
     }
 }

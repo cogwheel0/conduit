@@ -33,7 +33,9 @@ use gpui_kit::{
 
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::files::{FileRef, file_image_state, save_marked, stage_bytes, stage_file};
+use crate::stores::files::{
+    FileRef, file_image_state, save_marked, say_failed, stage_bytes, stage_file,
+};
 
 /// One picture the viewer can show.
 #[derive(Clone)]
@@ -261,7 +263,7 @@ impl ImageViewer {
         let anchor = crate::shell::macos::ns_window(window);
         #[cfg(not(target_os = "macos"))]
         let _ = window;
-        cx.spawn(async move |_, _| match staged.await {
+        cx.spawn(async move |_, cx| match staged.await {
             Ok(path) => {
                 #[cfg(target_os = "macos")]
                 if let Some(ns) = anchor {
@@ -270,7 +272,10 @@ impl ImageViewer {
                 #[cfg(not(target_os = "macos"))]
                 let _ = path;
             }
-            Err(e) => log::warn!("viewer: share: {e}"),
+            Err(e) => {
+                log::warn!("viewer: share: {e}");
+                cx.update(|cx| say_failed(cx.l10n().desktop_file_download_failed(), cx));
+            }
         })
         .detach();
     }
@@ -285,20 +290,22 @@ pub fn copy_image(image: ViewerImage, cx: &mut App) {
         }
         ViewerImage::File { file, name } => {
             let staged = stage_file(file, &name, cx);
-            cx.spawn(async move |cx| match staged.await {
-                Ok(path) => {
-                    let Ok(bytes) = std::fs::read(&path) else {
-                        return;
-                    };
-                    let Some(format) = crate::stores::files::image_format("", &bytes) else {
-                        return;
-                    };
-                    let image = Image::from_bytes(format, bytes);
-                    cx.update(|cx| {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image))
-                    });
-                }
-                Err(e) => log::warn!("copy image: {e}"),
+            cx.spawn(async move |cx| {
+                let bytes = staged
+                    .await
+                    .and_then(|path| std::fs::read(&path).map_err(|e| e.to_string()));
+                let image = bytes.and_then(|bytes| {
+                    crate::stores::files::image_format("", &bytes)
+                        .map(|format| Image::from_bytes(format, bytes))
+                        .ok_or_else(|| "no picture".to_string())
+                });
+                cx.update(|cx| match image {
+                    Ok(image) => cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image)),
+                    Err(e) => {
+                        log::warn!("copy image: {e}");
+                        say_failed(cx.l10n().desktop_copy_image_failed(), cx);
+                    }
+                });
             })
             .detach();
         }
@@ -321,14 +328,16 @@ pub fn save_image(image: ViewerImage, cx: &mut App) {
         let Ok(Ok(Some(path))) = asked.await else {
             return;
         };
-        match staged.await {
-            Ok(from) => {
-                let copied = cx.background_spawn(async move { save_marked(&from, &path) });
-                if let Err(e) = copied.await {
-                    log::warn!("save image: {e}");
-                }
-            }
-            Err(e) => log::warn!("save image: {e}"),
+        let saved = match staged.await {
+            Ok(from) => cx
+                .background_spawn(async move { save_marked(&from, &path) })
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = saved {
+            log::warn!("save image: {e}");
+            cx.update(|cx| say_failed(cx.l10n().desktop_preview_save_failed(), cx));
         }
     })
     .detach();
@@ -744,5 +753,41 @@ mod tests {
         assert_eq!(fit_scale(200., 100., 800., 600.), 1.);
         assert!((fit_scale(1600., 1200., 800., 600.) - 0.5).abs() < 1e-6);
         assert_eq!(fit_scale(0., 10., 800., 600.), 1.);
+    }
+
+    /// A picture of the server that can't be read: Copy leaves the clipboard as
+    /// it was, Save and Share make nothing, and each says so.
+    #[gpui_kit::test]
+    fn a_picture_that_cannot_be_read_says_what_failed(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let image = || ViewerImage::File {
+            file: FileRef {
+                server_id: "a".into(),
+                file_id: "f1".into(),
+            },
+            name: "harbour.png".into(),
+        };
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into()));
+        });
+        let said = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            stores.toasts.update(vcx, |t, _| {
+                let said: Vec<String> = t.toasts.iter().map(|t| t.message.clone()).collect();
+                t.toasts.clear();
+                said
+            })
+        };
+        let l10n = crate::l10n::L10n::new("en");
+        vcx.update(|_, cx| copy_image(image(), cx));
+        assert_eq!(said(vcx), [l10n.desktop_copy_image_failed()]);
+        let kept = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(kept.as_deref(), Some("before"));
+        let target = crate::temp_dir_kept_for_test().join("harbour.png");
+        vcx.update(|_, cx| save_image(image(), cx));
+        vcx.simulate_new_path_selection(|_| Some(target.clone()));
+        assert_eq!(said(vcx), [l10n.desktop_preview_save_failed()]);
+        assert!(!target.exists());
     }
 }

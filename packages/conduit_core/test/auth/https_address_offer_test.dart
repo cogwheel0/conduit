@@ -351,26 +351,36 @@ void main() {
     );
     check(await found()).isNull();
 
-    final message = RequestOptions(
-      method: 'POST',
-      path: 'http://chat.example:8080/owui/api/chat/completions',
-    );
-    HttpsOnlyOrigins.note(
+    void sentOn(String server, int port) => HttpsOnlyOrigins.note(
       Response<void>(
-        requestOptions: message,
+        requestOptions: RequestOptions(
+          method: 'POST',
+          baseUrl: server,
+          path: '/api/chat/completions',
+        ),
         statusCode: HttpStatus.permanentRedirect,
         headers: Headers.fromMap({
           'location': [
-            'https://chat.example:8443/owui/api/chat/completions',
+            Uri.parse('$server/api/chat/completions')
+                .replace(scheme: 'https', port: port)
+                .toString(),
           ],
         }),
       ),
     );
+    sentOn(saved.url, 8443);
     check(await found()).equals('https://chat.example:8443/owui');
-    // Another server at the origin has a path, and perhaps a port, of its own.
-    check(
-      HttpsOnlyOrigins.httpsOf('http://chat.example:8080/other'),
-    ).isNull();
+
+    // Another server at the origin has a path, and perhaps a port, of its own:
+    // one below this server's path, or at the root above it, too.
+    const root = 'http://chat.example:8080';
+    for (final other in [root, '$root/', '$root/other', '${saved.url}/b']) {
+      check(because: other, HttpsOnlyOrigins.httpsOf(other)).isNull();
+    }
+    sentOn(root, 9443);
+    sentOn('${saved.url}/b', 7443);
+    check(HttpsOnlyOrigins.httpsOf(root)).equals('https://chat.example:9443');
+    check(await found()).equals('https://chat.example:8443/owui');
   });
 
   test('the address only a sign-in is sent on to is found, with nothing seen in '

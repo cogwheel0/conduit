@@ -783,6 +783,7 @@ impl ChatComposer {
             chat_id: key.as_ref().and_then(|k| k.chat_id.clone()),
             folder_id: key.as_ref().and_then(|k| k.folder_id.clone()),
             model_id: composer.selected_model().map(|m| m.id.clone()),
+            account: composer.accounts.in_charge.clone(),
             keeps_recordings: key.is_some() && !composer.is_temporary(),
             note: None,
         };

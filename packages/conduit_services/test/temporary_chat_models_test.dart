@@ -65,6 +65,7 @@ void main() {
   /// [pausesFree].
   Completer<void>? holdPauses;
   var pausesFree = 0;
+  var pauseHeld = Completer<void>();
 
   /// The last words of each request the account's server had for [chatId]: one
   /// from another chat can still be on its way.
@@ -185,6 +186,7 @@ void main() {
       pause: (duration) {
         now = now.add(duration);
         final held = pausesFree-- > 0 ? null : holdPauses?.future;
+        if (held != null && !pauseHeld.isCompleted) pauseHeld.complete();
         return held ?? Future<void>(() {});
       },
     );
@@ -1007,6 +1009,7 @@ void main() {
       );
       turns.queueAdd(QueueAdd(chatId: chatId, text: 'Wigeon tonight?'));
       pausesFree = free;
+      pauseHeld = Completer<void>();
       final pauses = holdPauses = Completer<void>();
       final reads = Completer<void>();
       addTearDown(() {
@@ -1017,8 +1020,8 @@ void main() {
       });
       provider.release('wigeon$free');
       await endOf(running.assistantMessageId).future;
-      await queueOf(chatId, (queue) => queue.phase == QueuePhase.admitting);
-      await pumpEventQueue(times: 100);
+      await pauseHeld.future;
+      check(turns.queueGet(chatId).phase).equals(QueuePhase.admitting);
       final before = provider.requests.length;
 
       final saving = turns.saveTemporary(chatId);
@@ -1053,6 +1056,7 @@ void main() {
       temporary: (read: turns.readTemporary, change: turns.inTemporary),
       scopeOf: turns.scopeOf,
     );
+    addTearDown(picks.dispose);
     turns.pickedIn = picks.pickedIn;
     addTearDown(() => turns.pickedIn = null);
     Future<Object?> savedWith({_By? picked}) async {

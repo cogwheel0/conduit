@@ -6005,6 +6005,115 @@ fn default_chat_settings_edit_draft() -> serde_json::Value {
     serde_json::Value::Object(serde_json::Map::new())
 }
 
+/// Who may open a chat's link, beyond the people and groups given access:
+/// nobody else, every user on the server, or anyone with the link (the
+/// core's `ResourceAudience`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ShareAudience {
+    #[serde(rename = "private")]
+    Private,
+    #[serde(rename = "public")]
+    Public,
+    #[serde(rename = "open")]
+    Open,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Why a chat has no link to share here (the core's
+/// `ShareLinkUnavailable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatShareUnavailable {
+    /// A Direct or Apple chat kept on this device: no server holds it.
+    #[serde(rename = "onDevice")]
+    OnDevice,
+    /// A temporary chat: never stored, so no server holds it either.
+    #[serde(rename = "temporary")]
+    Temporary,
+    /// A Hermes session's chat: Hermes makes no links.
+    #[serde(rename = "hermes")]
+    Hermes,
+    /// Another user's chat, reached through a shared folder: its server
+    /// refuses every change to it.
+    #[serde(rename = "readOnly")]
+    ReadOnly,
+    /// A chat its Open WebUI server does not have yet: it can be shared once
+    /// the server has made it.
+    #[serde(rename = "unsent")]
+    Unsent,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `chats.share`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareChat {
+    pub id: String,
+    /// Makes the link, or updates it to the chat as it is now. False only
+    /// reads what the chat has (and sets `audience`, when given).
+    #[serde(default = "default_share_chat_publish")]
+    pub publish: bool,
+    /// Who may open it, chosen on purpose; null leaves it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<ShareAudience>,
+    /// For a publish after a read that was not `ChatShare.confirmed`: the
+    /// share id that read gave, empty for none. The server is asked first,
+    /// and a link other than this one is handed out as it is rather than
+    /// updated, which would show its recipients newer messages unasked; the
+    /// publish is refused while the server still cannot say. Null after a
+    /// confirmed read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed_share_id: Option<String>,
+}
+
+fn default_share_chat_publish() -> bool {
+    true
+}
+
+/// Reply to `chats.share` and `chats.unshare`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatShare {
+    pub chat_id: String,
+    /// The share id, or null once unshared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_id: Option<String>,
+    /// The link to copy, built by the core from the account's server (Open
+    /// WebUI serves it at `/s/{shareId}`); null without a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Who may open it, when the server said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<ShareAudience>,
+    /// Why the chat has no link to share here; null when it can have one.
+    /// Every other field is then empty, and no server was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<ChatShareUnavailable>,
+    /// The chat's server said just now whether the chat has a link (Open
+    /// WebUI's chat, LibreChat's link for the chat). False when it could
+    /// not answer in time (`chats.share` waits five seconds): `shareId` is
+    /// then what this device holds, and a publish sends it back as
+    /// `ShareChat.unconfirmedShareId`.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// This account may make a link, or update the one there is: an Open
+    /// WebUI chat of its own where the account is an admin or has
+    /// `chat.share`, or a LibreChat chat where the role may make public
+    /// links. A permission that cannot be read reads as no. A link there is
+    /// still shows, to copy as it is, and can be deleted either way.
+    #[serde(default)]
+    pub can_publish: bool,
+    /// Who may open the link can be chosen (`audience`): an Open WebUI
+    /// chat's. A LibreChat link opens for whoever has it.
+    #[serde(default)]
+    pub audience_offered: bool,
+}
+
 /// A conversation as the sidebar shows it.
 ///
 /// Deliberately without messages. The sidebar renders hundreds of these and
@@ -6739,14 +6848,14 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words. Absent when
-    /// `errorType` names it.
+    /// The last failure, in the server's words. Absent when it said none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-    /// the server takes messages at its https address only. A type a screen
+    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+    /// the server takes messages at its https address only, or `notAllowed`
+    /// when it stopped as the account may not do this there. A type a screen
     /// does not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
@@ -7089,115 +7198,6 @@ pub struct RenameChat {
 pub struct SetChatFlag {
     pub id: String,
     pub value: bool,
-}
-
-/// Who may open a chat's link, beyond the people and groups given access:
-/// nobody else, every user on the server, or anyone with the link (the
-/// core's `ResourceAudience`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ShareAudience {
-    #[serde(rename = "private")]
-    Private,
-    #[serde(rename = "public")]
-    Public,
-    #[serde(rename = "open")]
-    Open,
-    /// A value this build does not know, from a newer daemon. It decodes
-    /// only: it encodes as `"unknown"`, which the daemon refuses.
-    #[serde(other, rename = "unknown")]
-    Unknown,
-}
-
-/// Why a chat has no link to share here (the core's
-/// `ShareLinkUnavailable`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ChatShareUnavailable {
-    /// A Direct or Apple chat kept on this device: no server holds it.
-    #[serde(rename = "onDevice")]
-    OnDevice,
-    /// A temporary chat: never stored, so no server holds it either.
-    #[serde(rename = "temporary")]
-    Temporary,
-    /// A Hermes session's chat: Hermes makes no links.
-    #[serde(rename = "hermes")]
-    Hermes,
-    /// Another user's chat, reached through a shared folder: its server
-    /// refuses every change to it.
-    #[serde(rename = "readOnly")]
-    ReadOnly,
-    /// A chat its Open WebUI server does not have yet: it can be shared once
-    /// the server has made it.
-    #[serde(rename = "unsent")]
-    Unsent,
-    /// A value this build does not know, from a newer daemon. It decodes
-    /// only: it encodes as `"unknown"`, which the daemon refuses.
-    #[serde(other, rename = "unknown")]
-    Unknown,
-}
-
-/// Params for `chats.share`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShareChat {
-    pub id: String,
-    /// Makes the link, or updates it to the chat as it is now. False only
-    /// reads what the chat has (and sets `audience`, when given).
-    #[serde(default = "default_share_chat_publish")]
-    pub publish: bool,
-    /// Who may open it, chosen on purpose; null leaves it as it is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audience: Option<ShareAudience>,
-    /// For a publish after a read that was not `ChatShare.confirmed`: the
-    /// share id that read gave, empty for none. The server is asked first,
-    /// and a link other than this one is handed out as it is rather than
-    /// updated, which would show its recipients newer messages unasked; the
-    /// publish is refused while the server still cannot say. Null after a
-    /// confirmed read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unconfirmed_share_id: Option<String>,
-}
-
-fn default_share_chat_publish() -> bool {
-    true
-}
-
-/// Reply to `chats.share` and `chats.unshare`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatShare {
-    pub chat_id: String,
-    /// The share id, or null once unshared.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub share_id: Option<String>,
-    /// The link to copy, built by the core from the account's server (Open
-    /// WebUI serves it at `/s/{shareId}`); null without a link.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// Who may open it, when the server said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audience: Option<ShareAudience>,
-    /// Why the chat has no link to share here; null when it can have one.
-    /// Every other field is then empty, and no server was asked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unavailable: Option<ChatShareUnavailable>,
-    /// The chat's server said just now whether the chat has a link (Open
-    /// WebUI's chat, LibreChat's link for the chat). False when it could
-    /// not answer in time (`chats.share` waits five seconds): `shareId` is
-    /// then what this device holds, and a publish sends it back as
-    /// `ShareChat.unconfirmedShareId`.
-    #[serde(default)]
-    pub confirmed: bool,
-    /// This account may make a link, or update the one there is: an Open
-    /// WebUI chat of its own where the account is an admin or has
-    /// `chat.share`, or a LibreChat chat where the role may make public
-    /// links. A permission that cannot be read reads as no. A link there is
-    /// still shows, to copy as it is, and can be deleted either way.
-    #[serde(default)]
-    pub can_publish: bool,
-    /// Who may open the link can be chosen (`audience`): an Open WebUI
-    /// chat's. A LibreChat link opens for whoever has it.
-    #[serde(default)]
-    pub audience_offered: bool,
 }
 
 /// Params for `chats.setArchivedVisible`.

@@ -239,6 +239,25 @@ void main() {
     }
   });
 
+  testWidgets('the keyboard starts no call while a dictation is written down', (
+    tester,
+  ) async {
+    await pump(tester, chatPermissions: const {'stt': true, 'call': true});
+    await startDictation(tester);
+    // It ended by itself, and its last words are with the server.
+    voice.transcribing.value = true;
+    voice.end();
+    await tester.pump();
+    expect(find.byKey(callButton), findsNothing);
+    container.read(composerKeysProvider).shown!.call();
+    expect(calls, 0);
+
+    voice.transcribing.value = false;
+    await tester.pumpAndSettle();
+    container.read(composerKeysProvider).shown!.call();
+    expect(calls, 1);
+  });
+
   // A message given back to the composer (a send Hermes did not take) went
   // in at the caret, into whatever the user had begun since.
   testWidgets('a message given back goes only into an empty composer, which '
@@ -1250,6 +1269,12 @@ void main() {
       'ANDROID_SPEECH_5',
       false,
       "On-device speech recognition isn't working on this device.",
+    ),
+    (
+      'ANDROID_SPEECH_13',
+      true,
+      "Speech recognition for this language isn't on this device. Download it "
+          "in Android's settings, or choose another language.",
     ),
     (
       'ANDROID_SPEECH_POWER_SAVE',

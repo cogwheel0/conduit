@@ -58,7 +58,6 @@
   "desktopNoteMissingMessage": "Es posible que se haya eliminado en otro dispositivo.",
   "desktopNoteCopyKept": "Esta nota se modificó en dos sitios. La otra versión está en una copia en conflicto.",
   "desktopNoteOpenCopy": "Abrir copia",
-  "desktopNoteRecovered": "Esta nota se eliminó en otro dispositivo. Tus cambios se guardaron como una nota nueva.",
   "desktopNoteUnsavedTitle": "¿Conservar los cambios de «{title}»?",
   "desktopNoteUnsavedMessage": "Ya no se pueden guardar en esta nota. Puedes conservarlos como una nota propia.",
   "desktopNoteShowDraft": "Mostrar nota",
@@ -1943,6 +1942,8 @@
   "desktopPreviewSave": "Guardar…",
   "desktopPreviewOpenInBrowser": "Abrir en el navegador",
   "desktopPreviewSaveFailed": "No se pudo guardar el archivo.",
+  "desktopCopyImageFailed": "No se pudo copiar la imagen.",
+  "desktopNotesSearchFailed": "No se pudieron buscar tus notas.",
   "desktopShortcutFixedNote": "Los atajos atenuados pertenecen a la barra de menús y no se pueden cambiar.",
   "desktopAboutVersionLine": "Versión {version}",
   "desktopTryAgain": "Reintentar",
@@ -2728,5 +2729,7 @@
   "desktopHermesContinueChoiceExplanation": "Si continúas aquí, este chat termina en la otra app, que empezará uno nuevo con su próximo mensaje. Una copia deja ese chat intacto, pero guarda los mensajes anteriores solo en este Mac. Conserva hasta los 1000 mensajes más recientes (1 MB), en las 32 copias abiertas más recientemente.",
   "desktopHermesContinueChoiceExplanationPc": "Si continúas aquí, este chat termina en la otra app, que empezará uno nuevo con su próximo mensaje. Una copia deja ese chat intacto, pero guarda los mensajes anteriores solo en este equipo. Conserva hasta los 1000 mensajes más recientes (1 MB), en las 32 copias abiertas más recientemente.",
   "desktopTailscalePrivacyNote": "Al activarlo, Conduit se conecta al plano de control y a los repetidores DERP de Tailscale (o a tu servidor Headscale personalizado). El registro de telemetría de Tailscale está desactivado y las claves del nodo permanecen en el almacenamiento seguro de tu Mac.",
-  "desktopTailscalePrivacyNotePc": "Al activarlo, Conduit se conecta al plano de control y a los repetidores DERP de Tailscale (o a tu servidor Headscale personalizado). El registro de telemetría de Tailscale está desactivado y las claves del nodo permanecen en el almacenamiento seguro de tu equipo."
+  "desktopTailscalePrivacyNotePc": "Al activarlo, Conduit se conecta al plano de control y a los repetidores DERP de Tailscale (o a tu servidor Headscale personalizado). El registro de telemetría de Tailscale está desactivado y las claves del nodo permanecen en el almacenamiento seguro de tu equipo.",
+  "desktopSettingsNotLoaded": "No se pudieron cargar estos ajustes.",
+  "desktopVoicesNotLoaded": "No se pudieron cargar las voces del servidor."
 }

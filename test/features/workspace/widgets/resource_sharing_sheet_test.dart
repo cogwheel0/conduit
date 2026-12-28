@@ -7,6 +7,7 @@ import 'package:conduit/features/workspace/providers/workspace_capabilities_prov
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -80,6 +81,9 @@ final class _Server implements HttpClientAdapter {
   /// Rows the server keeps of what it receives, to model filtering.
   List<Map<String, dynamic>> Function(List<Map<String, dynamic>> given)? filter;
 
+  /// How a request ends instead of being answered.
+  DioExceptionType? Function(RequestOptions request)? unanswered;
+
   /// The share link the server holds for a chat it is asked for.
   String? chatShareId;
 
@@ -109,6 +113,11 @@ final class _Server implements HttpClientAdapter {
       ];
       grants = filter?.call(given) ?? given;
       body = _detail('x');
+      if (unanswered?.call(options) case final type?) {
+        throw DioException(requestOptions: options, type: type);
+      }
+    } else if (unanswered?.call(options) case final type?) {
+      throw DioException(requestOptions: options, type: type);
     } else if (path.contains('/chats/shared/')) {
       body = grants;
     } else if (path.startsWith('/api/v1/users/') && path.endsWith('/info')) {
@@ -158,6 +167,7 @@ final class _Server implements HttpClientAdapter {
 void main() {
   late _Server server;
   late ApiService api;
+  final l10n = AppLocalizationsEn();
 
   setUp(() {
     server = _Server();
@@ -404,6 +414,109 @@ void main() {
     await tester.tap(find.byType(SheetCloseButton));
     await tester.pumpAndSettle();
     expect(saved?.rawGrants, isEmpty);
+  });
+
+  testWidgets('a save that is not confirmed says so, and nothing is saved '
+      'over it before the access was read again', (tester) async {
+    final notConfirmed = l10n.resourceSharingNotConfirmed;
+    server.unanswered = (request) =>
+        request.method == 'POST' ? DioExceptionType.receiveTimeout : null;
+    ResourceAccessSnapshot? saved;
+    await pumpOpener(
+      tester,
+      onOpen: (context, ref) async {
+        saved = await ResourceSharingSheet.show(
+          context,
+          ref,
+          kind: ResourceKind.note,
+          resourceId: 'n1',
+        );
+      },
+    );
+    await openSheet(tester);
+    await makeBobEditor(tester);
+    await tester.tap(find.byKey(const Key('workspace-access-save')));
+    await tester.pumpAndSettle();
+
+    // It was made: the sheet has what the server has.
+    expect(find.text(notConfirmed), findsOneWidget);
+    expect(bobLevel('Can Edit'), findsOneWidget);
+    expect(server.reads, hasLength(2));
+
+    server.unanswered = (request) => request.method == 'POST'
+        ? DioExceptionType.receiveTimeout
+        : DioExceptionType.connectionError;
+    await tester.tap(find.byKey(const Key('workspace-access-level-user-bob')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('workspace-access-view-user-bob')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('workspace-access-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(notConfirmed), findsOneWidget);
+    expect(find.byKey(const Key('workspace-access-save')), findsNothing);
+
+    // Still away: Retry names that.
+    await tester.tap(find.byKey(const Key('resource-sharing-retry')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.unableToConnectServer), findsOneWidget);
+
+    server.unanswered = null;
+    await tester.tap(find.byKey(const Key('resource-sharing-retry')));
+    await tester.pumpAndSettle();
+    expect(bobLevel('Can View'), findsOneWidget);
+    expect(find.text(notConfirmed), findsNothing);
+
+    // Who opened it is given what Retry read, not what was there before.
+    await tester.tap(find.byType(SheetCloseButton));
+    await tester.pumpAndSettle();
+    expect(saved?.rawGrants.map((grant) => grant['permission']), ['read']);
+  });
+
+  testWidgets('a save that never got there names the server, and keeps the '
+      'form', (tester) async {
+    await openNote(tester);
+    await makeBobEditor(tester);
+    server.unanswered = (_) => DioExceptionType.connectionError;
+    await tester.tap(find.byKey(const Key('workspace-access-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.unableToConnectServer), findsOneWidget);
+    expect(bobLevel('Can Edit'), findsOneWidget);
+  });
+
+  testWidgets('a search for people says whether the server was reached', (
+    tester,
+  ) async {
+    Object failure = DioException.connectionError(
+      requestOptions: RequestOptions(path: '/x'),
+      reason: 'away',
+    );
+    await pumpOpener(
+      tester,
+      onOpen: (context, _) => WorkspacePrincipalPicker.showMany(
+        context,
+        directory: WorkspacePrincipalDirectory(
+          searchUsers: (_) async => throw failure,
+          loadGroups: () async => const [],
+        ),
+        allowUsers: true,
+        allowGroups: false,
+        existing: const {},
+        existingLabel: '',
+      ),
+    );
+    await openSheet(tester);
+    for (final (error, said) in [
+      (failure, l10n.unableToConnectServer),
+      (StateError('refused'), l10n.workspacePrincipalLoadFailed),
+    ]) {
+      failure = error;
+      await tester.enterText(find.byType(EditableText), said);
+      await tester.pump(const Duration(milliseconds: 301));
+      await tester.pumpAndSettle();
+      expect(find.text(said), findsNWidgets(2));
+    }
   });
 
   testWidgets('people are named by the server, and an unknown one is not '

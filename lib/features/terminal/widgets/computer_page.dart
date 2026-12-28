@@ -747,8 +747,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       semanticLabel: keyboardOpen
           ? l10n.computerHideKeyboard
           : l10n.computerShowKeyboard,
-      // A pre-coloured symbol skips UIKit's disabled dimming.
-      iconColor: keyboardEnabled ? tint : tint.withValues(alpha: tint.a * .35),
+      iconColor: tint,
       onPressed: keyboardEnabled ? _toggleKeyboard : null,
     );
     final moreButton = KeyedSubtree(

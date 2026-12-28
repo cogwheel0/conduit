@@ -96,6 +96,13 @@ impl HermesWorkStore {
         }
     }
 
+    /// The output shown couldn't be read: the watch asked again reads it anew.
+    pub fn read_output_again(&mut self, cx: &mut Context<Self>) {
+        if self.watching {
+            self.watch(cx);
+        }
+    }
+
     /// A daemon event: this chat's work changed.
     pub fn on_event(&mut self, event: &Event, cx: &mut Context<Self>) {
         if let Event::HermesWorkChanged(work) = event

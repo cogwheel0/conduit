@@ -58,7 +58,6 @@
   "desktopNoteMissingMessage": "다른 기기에서 삭제되었을 수 있습니다.",
   "desktopNoteCopyKept": "이 메모가 두 곳에서 변경되었습니다. 다른 버전은 충돌 복사본에 있습니다.",
   "desktopNoteOpenCopy": "복사본 열기",
-  "desktopNoteRecovered": "이 메모는 다른 기기에서 삭제되었습니다. 변경 사항은 새 메모로 보관되었습니다.",
   "desktopNoteUnsavedTitle": "‘{title}’의 변경 사항을 유지하시겠습니까?",
   "desktopNoteUnsavedMessage": "이 메모에는 더 이상 저장할 수 없습니다. 내 메모로 보관할 수 있습니다.",
   "desktopNoteShowDraft": "메모 보기",
@@ -1943,6 +1942,8 @@
   "desktopPreviewSave": "저장…",
   "desktopPreviewOpenInBrowser": "브라우저에서 열기",
   "desktopPreviewSaveFailed": "파일을 저장하지 못했습니다.",
+  "desktopCopyImageFailed": "이미지를 복사할 수 없습니다.",
+  "desktopNotesSearchFailed": "노트를 검색할 수 없습니다.",
   "desktopShortcutFixedNote": "흐리게 표시된 단축키는 메뉴 막대에 속하며 변경할 수 없습니다.",
   "desktopAboutVersionLine": "버전 {version}",
   "desktopTryAgain": "다시 시도",
@@ -2728,5 +2729,7 @@
   "desktopHermesContinueChoiceExplanation": "여기서 계속하면 다른 앱의 이 채팅이 종료되고, 그 앱은 다음 메시지에서 새 채팅을 시작합니다. 사본은 그 채팅을 그대로 두지만 이전 메시지는 이 Mac에만 저장됩니다. 최근 메시지를 최대 1,000개(1MB)까지 보관하며, 최근에 연 사본 32개에만 해당됩니다.",
   "desktopHermesContinueChoiceExplanationPc": "여기서 계속하면 다른 앱의 이 채팅이 종료되고, 그 앱은 다음 메시지에서 새 채팅을 시작합니다. 사본은 그 채팅을 그대로 두지만 이전 메시지는 이 컴퓨터에만 저장됩니다. 최근 메시지를 최대 1,000개(1MB)까지 보관하며, 최근에 연 사본 32개에만 해당됩니다.",
   "desktopTailscalePrivacyNote": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 Mac의 보안 저장소에 보관됩니다.",
-  "desktopTailscalePrivacyNotePc": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 컴퓨터의 보안 저장소에 보관됩니다."
+  "desktopTailscalePrivacyNotePc": "활성화하면 Conduit가 Tailscale 제어 평면 및 DERP 릴레이(또는 사용자 지정 Headscale 서버)에 연결합니다. Tailscale 원격 측정 로깅은 비활성화되어 있으며 노드 키는 이 컴퓨터의 보안 저장소에 보관됩니다.",
+  "desktopSettingsNotLoaded": "이 설정을 불러오지 못했습니다.",
+  "desktopVoicesNotLoaded": "서버의 음성을 불러오지 못했습니다."
 }

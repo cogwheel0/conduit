@@ -47,7 +47,7 @@ void main() {
     }
   });
 
-  group('queuedUploadNames', () {
+  group('storedFileNames', () {
     Future<void> queue(AppDatabase database, String name) =>
         database.attachmentQueueDao.upsert(
           AttachmentQueueCompanion.insert(
@@ -68,7 +68,7 @@ void main() {
       await queue(open, 'open.txt');
       await _waitForClosed(closed);
       await open.customStatement('BEGIN EXCLUSIVE');
-      check(await manager.queuedUploadNames())
+      check(await manager.storedFileNames())
           .unorderedEquals(['open.txt', 'closed.txt']);
       await open.customStatement('COMMIT');
     });
@@ -76,7 +76,7 @@ void main() {
     test('has a closed database opened only once it is read', () async {
       await queue(manager.openFor(_server('beta')), 'closed.txt');
       await manager.closeActive();
-      final names = manager.queuedUploadNames();
+      final names = manager.storedFileNames();
       while (manager.readingClosed == null) {
         await Future<void>.delayed(Duration.zero);
       }
@@ -888,6 +888,19 @@ void main() {
       check(gamma.existsSync()).isTrue();
       // The open one was closed before its file went.
       await _waitForClosed(open);
+
+      // The clean-up of what drafts kept hears of one never opened, too.
+      await pumpEventQueue();
+      final told = <bool>[];
+      final hears = DatabaseManager.deletions.listen(
+        (_) => told.add(gamma.existsSync()),
+      );
+      addTearDown(hears.cancel);
+      await manager.deleteAllServerDatabases(
+        only: {DatabaseManager.fileNameFor('gamma')},
+      );
+      await pumpEventQueue();
+      check(told).deepEquals([false]);
     });
 
     test(

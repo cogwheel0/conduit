@@ -15,9 +15,17 @@ const _staged =
     '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b-0-tides.txt';
 
 final class _CacheAt extends NoNativeShareStaging {
-  const _CacheAt(this.cache);
+  const _CacheAt(this.cache, {this.kept, this.keepsNone = false});
 
   final Directory cache;
+  final Directory? kept;
+
+  /// The system does not say where the app's own storage is.
+  final bool keepsNone;
+
+  @override
+  Future<Directory?> keptRoot() async =>
+      keepsNone ? throw Exception('no such directory') : kept;
 
   @override
   Future<Directory?> cacheRoot() async => cache;
@@ -64,11 +72,18 @@ void main() {
   }));
 
   /// The host's cache folder, apart from Dart's temporary one, as on Android.
-  Future<Directory> cacheApart() async {
+  Future<Directory> cacheApart({
+    Directory? kept,
+    bool keepsNone = false,
+  }) async {
     final cache = await Directory.systemTemp.createTemp('conduit_cache_');
     addTearDown(() => cache.delete(recursive: true));
     final before = ShareStagingPort.hostDefault;
-    ShareStagingPort.hostDefault = _CacheAt(cache);
+    ShareStagingPort.hostDefault = _CacheAt(
+      cache,
+      kept: kept,
+      keepsNone: keepsNone,
+    );
     addTearDown(() => ShareStagingPort.hostDefault = before);
     return cache;
   }
@@ -134,21 +149,71 @@ void main() {
     final manager = DatabaseManager(databaseDirectory: () async => databases);
     Future<void> sweep(int days, Future<Set<String>> Function() names) => run(
       () => sweepStagedFiles(
-        queuedNames: names,
+        storedNames: names,
+        runBegan: DateTime.now(),
         now: DateTime.now().add(Duration(days: days)),
       ),
     );
     bool there(String file) => File(file).existsSync();
 
-    await sweep(6, manager.queuedUploadNames);
+    await sweep(6, manager.storedFileNames);
     check([...gone, ...kept].every(there)).isTrue();
     await sweep(8, () => throw StateError('Not to be read now.'));
     check([...gone, ...kept].every(there)).isTrue();
-    await sweep(8, manager.queuedUploadNames);
+    await sweep(8, manager.storedFileNames);
     check(gone.any(there)).isFalse();
     check(kept.every(there)).isTrue();
     check(Directory('${cache.path}/file_picker/17').existsSync()).isFalse();
   });
+
+  test('a picked file lies in the app\'s own storage, and goes at the next start '
+      'unless a draft names it', () async {
+    final made = await Directory.systemTemp.createTemp('conduit_support_');
+    final storage = Directory(await made.resolveSymbolicLinks());
+    addTearDown(() => storage.delete(recursive: true));
+    final cache = await cacheApart(kept: storage);
+    File pick(String name) => File('${cache.path}/$name')
+      ..writeAsStringSync('High at six.');
+    await run(() async {
+      final named = await takePickedFile(pick('named.txt').path);
+      final unnamed = await takePickedFile(pick('unnamed.txt').path);
+      check(path.isWithin(storage.path, named.path)).isTrue();
+      final name = (await keptFileName(named.path))!;
+      check((await keptFile(name))!.path).equals(named.path);
+      final copied = await keepCopyOf(pick('shared.txt').path);
+      check((await keptFile(copied!))!.existsSync()).isTrue();
+
+      final before = DateTime.now().subtract(const Duration(minutes: 1));
+      await sweepStagedFiles(storedNames: () async => {}, runBegan: before);
+      check(unnamed.existsSync()).isTrue();
+      await sweepStagedFiles(
+        storedNames: () async => {name},
+        runBegan: DateTime.now().add(const Duration(seconds: 1)),
+      );
+      check(named.existsSync()).isTrue();
+      check(unnamed.existsSync()).isFalse();
+      check((await keptFile(copied))!.existsSync()).isFalse();
+      check(await cleanupTerminalAttachmentFile(named.path)).isTrue();
+      check(named.existsSync()).isFalse();
+    });
+  });
+
+  for (final unknown in [false, true]) {
+  test('where the app\'s own storage ${unknown ? 'is not told' : 'takes nothing'}, '
+      'a picked file lies in the temporary folder, and no draft may name it', () async {
+    final cache = await cacheApart(
+      kept: Directory('/nowhere/at/all'),
+      keepsNone: unknown,
+    );
+    final copy = File('${cache.path}/tides.txt')..writeAsStringSync('High.');
+    await run(() async {
+      final file = await takePickedFile(copy.path);
+      check(path.isWithin(temp.path, file.path)).isTrue();
+      check(await keptFileName(file.path)).isNull();
+      check(await keepCopyOf(file.path)).isNull();
+    });
+  });
+  }
 
   test('the picker\'s copy moves from a cache folder of the host too, with the '
       'folder made for it', () async {

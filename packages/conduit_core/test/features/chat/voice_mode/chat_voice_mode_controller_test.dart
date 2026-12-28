@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -4086,6 +4087,7 @@ class _FakeChatVoiceBackgroundCoordinator implements VoiceBackgroundPort {
   final stopped = <String>[];
   final externalAudioSessionOwners = <bool>[];
   int keepAliveCalls = 0;
+  Completer<void>? keepingAlive;
   bool throwOnStop = false;
   bool throwWhenReleasingExternalOwner = false;
 
@@ -4107,6 +4109,7 @@ class _FakeChatVoiceBackgroundCoordinator implements VoiceBackgroundPort {
 
   @override
   Future<bool> keepAlive() async {
+    await keepingAlive?.future;
     keepAliveCalls += 1;
     return true;
   }

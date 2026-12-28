@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -378,6 +379,51 @@ class MediaUploadCoordinator {
     return Future.wait<void>(cleanups).then<void>((_) {});
   }
 
+  /// The account is left, or its session ended: every box is emptied. The files
+  /// that a draft keeps stay for it, their uploads stopped; the others are the
+  /// answer's, to be retired.
+  MediaAttachmentOwnershipSnapshot leaveDrafts() {
+    final boxes = _ref.read(draftBoxesProvider);
+    final keeps = boxes.watcher?.keeps ?? (_) => false;
+    final (left, rest) = (<FileUploadState>[], <FileUploadState>[]);
+    for (final file in _everywhere) {
+      (!_sentHolds(file.file.path) && keeps(file.file.path) ? left : rest).add(file);
+    }
+    final snapshot = _captureOwnership(rest);
+    for (final file in left) {
+      final path = file.file.path;
+      _pathGenerations.remove(path);
+      _inflight.remove(path)?.leave();
+    }
+    boxes.leave();
+    // Out of their boxes, they wait to be retired.
+    _removedWhileSent.addAll([
+      for (final file in rest)
+        if (!file.isRemote) file.file.path,
+    ]);
+    return snapshot;
+  }
+
+  /// Goes on with [file], which came back with its draft: to where it was
+  /// attached for, or nowhere.
+  void resumeAttachment(FileUploadState file) {
+    file.attachedFor = file.attachedFor?.settledBy(
+      attachedAtNow(_ref.read, file.attachedFor!.destination),
+    );
+    _startUpload(
+      filePath: file.file.path,
+      fileName: file.fileName,
+      fileSize: file.fileSize,
+      mimeType: null,
+      checksum: null,
+      attachment: file,
+    ).inflight.terminalFuture.ignore();
+  }
+
+  /// Whether an upload, or a send not done yet, reads the file at [filePath].
+  bool uses(String filePath) =>
+      _inflight.containsKey(filePath) || _sentHolds(filePath);
+
   /// Retires only owners captured by [captureAttachmentOwnership].
   Future<void> retireAttachmentOwnership(
     MediaAttachmentOwnershipSnapshot snapshot,
@@ -589,6 +635,8 @@ class MediaUploadCoordinator {
   /// explicitly. Releasing is safe only once native storage authoritatively
   /// reports no pending payloads — a receipt for a payload that IS still
   /// pending natively is exactly the dedupe fence receipts exist to provide.
+  /// So is one of an upload that waits for its share to come again: without
+  /// it, nothing in the app holds the file.
   ///
   /// [confirmNoPendingNativePayloads] is evaluated after the candidate
   /// snapshot is taken. A payload that arrives afterwards creates its receipts
@@ -607,6 +655,7 @@ class MediaUploadCoordinator {
             item.durableKey != null &&
             item.status.isTerminal)
           item.durableKey!,
+      ...uploader.unclaimedShares,
     };
     if (candidates.isEmpty) return 0;
     if (!await confirmNoPendingNativePayloads()) return 0;
@@ -1334,6 +1383,14 @@ final class UploadAttempt {
   /// Stops network work in flight for this upload. Unlike the cancel
   /// handler, it owns no cleanup.
   void Function()? abortRequest;
+
+  /// Its draft is left: nothing more is sent or told, and its file and stored
+  /// upload stay as they are.
+  void leave() {
+    _cancelled = true;
+    abortRequest?.call();
+    if (_queueItemId case final id?) _queueOwner?.holdBack(id);
+  }
 
   Future<bool> cancel() async {
     _cancelled = true;

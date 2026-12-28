@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show shownAnswerText;
 import 'package:conduit_core/voice/hold_to_talk.dart';
@@ -1961,7 +1962,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// The yes the chat was taken along with, until the call's first turn has it.
   EarlierMessagesYes? _firstTurn;
 
-  Future<void> _sendTranscript(String transcript, int token) async {
+  /// On its way from the last word: the microphone and the speaker are waited
+  /// for before the send counts it.
+  Future<void> _sendTranscript(String transcript, int token) =>
+      onItsWay(ref, () => _sendHeard(transcript, token));
+
+  Future<void> _sendHeard(String transcript, int token) async {
     if (!_isCurrent(token)) return;
     _beginTurn();
     _doing = ChatVoiceModePhase.sending;

@@ -34,6 +34,8 @@ String? voiceModeErrorText(
     ChatVoiceModeError.onDeviceSttFailed => l10n.onDeviceSpeechNotWorking,
     ChatVoiceModeError.onDeviceSttFailedUseServer =>
       l10n.onDeviceSpeechNotWorkingUseServer,
+    ChatVoiceModeError.onDeviceSttLanguageMissing =>
+      l10n.onDeviceSpeechLanguageMissing,
     ChatVoiceModeError.callCutOff => l10n.answerErrorCallCutOff,
     ChatVoiceModeError.callRefused => l10n.answerErrorCallRefused,
     ChatVoiceModeError.message when message != null && message.isNotEmpty =>

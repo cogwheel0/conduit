@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/database/app_database.dart';
@@ -279,6 +280,27 @@ void main() {
       expect(dismissals, 1);
       expect(NavigationService.currentRoute, Routes.chat);
       expect(container.read(sidebarOverlayDismissRequestProvider), 1);
+    });
+
+    testWidgets('closes a page opened over the chat', (tester) async {
+      final router = attachRouter(Routes.chat);
+      await tester.pumpWidget(
+        WidgetsApp.router(routerConfig: router, color: const Color(0xFF000000)),
+      );
+      unawaited(router.push<void>(Routes.profile));
+      await tester.pumpAndSettle();
+      expect(NavigationService.topMatchedLocation, Routes.profile);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final revealed = revealChatForIncomingShare(
+        container,
+        dismissNativeSheet: () async => false,
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+
+      expect(await revealed, isTrue);
+      expect(NavigationService.topMatchedLocation, Routes.chat);
     });
   });
 
@@ -1445,6 +1467,7 @@ final class _FailSecondDurableQueue extends AttachmentUploadQueue {
   @override
   Future<DurableAttachmentEnqueueResult> enqueueOrJoin({
     required String filePath,
+    String? sourcePath,
     required String fileName,
     required int fileSize,
     String? mimeType,

@@ -243,6 +243,7 @@ final class PushReceiverTests: XCTestCase {
     try subscribe(vector)
     let key = vector.app_dedup_key
     XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(-60)))
 
     let afterReminder = try delivery(receiver.receive(userInfo: userInfo(vector)))
     XCTAssertEqual(afterReminder.replacesLocalNotificationId, "1234")
@@ -315,9 +316,29 @@ final class PushReceiverTests: XCTestCase {
       try ledger.claimReminder(key, localNotificationId: "5", alertsAt: Date().addingTimeInterval(600)))
   }
 
+  /// The app was stopped before the system had its reminder. Opened again while
+  /// the push is prepared, it sets one under a new id.
+  func testAPushTakesOverTheReminderSetAnewWhileItWasPrepared() throws {
+    let (push, key) = try takingOver()
+    let later = Date().addingTimeInterval(600)
+    for _ in 0..<2 {
+      XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "9", alertsAt: later))
+    }
+    var did: [String] = []
+    XCTAssertEqual(
+      receiver.publication(push, removeLocal: { did.append($0) }, take: { { did.append("show") } }), .handedOver)
+    XCTAssertEqual(did, ["1234", "9", "show"])
+    XCTAssertFalse(try ledger.claimReminder(key, localNotificationId: "9", alertsAt: later))
+    XCTAssertEqual(try ledger.claimForPush(key), .duplicate)
+  }
+
   func testAPushOnlyListedInPlaceOfAnAlertedReminderRemovesItsCopy() throws {
     let vector = try TestVectors.cp1Case("owui_calendar")
     try subscribe(vector)
+    XCTAssertTrue(
+      try ledger.claimReminder(
+        vector.app_dedup_key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+    // The system has it.
     XCTAssertTrue(
       try ledger.claimReminder(
         vector.app_dedup_key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
@@ -387,6 +408,7 @@ final class PushReceiverTests: XCTestCase {
     let now = Date()
     let ledger = PushLedger(directory: try temporaryDirectory(), now: { now })
     let receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
+    XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
     XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
 
     let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))

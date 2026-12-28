@@ -2300,8 +2300,8 @@ abstract class PushHostApi {
   void deleteSubscription(String sid);
   void setConfig(PlatformPushConfig config);
 
-  /// Records [dedupKey] as shown, false when already claimed. A push replaces
-  /// [localNotificationId], or alerts for it before [alertsAtMillis].
+  /// Records [dedupKey] as shown, false when already claimed. A push replaces [localNotificationId], or
+  /// alerts for it: before [alertsAtMillis], or whenever it was claimed only once (not yet with the system).
   bool claimNotification(String dedupKey, String? localNotificationId, int? alertsAtMillis);
   /// Gives back the app's claim under [localNotificationId]: it never alerted.
   void releaseNotification(String dedupKey, String localNotificationId);

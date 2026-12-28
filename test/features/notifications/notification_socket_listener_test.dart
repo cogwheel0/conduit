@@ -12,7 +12,14 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit/features/notifications/providers/notification_tap_listener.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
@@ -44,7 +51,8 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:go_router/go_router.dart';
-import 'package:material_ui/material_ui.dart' show SizedBox;
+import 'package:material_ui/material_ui.dart'
+    show MaterialApp, Scaffold, SizedBox;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -562,6 +570,49 @@ void main() {
       leaving.complete();
       await removing;
       check(local.shown).isEmpty();
+    });
+
+    testWidgets('a reply told while Settings is open shows once that has '
+        'closed, not before', (tester) async {
+      final bridge = NativeSheetBridge.instance..debugSettingsSheetOpen = true;
+      addTearDown(() => bridge.debugSettingsSheetOpen = false);
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          localNotificationServiceProvider.overrideWithValue(
+            _ShownNotifications(),
+          ),
+          primaryAccountProvider.overrideWithValue(
+            const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'acct-1'),
+          ),
+          hermesActiveConnectionIdProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
+          home: const Scaffold(body: SizedBox.expand()),
+        ),
+      );
+      final said = find.textContaining('Tide tables');
+
+      check(
+        await container
+            .read(notificationRouterProvider)
+            .route(reply('chat-other', 'k-7')),
+      ).equals(NotificationSurface.banner);
+      await tester.pump(const Duration(seconds: 1));
+      check(said.evaluate()).isEmpty();
+
+      bridge.onDismissed();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      check(said.evaluate()).length.equals(1);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      check(said.evaluate()).isEmpty();
     });
 
     test('under the native chat page, a reply in another chat shows as a '

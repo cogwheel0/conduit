@@ -191,6 +191,7 @@ void main() {
   var replying = false;
   var callsEnded = 0;
   var repliesStopped = 0;
+  void Function()? onStop;
 
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   final libreChatAccount = LibreChatAccount.forUser(
@@ -203,6 +204,7 @@ void main() {
     push = _Push();
     callsEnded = 0;
     repliesStopped = 0;
+    onStop = null;
     tempDir = await Directory.systemTemp.createTemp('primary-switch-test');
     Hive.init(tempDir.path);
     final boxes = HiveBoxes(
@@ -243,7 +245,10 @@ void main() {
         ),
         accountChangeReplyGuardProvider.overrideWithValue(() => replying),
         accountChangeStopRepliesProvider.overrideWithValue(
-          () => repliesStopped++,
+          () {
+            repliesStopped++;
+            onStop?.call();
+          },
         ),
         endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
         hermesConfigProvider.overrideWith(_Hermes.new),
@@ -543,6 +548,81 @@ void main() {
     check(container.read(preferredBackendProvider))
         .equals(PreferredBackend.libreChat);
   });
+
+  group('a reply whose server never answers its stop', () {
+    const limit = Duration(seconds: 3);
+
+    /// How long [wait] takes, with such a reply stopped before it.
+    Duration timeOf(FakeAsync async, Future<void> Function() wait) {
+      final before = async.elapsed;
+      Duration? took;
+      wait().then((_) => took = async.elapsed - before);
+      while (took == null && async.elapsed - before < limit * 4) {
+        async.elapse(const Duration(milliseconds: 100));
+      }
+      return took!;
+    }
+
+    test('is waited for by one leave, and by none after it', () {
+      fakeAsync((async) {
+        final stops = container.read(replyStopsProvider)
+          ..add(Completer<void>().future);
+        check(timeOf(async, stops.answered)).equals(limit);
+        check(timeOf(async, stops.answered)).isLessThan(limit);
+      });
+    });
+
+    test('holds one leave up for the limit once, however often it is asked '
+        'for', () {
+      fakeAsync((async) {
+        final stops = container.read(replyStopsProvider);
+        Future<void> step() {
+          stops.add(Completer<void>().future);
+          return stops.answered();
+        }
+
+        Future<void> leave() => stops.inOneLeave(() async {
+          await step();
+          await stops.inOneLeave(step);
+        });
+        check(timeOf(async, leave)).equals(limit);
+        check(timeOf(async, leave)).equals(limit);
+      });
+    });
+  });
+
+  for (final toLibreChat in [true, false]) {
+    test('a switch to ${toLibreChat ? 'LibreChat' : 'Open WebUI'} overtaken '
+        'while replies are stopped changes nothing', () async {
+      if (!toLibreChat) await switcher().useLibreChat(libreChatAccount.id);
+      final before = container.read(primaryAccountProvider);
+      final stop = Completer<void>();
+      container.read(replyStopsProvider).add(stop.future);
+      var current = true;
+      onStop = () {
+        current = false;
+        stop.complete();
+      };
+
+      await check(
+        toLibreChat
+            ? switcher().useLibreChat(
+                libreChatAccount.id,
+                force: true,
+                stillFrom: () => current,
+              )
+            : switcher().useOpenWebUi(
+                'owui',
+                force: true,
+                stillFrom: () => current,
+              ),
+      ).throws<AccountChangeSuperseded>();
+      check(container.read(primaryAccountProvider)).equals(before);
+      check(accounts.switches).isEmpty();
+      check(storage.isOpenWebUiParked).equals(!toLibreChat);
+      check(PrimarySwitchIntent.read()).isNull();
+    });
+  }
 
   test('storage that never says which account is active holds up no later '
       'change', () {

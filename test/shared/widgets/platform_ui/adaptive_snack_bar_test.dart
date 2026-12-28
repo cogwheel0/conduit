@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,6 +60,270 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     check(find.text('Draft not saved').evaluate()).isEmpty();
+  });
+
+  for (final (platform, sheet) in [
+    (TargetPlatform.android, false),
+    (TargetPlatform.android, true),
+    (TargetPlatform.iOS, false),
+  ]) {
+    testWidgets('a notice held to three lines says no more than it shows '
+        '(${platform.name}${sheet ? ', over a sheet' : ''})', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 568);
+      addTearDown(tester.view.reset);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      if (sheet) {
+        showModalBottomSheet<void>(
+          context: page,
+          builder: (_) => const SizedBox(height: 300),
+        ).ignore();
+        await tester.pumpAndSettle();
+      }
+      final long =
+          'Herons on the shore: ${'they wade slowly at dusk ' * 12}end';
+      for (final message in [long, 'Short']) {
+        AdaptiveSnackBar.show(
+          page,
+          message: message,
+          action: 'View',
+          maxLines: 3,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        final start = message.substring(0, 5);
+        final shown = find.textContaining(start);
+        final text = tester.widget<Text>(shown).data!;
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: shown, matching: find.byType(RichText)),
+        );
+        check(paragraph.didExceedMaxLines).isFalse();
+        check(find.semantics.byLabel(RegExp('^${RegExp.escape(text)}')))
+            .has((f) => f.evaluate().length, 'spoken')
+            .equals(1);
+        if (message == long) {
+          check(text).endsWith('…');
+          check(text.length).isLessThan(long.length);
+          final oneLine = paragraph.getFullHeightForCaret(
+            const TextPosition(offset: 0),
+          );
+          check(paragraph.size.height).isGreaterThan(oneLine * 2);
+          check(paragraph.size.height).isLessThan(oneLine * 3.5);
+          check(find.semantics.byLabel(RegExp('end')))
+              .has((f) => f.evaluate().length, 'the rest')
+              .equals(0);
+        } else {
+          check(text).equals('Short');
+        }
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      semantics.dispose();
+    });
+  }
+
+  group('on Android, over what lies on the page,', () {
+    late BuildContext page;
+    BuildContext? popup;
+
+    Future<void> open(WidgetTester tester, {bool dialog = false}) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      popup = null;
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      page = tester.element(find.byType(SizedBox).first);
+      Widget build(BuildContext context) {
+        popup = context;
+        return Material(
+          child: SizedBox(
+            height: 500,
+            width: double.infinity,
+            child: TextButton(onPressed: () {}, child: const Text('Copy')),
+          ),
+        );
+      }
+
+      dialog
+          ? showDialog<void>(context: page, builder: build).ignore()
+          : showModalBottomSheet<void>(
+              context: page,
+              isScrollControlled: true,
+              builder: build,
+            ).ignore();
+      await tester.pumpAndSettle();
+    }
+
+    final seen = find.text('Not shared').hitTestable();
+
+    for (final dialog in [false, true]) {
+      for (final (asked, context) in [
+        ('it', () => popup!),
+        ('the page', () => page),
+        ('the navigator', () => Navigator.of(page).context),
+      ]) {
+        testWidgets('a notice of $asked is seen above a '
+            '${dialog ? 'dialog' : 'sheet'}, once, and leaves', (tester) async {
+          await open(tester, dialog: dialog);
+          AdaptiveSnackBar.show(context(), message: 'Not shared');
+          await tester.pumpAndSettle();
+
+          check(seen.evaluate()).length.equals(1);
+          check(find.text('Not shared').evaluate()).length.equals(1);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          check(find.text('Not shared').evaluate()).isEmpty();
+        });
+      }
+    }
+
+    testWidgets('the sheet can still be used, and closed under the '
+        'notice', (tester) async {
+      await open(tester);
+      AdaptiveSnackBar.show(popup!, message: 'Not shared');
+      await tester.pumpAndSettle();
+      check(find.text('Copy').hitTestable().evaluate()).isNotEmpty();
+
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      await tester.drag(seen, const Offset(0, 200));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('its action runs once and takes it away', (tester) async {
+      await open(tester);
+      var tried = 0;
+      AdaptiveSnackBar.show(
+        popup!,
+        message: 'Not shared',
+        action: 'Retry',
+        onActionPressed: () => tried++,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      check(tried).equals(1);
+      check(find.text('Not shared').evaluate()).isEmpty();
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('a newer one waits its turn, and what each gave takes away '
+        'its own only', (tester) async {
+      await open(tester);
+      final first = AdaptiveSnackBar.show(popup!, message: 'Not shared');
+      final second = AdaptiveSnackBar.show(popup!, message: 'Shared');
+      final third = AdaptiveSnackBar.show(popup!, message: 'Copied');
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      check(find.text('Shared').evaluate()).isEmpty();
+      second();
+      first();
+      await tester.pumpAndSettle();
+      check(find.text('Shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      first();
+      await tester.pumpAndSettle();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      third();
+      await tester.pumpAndSettle();
+      check(find.text('Copied').evaluate()).isEmpty();
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('one its action shows is not taken away with it', (
+      tester,
+    ) async {
+      await open(tester);
+      AdaptiveSnackBar.show(
+        popup!,
+        message: 'Not shared',
+        action: 'Retry',
+        onActionPressed: () => AdaptiveSnackBar.show(popup!, message: 'Again'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Again').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('never two at a time: the page\'s goes for one over a sheet, '
+        'and one of the page waits for that', (tester) async {
+      await open(tester);
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Saved');
+      await tester.pumpAndSettle();
+      showModalBottomSheet<void>(
+        context: page,
+        builder: (_) => const SizedBox(height: 300),
+      ).ignore();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Not shared');
+      await tester.pumpAndSettle();
+      Navigator.of(page).pop();
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      check(find.text('Saved').evaluate()).isEmpty();
+      check(find.text('Copied').evaluate()).isEmpty();
+
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('one with an action that waits comes also once its sheet has '
+        'closed, and so does the next', (tester) async {
+      await open(tester);
+      AdaptiveSnackBar.show(popup!, message: 'Shared');
+      AdaptiveSnackBar.show(popup!, message: 'Not shared', action: 'Retry');
+      await tester.pumpAndSettle();
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(seen.evaluate()).isNotEmpty();
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(find.text('Not shared').evaluate()).isEmpty();
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('one said as the sheet closes is the page\'s', (tester) async {
+      await open(tester);
+      Navigator.of(popup!).pop();
+      AdaptiveSnackBar.show(page, message: 'Not shared');
+      await tester.pumpAndSettle();
+      check(
+        find
+            .descendant(
+              of: find.byType(Scaffold),
+              matching: find.text('Not shared'),
+            )
+            .evaluate(),
+      ).length.equals(1);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
   });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {

@@ -9,17 +9,39 @@ typedef ComposerKeys = ({
   VoidCallback call,
 });
 
-/// The message boxes there are: one page can cover another's.
-class ComposerKeysRegistry {
-  final List<ComposerKeys> _boxes = [];
+/// A box's place among them: it says when it has the cursor, and goes.
+typedef ComposerKeysPlace = ({VoidCallback used, VoidCallback leave});
 
-  /// Adds [box]; the answer takes it away.
-  VoidCallback add(ComposerKeys box) {
-    _boxes.add(box);
-    return () => _boxes.remove(box);
+/// The message boxes there are: one page can cover another's, and a channel
+/// shows its thread's beside its own.
+class ComposerKeysRegistry {
+  /// In the order they were opened, those that had the cursor after the rest,
+  /// the last to have it at the end.
+  final List<ComposerKeys> _boxes = [];
+  int _used = 0;
+
+  ComposerKeysPlace add(ComposerKeys box) {
+    _boxes.insert(_boxes.length - _used, box);
+    void leave() {
+      final at = _boxes.indexOf(box);
+      if (at < 0) return;
+      if (at >= _boxes.length - _used) _used--;
+      _boxes.removeAt(at);
+    }
+
+    return (
+      used: () {
+        if (!_boxes.contains(box)) return;
+        leave();
+        _boxes.add(box);
+        _used++;
+      },
+      leave: leave,
+    );
   }
 
-  /// The box a person sees, if there is one.
+  /// The box on screen that has or last had the cursor, else the one opened
+  /// last, if there is one.
   ComposerKeys? get shown =>
       _boxes.reversed.where((box) => box.onScreen()).firstOrNull;
 }

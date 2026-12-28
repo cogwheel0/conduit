@@ -461,6 +461,33 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.4.0",
+      "title": "What's new",
+      "intro": "Hi! Conduit can now read each answer aloud as soon as it's finished, and send what you dictate by itself. Temporary chats ask before what you said in them goes anywhere new. Notes keep their tables and lists when you edit them, Arabic and Hebrew read from the right, and what you say and what waits to be sent stay with the account they belong to.",
+      "bullets": [
+        {
+          "text": "Voice: turn on Auto-Playback Response in Settings › Voice, and each answer in the chat on screen is read aloud when it's finished. Auto-Send, on the same page, sends what you dictate when you pause or tap Stop. In Open WebUI chats both follow your account's own switches, so if they're on for you on the web, they're now on here too. You can hear a voice in the list before you choose it, and a cough or an \"um\" in a call is no longer sent as a message.",
+          "icon": "polish"
+        },
+        {
+          "text": "Temporary chats: before what you said in one goes to your Open WebUI server, another Direct connection, Apple's Private Cloud Compute or Hermes, Conduit asks and names who gets it. If you say no, nothing is sent. Hermes saves every chat, so a new temporary chat can't start there. A long temporary chat on Open WebUI no longer forgets its middle, and Save Chat keeps what's still in the message box.",
+          "icon": "direct"
+        },
+        {
+          "text": "Notes: editing a note keeps its tables, nested lists, code blocks and formulas as they were. When a note was changed on two devices, both texts stay, one of them in a conflict copy. If a note is deleted elsewhere while you write in it, your words go on in a new note, and the app says so. Files, web pages and notes you add to a message now stay with their chat when you open another one.",
+          "icon": "direct"
+        },
+        {
+          "text": "Answers: Arabic, Hebrew, Persian and Urdu read from the right. Formulas are drawn with their colors and whole tall brackets, and long labels stay inside a diagram's boxes. When an answer fails, the app says why in your language and what you can do. Pages and notes a model makes in Open WebUI open from the answer, and links to your own chats and channels open in the app.",
+          "icon": "polish"
+        },
+        {
+          "text": "Accounts: after a switch, the app takes you to the chat. A message that waits is no longer sent when you leave its account, and what you dictate or have read aloud goes only to the server or provider it belongs to. If your session ends while a message is being sent, it goes out once you've signed in again. A server saved with http that leads to https is offered its https address. You can sign in with any username or email your server knows.",
+          "icon": "direct"
+        }
+      ]
     }
   ]
 }

@@ -66,4 +66,13 @@ void main() {
     owui.ttsEngine = 'openai';
     check((await voice.settings()).serverTts).isTrue();
   });
+
+  test('voices a server did not say are not an empty list', () async {
+    await owui.close();
+    await check(voice.voices()).throws<RpcError>(
+      (e) => e
+          .has((e) => e.code, 'code')
+          .equals(ConduitErrorCodes.connectionFailed),
+    );
+  });
 }

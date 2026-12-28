@@ -58,7 +58,6 @@
   "desktopNoteMissingMessage": "它可能已在其他设备上删除。",
   "desktopNoteCopyKept": "此笔记在两处被更改。另一个版本保存在冲突副本中。",
   "desktopNoteOpenCopy": "打开副本",
-  "desktopNoteRecovered": "此笔记已在其他设备上删除。你的更改已保留为一条新笔记。",
   "desktopNoteUnsavedTitle": "保留对“{title}”的更改？",
   "desktopNoteUnsavedMessage": "这些更改已无法存储到此笔记。你可以将其保留为自己的笔记。",
   "desktopNoteShowDraft": "显示笔记",
@@ -1943,6 +1942,8 @@
   "desktopPreviewSave": "存储…",
   "desktopPreviewOpenInBrowser": "在浏览器中打开",
   "desktopPreviewSaveFailed": "无法存储文件。",
+  "desktopCopyImageFailed": "无法复制图像。",
+  "desktopNotesSearchFailed": "无法搜索你的笔记。",
   "desktopShortcutFixedNote": "灰显的快捷键属于菜单栏，无法更改。",
   "desktopAboutVersionLine": "版本 {version}",
   "desktopTryAgain": "重试",
@@ -2728,5 +2729,7 @@
   "desktopHermesContinueChoiceExplanation": "在此继续会结束另一个应用中的这个聊天，该应用会在下一条消息时开始新聊天。副本会保持那个聊天不变，但之前的消息只保存在这台 Mac 上。最多保留最新的 1,000 条消息（1 MB），且仅限最近打开的 32 个副本。",
   "desktopHermesContinueChoiceExplanationPc": "在此继续会结束另一个应用中的这个聊天，该应用会在下一条消息时开始新聊天。副本会保持那个聊天不变，但之前的消息只保存在这台电脑上。最多保留最新的 1,000 条消息（1 MB），且仅限最近打开的 32 个副本。",
   "desktopTailscalePrivacyNote": "启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在这台 Mac 的安全存储中。",
-  "desktopTailscalePrivacyNotePc": "启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在这台电脑的安全存储中。"
+  "desktopTailscalePrivacyNotePc": "启用后，Conduit 将连接到 Tailscale 控制平面和 DERP 中继（或你自定义的 Headscale 服务器）。Tailscale 遥测日志已禁用，节点密钥仅保存在这台电脑的安全存储中。",
+  "desktopSettingsNotLoaded": "无法加载这些设置。",
+  "desktopVoicesNotLoaded": "无法加载服务器的语音。"
 }

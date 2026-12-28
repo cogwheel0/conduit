@@ -732,73 +732,6 @@ Future<void>? _requireAnsweringBackendReady(
   });
 }
 
-String? _lastHermesMetadataId(
-  Iterable<ChatMessage> messages,
-  String key, {
-  required bool allowNativeHermesMetadata,
-  _HermesMixedSessionProvenance? mixedProvenance,
-}) {
-  for (final message in messages.toList(growable: false).reversed) {
-    if (message.role != 'assistant') continue;
-    final metadata = message.metadata ?? const <String, dynamic>{};
-    final value = (allowNativeHermesMetadata
-        ? metadata
-        : hermesSessionCandidate(metadata))?[key];
-    final validated = validateHermesOpaqueIdentifier(value);
-    if (validated == null) continue;
-    if (allowNativeHermesMetadata ||
-        (mixedProvenance != null &&
-            _mixedHermesMessageHasLocalProvenance(message, mixedProvenance))) {
-      return validated;
-    }
-  }
-  return null;
-}
-
-({String? sessionId, String? connectionIdentity}) _lastHermesSessionBinding(
-  Iterable<ChatMessage> messages,
-  _HermesMixedSessionProvenance? provenance,
-) {
-  if (provenance == null) {
-    return (sessionId: null, connectionIdentity: null);
-  }
-  for (final message in messages.toList(growable: false).reversed) {
-    if (message.role != 'assistant') continue;
-    final sessionId = validateHermesOpaqueIdentifier(
-      hermesSessionCandidate(message.metadata ?? const {})?['hermesSessionId'],
-    );
-    if (sessionId == null) continue;
-    final connectionIdentity =
-        message.metadata?[kHermesConnectionIdentityMetadataKey];
-    if (!_mixedHermesMessageHasLocalProvenance(message, provenance)) continue;
-    return (
-      sessionId: sessionId,
-      connectionIdentity:
-          connectionIdentity is String && connectionIdentity.isNotEmpty
-          ? connectionIdentity
-          : null,
-    );
-  }
-  return (sessionId: null, connectionIdentity: null);
-}
-
-@visibleForTesting
-String? reusableHermesSessionId({
-  required Object? candidateSessionId,
-  required Object? candidateConnectionIdentity,
-  required String? currentConnectionIdentity,
-  Iterable<String> sensitiveValues = const <String>[],
-}) {
-  if (currentConnectionIdentity == null ||
-      candidateConnectionIdentity != currentConnectionIdentity) {
-    return null;
-  }
-  return validateHermesOpaqueIdentifier(
-    candidateSessionId,
-    sensitiveValues: sensitiveValues,
-  );
-}
-
 String? _hermesMessageTransportId(ChatMessage message) {
   for (final key in const <String>['hermesResponseId', 'hermesRunId']) {
     final value = message.metadata?[key];
@@ -1041,7 +974,14 @@ void _bindHermesSessionToConversation(
       !isNativeHermesConversation(ownedConversation)) {
     // A Hermes turn inside an OpenWebUI chat remains owned by that chat. The
     // message metadata above is enough to recover this Hermes segment later.
-    return;
+    return _noteTemporaryHermesTurn(
+      ref,
+      ownedConversation,
+      ownerMessages,
+      answerId: assistantMessageId,
+      sessionId: normalizedSessionId,
+      principal: connectionIdentity,
+    );
   }
 
   final nextConversationId =
@@ -1363,7 +1303,9 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   projection = projectionStore.begin(
     initialRunKey,
     cancelToken: cancelToken,
-    requiresDurablePersistence: owner.usesOpenWebUiBackend,
+    // A temporary chat is stored nowhere.
+    requiresDurablePersistence:
+        owner.usesOpenWebUiBackend && !isUnstoredChat(originConversation),
     initialMessage: assistantSeed,
   )..rememberQuestion(ownerMessages);
   if (owner.usesOpenWebUiBackend) {
@@ -1994,6 +1936,21 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ownedSessionId,
           sensitiveValues: _hermesIdentifierSensitiveValues(service),
         );
+  final place = forceNewSession
+      ? null
+      : await _temporaryHermesPlace(
+          ref,
+          service,
+          owner._conversationSnapshot,
+          existingMessages,
+          principal: documentTrustConnectionIdentity,
+        );
+  if (cancelled()) return;
+  if (place != null) {
+    sessionId = place.sessionId;
+    truncateBeforeRowId = place.cutBefore;
+    truncateSeenThroughRowId = place.seenThrough;
+  }
   var responsePreviousResponseId = responseInput == null
       ? null
       : previousResponseIdOverride;
@@ -2022,8 +1979,13 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   }
   if ((sessionId == null || sessionId.isEmpty) && !responseStartsNewChain) {
     try {
-      // Title the session from the first user message when this is turn one.
-      final title = existingMessages.isEmpty
+      // Title the session from the user message it begins with: a new chat's
+      // first, or the one a temporary chat goes on to Hermes with.
+      final title =
+          existingMessages.isEmpty ||
+              isUnstoredChat(owner._conversationSnapshot) &&
+                  !isNativeHermesConversation(owner._conversationSnapshot) &&
+                  capturedSessionId == null
           ? _deriveHermesSessionTitle(input, ownerMessages)
           : null;
       // A chat that leaves another connection's session goes on with what was
@@ -2420,7 +2382,12 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             .read(composerTextInsertionProvider.notifier)
             .insert(targetId: chatComposerTextInsertionTargetId, text: text);
       },
-      onTurnAccepted: markPromptAccepted,
+      onTurnAccepted: () {
+        if (place != null && place.cutBefore != null) {
+          _noteTemporaryHermesCut(ref, place, answerId: assistantMessageId);
+        }
+        markPromptAccepted();
+      },
       onMayHaveTurn: () => _markToldToHermes(
         ref,
         owner._conversationSnapshot,

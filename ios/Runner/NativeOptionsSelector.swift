@@ -398,6 +398,7 @@ final class NativeOptionsSelectorTableViewController: UIViewController, UITableV
             return matchesGroup && matchesQuery
         }
         tableView.reloadData()
+        tableView.showNoResults(!query.isEmpty && filteredOptions.isEmpty)
     }
 
     private func closeButton() -> UIBarButtonItem {

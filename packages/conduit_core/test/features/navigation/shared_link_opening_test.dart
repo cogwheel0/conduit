@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show apiServiceProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:riverpod/riverpod.dart';
@@ -120,6 +122,41 @@ void main() {
     bench.server.unreachable = true;
     check(await open()).equals(SharedLinkOpening.offline);
     check(bench.container.read(isLoadingConversationProvider)).isFalse();
+  });
+
+  test('a share the server cannot find is gone only for a session that '
+      'counts', () async {
+    bench.server.share = (
+      status: 401,
+      body: {'detail': "We could not find what you're looking for :/"},
+    );
+    for (final (status, detail, opening) in [
+      (200, null, SharedLinkOpening.unavailable),
+      (401, '401 Unauthorized', SharedLinkOpening.signedOut),
+      (401, 'Invalid token', SharedLinkOpening.signedOut),
+      // Nothing is known of the session: the server's word on the share holds.
+      (500, 'Internal Server Error', SharedLinkOpening.unavailable),
+      (403, 'Not for this key', SharedLinkOpening.unavailable),
+    ]) {
+      bench.server.pinned = (
+        status: status,
+        body: detail == null ? const <Object>[] : {'detail': detail},
+      );
+      check(because: '$status $detail', await open()).equals(opening);
+    }
+
+    // Asked as the session that read the share, or not at all.
+    bench.server
+      ..asked.clear()
+      ..heldAt = '/share-1'
+      ..held = Completer<void>();
+    final opening = open();
+    await pumpEventQueue();
+    bench.container.read(apiServiceProvider)!.updateAuthToken('another');
+    bench.server.held!.complete();
+    await opening;
+    check(bench.askedOfChats)
+        .deepEquals(['GET $sharedLinkHome/api/v1/chats/share/share-1']);
   });
 
   test('only the last link opened shows', () async {

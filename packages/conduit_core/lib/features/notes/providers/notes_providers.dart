@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:riverpod/riverpod.dart' show StreamProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -82,6 +83,7 @@ Note _noteFromListEntry(NoteListEntry entry) {
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     isPinned: entry.isPinned,
+    writeAccess: entry.writeAccess,
   );
 }
 
@@ -873,9 +875,18 @@ Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
     ? Duration(milliseconds: 200 * (retryCount + 1))
     : null;
 
+/// The notes that hold words the server refused ([NotesDao.heldNotes]).
+final heldNotesProvider = StreamProvider<List<String>>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final account = ref.watch(currentUserProvider2)?.id;
+  return db == null || account == null
+      ? Stream.value(const [])
+      : db.notesDao.heldNotes(account).watch();
+});
+
 /// Provider for a single note by ID.
 @Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)
-Future<Note?> noteById(Ref ref, String id) async {
+Future<Note?> noteById(Ref ref, String asked) async {
   if (!ref.watch(isAuthenticatedProvider2)) {
     return null;
   }
@@ -889,6 +900,9 @@ Future<Note?> noteById(Ref ref, String id) async {
   final isOnline = ref.watch(isOnlineProvider);
   final authEpoch = ref.read(openWebUiAuthSessionEpochProvider);
 
+  // One made here may have the server's id by now.
+  final id = await db?.notesDao.resolveNoteRemapTarget(asked) ?? asked;
+  if (!ref.mounted) return null;
   Note? cachedNote;
   if (db != null) {
     final row = userId == null || userId.isEmpty
@@ -899,6 +913,8 @@ Future<Note?> noteById(Ref ref, String id) async {
       if (ref.mounted) sendOpenedCopy(ref, row);
     }
   }
+  // A note made here is the stored one: no server knows that id.
+  if (id.startsWith('local:')) return cachedNote;
 
   if (api == null) return cachedNote;
   if (!isOnline) return cachedNote;
@@ -934,7 +950,12 @@ Future<Note?> noteById(Ref ref, String id) async {
     // projection is the one the server just sent.
     final stored = await db.notesDao.getNoteForUser(id, userId: userId);
     if (!isOpeningAccount()) return null;
-    return stored == null || stored.deleted ? note : _noteFromRow(stored);
+    if (stored == null || stored.deleted) return note;
+    // The merge may have queued a refused edit anew, the right being back.
+    if (note.writeAccess == true && (stored.dirtyTitle || stored.dirtyData)) {
+      unawaited(_drainNotes(ref, rests: true));
+    }
+    return _noteFromRow(stored);
   } catch (error) {
     await _retireRefusedRead(
       ref,

@@ -6,6 +6,12 @@ import 'dart:typed_data';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show
+        SpeechAccountChangedException,
+        SpeechAccounts,
+        sameSpeechAccount,
+        speechAccounts;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -238,7 +244,15 @@ final class VoiceService {
 
   Future<VoiceVoices> voices() async {
     final config = await _config();
-    if (config == null) return const VoiceVoices();
+    if (config == null) {
+      if (_container.read(apiServiceProvider) == null) {
+        return const VoiceVoices();
+      }
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: 'the server did not say which voices it has',
+      );
+    }
     return VoiceVoices(
       voices: <VoiceOption>[
         for (final voice in config.ttsVoices)
@@ -251,7 +265,7 @@ final class VoiceService {
   /// Makes a job for [request]; the audio is asked for when it is played.
   Future<VoiceSpeech> speak(VoiceSpeak request) async {
     // Before any await: the text is the account's in use now.
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    final session = speechAccounts(_container.read);
     final text = request.text.trim();
     if (text.isEmpty) {
       throw const RpcError(
@@ -285,6 +299,7 @@ final class VoiceService {
               preferredVoice: speech.offersVoiceChoice ? voice : null,
             ),
       session,
+      speech?.source,
     );
     _trim();
     return VoiceSpeech(jobId: id);
@@ -303,7 +318,7 @@ final class VoiceService {
     _jobs[id] = _SpeechJob.ready(
       bytes,
       mimeType,
-      _container.read(openWebUiAuthSessionEpochProvider),
+      speechAccounts(_container.read),
     );
     return id;
   }
@@ -326,14 +341,15 @@ final class VoiceService {
   /// The audio for job [id], generated on first request.
   Future<({Uint8List bytes, String contentType})> audio(String id) async {
     var job = _jobs[id];
+    bool isOurs(_SpeechJob job) => sameSpeechAccount(
+      job.session,
+      speechAccounts(_container.read),
+      source: job.source,
+    );
     // The text is the account's it was made under: after a switch or a
     // sign-out it is spoken by no one, rather than sent to the next
     // account's server.
-    if (job != null &&
-        !identical(
-          job.session,
-          _container.read(openWebUiAuthSessionEpochProvider),
-        )) {
+    if (job != null && !isOurs(job)) {
       _jobs.remove(id);
       job = null;
     }
@@ -345,6 +361,7 @@ final class VoiceService {
     }
     try {
       final result = await (job.audio ??= job.make());
+      if (!isOurs(job)) throw const SpeechAccountChangedException();
       return (bytes: result.bytes, contentType: result.mimeType);
     } on DioException catch (error) {
       // A failure is not kept: playing it again asks again.
@@ -575,10 +592,11 @@ final class VoiceService {
 }
 
 final class _SpeechJob {
-  _SpeechJob(this.make, this.session) : kept = false;
+  _SpeechJob(this.make, this.session, this.source) : kept = false;
 
   _SpeechJob.ready(Uint8List bytes, String mimeType, this.session)
     : make = (() => Future.value((bytes: bytes, mimeType: mimeType))),
+      source = null,
       kept = true {
     audio = make();
   }
@@ -589,7 +607,11 @@ final class _SpeechJob {
   /// Audio a reading made, kept until it lets go.
   final bool kept;
 
-  /// The account session it was made under.
-  final Object session;
+  /// The accounts it was made under.
+  final SpeechAccounts session;
+
+  /// Who says it; none for Open WebUI, and for audio already made, which is
+  /// given to nobody any more.
+  final ServerSpeechSource? source;
   Future<({Uint8List bytes, String mimeType})>? audio;
 }

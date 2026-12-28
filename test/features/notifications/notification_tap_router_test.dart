@@ -12,6 +12,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -363,6 +364,7 @@ void main() {
     AuthStatus authStatus = AuthStatus.authenticated,
     AppDatabase? chats,
     ChatDatabaseRepository? repository,
+    ({String chatId, String sessionId})? asking,
   }) {
     navigator = _RecordingNavigator();
     settled = _SettledAccount(activeAccountId);
@@ -424,6 +426,7 @@ void main() {
         hermesConnectionsProvider.overrideWithValue([_hermesHome, _hermesWork]),
         hermesActiveConnectionIdProvider.overrideWithValue(activeHermesId),
         hermesEnabledProvider.overrideWithValue(hermesEnabled),
+        openTemporaryChatHermesSessionProvider.overrideWithValue(asking),
         authStatusProvider.overrideWith((ref) => ref.watch(_authStatus)),
         _authStatus.overrideWith(() => _AuthStatus(authStatus)),
         primaryAccountKindProvider.overrideWith(
@@ -939,6 +942,23 @@ void main() {
       );
       check(navigator.calls)
           .deepEquals(['hermes-session:conn-home/s-1:Refactor plan']);
+    });
+
+    test('a session the open temporary chat asks in opens that chat', () async {
+      final router = build(
+        asking: (chatId: 'local:tides', sessionId: 's-1'),
+      );
+      for (final session in ['s-1', 's-2']) {
+        await router.openTap(
+          tap(
+            NotificationKind.chatWaiting,
+            session,
+            scope: 'hermes:conn-home',
+          ),
+        );
+      }
+      check(navigator.calls)
+          .deepEquals(['direct:local:tides', 'hermes-session:conn-home/s-2:']);
     });
 
     test('another connection is used first', () async {

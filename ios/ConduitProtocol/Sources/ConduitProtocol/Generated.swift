@@ -13820,6 +13820,233 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   }
 }
 
+/// Who may open a chat's link, beyond the people and groups given access:
+/// nobody else, every user on the server, or anyone with the link (the
+/// core's `ResourceAudience`).
+public enum ShareAudience: Codable, Hashable, Sendable {
+  case `private`
+  case `public`
+  case `open`
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "private": self = .`private`
+    case "public": self = .`public`
+    case "open": self = .`open`
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .`private`: return "private"
+    case .`public`: return "public"
+    case .`open`: return "open"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Why a chat has no link to share here (the core's
+/// `ShareLinkUnavailable`).
+public enum ChatShareUnavailable: Codable, Hashable, Sendable {
+  /// A Direct or Apple chat kept on this device: no server holds it.
+  case onDevice
+  /// A temporary chat: never stored, so no server holds it either.
+  case temporary
+  /// A Hermes session's chat: Hermes makes no links.
+  case hermes
+  /// Another user's chat, reached through a shared folder: its server
+  /// refuses every change to it.
+  case readOnly
+  /// A chat its Open WebUI server does not have yet: it can be shared once
+  /// the server has made it.
+  case unsent
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "onDevice": self = .onDevice
+    case "temporary": self = .temporary
+    case "hermes": self = .hermes
+    case "readOnly": self = .readOnly
+    case "unsent": self = .unsent
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .onDevice: return "onDevice"
+    case .temporary: return "temporary"
+    case .hermes: return "hermes"
+    case .readOnly: return "readOnly"
+    case .unsent: return "unsent"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Params for `chats.share`.
+public struct ShareChat: Codable, Equatable, Sendable {
+  public var id: String
+  /// Makes the link, or updates it to the chat as it is now. False only
+  /// reads what the chat has (and sets [audience], when given).
+  public var publish: Bool
+  /// Who may open it, chosen on purpose; null leaves it as it is.
+  public var audience: ShareAudience?
+  /// For a publish after a read that was not [ChatShare.confirmed]: the
+  /// share id that read gave, empty for none. The server is asked first,
+  /// and a link other than this one is handed out as it is rather than
+  /// updated, which would show its recipients newer messages unasked; the
+  /// publish is refused while the server still cannot say. Null after a
+  /// confirmed read.
+  public var unconfirmedShareId: String?
+
+  public init(
+    id: String,
+    publish: Bool = true,
+    audience: ShareAudience? = nil,
+    unconfirmedShareId: String? = nil
+  ) {
+    self.id = id
+    self.publish = publish
+    self.audience = audience
+    self.unconfirmedShareId = unconfirmedShareId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case publish
+    case audience
+    case unconfirmedShareId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.publish = try container.decodeIfPresent(Bool.self, forKey: .publish) ?? true
+    self.audience = try container.decodeIfPresent(ShareAudience.self, forKey: .audience)
+    self.unconfirmedShareId = try container.decodeIfPresent(String.self, forKey: .unconfirmedShareId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.publish, forKey: .publish)
+    try container.encodeIfPresent(self.audience, forKey: .audience)
+    try container.encodeIfPresent(self.unconfirmedShareId, forKey: .unconfirmedShareId)
+  }
+}
+
+/// Reply to `chats.share` and `chats.unshare`.
+public struct ChatShare: Codable, Equatable, Sendable {
+  public var chatId: String
+  /// The share id, or null once unshared.
+  public var shareId: String?
+  /// The link to copy, built by the core from the account's server (Open
+  /// WebUI serves it at `/s/{shareId}`); null without a link.
+  public var url: String?
+  /// Who may open it, when the server said.
+  public var audience: ShareAudience?
+  /// Why the chat has no link to share here; null when it can have one.
+  /// Every other field is then empty, and no server was asked.
+  public var unavailable: ChatShareUnavailable?
+  /// The chat's server said just now whether the chat has a link (Open
+  /// WebUI's chat, LibreChat's link for the chat). False when it could
+  /// not answer in time (`chats.share` waits five seconds): [shareId] is
+  /// then what this device holds, and a publish sends it back as
+  /// [ShareChat.unconfirmedShareId].
+  public var confirmed: Bool
+  /// This account may make a link, or update the one there is: an Open
+  /// WebUI chat of its own where the account is an admin or has
+  /// `chat.share`, or a LibreChat chat where the role may make public
+  /// links. A permission that cannot be read reads as no. A link there is
+  /// still shows, to copy as it is, and can be deleted either way.
+  public var canPublish: Bool
+  /// Who may open the link can be chosen ([audience]): an Open WebUI
+  /// chat's. A LibreChat link opens for whoever has it.
+  public var audienceOffered: Bool
+
+  public init(
+    chatId: String,
+    shareId: String? = nil,
+    url: String? = nil,
+    audience: ShareAudience? = nil,
+    unavailable: ChatShareUnavailable? = nil,
+    confirmed: Bool = false,
+    canPublish: Bool = false,
+    audienceOffered: Bool = false
+  ) {
+    self.chatId = chatId
+    self.shareId = shareId
+    self.url = url
+    self.audience = audience
+    self.unavailable = unavailable
+    self.confirmed = confirmed
+    self.canPublish = canPublish
+    self.audienceOffered = audienceOffered
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case shareId
+    case url
+    case audience
+    case unavailable
+    case confirmed
+    case canPublish
+    case audienceOffered
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
+    self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.audience = try container.decodeIfPresent(ShareAudience.self, forKey: .audience)
+    self.unavailable = try container.decodeIfPresent(ChatShareUnavailable.self, forKey: .unavailable)
+    self.confirmed = try container.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+    self.canPublish = try container.decodeIfPresent(Bool.self, forKey: .canPublish) ?? false
+    self.audienceOffered = try container.decodeIfPresent(Bool.self, forKey: .audienceOffered) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.shareId, forKey: .shareId)
+    try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.audience, forKey: .audience)
+    try container.encodeIfPresent(self.unavailable, forKey: .unavailable)
+    try container.encode(self.confirmed, forKey: .confirmed)
+    try container.encode(self.canPublish, forKey: .canPublish)
+    try container.encode(self.audienceOffered, forKey: .audienceOffered)
+  }
+}
+
 /// A conversation as the sidebar shows it.
 ///
 /// Deliberately without messages. The sidebar renders hundreds of these and
@@ -15298,13 +15525,13 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// It waits for the connection to come back, and goes out on its own
   /// then.
   public var offline: Bool
-  /// The last failure, in the server's or the core's words. Absent when
-  /// [errorType] names it.
+  /// The last failure, in the server's words. Absent when it said none.
   public var error: String?
   /// Why it stopped retrying, or why its last try failed while it waits for
   /// the next, when the apps have their own words for that, as
-  /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
-  /// the server takes messages at its https address only. A type a screen
+  /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
+  /// the server takes messages at its https address only, or `notAllowed`
+  /// when it stopped as the account may not do this there. A type a screen
   /// does not know reads as none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
@@ -16210,233 +16437,6 @@ public struct SetChatFlag: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.value, forKey: .value)
-  }
-}
-
-/// Who may open a chat's link, beyond the people and groups given access:
-/// nobody else, every user on the server, or anyone with the link (the
-/// core's `ResourceAudience`).
-public enum ShareAudience: Codable, Hashable, Sendable {
-  case `private`
-  case `public`
-  case `open`
-  /// A value this build does not know, from a newer core, kept as it came.
-  case unknown(String)
-
-  public init(rawValue: String) {
-    switch rawValue {
-    case "private": self = .`private`
-    case "public": self = .`public`
-    case "open": self = .`open`
-    default: self = .unknown(rawValue)
-    }
-  }
-
-  /// The value as it goes on the wire.
-  public var rawValue: String {
-    switch self {
-    case .`private`: return "private"
-    case .`public`: return "public"
-    case .`open`: return "open"
-    case .unknown(let raw): return raw
-    }
-  }
-
-  public init(from decoder: Decoder) throws {
-    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.singleValueContainer()
-    try container.encode(rawValue)
-  }
-}
-
-/// Why a chat has no link to share here (the core's
-/// `ShareLinkUnavailable`).
-public enum ChatShareUnavailable: Codable, Hashable, Sendable {
-  /// A Direct or Apple chat kept on this device: no server holds it.
-  case onDevice
-  /// A temporary chat: never stored, so no server holds it either.
-  case temporary
-  /// A Hermes session's chat: Hermes makes no links.
-  case hermes
-  /// Another user's chat, reached through a shared folder: its server
-  /// refuses every change to it.
-  case readOnly
-  /// A chat its Open WebUI server does not have yet: it can be shared once
-  /// the server has made it.
-  case unsent
-  /// A value this build does not know, from a newer core, kept as it came.
-  case unknown(String)
-
-  public init(rawValue: String) {
-    switch rawValue {
-    case "onDevice": self = .onDevice
-    case "temporary": self = .temporary
-    case "hermes": self = .hermes
-    case "readOnly": self = .readOnly
-    case "unsent": self = .unsent
-    default: self = .unknown(rawValue)
-    }
-  }
-
-  /// The value as it goes on the wire.
-  public var rawValue: String {
-    switch self {
-    case .onDevice: return "onDevice"
-    case .temporary: return "temporary"
-    case .hermes: return "hermes"
-    case .readOnly: return "readOnly"
-    case .unsent: return "unsent"
-    case .unknown(let raw): return raw
-    }
-  }
-
-  public init(from decoder: Decoder) throws {
-    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.singleValueContainer()
-    try container.encode(rawValue)
-  }
-}
-
-/// Params for `chats.share`.
-public struct ShareChat: Codable, Equatable, Sendable {
-  public var id: String
-  /// Makes the link, or updates it to the chat as it is now. False only
-  /// reads what the chat has (and sets [audience], when given).
-  public var publish: Bool
-  /// Who may open it, chosen on purpose; null leaves it as it is.
-  public var audience: ShareAudience?
-  /// For a publish after a read that was not [ChatShare.confirmed]: the
-  /// share id that read gave, empty for none. The server is asked first,
-  /// and a link other than this one is handed out as it is rather than
-  /// updated, which would show its recipients newer messages unasked; the
-  /// publish is refused while the server still cannot say. Null after a
-  /// confirmed read.
-  public var unconfirmedShareId: String?
-
-  public init(
-    id: String,
-    publish: Bool = true,
-    audience: ShareAudience? = nil,
-    unconfirmedShareId: String? = nil
-  ) {
-    self.id = id
-    self.publish = publish
-    self.audience = audience
-    self.unconfirmedShareId = unconfirmedShareId
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case id
-    case publish
-    case audience
-    case unconfirmedShareId
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.id = try container.decode(String.self, forKey: .id)
-    self.publish = try container.decodeIfPresent(Bool.self, forKey: .publish) ?? true
-    self.audience = try container.decodeIfPresent(ShareAudience.self, forKey: .audience)
-    self.unconfirmedShareId = try container.decodeIfPresent(String.self, forKey: .unconfirmedShareId)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.id, forKey: .id)
-    try container.encode(self.publish, forKey: .publish)
-    try container.encodeIfPresent(self.audience, forKey: .audience)
-    try container.encodeIfPresent(self.unconfirmedShareId, forKey: .unconfirmedShareId)
-  }
-}
-
-/// Reply to `chats.share` and `chats.unshare`.
-public struct ChatShare: Codable, Equatable, Sendable {
-  public var chatId: String
-  /// The share id, or null once unshared.
-  public var shareId: String?
-  /// The link to copy, built by the core from the account's server (Open
-  /// WebUI serves it at `/s/{shareId}`); null without a link.
-  public var url: String?
-  /// Who may open it, when the server said.
-  public var audience: ShareAudience?
-  /// Why the chat has no link to share here; null when it can have one.
-  /// Every other field is then empty, and no server was asked.
-  public var unavailable: ChatShareUnavailable?
-  /// The chat's server said just now whether the chat has a link (Open
-  /// WebUI's chat, LibreChat's link for the chat). False when it could
-  /// not answer in time (`chats.share` waits five seconds): [shareId] is
-  /// then what this device holds, and a publish sends it back as
-  /// [ShareChat.unconfirmedShareId].
-  public var confirmed: Bool
-  /// This account may make a link, or update the one there is: an Open
-  /// WebUI chat of its own where the account is an admin or has
-  /// `chat.share`, or a LibreChat chat where the role may make public
-  /// links. A permission that cannot be read reads as no. A link there is
-  /// still shows, to copy as it is, and can be deleted either way.
-  public var canPublish: Bool
-  /// Who may open the link can be chosen ([audience]): an Open WebUI
-  /// chat's. A LibreChat link opens for whoever has it.
-  public var audienceOffered: Bool
-
-  public init(
-    chatId: String,
-    shareId: String? = nil,
-    url: String? = nil,
-    audience: ShareAudience? = nil,
-    unavailable: ChatShareUnavailable? = nil,
-    confirmed: Bool = false,
-    canPublish: Bool = false,
-    audienceOffered: Bool = false
-  ) {
-    self.chatId = chatId
-    self.shareId = shareId
-    self.url = url
-    self.audience = audience
-    self.unavailable = unavailable
-    self.confirmed = confirmed
-    self.canPublish = canPublish
-    self.audienceOffered = audienceOffered
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case chatId
-    case shareId
-    case url
-    case audience
-    case unavailable
-    case confirmed
-    case canPublish
-    case audienceOffered
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.chatId = try container.decode(String.self, forKey: .chatId)
-    self.shareId = try container.decodeIfPresent(String.self, forKey: .shareId)
-    self.url = try container.decodeIfPresent(String.self, forKey: .url)
-    self.audience = try container.decodeIfPresent(ShareAudience.self, forKey: .audience)
-    self.unavailable = try container.decodeIfPresent(ChatShareUnavailable.self, forKey: .unavailable)
-    self.confirmed = try container.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
-    self.canPublish = try container.decodeIfPresent(Bool.self, forKey: .canPublish) ?? false
-    self.audienceOffered = try container.decodeIfPresent(Bool.self, forKey: .audienceOffered) ?? false
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.chatId, forKey: .chatId)
-    try container.encodeIfPresent(self.shareId, forKey: .shareId)
-    try container.encodeIfPresent(self.url, forKey: .url)
-    try container.encodeIfPresent(self.audience, forKey: .audience)
-    try container.encodeIfPresent(self.unavailable, forKey: .unavailable)
-    try container.encode(self.confirmed, forKey: .confirmed)
-    try container.encode(self.canPublish, forKey: .canPublish)
-    try container.encode(self.audienceOffered, forKey: .audienceOffered)
   }
 }
 

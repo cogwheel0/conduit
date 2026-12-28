@@ -6,6 +6,8 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/database/daos/app_cache_dao.dart'
+    show kChatConnectionKeyPrefix;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/database/mappers/stored_message_record.dart';
@@ -2801,6 +2803,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       }
       for (final id in ids) {
         await attachedDatabase.composerDraftsDao.deleteChatDraft(id);
+        await attachedDatabase.appCacheDao.deleteKey(
+          '$kChatConnectionKeyPrefix$id',
+        );
       }
       await attachedDatabase.syncMetaDao.deleteChatRemapTargetsInvolving(ids);
       await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneChats();
@@ -3944,6 +3949,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
 
   Future<void> _deleteChatRemapMetadata(String chatId) async {
     await attachedDatabase.composerDraftsDao.deleteChatDraft(chatId);
+    await attachedDatabase.appCacheDao.deleteKey(
+      '$kChatConnectionKeyPrefix$chatId',
+    );
     await attachedDatabase.syncMetaDao.deleteChatRemapTarget(chatId);
     await attachedDatabase.syncMetaDao.deleteChatRemapTargetsForServer(chatId);
     await attachedDatabase.syncMetaDao.dropRanOutQuestionsOfGoneChats();

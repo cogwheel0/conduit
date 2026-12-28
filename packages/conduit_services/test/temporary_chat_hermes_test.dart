@@ -9,7 +9,8 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, shownChatsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -142,10 +143,41 @@ void main() {
       ),
     ).equals(chat);
     check(heron.runRequests).length.equals(1);
+    final MapEntry(key: session, value: kept) = heron.sessions.entries.single;
+    check(kept['title']).equals('Egrets?');
+    // Read in that chat while it is on screen, and not once it is left.
+    Future<bool?> unread() async =>
+        (await hermes.sessions()).sessions
+            .singleWhere((row) => row.id == session)
+            .unread;
+    void show(String? chatId) {
+      container.read(shownChatsProvider.notifier).show('w/main', chatId);
+      hermes.setShown('w/main', chatId);
+    }
+
+    kept['last_read_at'] = 0.0;
+    check(await unread()).equals(true);
+    show(chat);
+    check(await unread()).equals(false);
+    show(null);
+    kept['last_read_at'] = 0.0;
+    check(await unread()).equals(true);
+    show(chat);
     // Its session closed and the chat read from what the services keep of it.
     turns.forgetIdle(chat);
     await say('And owls?', agent, chatId: chat);
     check(heron.runRequests).length.equals(2);
+    // Both in the session the chat began, until Hermes has it no more.
+    check(heron.runRequests.map((run) => run['session_id']).toSet())
+        .deepEquals({session});
+    check(await unread()).equals(false);
+    show(null);
+
+    heron.sessions.remove(session);
+    await say('And terns?', agent, chatId: chat);
+    check(heron.sessions.keys.single).not((it) => it.equals(session));
+    check(heron.runRequests.last['session_id'])
+        .equals(heron.sessions.keys.single);
 
     // What Hermes said has not been to the account's server.
     final back = await refusal(say('And gulls?', 'harbor-model', chatId: chat));

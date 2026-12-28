@@ -491,6 +491,7 @@ Map<String, dynamic>? _parseSiblingAsVersion(
     if ((msgData['model'] ?? historyMsg?['model']) != null)
       'model': (msgData['model'] ?? historyMsg?['model']).toString(),
     'modelName': ?modelName,
+    if (_isDirectTransport(metadata)) 'transport': kConduitDirectTransport,
     'files': ?files,
     if (embeds.isNotEmpty) 'embeds': embeds,
     'sources': _parseSourcesField(sourcesRaw),
@@ -943,7 +944,7 @@ Map<String, dynamic> _parseOpenWebUIMessageToJson(
 /// sanitizer as every other message, so a stored attachment can't carry
 /// remote-supplied request headers to its image fetch.
 Map<String, dynamic> _storedVersion(Map<dynamic, dynamic> raw) {
-  final version = _coerceJsonMap(raw);
+  final version = _coerceJsonMap(raw)..remove('transport');
   if (version.containsKey('files')) {
     final files = _parseOpenWebUiFiles(version['files']).files;
     if (files == null) {

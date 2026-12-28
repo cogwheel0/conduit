@@ -154,7 +154,9 @@ final libreChatRepliesRunProvider =
 ///
 /// Each chat session scope's registry is visited too: a reply streaming in a
 /// scope runs on the same account.
-final stopAllLibreChatRunsProvider = Provider<void Function()>(
+///
+/// Completes once every server has answered, or was given up on.
+final stopAllLibreChatRunsProvider = Provider<Future<void> Function()>(
   (ref) =>
       () => _stopLibreChatRuns(ref, (_) => true),
 );
@@ -184,8 +186,17 @@ final endStoppedLibreChatRunsOnProvider =
           ),
     );
 
-void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) =>
-    _forLibreChatRunRegistries(ref, (registry) => registry._stopWhere(which));
+Future<void> _stopLibreChatRuns(
+  Ref ref,
+  bool Function(LibreChatRun run) which,
+) {
+  final stops = <Future<bool>>[];
+  _forLibreChatRunRegistries(
+    ref,
+    (registry) => stops.addAll(registry._stopWhere(which)),
+  );
+  return Future.wait(stops);
+}
 
 void _forLibreChatRunRegistries(
   Ref ref,
@@ -382,11 +393,9 @@ final class LibreChatRunRegistry {
       .toList()
       .forEach(_endHere);
 
-  void _stopWhere(bool Function(LibreChatRun run) which) {
-    for (final run in _runs.where(which).toList()) {
-      unawaited(stop(run));
-    }
-  }
+  List<Future<bool>> _stopWhere(bool Function(LibreChatRun run) which) => [
+    for (final run in _runs.where(which).toList()) stop(run),
+  ];
 
   /// Ends the runs still going here without settling them, as the
   /// registry's container closes (a chat session scope's, while the root

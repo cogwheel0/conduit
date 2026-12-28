@@ -33,6 +33,10 @@ import 'package:conduit_core/models/server_memory.dart';
 import '../network/image_header_utils.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider, libreChatSessionProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -40,6 +44,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
     show calendarAvailableProvider;
+import 'package:conduit_core/features/notifications/providers/notification_permission.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart'
     show notificationTargetsAvailableProvider;
 
@@ -155,6 +160,7 @@ class NativeSheetHydrationService {
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
+        stopFollowing(nativeAccountsDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
         if (_openPage == event.detailId) _openPage = null;
@@ -166,6 +172,7 @@ class NativeSheetHydrationService {
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     _ref.onDispose(_stopFollowingAutoSend);
+    _ref.onDispose(() => stopFollowing(nativeAccountsDetailId));
     // The native sheet keeps the rows it was handed, so a language chosen
     // inside it left every label in the old language until the sheet was
     // reopened. Hand it rows built in the new language: the root, where the
@@ -174,6 +181,11 @@ class NativeSheetHydrationService {
       if (previous == next) return;
       if (!_appearanceDetailPresented && _profileRoot == null) return;
       unawaited(_rehydrateAfterLocaleChange());
+    });
+    // It can have changed in the system's settings while its page was open.
+    _ref.listen(notificationPermissionProvider, (_, _) {
+      if (_openPage != NativeSheetRoutes.notificationSettings) return;
+      unawaited(hydrateDetail(NativeSheetRoutes.notificationSettings));
     });
   }
 
@@ -192,6 +204,10 @@ class NativeSheetHydrationService {
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;
   var _voiceOnScreen = false;
+
+  /// The saved accounts and the one in charge, followed while Accounts is on
+  /// screen. Each time it opens has a list of its own.
+  List<ProviderSubscription<Object?>> _accountsShown = const [];
   MemoryOwner? _memoryOwner;
   NativeProfileRoot? _profileRoot;
 
@@ -741,6 +757,16 @@ class NativeSheetHydrationService {
     } else {
       _stopFollowingAutoSend();
     }
+    if (detailId == nativeAccountsDetailId) {
+      _followAccounts();
+    } else {
+      stopFollowing(nativeAccountsDetailId);
+    }
+    if (detailId == NativeSheetRoutes.notificationSettings) {
+      unawaited(
+        _ref.read(notificationPermissionProvider.notifier).pageOpened(),
+      );
+    }
     return _newLanguagePages.containsKey(detailId)
         ? _showInNewLanguage(detailId)
         : hydrateDetail(detailId);
@@ -801,12 +827,30 @@ class NativeSheetHydrationService {
           readNativeAccountSignOutDetail(_ref.read, l10n),
         );
         return;
+      case nativeAccountsAddItemId:
+        // Accounts hands it over filled in, but it can be open when every
+        // page is forgotten, or be opened before Accounts is read again.
+        final known = _ref.read(settingsPagesProvider);
+        await _applyNativeDetail(
+          readNativeAddAccountDetail(_ref.read, l10n),
+          detailSheets: [
+            for (final page in [
+              ...buildHermesAccountsDetails(l10n),
+              ..._directAccountsPages(l10n),
+            ])
+              if (!known.contains(page.id)) page,
+          ],
+        );
+        return;
       case nativeAccountsDetailId:
         // As they are now: the Direct providers may have been read since the
         // sheet opened, and a pushed page comes back to this one.
+        final shown = _accountsShown;
         await settleNativeAccountsDetail(_ref.read);
+        // Left meanwhile: the server's page opened from it would be put back
+        // to loading.
+        if (!identical(shown, _accountsShown)) return;
         final accounts = readNativeAccountsDetail(_ref.read, l10n);
-        final apple = _ref.read(applePccPlatformSupportedProvider);
         await _surface.applyDetailPatch(
           detailId: nativeAccountsDetailId,
           title: accounts.title,
@@ -836,14 +880,7 @@ class NativeSheetHydrationService {
               ),
             ...readLibreChatServerLoadingPages(_ref.read, l10n),
             // Direct's pages and its accounts', and the editor adding one.
-            ...directAccountsChildPages(
-              l10n,
-              profiles:
-                  _ref.read(directConnectionProfilesProvider).value ??
-                  const [],
-              appleOnDevice: apple && _ref.read(appleOnDeviceEnabledProvider),
-              applePcc: apple && _ref.read(applePccEnabledProvider),
-            ),
+            ..._directAccountsPages(l10n),
           ],
         );
         return;
@@ -890,6 +927,17 @@ class NativeSheetHydrationService {
         await _hydrateNativeMemoryDetail(ctx, l10n);
         return;
     }
+  }
+
+  /// Direct's pages that Accounts and Add Account open.
+  List<NativeSheetDetailConfig> _directAccountsPages(AppLocalizations l10n) {
+    final apple = _ref.read(applePccPlatformSupportedProvider);
+    return directAccountsChildPages(
+      l10n,
+      profiles: _ref.read(directConnectionProfilesProvider).value ?? const [],
+      appleOnDevice: apple && _ref.read(appleOnDeviceEnabledProvider),
+      applePcc: apple && _ref.read(applePccEnabledProvider),
+    );
   }
 
   /// The server's name and version, or null when they can't be read: About
@@ -2016,9 +2064,34 @@ class NativeSheetHydrationService {
     );
   }
 
+  /// Draws Accounts again when its accounts are read anew: after a switch the
+  /// page can describe itself before they are, with the last one still ticked.
+  void _followAccounts() {
+    if (_accountsShown.isNotEmpty) return;
+    void redraw() => unawaited(hydrateDetail(nativeAccountsDetailId));
+    // Not this service's own listeners, which pause while nobody watches it.
+    ProviderSubscription<Object?> read<T>(
+      ProviderListenable<AsyncValue<T>> provider,
+    ) => _ref.container.listen<AsyncValue<T>>(provider, (_, next) {
+      if (!next.isLoading) redraw();
+    });
+    _accountsShown = [
+      read(openWebUiAccountsProvider),
+      read(libreChatRegistryProvider),
+      read(libreChatSessionProvider),
+      _ref.container.listen(primaryAccountProvider, (_, _) => redraw()),
+    ];
+  }
+
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
     if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
+    if (detailId == nativeAccountsDetailId) {
+      for (final shown in _accountsShown) {
+        shown.close();
+      }
+      _accountsShown = const [];
+    }
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;

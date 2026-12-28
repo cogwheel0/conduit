@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show min;
 
@@ -36,6 +37,7 @@ class NoteListEntry {
     required this.updatedAt,
     required this.isPinned,
     required this.isConflictCopy,
+    required this.writeAccess,
   });
 
   final String id;
@@ -48,6 +50,9 @@ class NoteListEntry {
   final int updatedAt;
   final bool isPinned;
   final bool isConflictCopy;
+
+  /// What the server last said of the right to edit it; null before it did.
+  final bool? writeAccess;
 }
 
 /// Result of [NotesDao.mergeServerNote]: `mustPush` tells the pull path whether
@@ -114,6 +119,7 @@ SELECT
   updated_at,
   is_pinned,
   is_conflict_copy,
+  json_extract(raw_extra, '\$.write_access') AS write_access,
   substr(
     CASE
       WHEN json_valid(data) THEN COALESCE(json_extract(data, '\$.content.md'), '')
@@ -219,6 +225,47 @@ LIMIT 1
             : row.read(notes.serverUpdatedAt),
     };
   }
+
+  /// The notes [userId] may see with words written here that the server
+  /// refused, unless it is known to let them be edited: then it refused them
+  /// for another reason.
+  Selectable<String> heldNotes(String userId) => customSelect(
+    '''
+SELECT id FROM notes
+WHERE deleted = 0
+  AND (dirty_title OR dirty_data)
+  AND $_ownerPredicate
+  AND json_extract(raw_extra, '\$.write_access') IS NOT 1
+  AND id IN (
+    SELECT chat_id FROM outbox_ops
+    WHERE kind = '${OutboxKind.noteUpdate.name}'
+      AND status = '${OutboxStatus.failed}'
+  )
+''',
+    variables: _ownerVariables(userId),
+    readsFrom: {notes, attachedDatabase.outboxOps},
+  ).map((row) => row.read<String>('id'));
+
+  /// The server refused an edit of note [id]: whether it may be edited is not
+  /// known until the next answer that says so.
+  Future<void> forgetWriteAccess(String id) => transaction(() async {
+    final row = await getNote(id);
+    if (row == null) return;
+    final extra = decodeJsonMap(row.rawExtra)..remove('write_access');
+    await (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(rawExtra: Value(jsonEncode(extra))),
+    );
+  });
+
+  /// Forgets the refused edits of note [id]: the next one sends their words.
+  Future<void> forgetRefusedUpdates(String id) =>
+      (attachedDatabase.delete(attachedDatabase.outboxOps)..where(
+            (t) =>
+                t.chatId.equals(id) &
+                t.kind.equals(OutboxKind.noteUpdate.name) &
+                t.status.equals(OutboxStatus.failed),
+          ))
+          .go();
 
   /// The notes held here that [watchNotes] keeps from [userId].
   Future<Set<String>> noteIdsHiddenFrom(String userId) async {
@@ -354,7 +401,11 @@ WHERE deleted = 0
       // is not queued again: replay would be refused. Pulling a restored grant
       // re-asserts it.
       if (decision.mustPush && serverRaw['write_access'] != false) {
-        await _enqueueUpdateIfMissing(serverId);
+        final restored =
+            serverRaw['write_access'] == true &&
+            existing != null &&
+            decodeJsonMap(existing.rawExtra)['write_access'] != true;
+        await _enqueueUpdateIfMissing(serverId, restored: restored);
       }
       return NoteMergeWriteResult(
         kind: decision.kind,
@@ -365,21 +416,30 @@ WHERE deleted = 0
 
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
   /// noteUpdate atomically with dirty-flag writes when title/data still owe a
-  /// push, unless a noteUpdate/noteCreate already covers this note.
-  Future<void> _enqueueUpdateIfMissing(String noteId) async {
+  /// push, unless a noteUpdate/noteCreate already covers this note. A refused
+  /// noteUpdate does too, or each read would send it again; and so does one
+  /// under way. With the right to edit just [restored] neither does: that is
+  /// what the one was refused for, and the other may be yet.
+  Future<void> _enqueueUpdateIfMissing(
+    String noteId, {
+    bool restored = false,
+  }) async {
     final row = await getNote(noteId);
     if (row == null) return;
     if (!row.dirtyTitle && !row.dirtyData) return;
 
-    final active = await _outboxDao.activeForChat(
-      noteId,
-      domainKind: OutboxKind.noteUpdate,
-    );
-    final hasUpdateOrCreate = active.any((op) {
-      final kind = OutboxKind.fromName(op.kind);
-      return kind == OutboxKind.noteUpdate || kind == OutboxKind.noteCreate;
-    });
-    if (hasUpdateOrCreate) return;
+    final ops =
+        await (attachedDatabase.select(attachedDatabase.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(noteId) &
+                  (t.kind.equals(OutboxKind.noteCreate.name) &
+                          t.status.equals(OutboxStatus.failed).not() |
+                      t.kind.equals(OutboxKind.noteUpdate.name) &
+                          (t.status.equals(OutboxStatus.pending) |
+                              Constant(!restored))),
+            ))
+            .get();
+    if (ops.isNotEmpty) return;
 
     await _outboxDao.enqueue(
       kind: OutboxKind.noteUpdate,
@@ -932,6 +992,12 @@ WHERE deleted = 0
 
   static const int goneElsewhereKept = 20;
 
+  final _wentElsewhere = StreamController<Set<String>>.broadcast();
+
+  /// The ids of each note that goes from here because it was deleted elsewhere,
+  /// as it goes ([letGoneNoteGo]): an editor may still show it.
+  Stream<Set<String>> get wentElsewhere => _wentElsewhere.stream;
+
   /// §7.5 reconcile purge of a CONFIRMED server-side delete: hard-delete the
   /// row + drop every pending outbox op for it. Caller holds the note lock.
   Future<void> purgeReconciledNote(String id) {
@@ -955,6 +1021,7 @@ WHERE deleted = 0
     String? accountId,
     bool recordingWaits = false,
   }) async {
+    Set<String>? went;
     final gone = await transaction(() async {
       final row = await getNote(id);
       if (row == null || row.deleted) {
@@ -965,6 +1032,7 @@ WHERE deleted = 0
         id,
         ...await attachedDatabase.syncMetaDao.noteIdsRemappedTo(id),
       };
+      went = ids;
       if (!(row.dirtyData || recordingWaits)) {
         await purgeReconciledNote(id);
         return (row: row, ids: ids);
@@ -976,9 +1044,11 @@ WHERE deleted = 0
       await _setCopy(ids, copy);
       return null;
     });
-    if (gone == null) return;
-    _goneElsewhere.add(gone);
-    if (_goneElsewhere.length > goneElsewhereKept) _goneElsewhere.removeAt(0);
+    if (gone != null) {
+      _goneElsewhere.add(gone);
+      if (_goneElsewhere.length > goneElsewhereKept) _goneElsewhere.removeAt(0);
+    }
+    if (went case final ids?) _wentElsewhere.add(ids);
   }
 
   Future<void> _setCopy(Set<String> goneIds, String copy) async {
@@ -1014,7 +1084,7 @@ WHERE deleted = 0
 
   /// The note a recording made in note [id] goes to: that one, by the id it has
   /// now, or the copy that is left of it ([letGoneNoteGo]), or of that copy.
-  Future<String> noteOfRecording(String id) async {
+  Future<String> noteOfRecording(String id) => transaction(() async {
     final passed = <String>{};
     var noteId = await _resolveLocalRemapTarget(id);
     while (passed.add(noteId) && await getNote(noteId) == null) {
@@ -1025,7 +1095,16 @@ WHERE deleted = 0
       noteId = await _resolveLocalRemapTarget(copy);
     }
     return noteId;
-  }
+  });
+
+  /// What is left here of note [id], which was deleted elsewhere: the copy that
+  /// holds what was written here and never got there. Null while the note is
+  /// here, or when nothing is left.
+  Future<NoteRow?> copyLeftOf(String id) => transaction(() async {
+    if (await getNote(await _resolveLocalRemapTarget(id)) != null) return null;
+    final row = await getNote(await noteOfRecording(id));
+    return row == null || row.deleted ? null : row;
+  });
 
   /// The server refused to delete the note: what this device holds of it goes
   /// all the same, and the next pull looks back far enough to bring it as the
@@ -1083,6 +1162,7 @@ WHERE deleted = 0
       updatedAt: row.read<int>('updated_at'),
       isPinned: row.read<int>('is_pinned') != 0,
       isConflictCopy: row.read<int>('is_conflict_copy') != 0,
+      writeAccess: row.read<bool?>('write_access'),
     );
   }
 

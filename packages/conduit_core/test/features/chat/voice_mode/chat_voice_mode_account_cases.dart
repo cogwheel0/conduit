@@ -112,6 +112,7 @@ final class _AccountCall {
   final ChatDatabaseRepository? chats;
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
+  final background = _FakeChatVoiceBackgroundCoordinator();
   final input = _FakeVoiceInputService();
   final audio = _RealtimeAudio();
   final bridge = _RealtimeBridge();
@@ -152,8 +153,9 @@ final class _AccountCall {
       voiceModeInputProvider.overrideWithValue(input),
       voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
       voiceCallKitProvider.overrideWithValue(callKit),
-      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-        _FakeChatVoiceBackgroundCoordinator(),
+      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(background),
+      messagesOnTheirWayProvider.overrideWithValue(
+        MessagesOnTheirWay(pause: (_) => Completer<void>().future),
       ),
       voiceAudioSessionProvider.overrideWithValue(
         _FakeChatVoiceAudioSessionCoordinator(),
@@ -335,6 +337,24 @@ void _accountCases() {
       await call.checkGoesOn();
     });
   }
+
+  test('words of an ordinary call are on their way while the call still gets '
+      'ready to send them', () async {
+    final call = _AccountCall(_CallKind.ordinary);
+    await call.start(chat: _chatIn(ChatStorageKind.openWebUi));
+    final onTheirWay = call.container.read(messagesOnTheirWayProvider);
+    check(onTheirWay.sent).isNull();
+    final ready = call.background.keepingAlive = Completer<void>();
+    await call.input.completeCurrent('How deep is the pond?');
+    await pumpEventQueue();
+    check(call.sent).isEmpty();
+    check(onTheirWay.sent).isNotNull();
+    ready.complete();
+    await pumpEventQueue();
+    check(call.sent).deepEquals(['How deep is the pond?']);
+    check(onTheirWay.sent).isNull();
+    await call.controller.stop();
+  });
 
   test(
     'a call with a Hermes agent goes on before its chat has begun',

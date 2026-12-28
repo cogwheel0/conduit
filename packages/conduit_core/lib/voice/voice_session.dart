@@ -53,6 +53,9 @@ enum ChatVoiceModeError {
   /// the speech instead.
   onDeviceSttFailedUseServer,
 
+  /// The language is not downloaded for the device's recognizer.
+  onDeviceSttLanguageMissing,
+
   /// The device's recognizer was refused speech recognition.
   speechRecognitionDenied,
 
@@ -97,6 +100,8 @@ ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
     serverTakesSpeech
         ? ChatVoiceModeError.onDeviceSttFailedUseServer
         : ChatVoiceModeError.onDeviceSttFailed,
+  VoiceInputLanguageMissingException() =>
+    ChatVoiceModeError.onDeviceSttLanguageMissing,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
   VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>

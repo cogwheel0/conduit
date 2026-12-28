@@ -2955,7 +2955,10 @@ void main() {
       container.read(chatMessagesProvider.notifier).setMessages(chatB.messages);
       releasePreAuthGate.complete();
 
-      await send.timeout(const Duration(seconds: 1));
+      await expectLater(
+        send.timeout(const Duration(seconds: 1)),
+        throwsA(isA<DirectFileRefusedException>()),
+      );
 
       expect(transport.authorizationHeaders, isEmpty);
       expect(adapter.request, isNull);
@@ -2963,6 +2966,12 @@ void main() {
         container.read(chatMessagesProvider).single.content,
         'Account B sentinel',
       );
+      // Its own chat stays on this device, and says why there is no answer.
+      final stored = await directLocal.messagesDao.getForChat(chatA.id);
+      final answer = stored.lastWhere((row) => row.role == 'assistant');
+      final payload = jsonDecode(answer.payload) as Map<String, dynamic>;
+      expect(payload['error'], isNotNull);
+      expect(payload['isStreaming'], isNot(true));
     },
   );
 

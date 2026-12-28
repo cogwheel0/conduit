@@ -8,6 +8,7 @@ import 'capabilities.dart';
 import 'chat_prompts.dart';
 import 'channels.dart';
 import 'chat_settings.dart';
+import 'chat_sharing.dart';
 import 'chats.dart';
 import 'composer.dart';
 import 'files.dart';

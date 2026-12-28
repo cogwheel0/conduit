@@ -383,3 +383,22 @@ fn a_note_not_here_opens_once_its_server_is_reached(cx: &mut TestAppContext) {
     assert_eq!(load(vcx), Load::Ready);
     assert_eq!(bench::text(&pane, vcx), "Kept");
 }
+
+/// Deleted elsewhere, with words from here that never got there: conduitd
+/// answers with the copy that is left, and the pane goes on in it and says so.
+#[gpui_kit::test]
+fn a_note_deleted_elsewhere_goes_on_in_what_is_left_of_it(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    daemon.on::<methods::NotesGet>(move |_| {
+        let mut left = bench::detail("local:c1", "main", "Ridge at dawn");
+        left.recovered_from = Some("n1".into());
+        Ok(serde_json::to_value(NoteResult { note: Some(left) }).unwrap())
+    });
+    pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+    vcx.run_until_parked();
+    pane.read_with(vcx, |p, _| {
+        assert_eq!(p.note_id(), "local:c1");
+        assert!(p.recovered);
+    });
+}

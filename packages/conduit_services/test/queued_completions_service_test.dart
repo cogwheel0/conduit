@@ -319,7 +319,7 @@ void main() {
     container.read(_online.notifier).set(false);
     await settle();
     expect((await queued.forChat('c1')).queued, <String, QueuedCompletionDto>{
-      'a1': const QueuedCompletionDto(offline: true, error: 'connection error'),
+      'a1': const QueuedCompletionDto(offline: true),
     });
     expect(queued.isQueued('c1', 'a1'), isTrue);
     await db.outboxDao.markOfflineDeferred(update, nextAttemptAt: 0);

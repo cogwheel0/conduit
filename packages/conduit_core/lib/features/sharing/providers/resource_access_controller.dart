@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -6,6 +8,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/network/unanswered.dart'
+    show openWebUiChangeMayBeMade;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -26,6 +30,11 @@ enum ResourceAccessFailure {
 
   /// The loaded access says the account cannot change it, so nothing was sent.
   notEditable,
+
+  /// It isn't known whether the change was saved: the server didn't answer it,
+  /// or could not be asked afterwards what it kept. Read the access again
+  /// before another try.
+  notConfirmed,
 }
 
 class ResourceAccessException implements Exception {
@@ -129,11 +138,22 @@ final class ResourceAccessController {
   bool get isCurrent => _isCurrent();
 
   /// Reads the resource's current grants, and for a folder or note the
-  /// caller's write access, from the server.
+  /// caller's write access, from the server. A note's stored row takes them
+  /// too: this may be the first answer after a save that was not confirmed.
   Future<ResourceAccessSnapshot> load() async {
     _ensureCurrent();
     final snapshot = await _guard(_read);
     _ensureCurrent();
+    // Not waited for: a pull can hold the note.
+    unawaited(
+      _onSaved?.call(snapshot).catchError((Object error) {
+        DebugLogger.warning(
+          'resource-access-not-stored',
+          scope: 'sharing',
+          data: {'kind': kind.name, 'error': error.runtimeType.toString()},
+        );
+      }),
+    );
     return snapshot;
   }
 
@@ -156,11 +176,30 @@ final class ResourceAccessController {
       throw const ResourceAccessException(ResourceAccessFailure.notEditable);
     }
     final body = base.bodyFor(edited, audience: audience);
-    await _guard(() => _write(body));
+    try {
+      await _guard(() => _write(body));
+    } on DioException catch (error) {
+      if (!openWebUiChangeMayBeMade(error)) rethrow;
+      _ensureCurrent();
+      throw const ResourceAccessException(ResourceAccessFailure.notConfirmed);
+    }
     // The write happened. Whatever is read next belongs to a session that no
     // longer exists if the account changed meanwhile, so it is dropped.
     _ensureCurrent();
-    final fresh = await _guard(_read);
+    final ResourceAccessSnapshot fresh;
+    try {
+      fresh = await _guard(_read);
+    } catch (error) {
+      if (error case ResourceAccessException(
+        failure: ResourceAccessFailure.sessionChanged,
+      )) {
+        rethrow;
+      }
+      // Refused, not reached, or a proxy's page: the write was made, and what
+      // it kept is not known.
+      _ensureCurrent();
+      throw const ResourceAccessException(ResourceAccessFailure.notConfirmed);
+    }
     _ensureCurrent();
     await _onSaved?.call(fresh);
     // Hydration may have waited for a lock; an answer that outlived its

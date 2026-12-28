@@ -924,6 +924,8 @@ void main() {
       'updated_at': at,
     };
     await db.into(db.notes).insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    // The held notes are read as the service begins; what is held is the save.
+    await container.read(heldNotesProvider.future);
     final held = gate.hold(of: 'outbox_ops');
     final saving = notes.save(
       const NoteSave(
@@ -1181,10 +1183,39 @@ void main() {
       'Garden: ${table}Sown today, later',
       'Garden (conflict copy): Leeks, two rows',
     ]);
+    // Deleted elsewhere, with this still to be sent: the editor goes on in the
+    // copy that is left, whether it asks or saves first.
+    for (final asks in [true, false]) {
+      final gone = saved.summary.id;
+      await db.notesDao.letGoneNoteGo(gone);
+      if (asks) {
+        final left = (await notes.get(gone))!;
+        expect(left.recoveredFrom, gone);
+        expect(left.markdown, '${table}Sown today, later');
+      }
+      final before = (await stored()).length;
+      final next = [
+        ...above,
+        {'insert': asks ? 'Sown today, late\n' : 'Sown\n'},
+      ];
+      saved = await notes.save(
+        NoteSave(
+          id: gone,
+          title: title,
+          ops: next,
+          baseOps: ops,
+          baseTitle: title,
+        ),
+      );
+      ops = next;
+      expect(saved.recoveredFrom, gone);
+      expect(await stored(), hasLength(before));
+    }
+    expect(saved.markdown, '${table}Sown');
     // And in a note of its own: Save as My Own Note names no other, and one
     // deleted meanwhile has nowhere else to go.
-    await notes.delete(row.id);
-    for (final id in [null, row.id]) {
+    await notes.delete(saved.summary.id);
+    for (final id in [null, saved.summary.id]) {
       final own = await notes.save(
         NoteSave(
           id: id,

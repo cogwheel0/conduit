@@ -1,0 +1,219 @@
+import 'dart:convert';
+
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:path/path.dart' as path;
+
+/// One of the things an unsent message holds beside its words, as its draft
+/// stores it (`ComposerItems`).
+sealed class StoredComposerItem {
+  const StoredComposerItem();
+
+  Map<String, Object?> _toJson();
+
+  String encode() => jsonEncode(_toJson());
+
+  /// Null for one that this version of the app can't read.
+  static StoredComposerItem? decode(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'kind': 'file'} && final Map<String, dynamic> file =>
+          StoredComposerFile._fromJson(file),
+        {'kind': 'context'} && final Map<String, dynamic> context =>
+          StoredComposerContext._fromJson(context),
+        _ => null,
+      };
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The names of the files that uploads of [payload] go by.
+  static Iterable<String> fileNames(String payload) => switch (decode(payload)) {
+    StoredComposerFile(:final kept, :final source) => [
+      ?kept,
+      if (source != null) path.basename(source),
+    ],
+    _ => const [],
+  };
+
+  /// The name of the file that [payload] keeps in the app's own folder.
+  static String? keptName(String payload) => switch (jsonDecode(payload)) {
+    {'kept': final String name} => name,
+    _ => null,
+  };
+}
+
+final class StoredComposerFile extends StoredComposerItem {
+  const StoredComposerFile({
+    this.id,
+    required this.name,
+    required this.size,
+    this.failed = false,
+    this.unsure = false,
+    this.error,
+    this.refusal,
+    this.kept,
+    this.source,
+    this.fileId,
+    this.isImage,
+    this.destination,
+    this.account,
+  });
+
+  /// Its own, whatever its name and path. An item stored without one is given
+  /// one as it is read.
+  final String? id;
+  final String name;
+  final int size;
+
+  /// Whether it is only tried again when the person asks for that.
+  final bool failed;
+
+  /// Whether a server may have it, though none said so. Only its id there, or
+  /// the person, ends that: not another try that came to nothing.
+  final bool unsure;
+
+  /// Why, as `FileUploadState` has it: a server's refusal is in [error].
+  final String? error;
+  final FileRefusal? refusal;
+
+  /// Its name in the app's own folder (`keptFile`), if it lies there.
+  final String? kept;
+
+  /// Where it was attached from, when that is another file than [kept].
+  final String? source;
+
+  /// The server's id, once it has it. How far one without had come is told by
+  /// its stored upload, if there is one (`AttachmentQueue`).
+  final String? fileId;
+  final bool? isImage;
+
+  /// Where it was going (`AttachedFor`), once that was known.
+  final AttachmentDestination? destination;
+  final String? account;
+
+  /// This file with what is known of its upload.
+  StoredComposerFile told({
+    required String id,
+    required String? fileId,
+    required bool failed,
+    required bool unsure,
+    required String? error,
+  }) => StoredComposerFile(
+    id: id,
+    name: name,
+    size: size,
+    kept: kept,
+    source: source,
+    fileId: fileId,
+    failed: failed && fileId == null,
+    unsure: unsure && fileId == null,
+    error: fileId == null ? error : null,
+    refusal: refusal,
+    isImage: isImage,
+    destination: destination,
+    account: account,
+  );
+
+  /// This file as [now] has it, with all that only this one still knows: where
+  /// its copy lies, its id on the server, and that a server may have it.
+  StoredComposerFile updatedBy(StoredComposerFile now) => StoredComposerFile(
+    id: id,
+    name: now.name,
+    size: now.size,
+    kept: kept ?? now.kept,
+    source: kept == null ? now.source : source,
+    fileId: now.fileId ?? fileId,
+    failed: now.failed && (now.fileId ?? fileId) == null,
+    unsure: (unsure || now.unsure) && (now.fileId ?? fileId) == null,
+    error: now.error,
+    refusal: now.refusal,
+    isImage: now.isImage ?? isImage,
+    destination: now.destination ?? destination,
+    account: now.account ?? account,
+  );
+
+  @override
+  Map<String, Object?> _toJson() => {
+    'kind': 'file',
+    'id': ?id,
+    'name': name,
+    'size': size,
+    if (failed) 'failed': true,
+    if (unsure) 'unsure': true,
+    'error': ?error,
+    if (refusal case final refusal?)
+      'refusal': {
+        'reason': refusal.reason.name,
+        'name': ?refusal.name,
+        'limit': ?refusal.limit,
+      },
+    'kept': ?kept,
+    'source': ?source,
+    'fileId': ?fileId,
+    'image': ?isImage,
+    'to': ?destination?.name,
+    'account': ?account,
+  };
+
+  factory StoredComposerFile._fromJson(Map<String, dynamic> json) =>
+      StoredComposerFile(
+        id: json['id'] as String?,
+        name: json['name'] as String,
+        size: json['size'] as int,
+        failed: json['failed'] == true,
+        unsure: json['unsure'] == true,
+        error: json['error'] as String?,
+        refusal: switch (json['refusal']) {
+          {'reason': final String reason} && final Map<String, dynamic> refusal =>
+            FileRefusal(
+              FileRefusalReason.values.byName(reason),
+              name: refusal['name'] as String?,
+              limit: refusal['limit'] as int?,
+            ),
+          _ => null,
+        },
+        kept: json['kept'] as String?,
+        source: json['source'] as String?,
+        fileId: json['fileId'] as String?,
+        isImage: json['image'] as bool?,
+        destination: switch (json['to']) {
+          final String name => AttachmentDestination.values.byName(name),
+          _ => null,
+        },
+        account: json['account'] as String?,
+      );
+}
+
+final class StoredComposerContext extends StoredComposerItem {
+  const StoredComposerContext(this.attachment);
+
+  final ChatContextAttachment attachment;
+
+  @override
+  Map<String, Object?> _toJson() => {
+    'kind': 'context',
+    'id': attachment.id,
+    'type': attachment.type.name,
+    'name': attachment.displayName,
+    'url': ?attachment.url,
+    'content': ?attachment.content,
+    'collection': ?attachment.collectionName,
+    'fileId': ?attachment.fileId,
+  };
+
+  factory StoredComposerContext._fromJson(Map<String, dynamic> json) =>
+      StoredComposerContext(
+        ChatContextAttachment(
+          id: json['id'] as String,
+          type: ChatContextAttachmentType.values.byName(json['type'] as String),
+          displayName: json['name'] as String,
+          url: json['url'] as String?,
+          content: json['content'] as String?,
+          collectionName: json['collection'] as String?,
+          fileId: json['fileId'] as String?,
+        ),
+      );
+}

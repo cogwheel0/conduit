@@ -5,6 +5,8 @@ import 'dart:io'
 import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderException;
 
+import 'package:conduit_core/auth/openwebui_account_security.dart'
+    show OpenWebUiChangeOutcome, openWebUiChangeOutcome;
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart';
@@ -88,6 +90,16 @@ UnansweredRequest? unansweredRequestOf(DioException error) {
     DioExceptionType.cancel => null,
   };
 }
+
+/// Whether the change Open WebUI was asked for in the request that ended with
+/// [error] may have been made all the same: by core's one rule for changes
+/// ([openWebUiChangeOutcome]), but for a request that never got there.
+bool openWebUiChangeMayBeMade(DioException error) =>
+    error.type != DioExceptionType.cancel &&
+    (error.response == null
+        ? unansweredRequestOf(error) == UnansweredRequest.mayHaveArrived
+        : openWebUiChangeOutcome(error.response!.statusCode) ==
+              OpenWebUiChangeOutcome.unknown);
 
 /// Whether [error]'s request got no answer from its server ([unansweredBy]):
 /// it did not refuse, and may have taken the request all the same.

@@ -560,6 +560,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
   Future<void> sendRestingNotes() => _sendRestingNotes(ref);
 
+  /// One round at a time for each account: a call meanwhile joins its own.
+  Future<void> askForHeldNotes() => _askForHeldNotes(ref);
+  final _heldNotesAsked = <String?, Future<void>>{};
+
   Future<void> _drainOutbox({
     bool retries = true,
     bool freed = false,
@@ -778,6 +782,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.mounted ? ref.read(currentUserProvider2)?.id : null,
       notePagesServer: () => ref.read(notePagesServerProvider),
       serverAnswers: ref._serverAnswers,
+      onGone: () => letGoneNotesGo().ignore(),
       onDeleteRefused: (title) {
         if (!ref.mounted) return;
         requestPull(reason: 'note-delete-refused').ignore();
@@ -1088,7 +1093,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     }
     _readMissingChats(ref);
     try {
-      await _buildNoteReconcile(ref)?.run(ReconcileReason.manualRefresh);
+      await _reconcileNotes(ref, ReconcileReason.manualRefresh);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'note-reconcile-manual-failed',
@@ -1273,6 +1278,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
+        askForHeldNotes().ignore();
         // Before the outbox: a note whose delete goes out there was held.
         final listed = noteAdapter.listedIds;
         if (listed.isNotEmpty) {

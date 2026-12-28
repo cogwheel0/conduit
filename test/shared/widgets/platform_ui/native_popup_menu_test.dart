@@ -281,6 +281,71 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  const titledItems = [
+    AdaptivePopupMenuSection<int>(
+      title: 'Export failed',
+      items: [AdaptivePopupMenuItem<int>(label: 'Export', value: 1)],
+    ),
+  ];
+
+  testWidgets('a section title is the native group\'s', (tester) async {
+    await tester.pumpWidget(
+      host(
+        AdaptivePopupMenuButton.text<int>(
+          label: 'Error',
+          items: titledItems,
+          onSelected: (_, _) {},
+        ),
+      ),
+    );
+    final menu = tester.widget<CNPopupMenuButton>(
+      find.byType(CNPopupMenuButton),
+    );
+    final group = menu.items.single as CNPopupMenuSubmenu;
+    expect(group.label, 'Export failed');
+    expect(group.style, CNPopupMenuSubmenuStyle.inline);
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a section title in the ${platform.name} Flutter menu is a '
+        'heading that takes no tap', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      final chosen = <int?>[];
+      await tester.pumpWidget(
+        host(
+          AdaptivePopupMenuButton.text<int>(
+            label: 'Error',
+            items: titledItems,
+            onSelected: (_, entry) => chosen.add(entry.value),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Error'));
+      await tester.pumpAndSettle();
+
+      final title = find.text('Export failed');
+      expect(
+        tester.getSemantics(title),
+        isSemantics(
+          label: 'Export failed',
+          isHeader: true,
+          isButton: false,
+          hasEnabledState: false,
+          hasTapAction: false,
+        ),
+      );
+      await tester.tap(title, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(title, findsOneWidget);
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
+      expect(chosen, [1]);
+    });
+  }
+
   testWidgets('Flutter menus list sections in place between dividers', (
     tester,
   ) async {
@@ -382,6 +447,33 @@ void main() {
         ),
       ),
     );
+
+    testWidgets('with a section title open the menu that can draw it', (
+      tester,
+    ) async {
+      final selections = <(int, String?)>[];
+      await tester.pumpWidget(
+        menu(const [
+          AdaptivePopupMenuSection<String>(
+            title: 'Export failed',
+            items: [
+              AdaptivePopupMenuItem<String>(label: 'Export', value: 'export'),
+            ],
+          ),
+        ], (index, entry) => selections.add((index, entry.value))),
+      );
+      await tester.tap(find.byKey(triggerKey));
+      await tester.pumpAndSettle();
+
+      expect(requests, isEmpty);
+      expect(
+        tester.getSemantics(find.text('Export failed')),
+        isSemantics(label: 'Export failed', isHeader: true),
+      );
+      await tester.tap(find.text('Export'));
+      await tester.pumpAndSettle();
+      expect(selections, [(0, 'export')]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     for (final longPress in [false, true]) {
       testWidgets('open the system menu over the widget '

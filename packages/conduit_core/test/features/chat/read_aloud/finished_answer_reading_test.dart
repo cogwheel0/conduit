@@ -312,8 +312,14 @@ void main() {
     messages.show([question, first]);
     pass(const Duration(milliseconds: 100));
     reader.noLongerInFront();
-    messages.show([question, first, _message('b2', writing: true)]);
-    pass();
+    for (final text in ['', 'Mid', 'Midnight']) {
+      messages.show([
+        question,
+        first,
+        _message('b2', text: text, writing: true),
+      ]);
+      pass();
+    }
     messages.show([question, first, _message('b2', text: 'Midnight.')]);
     pass();
     check(speech.heard).deepEquals(['b2']);
@@ -343,12 +349,65 @@ void main() {
 
     // Still written after the return, it ends in front.
     leavesAsItIsWritten();
-    messages.show([question, _message('a1', text: 'Noon', writing: true)]);
-    pass();
+    for (final text in ['Noon', 'Noon, or']) {
+      messages.show([question, _message('a1', text: text, writing: true)]);
+      pass();
+    }
     messages.show([question, _message('a1', text: 'Noon.', versions: 2)]);
     pass();
     check(speech.heard).deepEquals(['a1']);
   });
+
+  for (final (where, pausesAway) in [('away', true), ('back', false)]) {
+    run(
+      'an answer that pauses once you are $where, and goes on, is read at its '
+      'end',
+      () {
+        void shows(String text, {bool writing = true}) => messages.show([
+          question,
+          _message('a1', text: text, writing: writing),
+        ]);
+        shows('No');
+        pass();
+        inFront = false;
+        reader.noLongerInFront();
+        pass();
+        if (!pausesAway) inFront = true;
+        // The connection is taken up again: nothing is written for a while.
+        shows('No', writing: false);
+        pass();
+        inFront = true;
+        check(speech.asked).isEmpty();
+
+        for (final text in ['Noon', 'Noon, or', 'Noon, or near']) {
+          shows(text);
+          pass();
+        }
+        shows('Noon, or near it.', writing: false);
+        pass();
+        check(speech.asked).deepEquals([('a1', 'Noon, or near it.')]);
+      },
+    );
+
+    run('an answer that pauses once you are $where, and only comes whole, is '
+        'not', () {
+      messages.show([question, _message('a1', text: 'No', writing: true)]);
+      pass();
+      inFront = false;
+      reader.noLongerInFront();
+      pass();
+      if (!pausesAway) inFront = true;
+      messages.show([question, _message('a1', text: 'No')]);
+      pass();
+      inFront = true;
+      // Read anew, it shows running until its end is known.
+      messages.show([question, _message('a1', text: 'Noon.', writing: true)]);
+      pass(const Duration(seconds: 2));
+      messages.show([question, _message('a1', text: 'Noon.')]);
+      pass();
+      check(speech.asked).isEmpty();
+    });
+  }
 
   run('an answer asked for again while it waits is read in its new words', () {
     answer('a1', 'Noon.');
@@ -465,7 +524,7 @@ void main() {
   run('an answer waits for one the person has read, however far that is', () {
     speech.readShown(
       messageId: 'a0',
-      owner: AnswerOwner.open(container.read, model: 'heron'),
+      owner: AnswerOwner.open(container.read, writer: (model: 'heron', transport: null)),
       text: 'Earlier.',
     );
     answer('a1', 'Noon.');
@@ -657,7 +716,7 @@ void main() {
     pass();
     speech.readShown(
       messageId: 'a0',
-      owner: AnswerOwner.open(container.read, model: 'heron'),
+      owner: AnswerOwner.open(container.read, writer: (model: 'heron', transport: null)),
       text: 'Earlier.',
     );
     pass();
