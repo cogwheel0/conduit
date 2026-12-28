@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -491,8 +492,7 @@ void main() {
       }
 
       check(caught).isNotNull();
-      check(notificationTargetErrorDetail(caught!))
-          .equals('Webhook URL is required');
+      check(serverSaid(caught!)?.words).equals('Webhook URL is required');
       check(caught.toString()).not((text) => text.contains('s3cr3t'));
       check((caught as DioException).error.toString())
           .not((text) => text.contains('s3cr3t'));

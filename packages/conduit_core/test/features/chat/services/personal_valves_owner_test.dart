@@ -145,7 +145,7 @@ void main() {
       final failure = await editor.save();
 
       check(failure!.reason).equals(PersonalValvesFailureReason.invalid);
-      check(failure.detail).equals('tags must be short');
+      check(failure.said?.words).equals('tags must be short');
       check(harness.state(_toolTarget).draft['token']).equals('new');
       check(harness.state(_toolTarget).saving).isFalse();
 

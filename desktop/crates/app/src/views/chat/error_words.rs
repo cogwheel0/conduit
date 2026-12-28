@@ -1,8 +1,8 @@
 //! What an answer's error says: the app's words for why it failed, else the
-//! server's own. Plain text everywhere it goes: a server's words are never
+//! server's own; and what any other refusal says. Plain text everywhere it goes: a server's words are never
 //! markdown or a link.
 
-use conduit_protocol::MessageBlockDto;
+use conduit_protocol::{MessageBlockDto, RpcError};
 
 use crate::l10n::L10n;
 use crate::views::chat_pane::send_refusal::block_file_refusal_text;
@@ -78,18 +78,37 @@ fn failure_text(code: &str, block: &MessageBlockDto, l10n: &L10n) -> Option<Stri
         "unknown" => l10n.answer_error_unknown(),
         _ => return None,
     };
-    let said = block
-        .server_words
-        .as_deref()
-        .filter(|words| !words.trim().is_empty())
-        .map(|words| l10n.answer_error_server_says(name, words));
-    Some(
-        std::iter::once(sentence)
-            .chain(said)
-            .map(|line| capitalized(&line))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    Some(with_server_words(
+        sentence,
+        Some(name),
+        block.server_words.as_deref(),
+        l10n,
+    ))
+}
+
+/// `sentence`, what did not work in the app's words, with what the server
+/// called `name` said on a line of its own.
+pub fn with_server_words(
+    sentence: String,
+    name: Option<&str>,
+    words: Option<&str>,
+    l10n: &L10n,
+) -> String {
+    let said = words.filter(|words| !words.trim().is_empty()).map(|words| {
+        let name = name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
+        l10n.answer_error_server_says(&name, words)
+    });
+    std::iter::once(sentence)
+        .chain(said)
+        .map(|line| capitalized(&line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// [`with_server_words`] for a call the server refused.
+pub fn refusal_text(sentence: String, error: &RpcError, l10n: &L10n) -> String {
+    let arg = |key: &str| error.args.get(key).map(String::as_str);
+    with_server_words(sentence, arg("name"), arg("detail"), l10n)
 }
 
 /// `line` starting with a capital, as the core's English does: it may start

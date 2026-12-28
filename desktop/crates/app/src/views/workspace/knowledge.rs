@@ -302,7 +302,11 @@ impl KnowledgeEditor {
                     }
                     Err(e) => {
                         log::warn!("knowledge files: {e}");
-                        s.files_failure = Some(editor::failure_text(&e, &l));
+                        s.files_failure = Some(editor::refused_text(
+                            &e,
+                            l.desktop_workspace_knowledge_files_load_failed(),
+                            &l,
+                        ));
                     }
                 }
                 cx.notify();
@@ -1448,7 +1452,11 @@ impl ItemEditor for KnowledgeEditor {
                         }
                         Err(e) => {
                             log::warn!("workspace.save knowledge: {e}");
-                            s.failure = Some(editor::failure_text(&e, &l));
+                            s.failure = Some(editor::refused_text(
+                                &e,
+                                l.workspace_knowledge_save_failed(),
+                                &l,
+                            ));
                         }
                     }
                     cx.notify();

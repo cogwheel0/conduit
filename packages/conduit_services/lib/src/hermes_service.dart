@@ -45,6 +45,7 @@ import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'hermes_transcripts.dart';
+import 'hermes_checkpoint_restore.dart';
 import 'settled.dart';
 
 part 'hermes_service_read_state.dart';
@@ -1214,14 +1215,7 @@ final class HermesService {
       case null:
         break;
     }
-    final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
-    return HermesCheckpointRestored(
-      success: result.success,
-      error: result.success ? null : result.error,
-      restoredFiles: result.restoredFiles,
-      skippedUserEdits: result.skippedUserEdits,
-      historyRemoved: result.historyRemoved,
-    );
+    return restoreHermesFiles(_gateway(), sessionId, request.hash);
   });
 
   /// The session of [chatId], refused when it is another connection's.

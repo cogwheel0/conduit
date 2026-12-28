@@ -1,3 +1,5 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -7,8 +9,6 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -232,7 +232,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       case LibreChatApiException():
         AdaptiveSnackBar.show(
           context,
-          message: libreChatRefusalText(refusal),
+          message: withServerSaid(l10n, l10n.errorMessage, serverSaid(refusal)),
           maxLines: AdaptiveSnackBar.foreignWordLines,
           whileMeant: whileChatShown(context),
         );

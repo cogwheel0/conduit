@@ -2639,6 +2639,15 @@ fn default_automation_summary_active() -> bool {
     true
 }
 
+/// What a server said as it refused something, and what the person calls it.
+/// Untrusted: plain text for a line under the app's own sentence, never alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSaidDto {
+    pub name: String,
+    pub words: String,
+}
+
 /// Reply to `automations.list` and the calls that change the list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2649,6 +2658,9 @@ pub struct AutomationList {
     /// Nothing could be read: `unavailable`, `accountChanged` or `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// What the server said about `failure`, for a line under the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<ServerSaidDto>,
     /// A change went through but reading the list back failed.
     #[serde(default)]
     pub stale: bool,
@@ -2671,6 +2683,7 @@ impl Default for AutomationList {
         Self {
             available: Default::default(),
             failure: None,
+            said: None,
             stale: Default::default(),
             query: Default::default(),
             status: default_automation_list_status(),
@@ -2813,10 +2826,13 @@ pub struct AutomationRunProgress {
     /// The run it produced, once recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<AutomationRunDto>,
-    /// Why the request was refused, when it was: the server's own words,
-    /// or `accountChanged` / `unavailable`.
+    /// Why the request was refused, when it was: `accountChanged`,
+    /// `unavailable`, `notFound` or `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// What the server said about `failure`, for a line under the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<ServerSaidDto>,
 }
 
 fn default_automation_run_progress_phase() -> String {
@@ -2980,9 +2996,13 @@ pub struct AutomationDraftState {
     pub saved: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// The server refused the save, in its own words when it gave some.
+    /// Why the save was refused, when it was: `accountChanged`,
+    /// `unavailable`, `notFound` or `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// What the server said about `failure`, for a line under the app's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<ServerSaidDto>,
 }
 
 /// What a `MessageBlockDto` is.
@@ -33363,6 +33383,7 @@ pub mod conformance {
         "ServerHttpsAddress",
         "ServerHttpsOfferRequest",
         "ServerRef",
+        "ServerSaidDto",
         "ServerStatus",
         "ServerSummary",
         "ServerUseHttpsRequest",
@@ -34272,6 +34293,7 @@ pub mod conformance {
             "ServerHttpsAddress" => roundtrip::<super::ServerHttpsAddress>(json),
             "ServerHttpsOfferRequest" => roundtrip::<super::ServerHttpsOfferRequest>(json),
             "ServerRef" => roundtrip::<super::ServerRef>(json),
+            "ServerSaidDto" => roundtrip::<super::ServerSaidDto>(json),
             "ServerStatus" => roundtrip::<super::ServerStatus>(json),
             "ServerSummary" => roundtrip::<super::ServerSummary>(json),
             "ServerUseHttpsRequest" => roundtrip::<super::ServerUseHttpsRequest>(json),
@@ -34586,16 +34608,16 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xfbfcf623c66b, // dto AuthUser
     0x1d6c8ea73ad9, // dto AutomationDetail
     0x42525286adaf, // dto AutomationDraftEdit
-    0x684d227f7ed9, // dto AutomationDraftState
+    0x50272304d03f, // dto AutomationDraftState
     0xc5d02f6a75a3, // dto AutomationEditor
     0xcd728e0a8ebf, // dto AutomationEditorOpen
     0xdfdc3fd31b62, // dto AutomationFields
-    0x63d6418c402a, // dto AutomationList
+    0x71374a96e3f9, // dto AutomationList
     0x916afe56ac65, // dto AutomationOption
     0x07a256c38685, // dto AutomationQuery
     0xfca52d183f3a, // dto AutomationRef
     0x6f57ad6f55c8, // dto AutomationRunDto
-    0x26a997c80a9b, // dto AutomationRunProgress
+    0xdfb275a8e193, // dto AutomationRunProgress
     0xf2460538fb93, // dto AutomationRuns
     0x66531ae54fca, // dto AutomationRunsQuery
     0xf66546453088, // dto AutomationScheduleDto
@@ -35174,6 +35196,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1080aeb744aa, // dto ServerHttpsAddress
     0x185c5f308f1f, // dto ServerHttpsOfferRequest
     0x4dd05af60b7d, // dto ServerRef
+    0x9783b750a5cc, // dto ServerSaidDto
     0xc658b646802c, // dto ServerStatus
     0x127930320db4, // dto ServerSummary
     0x811b8fabe2bc, // dto ServerUseHttpsRequest

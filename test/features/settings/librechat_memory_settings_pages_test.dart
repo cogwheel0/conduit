@@ -93,7 +93,11 @@ void main() {
     await rig.change(libreChatMemoryRowId('save', _work), true);
 
     expect(rig.memories.saves.single.value, '');
-    expect(rig.rows(_work).first.title, 'A memory needs a value.');
+    expect(
+      rig.rows(_work).first.title,
+      'Something went wrong. Please try again.\n'
+      'LibreChat says: "A memory needs a value."',
+    );
     expect(rig.closed, isEmpty);
   });
 
@@ -110,7 +114,11 @@ void main() {
 
     expect(rig.memories.saves.single.originalKey, 'work');
     final rows = rig.rows(_work);
-    expect(rows.first.title, 'Memory with this key already exists.');
+    expect(
+      rows.first.title,
+      'Something went wrong. Please try again.\n'
+      'LibreChat says: "Memory with this key already exists."',
+    );
     expect(
       rows
           .singleWhere((row) => row.id == libreChatMemoryRowId('key', _work))
@@ -320,7 +328,9 @@ final class _FakeMemories extends LibreChatMemoriesController {
     saves.add((originalKey: originalKey, key: key, value: value));
     await saveGate?.future;
     final refusal = this.refusal;
-    if (refusal != null) throw LibreChatApiException(message: refusal);
+    if (refusal != null) {
+      throw LibreChatApiException(message: refusal, said: true);
+    }
     saved
       ..remove(originalKey)
       ..[key] = value;

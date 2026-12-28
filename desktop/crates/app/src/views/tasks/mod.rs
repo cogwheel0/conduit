@@ -17,6 +17,7 @@
 
 pub mod editor;
 mod gate;
+mod refusals;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -42,6 +43,7 @@ use gpui_kit::{
     div, px, relative, size,
 };
 
+use self::refusals::{error_text, failure_text};
 use crate::actions::TaskMenu;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
@@ -126,26 +128,6 @@ pub fn weekday_label(code: &str, l: &L10n) -> String {
 /// `ms` as a date and time.
 pub fn when(ms: i64, l: &L10n) -> String {
     format(ms, Form::DateTime, l.locale())
-}
-
-/// What a refusal says: a reason the app words, or the server's own words.
-pub fn failure_text(failure: &str, fallback: String, l: &L10n) -> String {
-    match failure {
-        "accountChanged" => l.scheduled_tasks_account_changed(),
-        "unavailable" => l.scheduled_tasks_unavailable(),
-        "notFound" => l.scheduled_tasks_not_found(),
-        "failed" | "" => fallback,
-        server => server.to_string(),
-    }
-}
-
-/// [`failure_text`] for an RPC error.
-pub fn error_text(e: &conduit_protocol::RpcError, fallback: String, l: &L10n) -> String {
-    let reason = e.args.get("reason").map(String::as_str).unwrap_or("");
-    if reason == "server" {
-        return e.args.get("detail").cloned().unwrap_or(fallback);
-    }
-    failure_text(reason, fallback, l)
 }
 
 pub struct TasksPane {
@@ -780,7 +762,12 @@ impl TasksPane {
         };
         if let Some(failure) = list.failure.as_deref() {
             return message(
-                failure_text(failure, l.scheduled_tasks_load_failed(), &l),
+                failure_text(
+                    failure,
+                    list.said.as_ref(),
+                    l.scheduled_tasks_load_failed(),
+                    &l,
+                ),
                 None,
                 Some(("tasks-retry", l.desktop_try_again())),
             );
@@ -875,6 +862,7 @@ impl TasksPane {
             _ => (
                 failure_text(
                     p.failure.as_deref()?,
+                    p.said.as_ref(),
                     l.scheduled_task_run_request_failed(),
                     l,
                 ),
@@ -1493,20 +1481,6 @@ mod tests {
         assert_eq!(
             schedule_summary(&custom, &l),
             l.scheduled_task_schedule_custom()
-        );
-    }
-
-    #[test]
-    fn refusals_read_in_the_apps_words_or_the_servers() {
-        let l = L10n::new("en");
-        assert_eq!(
-            failure_text("accountChanged", "x".into(), &l),
-            l.scheduled_tasks_account_changed()
-        );
-        assert_eq!(failure_text("failed", "fallback".into(), &l), "fallback");
-        assert_eq!(
-            failure_text("Schedule too frequent.", "x".into(), &l),
-            "Schedule too frequent."
         );
     }
 

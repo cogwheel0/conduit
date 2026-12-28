@@ -2104,7 +2104,7 @@
   "desktopHermesCheckpointRestored": "Point de contrôle {hash} restauré.",
   "desktopHermesCheckpointRewound": "{count, plural, =1{1 message retiré de cette discussion.} other{{count} messages retirés de cette discussion.}}",
   "desktopHermesCheckpointKeptEdits": "Vos propres modifications de {files} ont été conservées.",
-  "desktopHermesCheckpointRestoreFailed": "Impossible de restaurer le point de contrôle : {error}",
+  "desktopHermesCheckpointRestoreFailed": "Impossible de restaurer le point de contrôle.",
   "desktopHermesCheckpointRestoredNotRefreshed": "Point de contrôle {hash} restauré, mais cette discussion n’a pas pu être actualisée. Rouvrez-la pour voir la conversation restaurée.",
   "desktopHermesCheckpointRestoreUnknown": "Hermes n’a pas répondu : le point de contrôle a peut-être été restauré. La discussion affiche maintenant ce que contient la passerelle.",
   "desktopHermesCheckpointRestoreUnknownNotRefreshed": "Hermes n’a pas répondu : le point de contrôle a peut-être été restauré, et cette discussion n’a pas pu être actualisée. Rouvrez-la pour voir ce que contient la passerelle.",

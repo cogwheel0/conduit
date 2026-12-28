@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/auth/address_check_client.dart'
     show refuseSignInPageOfAlways;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -49,6 +50,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'server_said_args.dart';
 import 'account_scope.dart';
 import 'accounts_service.dart';
 import 'event_bus.dart';
@@ -700,7 +702,7 @@ final class LibreChatService {
     } on LibreChatApiException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        args: <String, String>{'detail': libreChatRefusalText(error)},
+        args: saidArgs(serverSaid(error)),
         debugMessage: 'LibreChat refused: ${libreChatRefusalText(error)}',
       );
     }

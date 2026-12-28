@@ -1,3 +1,4 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'dart:io' show Platform;
 
 import 'package:collection/collection.dart';
@@ -85,13 +86,20 @@ class _PersonalValvesSheetState extends ConsumerState<PersonalValvesSheet> {
         PersonalValvesFailureReason.ownerChanged =>
           l10n.personalToolSettingsOwnerChanged,
         PersonalValvesFailureReason.invalid =>
-          failure.detail ?? l10n.personalToolSettingsInvalid,
+          withServerSaid(
+            l10n,
+            l10n.personalToolSettingsInvalid,
+            failure.said,
+          ),
         PersonalValvesFailureReason.unavailable ||
         PersonalValvesFailureReason.denied =>
           l10n.personalToolSettingsUnavailable,
         PersonalValvesFailureReason.failed =>
           l10n.personalToolSettingsSaveFailed,
       },
+      maxLines: failure.reason == PersonalValvesFailureReason.invalid
+          ? AdaptiveSnackBar.foreignWordLines
+          : null,
       type: AdaptiveSnackBarType.error,
     );
   }

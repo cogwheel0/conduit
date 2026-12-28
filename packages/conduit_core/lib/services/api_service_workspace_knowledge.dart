@@ -151,7 +151,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
         return;
       }
       if ((status == 400 || status == 413) && detail != null) {
-        throw KnowledgeUploadRefused(detail);
+        throw KnowledgeUploadRefused(detail, said: said(detail));
       }
       rethrow;
     }

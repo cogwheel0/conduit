@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:conduit_core/features/automations/providers/automation_providers.dart'
-    show automationErrorDetail;
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart'
     hide CalendarAgendaDay;
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
@@ -15,6 +14,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 
@@ -414,7 +414,7 @@ final class CalendarService {
     }
     if (error is DioException) {
       final status = error.response?.statusCode;
-      final detail = automationErrorDetail(error);
+      final detail = serverSaid(error)?.words;
       return switch (status) {
         403 => RpcError(
           code: ConduitErrorCodes.unauthorized,
@@ -433,7 +433,7 @@ final class CalendarService {
         ),
         _ => RpcError(
           code: ConduitErrorCodes.serverError,
-          args: <String, String>{'status': '$status', 'detail': ?detail},
+          args: {'status': '$status', ...saidArgs(serverSaid(error))},
           debugMessage: detail,
           retryable: true,
         ),

@@ -8986,7 +8986,7 @@
   "scheduledTaskScheduleIncomplete": "Complete the schedule.",
   "@scheduledTaskScheduleIncomplete": {"description": "Shown when a weekly schedule has no day or the rule is empty."},
   "scheduledTaskSaveFailed": "Could not save this task.",
-  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails and the server gave no reason."},
+  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails. What the server said can follow on a line of its own."},
   "scheduledTaskRunNow": "Run Now",
   "@scheduledTaskRunNow": {"description": "Button that asks the server to run a scheduled task immediately."},
   "scheduledTaskRunRequested": "Run requested. The server runs it in the background, and the result appears in History when it finishes.",

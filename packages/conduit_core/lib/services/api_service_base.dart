@@ -299,6 +299,7 @@ abstract class _ApiServiceBase {
         // `dart.vm.product` is the same signal without it.
         logErrors: !const bool.fromEnvironment('dart.vm.product'),
         throwApiErrors: true, // Transform DioExceptions to include ApiError
+        onRefused: (error) => keepServerSaid(error, said),
       ),
     );
   }
@@ -2405,6 +2406,9 @@ abstract class _ApiServiceBase {
     ?authToken,
     ...headerSecrets(serverConfig.customHeaders.values),
   };
+
+  ServerSaid? said(String? raw) =>
+      serverSaidIn(raw, name: serverConfig.name, secrets: sentSecrets);
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

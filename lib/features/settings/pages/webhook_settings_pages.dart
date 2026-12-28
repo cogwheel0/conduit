@@ -1,3 +1,6 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/services/server_said.dart';
+
 import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -642,7 +645,7 @@ class WebhookSettingsPages extends SettingsPageModule {
         pageId,
         target,
         draft,
-        notificationTargetErrorDetail(error) ?? fallback ?? l10n.errorMessage,
+        withServerSaid(l10n, fallback ?? l10n.errorMessage, serverSaid(error)),
       );
     }
     return false;

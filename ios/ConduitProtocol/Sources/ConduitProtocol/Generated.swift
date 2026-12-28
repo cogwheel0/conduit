@@ -5906,12 +5906,46 @@ public struct AutomationSummary: Codable, Equatable, Sendable {
   }
 }
 
+/// What a server said as it refused something, and what the person calls it.
+/// Untrusted: plain text for a line under the app's own sentence, never alone.
+public struct ServerSaidDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var words: String
+
+  public init(
+    name: String,
+    words: String
+  ) {
+    self.name = name
+    self.words = words
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case words
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.words = try container.decode(String.self, forKey: .words)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.words, forKey: .words)
+  }
+}
+
 /// Reply to `automations.list` and the calls that change the list.
 public struct AutomationList: Codable, Equatable, Sendable {
   /// The server and account allow scheduled tasks.
   public var available: Bool
   /// Nothing could be read: `unavailable`, `accountChanged` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
   /// A change went through but reading the list back failed.
   public var stale: Bool
   public var query: String
@@ -5925,6 +5959,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   public init(
     available: Bool = false,
     failure: String? = nil,
+    said: ServerSaidDto? = nil,
     stale: Bool = false,
     query: String = "",
     status: String = "all",
@@ -5934,6 +5969,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   ) {
     self.available = available
     self.failure = failure
+    self.said = said
     self.stale = stale
     self.query = query
     self.status = status
@@ -5945,6 +5981,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case available
     case failure
+    case said
     case stale
     case query
     case status
@@ -5957,6 +5994,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
     self.stale = try container.decodeIfPresent(Bool.self, forKey: .stale) ?? false
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
     self.status = try container.decodeIfPresent(String.self, forKey: .status) ?? "all"
@@ -5969,6 +6007,7 @@ public struct AutomationList: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.available, forKey: .available)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
     try container.encode(self.stale, forKey: .stale)
     try container.encode(self.query, forKey: .query)
     try container.encode(self.status, forKey: .status)
@@ -6323,20 +6362,24 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
   public var phase: String
   /// The run it produced, once recorded.
   public var run: AutomationRunDto?
-  /// Why the request was refused, when it was: the server's own words,
-  /// or `accountChanged` / `unavailable`.
+  /// Why the request was refused, when it was: `accountChanged`,
+  /// `unavailable`, `notFound` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
 
   public init(
     id: String,
     phase: String = "idle",
     run: AutomationRunDto? = nil,
-    failure: String? = nil
+    failure: String? = nil,
+    said: ServerSaidDto? = nil
   ) {
     self.id = id
     self.phase = phase
     self.run = run
     self.failure = failure
+    self.said = said
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -6344,6 +6387,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     case phase
     case run
     case failure
+    case said
   }
 
   public init(from decoder: Decoder) throws {
@@ -6352,6 +6396,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     self.phase = try container.decodeIfPresent(String.self, forKey: .phase) ?? "idle"
     self.run = try container.decodeIfPresent(AutomationRunDto.self, forKey: .run)
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -6360,6 +6405,7 @@ public struct AutomationRunProgress: Codable, Equatable, Sendable {
     try container.encode(self.phase, forKey: .phase)
     try container.encodeIfPresent(self.run, forKey: .run)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
   }
 }
 
@@ -6710,8 +6756,11 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
   /// `automations.save` went through; [id] is the task.
   public var saved: Bool
   public var id: String?
-  /// The server refused the save, in its own words when it gave some.
+  /// Why the save was refused, when it was: `accountChanged`,
+  /// `unavailable`, `notFound` or `failed`.
   public var failure: String?
+  /// What the server said about [failure], for a line under the app's own.
+  public var said: ServerSaidDto?
 
   public init(
     fields: AutomationFields,
@@ -6719,7 +6768,8 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     changed: Bool = false,
     saved: Bool = false,
     id: String? = nil,
-    failure: String? = nil
+    failure: String? = nil,
+    said: ServerSaidDto? = nil
   ) {
     self.fields = fields
     self.issues = issues
@@ -6727,6 +6777,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     self.saved = saved
     self.id = id
     self.failure = failure
+    self.said = said
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -6736,6 +6787,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     case saved
     case id
     case failure
+    case said
   }
 
   public init(from decoder: Decoder) throws {
@@ -6746,6 +6798,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     self.saved = try container.decodeIfPresent(Bool.self, forKey: .saved) ?? false
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+    self.said = try container.decodeIfPresent(ServerSaidDto.self, forKey: .said)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -6756,6 +6809,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
     try container.encode(self.saved, forKey: .saved)
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.said, forKey: .said)
   }
 }
 
@@ -59246,6 +59300,7 @@ public enum Conformance {
     "ServerHttpsAddress",
     "ServerHttpsOfferRequest",
     "ServerRef",
+    "ServerSaidDto",
     "ServerStatus",
     "ServerSummary",
     "ServerUseHttpsRequest",
@@ -60133,6 +60188,7 @@ public enum Conformance {
     case "ServerHttpsAddress": return try json.roundTrip(ServerHttpsAddress.self)
     case "ServerHttpsOfferRequest": return try json.roundTrip(ServerHttpsOfferRequest.self)
     case "ServerRef": return try json.roundTrip(ServerRef.self)
+    case "ServerSaidDto": return try json.roundTrip(ServerSaidDto.self)
     case "ServerStatus": return try json.roundTrip(ServerStatus.self)
     case "ServerSummary": return try json.roundTrip(ServerSummary.self)
     case "ServerUseHttpsRequest": return try json.roundTrip(ServerUseHttpsRequest.self)
@@ -60445,16 +60501,16 @@ let wireEntries: [UInt64] = [
   0xfbfcf623c66b, // dto AuthUser
   0x1d6c8ea73ad9, // dto AutomationDetail
   0x42525286adaf, // dto AutomationDraftEdit
-  0x684d227f7ed9, // dto AutomationDraftState
+  0x50272304d03f, // dto AutomationDraftState
   0xc5d02f6a75a3, // dto AutomationEditor
   0xcd728e0a8ebf, // dto AutomationEditorOpen
   0xdfdc3fd31b62, // dto AutomationFields
-  0x63d6418c402a, // dto AutomationList
+  0x71374a96e3f9, // dto AutomationList
   0x916afe56ac65, // dto AutomationOption
   0x07a256c38685, // dto AutomationQuery
   0xfca52d183f3a, // dto AutomationRef
   0x6f57ad6f55c8, // dto AutomationRunDto
-  0x26a997c80a9b, // dto AutomationRunProgress
+  0xdfb275a8e193, // dto AutomationRunProgress
   0xf2460538fb93, // dto AutomationRuns
   0x66531ae54fca, // dto AutomationRunsQuery
   0xf66546453088, // dto AutomationScheduleDto
@@ -61033,6 +61089,7 @@ let wireEntries: [UInt64] = [
   0x1080aeb744aa, // dto ServerHttpsAddress
   0x185c5f308f1f, // dto ServerHttpsOfferRequest
   0x4dd05af60b7d, // dto ServerRef
+  0x9783b750a5cc, // dto ServerSaidDto
   0xc658b646802c, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
   0x811b8fabe2bc, // dto ServerUseHttpsRequest

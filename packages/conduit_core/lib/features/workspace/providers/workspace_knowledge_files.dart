@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
@@ -407,7 +408,9 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       // rest go in, and the user hears why the others did not.
       final failed = await _waitForProcessing(session, uploaded);
       await _attachProcessed(session, uploaded, failed, destination);
-      if (failed.isNotEmpty) throw _unprocessed(failed, names: names);
+      if (failed.isNotEmpty) {
+        throw _unprocessed(session.api, failed, names: names);
+      }
     });
   }
 
@@ -438,7 +441,9 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       }
       final failed = await _waitForProcessing(session, fileIds);
       await _attachProcessed(session, fileIds, failed, destination);
-      if (failed.isNotEmpty) throw _unprocessed(failed);
+      if (failed.isNotEmpty) {
+        throw _unprocessed(session.api, failed);
+      }
     });
   }
 
@@ -499,22 +504,24 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   ) async {
     if (failed.isEmpty) return;
     await _discardUploads(session.api, failed.keys.toList());
-    throw _unprocessed(failed);
+    throw _unprocessed(session.api, failed);
   }
 
   /// The server's reasons for not processing the uploads in [failed], each
   /// named from [names] when there is a list of them.
   static KnowledgeUploadRefused _unprocessed(
+    ApiService api,
     Map<String, String> failed, {
     Map<String, String>? names,
-  }) => KnowledgeUploadRefused(
-    names == null
+  }) {
+    final reason = names == null
         ? failed.values.join('\n')
         : [
             for (final entry in failed.entries)
               '${names[entry.key] ?? entry.key}: ${entry.value}',
-          ].join('\n'),
-  );
+          ].join('\n');
+    return KnowledgeUploadRefused(reason, said: api.said(reason));
+  }
 
   /// The folder files go into: the one open as the change began, null for
   /// the root. Read once, so opening another folder while an upload is
@@ -548,7 +555,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
             for (final id in fileIds)
               if (!linked.contains(id)) id,
           ]);
-          throw KnowledgeUploadRefused(warning);
+          throw KnowledgeUploadRefused(warning, said: api.said(warning));
         }
       }
     } on DioException catch (error) {
@@ -575,7 +582,7 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     final data = error.response?.data;
     final detail = data is Map ? data['detail'] : null;
     return detail is String && detail.trim().isNotEmpty
-        ? KnowledgeUploadRefused(detail.trim())
+        ? KnowledgeUploadRefused(detail.trim(), said: serverSaid(error))
         : null;
   }
 

@@ -1119,6 +1119,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'automationRunsQuery': AutomationRunsQuery.fromJson,
       'automationRuns': AutomationRuns.fromJson,
       'automationToggle': AutomationToggle.fromJson,
+      'serverSaidDto': ServerSaidDto.fromJson,
+      'automationRunRefused': AutomationRunProgress.fromJson,
       'automationRunProgress': AutomationRunProgress.fromJson,
       'automationFields': AutomationFields.fromJson,
       'automationOption': AutomationOption.fromJson,

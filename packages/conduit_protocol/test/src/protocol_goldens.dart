@@ -14221,6 +14221,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "active": false
 }''',
 
+  'serverSaidDto': r'''
+{
+  "name": "Garden Server",
+  "words": "Schedule too frequent."
+}''',
+
+  'automationRunRefused': r'''
+{
+  "id": "task-digest",
+  "phase": "idle",
+  "failure": "failed",
+  "said": {
+    "name": "Garden Server",
+    "words": "Try again tomorrow."
+  }
+}''',
+
   'automationRunProgress': r'''
 {
   "id": "task-digest",

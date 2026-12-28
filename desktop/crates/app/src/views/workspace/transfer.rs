@@ -255,7 +255,11 @@ pub fn import(
                         log::warn!("workspace.import: {e}");
                         let text = match e.code.as_str() {
                             "rpc.invalidParams" => l.desktop_workspace_import_invalid_json(),
-                            _ => super::editor::failure_text(&e, &l),
+                            _ => super::editor::refused_text(
+                                &e,
+                                l.desktop_workspace_import_batch_failed(),
+                                &l,
+                            ),
                         };
                         toast(&weak, NoticeLevel::Error, text, cx);
                     }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
@@ -1771,8 +1772,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     try {
       await action(_ref.read(provider.notifier));
     } on KnowledgeUploadRefused catch (refused) {
-      // The base's limits refused it; the server said which.
-      problem = refused.reason;
+      problem = withServerSaid(l10n, failure, refused.said);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'workspace-knowledge-file-action-failed',
@@ -1980,7 +1980,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     try {
       await action(_ref.read(provider.notifier));
     } on KnowledgeUploadRefused catch (refused) {
-      problem = refused.reason;
+      problem = withServerSaid(l10n, failure, refused.said);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'workspace-knowledge-form-failed',

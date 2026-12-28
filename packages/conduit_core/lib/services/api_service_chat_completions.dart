@@ -1260,9 +1260,12 @@ final class ChatCompletionStopped extends DioException {
 /// Open WebUI refused files for a knowledge base: too many in one upload,
 /// more than the base may hold, or one too large. [reason] is the server's.
 final class KnowledgeUploadRefused implements Exception {
-  const KnowledgeUploadRefused(this.reason);
+  const KnowledgeUploadRefused(this.reason, {this.said});
 
   final String reason;
+
+  /// [reason] as it may be shown.
+  final ServerSaid? said;
 
   @override
   String toString() => 'KnowledgeUploadRefused: $reason';
