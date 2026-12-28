@@ -668,6 +668,25 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     unawaited(maybeProcessPending());
   }
 
+  /// The texts shared to the running app before it listened below. The plugin
+  /// gives them to nobody, only the one that started the app.
+  Future<List<String>> textsSharedBefore() async {
+    if (!_onAndroid) return const [];
+    try {
+      return await _androidShareTextChannel.invokeListMethod<String>(
+            'takeSharedTexts',
+          ) ??
+          const [];
+    } catch (error) {
+      DebugLogger.log(
+        'ShareReceiver: failed to get the texts shared before',
+        scope: 'share/receiver',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return const [];
+    }
+  }
+
   Future<bool> setPendingFromNativeShareImportPayload() async {
     final payload = await takePendingNativeShareImportPayload();
     if (payload == null) return false;
@@ -856,8 +875,9 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     await Future.delayed(const Duration(milliseconds: 300));
 
+    late final Future<List<String>> before;
     // Handle initial share when app is cold-started via Share
-    Future.microtask(() async {
+    final started = Future.microtask(() async {
       try {
         await maybeStartNativeShareImportPolling();
         if (_onAndroid) {
@@ -871,6 +891,12 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           data: {'errorType': error.runtimeType.toString()},
         );
       }
+      // After what the app was started with.
+      final texts = await before;
+      for (final text in texts) {
+        take(SharedPayload(text: text, isLegacyPluginPayload: true));
+      }
+      if (texts.isNotEmpty) unawaited(maybeProcessPending());
     });
 
     // Handle subsequent shares while app is alive
@@ -879,6 +905,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
         ? ReceiveSharingIntent.instance.getMediaStream().listen((media) {
             unawaited(
               (() async {
+                // What was shared before it goes first.
+                await started;
                 try {
                   await maybeStartNativeShareImportPolling();
                   await setPendingFromSharedMedia(media);
@@ -893,6 +921,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             );
           })
         : null;
+    // At once: from here on, Android leaves what is shared to the listener.
+    before = textsSharedBefore();
 
     // Ensure cleanup
     ref.onDispose(() async {

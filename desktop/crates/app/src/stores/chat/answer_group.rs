@@ -19,13 +19,9 @@ pub enum AnswerGroup {
     #[default]
     Alone,
     /// The last part of an answer of several messages. Its row acts on all
-    /// of them, `ids` in drawn order; `text` and `markdown` are their words
-    /// joined, as Copy and Copy as Markdown give them.
-    Owner {
-        ids: Vec<String>,
-        text: String,
-        markdown: String,
-    },
+    /// of them, `ids` in drawn order; `markdown` is their words as drawn,
+    /// joined.
+    Owner { ids: Vec<String>, markdown: String },
     /// An earlier part: no row of its own, `owner`'s acts on it.
     Part { owner: String },
 }
@@ -69,27 +65,43 @@ impl AnswerGroup {
     }
 }
 
-/// `m` as one part of a joined answer: its words, and its text blocks'
-/// Markdown (its words where it has none).
-fn words(m: &ChatMessageDto) -> (String, String) {
+/// `m`'s words as one part of a joined answer.
+fn words(m: &ChatMessageDto) -> String {
     words_of(&m.content, &m.blocks)
 }
 
-fn words_of(content: &str, blocks: &[MessageBlockDto]) -> (String, String) {
-    let markdown: Vec<&str> = blocks
-        .iter()
-        .filter(|b| b.kind == MessageBlockKind::Text)
-        .filter_map(|b| b.markdown.as_deref())
-        .map(trim_edges)
-        .filter(|t| !t.is_empty())
-        .collect();
-    let text = trim_edges(content).to_string();
-    let markdown = if markdown.is_empty() {
-        text.clone()
-    } else {
-        markdown.join("\n\n")
-    };
-    (text, markdown)
+/// An answer's words as drawn, as Markdown: its text, notes and sections to
+/// open, which the core's copy keeps too. Not its thinking and tool work,
+/// blocks of their own and markup in the `content`, which is taken only while
+/// there are no blocks at all, and it has none of that.
+pub fn words_of(content: &str, blocks: &[MessageBlockDto]) -> String {
+    if blocks.is_empty() && !content.contains("<details") {
+        return trim_edges(content).to_string();
+    }
+    let words: Vec<String> = blocks.iter().filter_map(block_words).collect();
+    joined(words.iter().map(|w| trim_edges(w)))
+}
+
+/// What the answer wrote as block `b`, in the form it is written in.
+fn block_words(b: &MessageBlockDto) -> Option<String> {
+    let kind = b.r#type.as_deref().unwrap_or_default();
+    match b.kind {
+        MessageBlockKind::Text => b.markdown.clone(),
+        MessageBlockKind::Alert => {
+            let body = b.markdown.as_deref().unwrap_or_default();
+            let lines = body.lines().map(|line| format!("\n> {line}"));
+            let quoted: String = lines.map(|l| l.trim_end().to_string()).collect();
+            Some(format!("> [!{}]{quoted}", kind.to_uppercase()))
+        }
+        MessageBlockKind::Details => {
+            let summary = b.summary.as_deref().unwrap_or_default();
+            let body = b.body.as_deref().unwrap_or_default().trim();
+            Some(format!(
+                "<details>\n<summary>{summary}</summary>\n\n{body}\n</details>"
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// `s` without its blank first and last lines and its trailing spaces: its
@@ -126,7 +138,7 @@ impl ChatStore {
         };
         match &m.answer_parts {
             Some(ids) if ids.len() > 1 => {
-                let parts: Vec<(String, String)> = ids
+                let parts: Vec<String> = ids
                     .iter()
                     .filter_map(|id| match live {
                         Some(l) if &l.message_id == id => Some(words_of(&l.text, &l.blocks)),
@@ -135,8 +147,7 @@ impl ChatStore {
                     .collect();
                 AnswerGroup::Owner {
                     ids: ids.clone(),
-                    text: joined(parts.iter().map(|p| p.0.as_str())),
-                    markdown: joined(parts.iter().map(|p| p.1.as_str())),
+                    markdown: joined(parts.iter().map(String::as_str)),
                 }
             }
             Some(_) => AnswerGroup::Alone,
@@ -301,25 +312,106 @@ impl ChatStore {
             .live_goes_on_in()
             .is_some_and(|(_, live)| live.message_id == target);
         let rpc = self.rpc.clone();
-        let (chat_id, message_id) = (self.chat_id.clone(), target.to_string());
+        let answer = AnswerRef {
+            chat_id: self.chat_id.clone(),
+            message_id: target.to_string(),
+        };
+        let copy = self.copy_ref(target, &[]);
         cx.background_spawn(async move {
-            let answer = AnswerRef {
-                chat_id: chat_id.clone(),
-                message_id: message_id.clone(),
-            };
             let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
             let stored = stored.ok().and_then(|answer| answer.text);
             if stored.is_some() || continued {
                 return stored;
             }
-            let copy = MessageCopyRef {
-                chat_id,
-                message_ids: vec![message_id],
-                version: None,
-            };
-            let copy = rpc.call::<methods::MessagesCopyText>(&copy).await.ok()?;
+            let copy = rpc.call::<methods::MessagesCopyText>(&copy?).await.ok()?;
             Some(copy.text).filter(|text| !text.is_empty())
         })
+    }
+
+    /// What `messages.copyText` is asked for answer `id`: every one of `parts`
+    /// of an answer of several messages, else the version shown of message
+    /// `id`, or the version whose own id it is (a comparison's column).
+    fn copy_ref(&self, id: &str, parts: &[String]) -> Option<MessageCopyRef> {
+        let (message_ids, version) = if !parts.is_empty() {
+            (parts.to_vec(), None)
+        } else if let Some(m) = self.messages().iter().find(|m| m.id == id) {
+            let shown = self.versions.get(id).copied();
+            let shown = shown.filter(|ix| *ix < m.versions.len());
+            (vec![id.to_string()], shown)
+        } else {
+            self.messages().iter().find_map(|m| {
+                let at = m.versions.iter().position(|v| v.id == id)?;
+                Some((vec![m.id.clone()], Some(at)))
+            })?
+        };
+        Some(MessageCopyRef {
+            chat_id: self.chat_id.clone(),
+            message_ids,
+            version: version.map(|ix| ix as i64),
+        })
+    }
+
+    /// Answer `id`'s words as the core copies them, as [`Self::copy_ref`]
+    /// names it: no thinking and no tool work. None where the core can't say,
+    /// for an answer being written or just ended, whose stored copy may still
+    /// be the one before, and for one that another took the place of
+    /// meanwhile: the core's words may be that one's.
+    pub fn answer_copy(
+        &self,
+        id: &str,
+        parts: &[String],
+        cx: &mut Context<Self>,
+    ) -> Task<Option<String>> {
+        let ids = match parts {
+            [] => vec![id.to_string()],
+            parts => parts.to_vec(),
+        };
+        let (Some(copy), Some(pressed)) = (self.copy_ref(id, parts), self.settled_words(&ids))
+        else {
+            return Task::ready(None);
+        };
+        let copy = self.rpc.call::<methods::MessagesCopyText>(&copy);
+        cx.spawn(async move |this, cx| {
+            let copied = copy.await.ok()?.text;
+            let now = this.read_with(cx, |s, _| s.settled_words(&ids)).ok()?;
+            (now? == pressed).then_some(copied)
+        })
+    }
+
+    /// What answers `ids` hold as stored; None while one of them is written,
+    /// or its stored copy may be the one before.
+    fn settled_words(&self, ids: &[String]) -> Option<Vec<String>> {
+        let behind = |id: &String| {
+            let overlays = self.live.iter().chain(&self.companions);
+            self.ended_at.contains_key(id) || overlays.into_iter().any(|l| &l.message_id == id)
+        };
+        ids.iter()
+            .map(|id| self.version_text(id).filter(|_| !behind(id)))
+            .collect()
+    }
+
+    /// What Auto-Copy takes of answer `id`, which just ended with `text`:
+    /// `text` as written, or what is drawn where it holds thinking or tool
+    /// work. One whose end was missed has only its stored copy left.
+    pub fn finished_words(&self, id: &str, text: &str) -> String {
+        let mut overlays = self.live.iter().chain(&self.companions);
+        let messages = self.messages();
+        let stored = || {
+            let versions = messages.iter().flat_map(|m| &m.versions);
+            let message = messages.iter().find(|m| m.id == id).map(|m| &m.blocks);
+            message.or_else(|| versions.into_iter().find(|v| v.id == id).map(|v| &v.blocks))
+        };
+        let live = overlays.find(|l| l.message_id == id).map(|l| &l.blocks);
+        let blocks = live.or_else(stored).map_or(&[][..], Vec::as_slice);
+        let sections = blocks.iter().any(|b| {
+            use MessageBlockKind::*;
+            matches!(b.kind, Reasoning | ToolCalls | CodeInterpreter)
+        });
+        if sections || blocks.is_empty() {
+            words_of(text, blocks)
+        } else {
+            text.to_string()
+        }
     }
 
     /// Answer `parts`' words as stored, part by part (`messages.answerText`,
@@ -336,12 +428,12 @@ impl ChatStore {
         let drawn: Vec<String> = parts
             .iter()
             .map(|id| match live {
-                Some(l) if &l.message_id == id => words_of(&l.text, &l.blocks).1,
+                Some(l) if &l.message_id == id => words_of(&l.text, &l.blocks),
                 _ => self
                     .messages()
                     .iter()
                     .find(|m| &m.id == id)
-                    .map(|m| words(m).1)
+                    .map(words)
                     .unwrap_or_default(),
             })
             .collect();

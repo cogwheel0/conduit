@@ -97,7 +97,7 @@ List<IOSSystemContextMenuItem> buildComposerSystemContextMenuItems({
 /// through [read]: the native chat page offers paste by it too.
 bool composerAcceptsImageInput(ComposerRead read) {
   final model = read(selectedModelProvider);
-  if (model == null) return false;
+  if (model == null) return composerAttachmentKindsBeforeModel(read).image;
   if (isHermesModel(model)) {
     // Hermes image input is opt-in. Older servers and capabilities still in
     // flight must remain text-only rather than accepting an attachment the
@@ -115,6 +115,19 @@ bool directModelAcceptsImageInput(Model? model, DirectModelRegistry registry) {
   if (model == null || !hasReservedDirectIdentity(model)) return true;
   return registry.resolve(model) != null && model.isMultimodal == true;
 }
+
+/// Whether files may be picked now: the selected model reads some, or there is
+/// none yet and they wait for it.
+bool composerTakesPickedFiles(ComposerRead read) =>
+    read(selectedModelProvider) == null
+    ? composerAttachmentKindsBeforeModel(read).file
+    : read(fileUploadCapableModelsProvider).isNotEmpty;
+
+/// [composerTakesPickedFiles] for pictures.
+bool composerTakesPickedImages(ComposerRead read) =>
+    read(selectedModelProvider) == null
+    ? composerAttachmentKindsBeforeModel(read).image
+    : read(visionCapableModelsProvider).isNotEmpty;
 
 /// Restricts local file picking to what the selected transport can consume.
 ///

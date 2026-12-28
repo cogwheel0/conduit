@@ -278,6 +278,28 @@ Future<String?> keepCopyOf(String filePath) async {
   }
 }
 
+/// Writes [bytes], a file called [name], into the app's own storage, and gives
+/// the name of that copy, told before the first byte with [begins]. Null where
+/// none is kept. What fails leaves nothing.
+Future<String?> keepBytes(
+  String name,
+  Stream<List<int>> bytes, {
+  void Function(String kept)? begins,
+}) async {
+  final kept = await _keptFilesDirectory();
+  if (kept == null) return null;
+  final target = File(_ownPathIn(kept, name));
+  begins?.call(path.basename(target.path));
+  try {
+    // A request's bytes are a Stream<Uint8List>, which a file's sink refuses.
+    await bytes.cast<List<int>>().pipe(target.openWrite());
+  } on Object {
+    if (await target.exists()) await target.delete();
+    rethrow;
+  }
+  return path.basename(target.path);
+}
+
 String _ownPathIn(Directory directory, String filePath) => path.join(
   directory.path,
   '${_uuid.v4()}-${_safeStagingFileName(path.basename(filePath))}',

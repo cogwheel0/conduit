@@ -1,0 +1,17 @@
+{
+  "folderId": "folder-1",
+  "items": [
+    {
+      "file": {
+        "name": "tides.csv",
+        "size": 2048,
+        "kept": "5b1c-tides.csv",
+        "destination": "openWebUi",
+        "account": "srv-1",
+        "failed": true,
+        "error": "No answer"
+      }
+    }
+  ],
+  "account": "srv-1"
+}

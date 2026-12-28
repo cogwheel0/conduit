@@ -210,8 +210,13 @@ impl PromptCard {
             .map(|q| q.id.clone())
     }
 
+    /// Whether an answer is on its way, or can't be sent: the form waits for
+    /// the connection ([`ChatPromptDto::reconnecting`]).
     fn busy(&self, cx: &App) -> bool {
-        self.store.as_ref().is_some_and(|s| s.read(cx).prompt_busy)
+        self.store.as_ref().is_some_and(|s| {
+            let s = s.read(cx);
+            s.prompt_busy || s.prompt.as_ref().is_some_and(|p| p.reconnecting)
+        })
     }
 
     /// Starts over for a new prompt.
@@ -661,6 +666,8 @@ impl Render for PromptCard {
         let mut card = self.card(&prompt, &l10n, window, cx).room(self.room);
         if busy {
             card = card.note(l10n.desktop_answering());
+        } else if prompt.reconnecting {
+            card = card.note(l10n.computer_reconnecting());
         } else if failed {
             card = card.note(l10n.desktop_approval_failed());
         } else if let (Some(field), Some(form)) = (invalid, &prompt.elicitation) {
@@ -904,6 +911,24 @@ mod tests {
             card
         });
         vcx.run_until_parked();
+        // While it waits for the connection, nothing is sent.
+        let waits = |waits: bool| {
+            move |s: &mut ChatStore, _: &mut gpui_kit::Context<ChatStore>| {
+                s.prompt.as_mut().unwrap().reconnecting = waits
+            }
+        };
+        store.update(vcx, waits(true));
+        card.update(vcx, |c, cx| {
+            assert!(c.primary(cx));
+            assert!(c.decline(cx));
+        });
+        vcx.run_until_parked();
+        assert!(
+            daemon
+                .calls::<conduit_protocol::methods::ChatPromptsElicit>()
+                .is_empty()
+        );
+        store.update(vcx, waits(false));
         card.update(vcx, |c, cx| assert!(c.primary(cx)));
         vcx.run_until_parked();
         store.read_with(vcx, |s, _| {

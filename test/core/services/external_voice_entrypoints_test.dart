@@ -214,6 +214,7 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
   Future<void> launch({
     required bool startNewConversation,
     Object? agreed,
+    Object? asked,
   }) async {
     startNewConversationCalls.add(startNewConversation);
     if (error case final error?) throw error;

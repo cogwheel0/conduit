@@ -10,6 +10,7 @@ import 'auth_service.dart';
 import 'chat_prompts_service.dart';
 import 'chats_service.dart';
 import 'composer_service.dart';
+import 'draft_items_service.dart';
 import 'drafts_service.dart';
 import 'files_service.dart';
 import 'librechat_files_service.dart';
@@ -1322,6 +1323,7 @@ class RpcSession {
       }
       return Future.wait(<Future<Object?>>[
         ?_services().libreChatFiles?.release(r.ids),
+        ?_services().draftItems?.letGo(r.ids),
         turns.releaseHeld(r),
       ]).then((results) => results.last! as OkResult);
     });

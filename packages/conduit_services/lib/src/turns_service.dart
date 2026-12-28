@@ -323,7 +323,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _container.listen<Conversation?>(
           activeConversationProvider,
           _onAppChat,
-        ),
+        )
+      else
+        ..._followKeptForms(),
     ];
     _remaps = _container
         .read(syncEngineProvider.notifier)
@@ -4964,6 +4966,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       onElicit: (response) =>
           notifier()?.respondElicitation(identity, response),
       by: session,
+      expiresAt: next.expiresAt,
+      reconnecting: next.reconnecting,
     );
   }
 

@@ -196,13 +196,16 @@ impl ShareSheet {
         self.busy = true;
         self.failure = None;
         cx.notify();
+        let turn = copy.then(|| crate::copy_turn::CopyTurn::begin(cx));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
                 s.busy = false;
                 match result {
                     Ok(share) => {
-                        if copy && let Some(url) = &share.url {
+                        if turn.is_some_and(|t| t.may_write(cx))
+                            && let Some(url) = &share.url
+                        {
                             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()));
                             s.copied = true;
                         }

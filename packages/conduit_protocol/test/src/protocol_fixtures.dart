@@ -2776,7 +2776,47 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'draftRef': const DraftRef(folderId: 'folder-1'),
   'draftSave': const DraftSave(chatId: 'chat-7c1f0b2a', text: 'Half a thought'),
+  'draftSaveItems': const DraftSave(
+    folderId: 'folder-1',
+    items: <DraftItemDto>[
+      DraftItemDto(
+        file: DraftFileDto(
+          name: 'tides.csv',
+          size: 2048,
+          kept: '5b1c-tides.csv',
+          destination: 'openWebUi',
+          account: 'srv-1',
+          failed: true,
+          error: 'No answer',
+        ),
+      ),
+    ],
+    account: 'srv-1',
+  ),
   'draft': const Draft(text: 'Half a thought'),
+  'draftItems': const Draft(
+    text: 'Half a thought',
+    items: <DraftItemDto>[
+      DraftItemDto(file: DraftFileDto(name: 'tides.csv', fileId: 'file-2')),
+      DraftItemDto(
+        context: ContextAttachmentDto(
+          id: 'note-1',
+          kind: ContextAttachmentKind.note,
+          name: 'Harbour',
+        ),
+      ),
+    ],
+  ),
+  'draftItemDto': const DraftItemDto(
+    file: DraftFileDto(name: 'tides.csv', kept: '5b1c-tides.csv'),
+  ),
+  'draftFileDto': const DraftFileDto(
+    name: 'tides.csv',
+    size: 2048,
+    fileId: 'file-2',
+    destination: 'openWebUi',
+  ),
+  'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',
@@ -3717,6 +3757,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     stored: 2,
     messages: 12,
     index: 1,
+    deletedIds: ['chat-1', 'chat-2'],
   ),
   'messageBlockAlert': const MessageBlockDto(
     kind: MessageBlockKind.alert,

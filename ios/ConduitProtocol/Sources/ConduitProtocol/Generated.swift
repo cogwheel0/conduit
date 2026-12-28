@@ -19623,19 +19623,23 @@ public struct DataActionResult: Codable, Equatable, Sendable {
   public var messages: Int
   /// The 0-based position of the chat a restore refused, when it names one.
   public var index: Int?
+  /// For Delete All: the chats that are gone.
+  public var deletedIds: [String]
 
   public init(
     failure: String? = nil,
     count: Int = 0,
     stored: Int = 0,
     messages: Int = 0,
-    index: Int? = nil
+    index: Int? = nil,
+    deletedIds: [String] = []
   ) {
     self.failure = failure
     self.count = count
     self.stored = stored
     self.messages = messages
     self.index = index
+    self.deletedIds = deletedIds
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -19644,6 +19648,7 @@ public struct DataActionResult: Codable, Equatable, Sendable {
     case stored
     case messages
     case index
+    case deletedIds
   }
 
   public init(from decoder: Decoder) throws {
@@ -19653,6 +19658,7 @@ public struct DataActionResult: Codable, Equatable, Sendable {
     self.stored = try container.decodeIfPresent(Int.self, forKey: .stored) ?? 0
     self.messages = try container.decodeIfPresent(Int.self, forKey: .messages) ?? 0
     self.index = try container.decodeIfPresent(Int.self, forKey: .index)
+    self.deletedIds = try container.decodeIfPresent([String].self, forKey: .deletedIds) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -19662,6 +19668,7 @@ public struct DataActionResult: Codable, Equatable, Sendable {
     try container.encode(self.stored, forKey: .stored)
     try container.encode(self.messages, forKey: .messages)
     try container.encodeIfPresent(self.index, forKey: .index)
+    try container.encode(self.deletedIds, forKey: .deletedIds)
   }
 }
 
@@ -38600,41 +38607,57 @@ public struct DraftRef: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `drafts.save`: what the composer holds now. An empty [text]
-/// clears the draft.
+/// Params for `drafts.save`: what the composer holds now. What is null stays
+/// as it is stored.
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
-  public var text: String
+  /// Empty: the draft has no words.
+  public var text: String?
+  /// All that the message holds beside its words, in order.
+  public var items: [DraftItemDto]?
+  /// The account that had the chats as it was written, of either server:
+  /// refused (`auth.sessionExpired`) once another one has them.
+  public var account: String?
 
   public init(
     chatId: String? = nil,
     folderId: String? = nil,
-    text: String = ""
+    text: String? = nil,
+    items: [DraftItemDto]? = nil,
+    account: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
     self.text = text
+    self.items = items
+    self.account = account
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case folderId
     case text
+    case items
+    case account
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
-    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
+    self.account = try container.decodeIfPresent(String.self, forKey: .account)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
-    try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encodeIfPresent(self.account, forKey: .account)
   }
 }
 
@@ -38645,30 +38668,170 @@ public struct Draft: Codable, Equatable, Sendable {
   /// False where nothing is kept: a temporary or read-only chat, or no
   /// account database. The composer then holds the text only while open.
   public var stored: Bool
+  /// What it holds beside its words. Null from a host that keeps that
+  /// itself, and in the reply to `drafts.save`.
+  public var items: [DraftItemDto]?
 
   public init(
     text: String = "",
-    stored: Bool = true
+    stored: Bool = true,
+    items: [DraftItemDto]? = nil
   ) {
     self.text = text
     self.stored = stored
+    self.items = items
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
     case stored
+    case items
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
+    self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.text, forKey: .text)
     try container.encode(self.stored, forKey: .stored)
+    try container.encodeIfPresent(self.items, forKey: .items)
+  }
+}
+
+/// One thing an unsent message holds beside its words: the [file] or the
+/// [context]. One with neither is of a kind this version doesn't know.
+public struct DraftItemDto: Codable, Equatable, Sendable {
+  public var file: DraftFileDto?
+  /// A knowledge base is one of kind `knowledge` without a `fileId`.
+  public var context: ContextAttachmentDto?
+
+  public init(
+    file: DraftFileDto? = nil,
+    context: ContextAttachmentDto? = nil
+  ) {
+    self.file = file
+    self.context = context
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case file
+    case context
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.file = try container.decodeIfPresent(DraftFileDto.self, forKey: .file)
+    self.context = try container.decodeIfPresent(ContextAttachmentDto.self, forKey: .context)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.file, forKey: .file)
+    try container.encodeIfPresent(self.context, forKey: .context)
+  }
+}
+
+/// A file of an unsent message (the core's `StoredComposerFile`).
+public struct DraftFileDto: Codable, Equatable, Sendable {
+  public var name: String
+  public var size: Int
+  /// The name of the host's own copy ([KeptDraftFile]).
+  public var kept: String?
+  /// The server's id, once it is there.
+  public var fileId: String?
+  /// Where it goes: `openWebUi`, `hermes`, `device` or `libreChat`
+  /// (`AttachmentRouteDto.destination`). Null while that is not known.
+  public var destination: String?
+  /// The account whose server that is.
+  public var account: String?
+  /// Sent again only when the person asks for that, and why.
+  public var failed: Bool
+  public var error: String?
+
+  public init(
+    name: String,
+    size: Int = 0,
+    kept: String? = nil,
+    fileId: String? = nil,
+    destination: String? = nil,
+    account: String? = nil,
+    failed: Bool = false,
+    error: String? = nil
+  ) {
+    self.name = name
+    self.size = size
+    self.kept = kept
+    self.fileId = fileId
+    self.destination = destination
+    self.account = account
+    self.failed = failed
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case size
+    case kept
+    case fileId
+    case destination
+    case account
+    case failed
+    case error
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
+    self.kept = try container.decodeIfPresent(String.self, forKey: .kept)
+    self.fileId = try container.decodeIfPresent(String.self, forKey: .fileId)
+    self.destination = try container.decodeIfPresent(String.self, forKey: .destination)
+    self.account = try container.decodeIfPresent(String.self, forKey: .account)
+    self.failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
+    self.error = try container.decodeIfPresent(String.self, forKey: .error)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.size, forKey: .size)
+    try container.encodeIfPresent(self.kept, forKey: .kept)
+    try container.encodeIfPresent(self.fileId, forKey: .fileId)
+    try container.encodeIfPresent(self.destination, forKey: .destination)
+    try container.encodeIfPresent(self.account, forKey: .account)
+    try container.encode(self.failed, forKey: .failed)
+    try container.encodeIfPresent(self.error, forKey: .error)
+  }
+}
+
+/// Reply to `POST /draft-files`: the host keeps a copy of the file, which a
+/// draft names from now on ([DraftFileDto.kept]).
+public struct KeptDraftFile: Codable, Equatable, Sendable {
+  public var name: String
+
+  public init(
+    name: String
+  ) {
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
   }
 }
 
@@ -58930,6 +59093,8 @@ public enum Conformance {
     "DirectTestResult",
     "DirectVoiceProviderDto",
     "Draft",
+    "DraftFileDto",
+    "DraftItemDto",
     "DraftRef",
     "DraftSave",
     "EditAnswer",
@@ -59127,6 +59292,7 @@ public enum Conformance {
     "IntentLinkResult",
     "InterfaceSettingsDto",
     "InterfaceSettingsPatch",
+    "KeptDraftFile",
     "KnowledgeList",
     "KnowledgeQuery",
     "KnowledgeSummary",
@@ -59817,6 +59983,8 @@ public enum Conformance {
     case "DirectTestResult": return try json.roundTrip(DirectTestResult.self)
     case "DirectVoiceProviderDto": return try json.roundTrip(DirectVoiceProviderDto.self)
     case "Draft": return try json.roundTrip(Draft.self)
+    case "DraftFileDto": return try json.roundTrip(DraftFileDto.self)
+    case "DraftItemDto": return try json.roundTrip(DraftItemDto.self)
     case "DraftRef": return try json.roundTrip(DraftRef.self)
     case "DraftSave": return try json.roundTrip(DraftSave.self)
     case "EditAnswer": return try json.roundTrip(EditAnswer.self)
@@ -60014,6 +60182,7 @@ public enum Conformance {
     case "IntentLinkResult": return try json.roundTrip(IntentLinkResult.self)
     case "InterfaceSettingsDto": return try json.roundTrip(InterfaceSettingsDto.self)
     case "InterfaceSettingsPatch": return try json.roundTrip(InterfaceSettingsPatch.self)
+    case "KeptDraftFile": return try json.roundTrip(KeptDraftFile.self)
     case "KnowledgeList": return try json.roundTrip(KnowledgeList.self)
     case "KnowledgeQuery": return try json.roundTrip(KnowledgeQuery.self)
     case "KnowledgeSummary": return try json.roundTrip(KnowledgeSummary.self)
@@ -60688,7 +60857,7 @@ let wireEntries: [UInt64] = [
   0x9630a67d79e8, // dto ContinueTurn
   0x8d78968a31c2, // dto CreateFolder
   0x10db99872a11, // dto DaemonPaths
-  0xb94424f20574, // dto DataActionResult
+  0x35add950816b, // dto DataActionResult
   0x9067f044df33, // dto DataDeleteAll
   0xdc3ceb23cfb6, // dto DataExportRequest
   0xf0838e7acd05, // dto DataImportRequest
@@ -60716,9 +60885,11 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x8656af44c633, // dto Draft
+  0xb0c68103c25f, // dto Draft
+  0x98c8d3837ea8, // dto DraftFileDto
+  0x496df1b7f239, // dto DraftItemDto
   0xa8d70f7a0ad8, // dto DraftRef
-  0x1952e91eafd0, // dto DraftSave
+  0xd7b3754345c0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xd7f9d2c2fc75, // dto EmbedDocument
@@ -60914,6 +61085,7 @@ let wireEntries: [UInt64] = [
   0x62e44d9bc686, // dto IntentLinkResult
   0x61ad289f6474, // dto InterfaceSettingsDto
   0x0445bc04a14e, // dto InterfaceSettingsPatch
+  0x13f9518a7a4b, // dto KeptDraftFile
   0x6464f5a92cc9, // dto KnowledgeList
   0xd04cdfd85c65, // dto KnowledgeQuery
   0xe9fd47c7e746, // dto KnowledgeSummary
@@ -62149,6 +62321,7 @@ let wireEntries: [UInt64] = [
   0xedde06183e6e, // name ConduitEvents.workspaceChanged
   0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
   0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
+  0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
   0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles
   0x125a33f15570, // name ConduitHttpRoutes.libreChatFiles
   0xe2d919d8085c, // name ConduitHttpRoutes.media

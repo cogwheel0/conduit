@@ -16,10 +16,9 @@ import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, socketServiceProvider;
 import 'package:conduit_core/services/socket_service.dart';
 
-/// Whether a form held in this container's live prompt joins its chat on
-/// Open WebUI's socket, so that it comes back after a reconnect or a
-/// relaunch. The app's own chat does; a window's chat (a chat scope)
-/// overrides this off, as a form sent again reaches no scope.
+/// Whether this container's live prompt is the app's own, where what waits in
+/// one chat steps aside for another's. A window's chat (a chat scope) overrides
+/// this off: it holds its own chat's alone. A form is kept in either.
 final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
 
 /// Whether what Open WebUI asks in a chat the person has left waits there for
@@ -37,7 +36,7 @@ final openWebUiTextQuestionLimitProvider = Provider<Duration?>((ref) => null);
 /// stopped waiting.
 const Duration kOpenWebUiFormResendWait = Duration(seconds: 5);
 
-/// The chats an MCP server's form waits in, in the app's own chat, by when
+/// The chats an MCP server's form waits in, by when
 /// Open WebUI stops waiting. Kept across a relaunch (the chat's id and that
 /// time only, nothing from the form) until the time passes or the account
 /// changes, and joined on the socket while kept: the chat list marks them as
@@ -69,6 +68,13 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   /// holds the one live place ([park]), by chat.
   final Map<String, _Parked> _parked = <String, _Parked>{};
 
+  /// Who holds each kept form, answerable or to be sent again: the app's own
+  /// live prompt, or that of one window's chat. With none it waits here. Only
+  /// the holder's time, answer and end count, and a new one takes the form
+  /// over whole ([hold]).
+  final Map<String, OpenWebUiLivePromptNotifier> _holders =
+      <String, OpenWebUiLivePromptNotifier>{};
+
   @override
   Map<String, DateTime> build() {
     ref.onDispose(() {
@@ -77,8 +83,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       for (final limit in _recoveryLimits.values) {
         limit.cancel();
       }
+      // Unanswered: Open WebUI sends them again after a relaunch.
       for (final chat in _parked.keys.toList()) {
-        _letParkedGo(chat, answer: true);
+        _letParkedGo(chat, answer: false);
       }
     });
     // Another person or server: what waited was theirs. A first sign-in
@@ -113,7 +120,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// When Open WebUI stops waiting on the form in [chatId], if one is kept.
   DateTime? deadlineFor(String chatId) {
-    final deadline = state[chatId];
+    final deadline = _kept[chatId];
     return deadline != null && deadline.isAfter(clock.now()) ? deadline : null;
   }
 
@@ -127,6 +134,29 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (!deadline.isAfter(clock.now())) return;
     _write({...state, chatId: deadline});
     _socket?.joinChat(chatId);
+  }
+
+  /// [by] holds the form that waits in [chatId] until [deadline]. Whoever held
+  /// it before, a live prompt or this, has no part in it any more.
+  void hold(String chatId, DateTime deadline, OpenWebUiLivePromptNotifier by) {
+    final before = _holders[chatId];
+    _holders[chatId] = by;
+    if (before != null && !identical(before, by)) before.handedOver(chatId);
+    // An earlier delivery that waited here: the form keeps the newer.
+    _letParkedGo(chatId, answer: true);
+    remember(chatId, deadline);
+    formArrived(chatId);
+  }
+
+  /// [by] holds the form in [chatId] no more, and it hasn't ended.
+  void letGo(String chatId, OpenWebUiLivePromptNotifier by) {
+    if (identical(_holders[chatId], by)) _holders.remove(chatId);
+  }
+
+  /// The form [by] held in [chatId] ended. Said by another than its holder, it
+  /// means nothing.
+  void ended(String chatId, OpenWebUiLivePromptNotifier by) {
+    if (identical(_holders[chatId], by)) forget(chatId);
   }
 
   /// The form for [chatId] Open WebUI waits on (sent with [data], answered
@@ -164,11 +194,15 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
           data,
           'parked:$chatId:${clock.now().microsecondsSinceEpoch}',
         ),
-        (why) => scheduleMicrotask(() {
-          if (!ref.mounted || !identical(_parked[chatId], parked)) return;
-          _letParkedGo(chatId, answer: false);
-          if (why == SocketInteractionEnd.server) forget(chatId);
-        }),
+        (why) {
+          parked.over = true;
+          scheduleMicrotask(() {
+            if (!ref.mounted || !identical(_parked[chatId], parked)) return;
+            _letParkedGo(chatId, answer: false);
+            if (why == SocketInteractionEnd.server) return forget(chatId);
+            _startRecoveryLimit(chatId);
+          });
+        },
       );
     }
     _parked[chatId] = parked;
@@ -202,11 +236,16 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     for (final chat in _parked.keys.toList()) {
       if (deadlineFor(chat) == null) forget(chat);
     }
-    if (_parked.isEmpty) return;
+    // One whose connection went a moment ago has nothing to be answered by.
+    final waiting = [
+      for (final MapEntry(key: chat, value: parked) in _parked.entries)
+        if (!parked.over) chat,
+    ];
+    if (waiting.isEmpty) return;
     final far = DateTime.utc(9999);
-    final chat = _parked.containsKey(opened)
+    final chat = waiting.contains(opened)
         ? opened!
-        : _parked.keys.reduce(
+        : waiting.reduce(
             (a, b) => (state[b] ?? far).isBefore(state[a] ?? far) ? b : a,
           );
     final parked = _parked.remove(chat)!;
@@ -222,12 +261,35 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// The form in [chatId] ended: forgotten, and the chat left.
   void forget(String chatId) {
+    _holders.remove(chatId);
     _letParkedGo(chatId, answer: true);
     _resendWaits.remove(chatId)?.cancel();
     _recoveryLimits.remove(chatId)?.cancel();
     _socket?.leaveChat(chatId);
     if (!_kept.containsKey(chatId)) return;
     _write({..._kept}..remove(chatId));
+  }
+
+  /// The window's chat whose live prompt [by] held the form [data] for [chatId]
+  /// closed: it waits here from now on, its connection followed, for the app's
+  /// own live prompt ([OpenWebUiLivePromptNotifier.placeWantedFor]). Called as [by] goes, when no
+  /// provider may change yet.
+  void leftBy(
+    OpenWebUiLivePromptNotifier by,
+    String chatId,
+    Map<String, dynamic> data,
+    void Function(dynamic response)? acknowledge,
+    SocketService? socket,
+  ) {
+    if (!ref.mounted || !identical(_holders[chatId], by)) return;
+    _holders.remove(chatId);
+    if (!_kept.containsKey(chatId)) return;
+    // Its connection had gone: the chat's join brings it back.
+    if (acknowledge == null) return _startRecoveryLimit(chatId);
+    park(chatId, data, acknowledge, socket);
+    scheduleMicrotask(() {
+      if (ref.mounted) _live()?.placeWantedFor(chatId);
+    });
   }
 
   /// A form for [chatId] arrived (or arrived again): nothing waits for it
@@ -241,7 +303,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (_recoveryLimits.containsKey(chatId)) return;
     _recoveryLimits[chatId] = Timer(kOpenWebUiFormReconnectWait, () {
       _recoveryLimits.remove(chatId);
-      if (!ref.mounted || (_live()?.holdsFormIn(chatId) ?? false)) return;
+      if (!ref.mounted || (_live(chatId)?.holdsFormIn(chatId) ?? false)) return;
       _gaveUp(chatId);
     });
   }
@@ -288,7 +350,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     _resendWaits.remove(chatId)?.cancel();
     if (_parked.containsKey(chatId) ||
-        (_live()?.holdsAnswerableForm(chatId) ?? false)) {
+        (_live(chatId)?.holdsAnswerableForm(chatId) ?? false)) {
       return;
     }
     _resendWaits[chatId] = Timer(kOpenWebUiFormResendWait, () {
@@ -334,7 +396,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     final kept = type == 'request:elicitation' && deadlineFor(chatId) != null;
     final shown = kept ? null : _showing(chatId, event['message_id']);
     final live = kept
-        ? _live()
+        ? _live(chatId)
         : shown?.read(openWebUiLivePromptProvider.notifier);
     if (live == null) {
       return _live()?.waitInLeftChat(
@@ -379,12 +441,22 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// Nothing came back for [chatId]: its form ends, and it is forgotten.
   void _gaveUp(String chatId) {
-    _live()?.gaveUp(chatId);
+    _live(chatId)?.gaveUp(chatId);
     forget(chatId);
   }
 
-  OpenWebUiLivePromptNotifier? _live() {
+  /// The live prompt [chatId]'s form goes to: its holder. One nobody holds goes
+  /// to the window's chat that has that chat open, unless it waits here for the
+  /// app's own; else to the app's own.
+  OpenWebUiLivePromptNotifier? _live([String? chatId]) {
+    if (_holders[chatId] case final holder?) return holder;
     try {
+      if (chatId != null && !_parked.containsKey(chatId)) {
+        for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
+          if (scope.conversation?.id != chatId) continue;
+          return scope.container.read(openWebUiLivePromptProvider.notifier);
+        }
+      }
       return ref.read(openWebUiLivePromptProvider.notifier);
     } on Object {
       return null;
@@ -393,7 +465,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   void _forgetAll() {
     for (final chat in _kept.keys.toList()) {
-      _live()?.gaveUp(chat);
+      _live(chat)?.gaveUp(chat);
       forget(chat);
     }
   }
@@ -462,4 +534,7 @@ class _Parked {
   final void Function(dynamic response) acknowledge;
   final SocketService? socket;
   void Function()? stopWatching;
+
+  /// Its connection went, or Open WebUI stopped waiting: nothing answers it.
+  bool over = false;
 }

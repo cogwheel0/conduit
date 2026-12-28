@@ -8544,6 +8544,9 @@ pub struct DataActionResult {
     /// The 0-based position of the chat a restore refused, when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<i64>,
+    /// For Delete All: the chats that are gone.
+    #[serde(default)]
+    pub deleted_ids: Vec<String>,
 }
 
 /// Reply to `data.connection`: the server's realtime socket, as core's
@@ -16236,8 +16239,8 @@ pub struct DraftRef {
     pub folder_id: Option<String>,
 }
 
-/// Params for `drafts.save`: what the composer holds now. An empty `text`
-/// clears the draft.
+/// Params for `drafts.save`: what the composer holds now. What is null stays
+/// as it is stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16245,8 +16248,16 @@ pub struct DraftSave {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
-    #[serde(default)]
-    pub text: String,
+    /// Empty: the draft has no words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// All that the message holds beside its words, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<DraftItemDto>>,
+    /// The account that had the chats as it was written, of either server:
+    /// refused (`auth.sessionExpired`) once another one has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -16260,6 +16271,10 @@ pub struct Draft {
     /// account database. The composer then holds the text only while open.
     #[serde(default = "default_draft_stored")]
     pub stored: bool,
+    /// What it holds beside its words. Null from a host that keeps that
+    /// itself, and in the reply to `drafts.save`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<DraftItemDto>>,
 }
 
 impl Default for Draft {
@@ -16267,12 +16282,60 @@ impl Default for Draft {
         Self {
             text: Default::default(),
             stored: default_draft_stored(),
+            items: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// One thing an unsent message holds beside its words: the `file` or the
+/// `context`. One with neither is of a kind this version doesn't know.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftItemDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<DraftFileDto>,
+    /// A knowledge base is one of kind `knowledge` without a `fileId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextAttachmentDto>,
+}
+
+/// A file of an unsent message (the core's `StoredComposerFile`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftFileDto {
+    pub name: String,
+    #[serde(default)]
+    pub size: i64,
+    /// The name of the host's own copy (`KeptDraftFile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// The server's id, once it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    /// Where it goes: `openWebUi`, `hermes`, `device` or `libreChat`
+    /// (`AttachmentRouteDto.destination`). Null while that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    /// The account whose server that is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Sent again only when the person asks for that, and why.
+    #[serde(default)]
+    pub failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Reply to `POST /draft-files`: the host keeps a copy of the file, which a
+/// draft names from now on (`DraftFileDto.kept`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptDraftFile {
+    pub name: String,
 }
 
 /// One message queued behind a running answer.
@@ -33016,6 +33079,8 @@ pub mod conformance {
         "DirectTestResult",
         "DirectVoiceProviderDto",
         "Draft",
+        "DraftFileDto",
+        "DraftItemDto",
         "DraftRef",
         "DraftSave",
         "EditAnswer",
@@ -33213,6 +33278,7 @@ pub mod conformance {
         "IntentLinkResult",
         "InterfaceSettingsDto",
         "InterfaceSettingsPatch",
+        "KeptDraftFile",
         "KnowledgeList",
         "KnowledgeQuery",
         "KnowledgeSummary",
@@ -33917,6 +33983,8 @@ pub mod conformance {
             "DirectTestResult" => roundtrip::<super::DirectTestResult>(json),
             "DirectVoiceProviderDto" => roundtrip::<super::DirectVoiceProviderDto>(json),
             "Draft" => roundtrip::<super::Draft>(json),
+            "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
+            "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
@@ -34118,6 +34186,7 @@ pub mod conformance {
             "IntentLinkResult" => roundtrip::<super::IntentLinkResult>(json),
             "InterfaceSettingsDto" => roundtrip::<super::InterfaceSettingsDto>(json),
             "InterfaceSettingsPatch" => roundtrip::<super::InterfaceSettingsPatch>(json),
+            "KeptDraftFile" => roundtrip::<super::KeptDraftFile>(json),
             "KnowledgeList" => roundtrip::<super::KnowledgeList>(json),
             "KnowledgeQuery" => roundtrip::<super::KnowledgeQuery>(json),
             "KnowledgeSummary" => roundtrip::<super::KnowledgeSummary>(json),
@@ -34798,7 +34867,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9630a67d79e8, // dto ContinueTurn
     0x8d78968a31c2, // dto CreateFolder
     0x10db99872a11, // dto DaemonPaths
-    0xb94424f20574, // dto DataActionResult
+    0x35add950816b, // dto DataActionResult
     0x9067f044df33, // dto DataDeleteAll
     0xdc3ceb23cfb6, // dto DataExportRequest
     0xf0838e7acd05, // dto DataImportRequest
@@ -34826,9 +34895,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x8656af44c633, // dto Draft
+    0xb0c68103c25f, // dto Draft
+    0x98c8d3837ea8, // dto DraftFileDto
+    0x496df1b7f239, // dto DraftItemDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0x1952e91eafd0, // dto DraftSave
+    0xd7b3754345c0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xd7f9d2c2fc75, // dto EmbedDocument
@@ -35024,6 +35095,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x62e44d9bc686, // dto IntentLinkResult
     0x61ad289f6474, // dto InterfaceSettingsDto
     0x0445bc04a14e, // dto InterfaceSettingsPatch
+    0x13f9518a7a4b, // dto KeptDraftFile
     0x6464f5a92cc9, // dto KnowledgeList
     0xd04cdfd85c65, // dto KnowledgeQuery
     0xe9fd47c7e746, // dto KnowledgeSummary
@@ -36259,6 +36331,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xedde06183e6e, // name ConduitEvents.workspaceChanged
     0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
     0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
+    0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
     0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles
     0x125a33f15570, // name ConduitHttpRoutes.libreChatFiles
     0xe2d919d8085c, // name ConduitHttpRoutes.media
