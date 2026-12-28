@@ -158,6 +158,7 @@ void main() {
   Future<ProviderContainer> opened(
     DirectConnectionProfile? told, {
     List<DirectConnectionProfile>? connections,
+    String? newChatFolder,
   }) async {
     final store = AppDatabase(NativeDatabase.memory());
     addTearDown(store.close);
@@ -180,6 +181,7 @@ void main() {
         apiServiceProvider.overrideWithValue(files),
         socketServiceProvider.overrideWithValue(null),
         selectedModelProvider.overrideWith(_Picked.new),
+        newChatFolderProvider.overrideWithValue(newChatFolder),
         reviewerModeProvider.overrideWithValue(false),
         appleOnDeviceOfferedProvider.overrideWithValue(true),
         applePccPlatformSupportedProvider.overrideWithValue(true),
@@ -432,6 +434,15 @@ void main() {
         .equals('bay.example.test');
   });
 
+  test('of a connection called as its model is, the address says that the '
+      'connection is meant', () async {
+    final cove = _at('cove', name: 'tides');
+    final container = await opened(null, connections: [reef, cove]);
+    pick(container, on(cove));
+    check(earlierMessagesNotSent(container)?.serverHost)
+        .equals('cove.example.test');
+  });
+
   test(
     'a turn refused after a yes leaves the chat told to no one new',
     () async {
@@ -602,6 +613,32 @@ void main() {
     check(provider.asked).isEmpty();
     check(container.read(chatMessagesProvider).last.error).isNull();
   });
+
+  for (final (where, place, folder) in [
+    ('where new chats go to a folder', (PendingFolderId _) {}, null),
+    (
+      'put in another folder while it was on a model of the account',
+      (PendingFolderId chat) => chat.fileIn('tides'),
+      null,
+    ),
+    (
+      "on a folder's own page",
+      (PendingFolderId chat) => chat.set('tides'),
+      'tides',
+    ),
+  ]) {
+    test('a new one begun $where is in ${folder == null ? 'none' : 'that one'}',
+        () async {
+      final container = await opened(null, newChatFolder: 'boats');
+      startNewChat(container, modelForNewConversation: on(reef));
+      container.read(temporaryChatEnabledProvider.notifier).set(true);
+      place(container.read(pendingFolderIdProvider.notifier));
+      await durableSend(container, 'High tide?', null);
+      final chat = container.read(activeConversationProvider)!;
+      check(isTemporaryChat(chat.id)).isTrue();
+      check(chat.folderId).equals(folder);
+    });
+  }
 
   test('a first message that never left asks nothing as it is sent again to '
       'the same connection', () async {

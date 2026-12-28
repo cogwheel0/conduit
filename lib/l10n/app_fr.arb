@@ -214,6 +214,10 @@
   "newFolder": "Nouveau dossier",
   "folderName": "Nom du dossier",
   "newChat": "Nouveau chat",
+  "newChatFolder": "Dossier des nouveaux chats",
+  "newChatFolderDescription": "Les nouveaux chats commencent dans ce dossier, avec son modèle par défaut. Un chat temporaire y va quand vous l’enregistrez. Les chats gardés sur cet appareil, ceux d’Hermes et ceux d’un compte LibreChat n’ont pas de dossier.",
+  "newChatFolderUse": "Utiliser pour les nouveaux chats",
+  "newChatFolderOfChat": "Dossier de ce chat",
   "more": "Plus",
   "done": "Terminé",
   "clear": "Effacer",
@@ -6124,6 +6128,7 @@
   "appleIntelligenceUnsupported": "Cet appareil ne prend pas en charge Apple Intelligence.",
   "appleIntelligenceOff": "Activez Apple Intelligence pour utiliser Apple On-Device.",
   "appleOnDeviceNotReady": "Le modèle sur l'appareil d'Apple est encore en téléchargement ou n'est pas encore prêt.",
+  "serverTakesChangesHttpsOnly": "Ce serveur n'accepte les modifications qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.",
   "serverTakesFilesHttpsOnly": "Ce serveur n'accepte les fichiers qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.",
   "shortcutFocusMessageBox": "Aller au champ de message",
   "shortcutDictate": "Démarrer ou arrêter la dictée"

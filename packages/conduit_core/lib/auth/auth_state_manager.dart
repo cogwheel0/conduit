@@ -5044,19 +5044,26 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Signs out and wipes all local app data. When [keepServerDetails] is true,
   /// sanitized Open WebUI connection settings are restored after the wipe.
+  ///
+  /// [afterClear] follows the wipe at once, before any sign-in can be
+  /// committed: one that comes meanwhile finds nothing of the last accounts. It
+  /// is told whether the whole of it went, or something could not be deleted.
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) {
     return _runLogout(
       keepServerDetails: keepServerDetails,
       beforeFullAppDataClear: beforeClear,
+      afterFullAppDataClear: afterClear,
     );
   }
 
   Future<FullAppDataClearOutcome> _runLogout({
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
+    Future<void> Function({required bool whole})? afterFullAppDataClear,
   }) async {
     // While this counter is non-zero, `_acceptFreshlyIssuedServerToken` must
     // not drop revocation markers: the remote sign-out may still revoke the
@@ -5068,6 +5075,7 @@ class AuthStateManager extends _$AuthStateManager {
         _logoutInternal(
           keepServerDetails: keepServerDetails,
           beforeFullAppDataClear: beforeFullAppDataClear,
+          afterFullAppDataClear: afterFullAppDataClear,
         ),
       );
     } finally {
@@ -5078,6 +5086,7 @@ class AuthStateManager extends _$AuthStateManager {
   Future<FullAppDataClearOutcome> _logoutInternal({
     required bool keepServerDetails,
     Future<void> Function()? beforeFullAppDataClear,
+    Future<void> Function({required bool whole})? afterFullAppDataClear,
   }) async {
     // Capture the exact client/session synchronously. Persisting the restart
     // fence can yield long enough for another login to rotate the shared API
@@ -5214,6 +5223,8 @@ class AuthStateManager extends _$AuthStateManager {
               remotelyRevokedToken: revokedToken,
             ),
             preserveServerDetails: keepServerDetails,
+            onClear: ref.read(beginDeviceWipeProvider),
+            onCleared: afterFullAppDataClear,
           );
         } finally {
           // A wipe that failed partway may have removed the node's keys:

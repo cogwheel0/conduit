@@ -79,10 +79,18 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
         .set(modelForNewConversation, allowHidden: true);
   } else {
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModel(ref);
+    unawaited(restoreNewChatModel(ref));
   }
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();
+}
+
+/// [startNewChat] by the app itself, for something asked for from outside it:
+/// what waits for the front takes that for no choice of the user's.
+void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
+  final moved = ref.read(frontRequestsProvider).moving();
+  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  moved();
 }
 
 /// Starts a new chat pinned to the Hermes agent model. Unlike [startNewChat],
@@ -106,6 +114,58 @@ Future<void> startNewHermesChat(dynamic ref) async {
   ref
       .read(selectedModelProvider.notifier)
       .set(hermesSyntheticModel(name: ref.read(hermesConfigProvider).name));
+}
+
+/// Selects the model a new chat starts on: the saved default of the folder it
+/// goes in ([restoreFolderDraftModel]), else the user's own.
+Future<void> restoreNewChatModel(
+  dynamic ref, {
+  bool Function()? isCurrent,
+}) async {
+  final folderId = ref.read(activeConversationProvider) == null
+      ? ref.read(pendingFolderIdProvider) as String?
+      : null;
+  return folderId == null
+      ? restoreDefaultModel(ref, isCurrent: isCurrent)
+      : restoreFolderDraftModel(ref, folderId);
+}
+
+/// Has the new chat just started on [over] take the saved default of the folder
+/// new chats go to, if it has one and nothing else was chosen meanwhile. For a
+/// New Chat that picks its model itself.
+Future<void> takeNewChatFolderModel(
+  ProviderContainer container, {
+  required Model over,
+}) async {
+  final folder = container.read(pendingFolderIdProvider.notifier);
+  final folderId = container.read(pendingFolderIdProvider);
+  if (folderId == null || !folder.followsChoice) return;
+  final saved = (await resolveFolderDefaultModels(
+    container,
+    folderId,
+  )).usable.firstOrNull;
+  if (saved == null ||
+      container.read(activeConversationProvider) != null ||
+      container.read(pendingFolderIdProvider) != folderId ||
+      !identical(container.read(selectedModelProvider), over)) {
+    return;
+  }
+  container.read(selectedModelProvider.notifier).set(saved);
+  // The app's pick, not the user's: it changes with the folder.
+  container.read(isManualModelSelectionProvider.notifier).set(false);
+}
+
+/// Has the empty new chat take its model again when the folder it goes in
+/// changes under it: once the folders are read at launch, or by the setting.
+void _followNewChatFolder(Ref ref) {
+  ref.listen<String?>(newChatFolderProvider, (_, _) {
+    if (ref.read(activeConversationProvider) != null ||
+        ref.read(isManualModelSelectionProvider) ||
+        !ref.read(pendingFolderIdProvider.notifier).followsChoice) {
+      return;
+    }
+    unawaited(restoreNewChatModel(ref));
+  });
 }
 
 /// The models a folder may save as its defaults, and a new draft may start on:
@@ -284,8 +344,13 @@ Future<void> restoreFolderDraftModel(
 
   final usable = folderUsableDefaultModels(saved, models);
   final chosen = usable.firstOrNull;
+  // Only the folder's own page names two models, and says that one is gone.
+  final onItsPage =
+      !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
+          .followsChoice;
   if (chosen != null) {
     ref.read(selectedModelProvider.notifier).set(chosen);
+    if (!onItsPage) return;
     _startFolderDraftComparison(
       ref,
       folderId: folderId,
@@ -297,7 +362,8 @@ Future<void> restoreFolderDraftModel(
   }
 
   await restoreDefault(untouched);
-  if (models.isNotEmpty &&
+  if (onItsPage &&
+      models.isNotEmpty &&
       sameDraft() &&
       !(ref.read(isManualModelSelectionProvider) as bool)) {
     ref.read(folderDraftModelNoticeProvider.notifier).set(folderId);

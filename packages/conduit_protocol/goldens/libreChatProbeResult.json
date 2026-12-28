@@ -7,5 +7,6 @@
     "ldap": true,
     "ldapUsesUsername": true,
     "ssoProviders": []
-  }
+  },
+  "httpsAddress": "https://chat.example.org:3443"
 }

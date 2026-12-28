@@ -685,7 +685,10 @@ void main() {
       await tapSave(tester);
 
       expect(session.wire.writes, hasLength(1));
-      expect(find.text('Recurrence is too frequent'), findsOneWidget);
+      expect(
+        find.textContaining('says: "Recurrence is too frequent"'),
+        findsOneWidget,
+      );
       expect(
         tester
             .widget<EditableText>(

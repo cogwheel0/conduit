@@ -3287,7 +3287,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final model = read(selectedModelProvider);
     // The kinds are conduit_core's (composer_availability.dart); this
     // composer offers those it has a picker for.
-    final kinds = composerAttachmentKinds(read, model);
+    final kinds = model == null
+        ? composerAttachmentKindsBeforeModel(read)
+        : composerAttachmentKinds(read, model);
     if (model != null && isLibreChatModel(model)) {
       return ComposerOverflowAttachmentAvailability(
         file: widget.onFileAttachment != null,
@@ -3651,7 +3653,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool Function(ComposerDraftContext current) _prefillTargetMatcher(
     ComposerDraftContext target,
   ) {
-    final targetFolderId = ref.read(pendingFolderIdProvider);
+    final targetFolderId = ref.read(newChatDraftFolderProvider);
     final targetServerId = ref.read(activeServerProvider).value?.id;
     final targetUserId = ref.read(currentUserProvider2)?.id;
     final targetAuthSession = ref.read(openWebUiAuthSessionEpochProvider);
@@ -3666,7 +3668,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (target.chatId.isNotEmpty || current.chatId.isNotEmpty) return false;
       if (target.owner.backend == current.owner.backend) return false;
       if (!isNewScope(target.scope) || !isNewScope(current.scope)) return false;
-      return ref.read(pendingFolderIdProvider) == targetFolderId &&
+      return ref.read(newChatDraftFolderProvider) == targetFolderId &&
           ref.read(activeServerProvider).value?.id == targetServerId &&
           ref.read(currentUserProvider2)?.id == targetUserId &&
           identical(
@@ -3802,11 +3804,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // fan out through the whole composer.
     final hasUploadsInProgress = ref.watch(
       attachedFilesProvider.select(
-        (files) => files.any(
-          (f) =>
-              f.status == FileUploadStatus.uploading ||
-              f.status == FileUploadStatus.pending,
-        ),
+        (files) => files.any((f) => f.status == FileUploadStatus.uploading),
       ),
     );
     final allUploadsComplete = ref.watch(

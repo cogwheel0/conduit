@@ -10,6 +10,8 @@ import '../network/same_origin_redirect_interceptor.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart'
+    show SentValues;
 
 import 'openwebui_server_versions.dart';
 import 'openwebui_session_key.dart';
@@ -48,6 +50,14 @@ enum AuthFailureKind {
 /// Consistent authentication interceptor for all API requests
 /// Implements security requirements from OpenAPI specification
 class ApiAuthInterceptor extends Interceptor {
+  static const String _neverSentExtraKey = 'conduit.api.never_sent';
+
+  /// Whether [error] is this client's own word, on a request that never went
+  /// out for want of its session, or was given up: the server said nothing.
+  static bool neverSent(DioException error) =>
+      CancelToken.isCancel(error) ||
+      error.requestOptions.extra[_neverSentExtraKey] == true;
+
   static const String authSnapshotExtraKey = 'conduit.api.auth_snapshot';
   static const String candidateAuthTokenExtraKey =
       'conduit.api.candidate_auth_token';
@@ -156,6 +166,11 @@ class ApiAuthInterceptor extends Interceptor {
   }
 
   String? get authToken => _authToken;
+
+  final SentValues _sent = SentValues();
+
+  /// The tokens requests went out with, the last ones before a renewal too.
+  List<String> get sentTokens => _sent.values;
 
   /// Monotonic identity for account-scoped caches owned by this interceptor.
   int get authenticationEpoch => _authRevision;
@@ -329,6 +344,7 @@ class ApiAuthInterceptor extends Interceptor {
 
     if (authMode == _EndpointAuthMode.required) {
       if (token == null || token.isEmpty) {
+        options.extra[_neverSentExtraKey] = true;
         final error = DioException(
           requestOptions: options,
           response: Response(
@@ -347,6 +363,7 @@ class ApiAuthInterceptor extends Interceptor {
         token != null &&
         token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
+      _sent.use([token]);
     }
 
     // Add custom headers from server config (with safety checks)

@@ -778,3 +778,28 @@ extension OpenWebUiSessionRequestSweep on OptimizedStorageService {
     () => _secureCredentialStorage.sweepOpenWebUiSessionRequests(requestKeyOf),
   );
 }
+
+extension on OptimizedStorageService {
+  /// A full sign-out's clear. [onClear] is its first act, once nothing can give
+  /// it up any more, and [onCleared] its last, told whether all of it went: both
+  /// before any sign-in can be committed, as the caller holds the locks. Neither
+  /// may ask this storage for anything.
+  Future<void> _clearAllFramed(
+    bool preserveServerDetails,
+    Future<void> Function()? onClear,
+    Future<void> Function({required bool whole})? onCleared,
+  ) async {
+    await onClear?.call();
+    var whole = false;
+    try {
+      await _clearAllUnlocked(
+        preserveServerDetails: preserveServerDetails,
+        preserveLogoutFence: true,
+        databaseGoes: onClear != null,
+      );
+      whole = true;
+    } finally {
+      await onCleared?.call(whole: whole);
+    }
+  }
+}

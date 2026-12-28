@@ -48,6 +48,8 @@ pub struct MoreInputs {
     pub generate_title: bool,
     pub duplicate: bool,
     pub r#move: bool,
+    /// Not where the Open WebUI account may not delete chats.
+    pub delete: bool,
     pub export: bool,
     pub chat_settings: ChatSettingsEntry,
     pub hermes_context: bool,
@@ -69,6 +71,7 @@ impl Default for MoreInputs {
             generate_title: false,
             duplicate: false,
             r#move: false,
+            delete: true,
             export: false,
             chat_settings: ChatSettingsEntry::None,
             hermes_context: false,
@@ -128,7 +131,7 @@ pub fn more_items(i: &MoreInputs) -> Vec<MoreItem> {
     if i.chat && i.export {
         items.push(MoreItem::Export);
     }
-    if own {
+    if own && i.delete {
         items.push(MoreItem::Delete);
     }
     items
@@ -169,6 +172,7 @@ impl ChatPane {
         inputs.generate_title = summary.menu.generate_title;
         inputs.duplicate = summary.menu.duplicate;
         inputs.r#move = summary.menu.r#move;
+        inputs.delete = summary.menu.delete;
         inputs.export = detail.abilities.export;
         inputs.hermes_context = detail.abilities.hermes_context;
         // A Hermes chat's own state is its session's, as the list has it.
@@ -244,6 +248,7 @@ mod shared_case_tests {
                 generate_title: flag("generateTitle"),
                 duplicate: flag("duplicate"),
                 r#move: flag("move"),
+                delete: bool_at(i, "delete", true),
                 export: flag("export"),
                 chat_settings: match str_at(i, "chatSettings") {
                     None | Some("none") => ChatSettingsEntry::None,
@@ -267,6 +272,7 @@ mod shared_case_tests {
                         "generateTitle",
                         "duplicate",
                         "move",
+                        "delete",
                         "export",
                         "chatSettings",
                         "hermesContext",

@@ -5,6 +5,8 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -64,6 +66,7 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         syncApiClientProvider.overrideWith((ref) => client),
         isAuthenticatedProvider2.overrideWith((ref) => true),
+        foldersAvailableProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);
@@ -230,6 +233,45 @@ void main() {
     check(container.read(pendingFolderIdProvider)).equals('srv-folder');
   });
 
+  test('the folder chosen for new chats keeps being it under the id the '
+      'server gives it', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final container = makeContainer();
+    container.read(remapRouteSyncProvider);
+    const localFolder = 'local:f3';
+    await _seedBareLocalFolder(db, localFolder);
+    await container.read(foldersProvider.future);
+    await container
+        .read(newChatFolderChoiceProvider.notifier)
+        .choose(localFolder);
+    final went = <String?>[];
+    container.listen(
+      pendingFolderIdProvider,
+      (_, next) => went.add(next),
+      fireImmediately: true,
+    );
+
+    await _runRemapAndWait(
+      remapperOf(container),
+      (remapper) => remapper.remapFolder(
+        localId: localFolder,
+        serverId: 'srv-folder-3',
+        serverUpdatedAt: 1,
+      ),
+    );
+    await _waitUntil(
+      () =>
+          container.read(foldersProvider).value?.single.id == 'srv-folder-3' &&
+          container.read(newChatFolderChoiceProvider) == 'srv-folder-3',
+    );
+    await pumpEventQueue();
+
+    check(went).deepEquals([localFolder, 'srv-folder-3']);
+    check(PreferencesStore.getString(PreferenceKeys.newChatFolder))
+        .equals('srv-folder-3');
+  });
+
   test(
     'folder remap moves an open folder route through the navigator',
     () async {
@@ -298,6 +340,11 @@ void main() {
     await _waitUntil(() => navigator.went.isNotEmpty);
 
     check(navigator.went).deepEquals(['/notes/srv-note-2?mode=edit']);
+    // Told for each address a note has, wherever they are written down.
+    check(navigator.renames).deepEquals([
+      ('/notes/local:n2', '/notes/srv-note-2'),
+      ('/chat/note/local:n2', '/chat/note/srv-note-2'),
+    ]);
   });
 
   test('a navigator that rejects the route does not break the remap', () async {
@@ -451,6 +498,11 @@ class _RecordingNavigator implements RouteNavigatorPort {
 
   final bool rejectsNavigation;
   final went = <String>[];
+
+  final renames = <(String, String)>[];
+
+  @override
+  void renamed(String from, String to) => renames.add((from, to));
 
   @override
   void go(String location) {

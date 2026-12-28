@@ -419,7 +419,9 @@ void main() {
       expect(second.unsent, 2);
       expect((await data.deleteAll(discard(first))).failure, 'failed');
       expect(api.requests, isEmpty);
-      expect((await data.deleteAll(discard(second))).count, 2);
+      final done = await data.deleteAll(discard(second));
+      expect(done.count, 2);
+      expect(done.deletedIds, unorderedEquals(['seed', 'sprout']));
       expect(await db.chatsDao.getChat('seed'), isNull);
       expect(api.requests, ['delete']);
     },

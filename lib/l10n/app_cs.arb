@@ -890,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Nové chaty do složky",
+  "newChatFolderDescription": "Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.",
+  "newChatFolderUse": "Použít pro nové chaty",
+  "newChatFolderOfChat": "Složka tohoto chatu",
   "more": "Více",
   "done": "Hotovo",
   "@more": {
@@ -3587,11 +3591,11 @@
   },
   "audioSettingsTitle": "Zvuk",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Řeč na text a text na řeč",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Účet",
   "@accountSettingsTitle": {
@@ -8273,6 +8277,7 @@
   "appleIntelligenceUnsupported": "Toto zařízení nepodporuje Apple Intelligence.",
   "appleIntelligenceOff": "Chcete-li používat Apple On-Device, zapněte Apple Intelligence.",
   "appleOnDeviceNotReady": "Model Apple v zařízení se stále stahuje nebo ještě není připraven.",
+  "serverTakesChangesHttpsOnly": "Tento server přijímá změny jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "serverTakesFilesHttpsOnly": "Tento server přijímá soubory jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "shortcutFocusMessageBox": "Přejít do pole zprávy",
   "shortcutDictate": "Spustit nebo zastavit diktování"

@@ -53,7 +53,7 @@ enum LocalTranscriptionUnavailable {
 abstract class DictationStatus with _$DictationStatus {
   const factory DictationStatus({
     /// `device` (this computer's own speech recognition), `server`, or
-    /// `local` (whisper on this computer): Settings › Audio's choice.
+    /// `local` (whisper on this computer): Settings › Voice's choice.
     @Default('device') String engine,
 
     /// Whether the target's backend transcribes speech.

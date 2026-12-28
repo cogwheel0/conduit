@@ -480,21 +480,24 @@ class TerminalService with _TerminalShellsApi {
     return parsed;
   }
 
-  /// The server's own terminals for the account in use now. Fails once another
-  /// session is in use before the list was asked for.
+  /// The server's own terminals for the account in use now: none where it has
+  /// none. Fails where that could not be read, and once another session is in
+  /// use before the list was asked for.
   Future<List<TerminalServerInfo>> getSystemTerminalServers() =>
       _readSystemTerminalServers(api.captureAuthSnapshot());
 
   Future<List<TerminalServerInfo>> _readSystemTerminalServers(
     ApiAuthSnapshot session,
   ) async {
-    final machines = await api.servesMachines();
+    final (:machines, :any) = await api.servesTerminals();
+    final lists = any == true;
     // An unknown version tries both. A missing route can answer with the web
     // client's page rather than an error, so only a list counts.
     final roots = [
       if (machines != false) _machinesRoot,
       if (machines != true) _terminalsRoot,
     ];
+    (Object, StackTrace)? failure;
     for (final root in roots) {
       final Response<dynamic> response;
       try {
@@ -504,15 +507,33 @@ class TerminalService with _TerminalShellsApi {
             extra: {ApiAuthInterceptor.authSnapshotExtraKey: session},
           ),
         );
-      } on DioException {
-        if (root == roots.last) rethrow;
+      } on DioException catch (error, stackTrace) {
+        // Neither address has said anything.
+        if (ApiAuthInterceptor.neverSent(error)) rethrow;
+        if (lists || !_hasNoRoute(error)) failure ??= (error, stackTrace);
         continue;
       }
       final data = response.data;
       if (data is List) return _parseSystemTerminalServers(data, root);
+      if (lists) {
+        failure ??= (
+          const FormatException('The answer is no list of terminals.'),
+          StackTrace.current,
+        );
+      }
+    }
+    // The other address having none says nothing about this one.
+    if (failure case (final error, final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
     return const <TerminalServerInfo>[];
   }
+
+  /// Whether nothing is served there. A server that has no such route has no
+  /// terminals. One that has it answers with its list or a 401: this, as a 403,
+  /// then comes from what stands before it, and says nothing of its terminals.
+  static bool _hasNoRoute(DioException error) =>
+      const {404, 405}.contains(error.response?.statusCode);
 
   List<TerminalServerInfo> _parseSystemTerminalServers(
     List<dynamic> data,
@@ -551,25 +572,46 @@ class TerminalService with _TerminalShellsApi {
     return parsed;
   }
 
-  /// Every terminal the account may use, as of this call or later.
+  /// Every terminal the account may use, as of this call or later;
+  /// [HalfReadTerminalServers] where the server's own could not be read.
   Future<List<TerminalServerInfo>> getAvailableServers() => _listReads.ask();
 
   Future<List<TerminalServerInfo>> _readAvailableServers(
     ApiAuthSnapshot session,
   ) async {
+    // Given up with its session, the client's too, a half did not fail: nobody
+    // has been told anything yet.
+    bool givenUp(Object error) =>
+        error is DioException && ApiAuthInterceptor.neverSent(error) ||
+        api.isDisposed ||
+        !api.authSnapshotIsCurrent(session);
     // Both to their end, also where one fails: the next read begins then.
-    final (settings, systemServers) = await (
-      api.getUserSettings(authSnapshot: session),
-      _readSystemTerminalServers(session).catchError(
-        (Object _) => const <TerminalServerInfo>[],
-        // Refused as another session's by now, not by the server.
-        test: (error) => !(error is DioException && CancelToken.isCancel(error)),
-      ),
-    ).wait.orFirstFailure;
-    return <TerminalServerInfo>[
-      ...parseDirectTerminalServers(settings),
-      ...systemServers,
-    ];
+    StackTrace? failure;
+    final Map<String, dynamic> settings;
+    final List<TerminalServerInfo> systemServers;
+    try {
+      (settings, systemServers) = await (
+        api.getUserSettings(authSnapshot: session),
+        _readSystemTerminalServers(session).catchError(
+          (Object _, StackTrace stackTrace) {
+            failure = stackTrace;
+            return const <TerminalServerInfo>[];
+          },
+          test: (error) => !givenUp(error),
+        ),
+      ).wait.orFirstFailure;
+    } catch (error) {
+      if (!givenUp(error)) rethrow;
+      throw DioException.requestCancelled(
+        requestOptions: RequestOptions(),
+        reason: 'The session this was read for is over.',
+      );
+    }
+    final direct = parseDirectTerminalServers(settings);
+    return switch (failure) {
+      null => <TerminalServerInfo>[...direct, ...systemServers],
+      final failure => HalfReadTerminalServers(direct, failure),
+    };
   }
 
   Future<Map<String, dynamic>> updateDirectTerminalSelection(

@@ -233,7 +233,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         return ok("the main window opened", false);
     };
     settle(cx, 1500).await;
-    // Settings › Audio: Realtime when the backend offers it.
+    // Settings › Voice: Realtime when the backend offers it.
     set_settings(
         AppSettingsPatch {
             voice_call_mode: Some("auto".into()),

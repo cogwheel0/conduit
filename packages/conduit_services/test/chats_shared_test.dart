@@ -527,11 +527,12 @@ void main() {
         });
       });
 
-      test('not while the permissions cannot be read', () async {
+      test('also while the permissions cannot be read: the server '
+          'decides', () async {
         final share = await read(
           permissions: () => Future.error(StateError('unreadable')),
         );
-        expect(share.canPublish, isFalse);
+        expect(share.canPublish, isTrue);
         expect(share.shareId, 'share-9');
       });
     });

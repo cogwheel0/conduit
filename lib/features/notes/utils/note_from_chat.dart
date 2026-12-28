@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/services/navigation_service.dart';
 import '../views/note_editor_page.dart';
+import 'note_editor_address.dart';
 
 /// Opens note [id] over the open chat, which back returns to; where no chat is
 /// on screen, as the notes list does.
@@ -25,7 +26,11 @@ GoRoute chatNoteRoute(
     final id = state.pathParameters['id']!;
     return page(
       state,
-      NoteEditorPage(key: ValueKey(id), noteId: id, fromChat: true),
+      NoteEditorPage(
+        key: noteEditorKey(id, fromChat: true),
+        noteId: id,
+        fromChat: true,
+      ),
     );
   },
 );

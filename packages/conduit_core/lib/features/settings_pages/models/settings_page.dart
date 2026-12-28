@@ -127,6 +127,7 @@ enum SettingsSymbol {
   docOnDoc('doc.on.doc'),
   ellipsisCircle('ellipsis.circle'),
   exclamationmarkTriangle('exclamationmark.triangle'),
+  folder('folder'),
   gearshape2('gearshape.2'),
   globe('globe'),
   infoCircle('info.circle'),

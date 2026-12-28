@@ -419,7 +419,7 @@ ChatModel? offeredNow(
       // It may have been added since. Asked once for each list just read.
       final answers = read(_modelAnswersProvider);
       final past = (id, 'past the list');
-      final readAt = justRead == null ? null : models.serverListReadAt;
+      final readAt = justRead == null ? null : read(serverModelsReadAtProvider);
       if (answers[past] case (:final listed?, answer: final Future<Model?> told)
           when listed == readAt) {
         return told;
@@ -433,7 +433,7 @@ ChatModel? offeredNow(
         rethrow;
       }
     },
-    listed: (listed, read(modelsProvider.notifier).serverListReadAt),
+    listed: (listed, read(serverModelsReadAtProvider)),
     shown: shown,
   );
 }
@@ -777,10 +777,11 @@ String? _folderIdNow(dynamic ref, String? folderId) => folderId == null
         folderId,
       );
 
-/// Whether the new chat's draft is still in folder [draftFolderId]: by the ids
+/// Whether the new chat on show is still that of folder [draftFolderId]'s page
+/// ([newChatDraftFolderProvider]), wherever its chat goes: by the ids
 /// both have now, as whoever put the draft's folder back may hold the old one.
 bool _draftIsInFolder(dynamic ref, String? draftFolderId) =>
-    _folderIdNow(ref, ref.read(pendingFolderIdProvider) as String?) ==
+    _folderIdNow(ref, ref.read(newChatDraftFolderProvider) as String?) ==
     _folderIdNow(ref, draftFolderId);
 
 /// [folderId] while the account in charge has that folder, else null. A
@@ -810,6 +811,32 @@ Future<({String? id, bool known})> folderOfAccount(
     return (id: null, known: false);
   }
 }
+
+/// What [chatModelNow] says of the open chat, and past which lists: another
+/// value once [chatTurnModel] may find a model it did not. A list on its way
+/// counts as one that failed, or each try would call for the next.
+final openChatModelStandingProvider = Provider.autoDispose<Object>((ref) {
+  final chat = ref.watch(activeConversationProvider);
+  // A pick is read from its notifier.
+  ref.watch(isManualModelSelectionProvider);
+  // Not loaded for this: an answer that hangs on the list reads it.
+  var readsList = false;
+  T read<T>(ProviderListenable<T> provider) {
+    readsList |= identical(provider, modelsProvider);
+    return ref.watch(provider);
+  }
+
+  final Object? answer = switch (chatModelNow(read, chat)) {
+    UsesModel(:final model) => (id: model?.id),
+    FindingModel(:final answerer) => answerer,
+    NoModel() => null,
+  };
+  return (
+    answer,
+    readsList ? ref.watch(modelsProvider).value : null,
+    ref.watch(serverModelsReadAtProvider),
+  );
+});
 
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
@@ -929,17 +956,26 @@ FutureOr<Model?> _askChatModel(
   return ask(maxModelQuestions);
 }
 
-/// The chat's own backend being off or signed out, where that is why.
-ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
-    (isNativeHermesConversation(chat) || isLibreChatConversation(chat)
-        ? chatBackendNotReady(
-            ref,
-            Model(id: _savedModelId(chat), name: ''),
-            conversation: chat,
-            openChatDecides: true,
-          )
-        : null) ??
-    whyModelIsGone(ref, _savedModelId(chat));
+/// The missing model's backend being off or signed out, where that is why.
+ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) {
+  final own = isNativeHermesConversation(chat) || isLibreChatConversation(chat);
+  final pick = own ? null : _pickIn(ref.read, chat);
+  final gone = pick ?? Model(id: _savedModelId(chat), name: '');
+  if (own ||
+      pick != null ||
+      gone.id.isNotEmpty && ModelService.saved(gone.id, chat).isOpenWebUi) {
+    final off = chatBackendNotReady(
+      ref,
+      gone,
+      conversation: chat,
+      openChatDecides: pick == null,
+    );
+    if (off != null && off != ChatBackendNotReady.directChatOtherModel) {
+      return off;
+    }
+  }
+  return whyModelIsGone(ref, gone.id);
+}
 
 /// Notes that chat [chat], of the account whose store is [database], is
 /// answered as [answererToNote] was told.

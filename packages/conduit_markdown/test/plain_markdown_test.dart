@@ -431,6 +431,11 @@ void main() {
         plain('[a](https://example.invalid/[1]) per [1].', hasSources: true),
         '[a](https://example.invalid/[1]) per [1](conduit-cite:1).',
       );
+      // Words, in a footnote as anywhere.
+      expect(
+        plain('[^1]: Tides[2]', hasSources: true),
+        '[^1]: Tides[2](conduit-cite:2)',
+      );
       // Not a link (a space ends the destination), so the brackets show.
       expect(
         plain('[a](b [1] c)', hasSources: true),

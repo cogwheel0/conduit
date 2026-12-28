@@ -42,6 +42,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -609,6 +610,135 @@ void main() {
         .equals(conversation.id);
   });
 
+  for (final (also, givenUp, cleaned) in [
+    ('', false, false),
+    (', also while the one given up is cleaned up', true, false),
+    (', also after that', true, true),
+  ]) {
+    test('End Call closes the panel at once while the start waits for an '
+        'answer that never comes$also, and leaves the microphone to others', () {
+      fakeAsync((clock) {
+        final question = Completer<bool>();
+        final input = _FakeVoiceInputService()..permissionGate = question;
+        final container = _callContainer(input);
+        final controller = container.read(
+          chatVoiceModeControllerProvider.notifier,
+        );
+        final microphone = container.read(recorderOwnershipProvider);
+        ChatVoiceModePhase phase() =>
+            container.read(chatVoiceModeControllerProvider).phase;
+
+        unawaited(controller.start(startNewConversation: false));
+        clock.flushMicrotasks();
+        check(input.permissionCalls).equals(1);
+        check(phase()).equals(ChatVoiceModePhase.starting);
+        if (givenUp) {
+          for (var i = 0; i < 90 && phase() != ChatVoiceModePhase.error; i++) {
+            clock.elapse(const Duration(seconds: 1));
+          }
+          check(phase()).equals(ChatVoiceModePhase.error);
+          check(microphone.use).equals(RecorderUse.call);
+          if (cleaned) clock.elapse(const Duration(minutes: 1));
+        }
+        controller.stop().ignore();
+        check(phase()).equals(ChatVoiceModePhase.ended);
+        clock.elapse(const Duration(minutes: 2));
+        check(phase()).equals(ChatVoiceModePhase.ended);
+        // Dictation, a note's recording, a call in another chat.
+        for (final use in [
+          RecorderUse.composer,
+          RecorderUse.note,
+          RecorderUse.call,
+        ]) {
+          final other = Object();
+          check(because: use.name, microphone.acquire(use, other)).isTrue();
+          microphone.release(other);
+        }
+
+        question.complete(false);
+        input.permissionGate = null;
+        clock.elapse(const Duration(seconds: 1));
+        check(phase()).equals(ChatVoiceModePhase.ended);
+        unawaited(controller.start(startNewConversation: false));
+        clock.elapse(const Duration(seconds: 1));
+        check(phase()).equals(ChatVoiceModePhase.listening);
+        controller.stop().ignore();
+        clock.elapse(const Duration(seconds: 1));
+        container.dispose();
+        clock.elapse(const Duration(seconds: 1));
+      });
+    });
+  }
+
+  test('the next call asked for while the one given up is cleaned up starts '
+      'once the microphone answers', () {
+    fakeAsync((clock) {
+      final question = Completer<bool>();
+      final input = _FakeVoiceInputService()..permissionGate = question;
+      final container = _callContainer(input);
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      );
+      final microphone = container.read(recorderOwnershipProvider);
+      ChatVoiceModePhase phase() =>
+          container.read(chatVoiceModeControllerProvider).phase;
+
+      unawaited(controller.start(startNewConversation: false));
+      for (var i = 0; i < 90 && phase() != ChatVoiceModePhase.error; i++) {
+        clock.elapse(const Duration(seconds: 1));
+      }
+      controller.stop().ignore();
+      unawaited(controller.start(startNewConversation: false));
+      question.complete(false);
+      input.permissionGate = null;
+      clock.elapse(const Duration(minutes: 1));
+      check(phase()).equals(ChatVoiceModePhase.listening);
+      check(microphone.use).equals(RecorderUse.call);
+      controller.stop().ignore();
+      clock.elapse(const Duration(seconds: 1));
+      check(microphone.use).isNull();
+      container.dispose();
+      clock.elapse(const Duration(seconds: 1));
+    });
+  });
+
+  test("ending a call on the system's call screen while it starts closes the "
+      'panel at once and leaves the microphone to others', () {
+    fakeAsync((clock) {
+      final callKit = _AvailableCallKitService();
+      final background = _FakeChatVoiceBackgroundCoordinator()
+        ..starting = Completer<void>();
+      final container = _callContainer(
+        _FakeVoiceInputService(),
+        callKit,
+        null,
+        null,
+        const AppSettings(),
+        background,
+      );
+      final microphone = container.read(recorderOwnershipProvider);
+      ChatVoiceModePhase phase() =>
+          container.read(chatVoiceModeControllerProvider).phase;
+
+      unawaited(
+        container
+            .read(chatVoiceModeControllerProvider.notifier)
+            .start(startNewConversation: false),
+      );
+      clock.elapse(const Duration(seconds: 1));
+      check(background.started).isNotEmpty();
+      check(phase()).equals(ChatVoiceModePhase.starting);
+      callKit.emit(const VoiceCallKitEnded('call-1'));
+      clock.flushMicrotasks();
+      check(phase()).equals(ChatVoiceModePhase.ended);
+      clock.elapse(const Duration(minutes: 2));
+      check(phase()).equals(ChatVoiceModePhase.ended);
+      check(microphone.use).isNull();
+      container.dispose();
+      clock.elapse(const Duration(seconds: 1));
+    });
+  });
+
   test('stop cancels a start waiting for voice readiness', () async {
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
@@ -864,7 +994,8 @@ void main() {
         .equals(ChatVoiceModeStartResult.cancelled);
   });
 
-  test('new voice conversation preserves an admitted model after selection changes', () async {
+  test('new voice conversation preserves an admitted model after selection '
+      "changes, and is no choice of the user's that ends it", () async {
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
       overrides: [
@@ -897,9 +1028,25 @@ void main() {
     );
     addTearDown(container.dispose);
 
+    var admitted = 0;
+    final asked = container
+        .read(frontRequestsProvider)
+        .ask(() => container.read(hermesSessionNavigationEpochProvider));
     final result = await container
         .read(chatVoiceModeControllerProvider.notifier)
-        .start(startNewConversation: true, admittedModel: _model);
+        .start(
+          startNewConversation: true,
+          admittedModel: _model,
+          shouldStart: () => asked.stands,
+          onAdmitted: () => admitted++,
+        );
+    check(admitted).equals(1);
+    check(
+      await container
+          .read(chatVoiceModeControllerProvider.notifier)
+          .start(startNewConversation: true, onAdmitted: () => admitted++),
+    ).equals(ChatVoiceModeStartResult.alreadyActive);
+    check(admitted).equals(1);
     final resolvedDefault = await container.read(defaultModelProvider.future);
 
     check(result).equals(ChatVoiceModeStartResult.started);
@@ -4098,6 +4245,7 @@ class _FakeChatVoiceBackgroundCoordinator implements VoiceBackgroundPort {
   final externalAudioSessionOwners = <bool>[];
   int keepAliveCalls = 0;
   Completer<void>? keepingAlive;
+  Completer<void>? starting;
   bool throwOnStop = false;
   bool throwWhenReleasingExternalOwner = false;
 
@@ -4107,6 +4255,7 @@ class _FakeChatVoiceBackgroundCoordinator implements VoiceBackgroundPort {
     required bool requiresMicrophone,
   }) async {
     started.add((leaseId: leaseId, requiresMicrophone: requiresMicrophone));
+    await starting?.future;
   }
 
   @override
@@ -4367,6 +4516,7 @@ ProviderContainer _callContainer(
   VoiceModeSpeech? speech,
   ChatVoiceSend? send,
   AppSettings settings = const AppSettings(),
+  VoiceBackgroundPort? background,
 ]) => ProviderContainer(
   overrides: [
     if (send != null) chatVoiceSendProvider.overrideWithValue(send),
@@ -4385,7 +4535,7 @@ ProviderContainer _callContainer(
       callKit ?? _UnavailableCallKitService(),
     ),
     chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-      _FakeChatVoiceBackgroundCoordinator(),
+      background ?? _FakeChatVoiceBackgroundCoordinator(),
     ),
     voiceAudioSessionProvider.overrideWithValue(
       _FakeChatVoiceAudioSessionCoordinator(),

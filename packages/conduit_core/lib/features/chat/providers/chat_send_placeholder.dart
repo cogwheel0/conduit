@@ -486,7 +486,7 @@ Future<void> durableSend(
   // explicit override can differ from it: it decides only whether the draft
   // still on screen is this one.
   final draftFolderId = activeAtSendStart == null
-      ? ref.read(pendingFolderIdProvider) as String?
+      ? ref.read(newChatDraftFolderProvider) as String?
       : null;
   final storageFolderId = pendingFolderIdOverride ?? asked.folderId;
 

@@ -95,4 +95,18 @@ final class TranscriptWordsTests: XCTestCase {
       words.spoken(items[1], header: nil, leads: false, held: false, style: .standard),
       "the question's own words say it")
   }
+
+  func testAnAnswerSaysWhichFileItsModelRefusedAndTheLimit() {
+    let strings = ConduitStrings(languageTag: "pl", preferredLanguages: [])
+    func said(_ type: String, name: String? = nil, limit: Int? = nil) -> String {
+      var block = MessageBlockDto(kind: .error, error: "Stored in English.")
+      (block.type, block.errorName, block.errorLimit) = (type, name, limit)
+      return TranscriptWords(strings).error(block)
+    }
+    XCTAssertEqual(said("tooManyImages", limit: 4), strings.fileRefusalTooManyImages(count: 4))
+    XCTAssertEqual(
+      said("fileTooLarge", name: "tides.pdf", limit: 8),
+      strings.fileRefusalFileTooLarge(name: "tides.pdf", size: 8))
+    XCTAssertEqual(said("aLaterReason"), "Stored in English.")
+  }
 }

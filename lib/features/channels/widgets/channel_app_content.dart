@@ -1,6 +1,8 @@
+import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/services/server_said.dart';
+
 import 'dart:convert';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -154,7 +156,13 @@ class _ChannelAppMessageCardsState
         stackTrace: stackTrace,
       );
       if (!owns()) return;
-      setState(() => _error = _errorDetail(error) ?? l10n.errorMessage);
+      setState(
+        () => _error = withServerSaid(
+          l10n,
+          l10n.channelAppErrorFallback,
+          serverSaid(error),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -177,14 +185,6 @@ class _ChannelAppMessageCardsState
       ),
     );
   }
-}
-
-/// The detail of an Open WebUI error response, which the web client shows.
-String? _errorDetail(Object error) {
-  if (error is! DioException) return null;
-  final data = error.response?.data;
-  final detail = data is Map ? data['detail'] : null;
-  return detail is String && detail.trim().isNotEmpty ? detail.trim() : null;
 }
 
 /// The body of an app reply: title, text, cards, the fallback text of an

@@ -9,8 +9,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseOpenDeferred;
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
@@ -23,6 +25,9 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
@@ -38,12 +43,49 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
 
+/// Says when all of it is to be deleted, as a sign-out of everything does. That
+/// sign-out then waits for the browser's cookies, which [holdsCookies] holds.
+final class _Secrets extends InMemorySecureKeyValueStore {
+  final deleted = Completer<void>();
+  Completer<void>? holdsCookies;
+  final cookiesAsked = Completer<void>();
+  bool fails = false;
+  var _cookiesRead = false;
+
+  /// Unread at first, the cookies are written anew as they are cleared.
+  @override
+  Future<String?> read({required String key}) async {
+    if (key == kHermesDashboardCookiesKey && !_cookiesRead) {
+      _cookiesRead = true;
+      throw StateError('not now');
+    }
+    return super.read(key: key);
+  }
+
+  @override
+  Future<void> deleteAll() async {
+    if (!deleted.isCompleted) deleted.complete();
+    if (fails) throw StateError('not deleted');
+    await super.deleteAll();
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (key == kHermesDashboardCookiesKey && holdsCookies != null) {
+      if (!cookiesAsked.isCompleted) cookiesAsked.complete();
+      await holdsCookies!.future;
+    }
+    return super.write(key: key, value: value);
+  }
+}
+
 /// A message that waits behind an answer, as that answer is stopped to leave
 /// the account. Leaving can take a while from there (another server is asked
 /// for a sign-in), with the account still in charge.
 void main() {
   const chatId = 'chat-kitchen';
   late CoreRuntime runtime;
+  late _Secrets secrets;
   late FakeOwuiAuthServer owui;
   late EventBus events;
   late TurnsService turns;
@@ -76,7 +118,8 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('leave-account');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    secrets = _Secrets();
+    runtime = await startTestCore(temporary, secureStore: secrets);
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -117,7 +160,9 @@ void main() {
   }
 
   /// Opens the chat in the app's own page and asks there.
-  Future<({Future<void> answer})> ask() async {
+  Future<({Future<void> answer})> ask([
+    String question = 'Is the kettle on?',
+  ]) async {
     final app = runtime.container;
     for (final kept in [
       app.listen(activeChatIdsProvider, (_, _) {}),
@@ -130,7 +175,7 @@ void main() {
     final models = await readSettled(app, modelsProvider.future);
     app.read(selectedModelProvider.notifier).set(models.single);
     await openChat();
-    final first = durableSend(app, 'Is the kettle on?', null);
+    final first = durableSend(app, question, null);
     await owui.chats.taskStarted.future;
     await until(app, isChatStreamingProvider, (streaming) => streaming);
     return (answer: first);
@@ -341,6 +386,146 @@ void main() {
           [for (final draft in queue.drafts) draft.text].join(),
         ),
     ]).deepEquals([(true, true, 'And the lid?')]);
+  });
+
+  test("in the app's own chat, it does not come back when signing in overtook "
+      'a sign-out of everything that had deleted all by then', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    check(app.read(currentUserProvider2)?.id).equals('user-ada');
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    // What the new sign-in has wait is its own, and stays.
+    owui.chats
+      ..taskStarted = Completer<void>()
+      ..holdStream = Completer<void>();
+    unawaited((await ask('Still on?')).answer);
+    check(app.read(chatDraftQueueProvider.notifier).enqueue('Which lid?'))
+        .isNotNull();
+    cookies.complete();
+    await signingOut;
+    await pumpEventQueue();
+    check([
+      for (final queue in app.read(chatDraftQueueProvider))
+        for (final draft in queue.drafts) draft.text,
+    ]).deepEquals(['Which lid?']);
+  });
+
+  Future<AppDatabase> openDatabase() async {
+    final opened = Completer<AppDatabase>();
+    final watch = runtime.container.listen(appDatabaseProvider, (_, db) {
+      if (db != null && !opened.isCompleted) opened.complete(db);
+    }, fireImmediately: true);
+    addTearDown(watch.close);
+    return opened.future;
+  }
+
+  final pendingWipes = {
+    PreferenceKeys.pendingAccountDatabaseWipe,
+    PreferenceKeys.libreChatPendingDatabaseWipe,
+    PreferenceKeys.pendingDeviceDatabaseWipe,
+  };
+
+  test('what the accounts kept here is gone when signing in overtook a '
+      'sign-out of everything, and marked to go from its first moment on', () async {
+    final app = runtime.container;
+    await ask();
+    final before = await openDatabase();
+    check(await before.chatsDao.getChat(chatId)).isNotNull();
+    final device = app.read(directLocalDatabaseProvider);
+    await device.customStatement('CREATE TABLE tides (at TEXT)');
+    await sessionEnds();
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    // Should the app end here, the next start deletes them.
+    check(pendingWipes.where(PreferencesStore.containsKey).toSet())
+        .deepEquals(pendingWipes);
+    check(
+      app.read(databaseManagerProvider).openForServerIdIfReady(ada),
+    ).isA<DatabaseOpenDeferred>();
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await inCharge((await accounts.list()).activeAccountId!);
+    final after = await openDatabase();
+    check(after).not((it) => it.identicalTo(before));
+    check(await after.chatsDao.getChat(chatId)).isNull();
+    // The browser's data is still being cleared, and may be for long.
+    check(cookies.isCompleted).isFalse();
+    check(
+      await app
+          .read(directLocalDatabaseProvider)
+          .customSelect("SELECT 1 FROM sqlite_master WHERE name = 'tides'")
+          .get(),
+    ).isEmpty();
+    cookies.complete();
+    await signingOut;
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+    check(await openDatabase()).identicalTo(after);
+  });
+
+  test('what the accounts kept here is gone, too, when something else could '
+      'not be deleted', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    final before = await openDatabase();
+    await sessionEnds();
+    secrets.fails = true;
+    final cookies = secrets.holdsCookies = Completer<void>();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await secrets.deleted.future;
+    await secrets.cookiesAsked.future;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    cookies.complete();
+    await signingOut;
+    await inCharge((await accounts.list()).activeAccountId!);
+    final after = await openDatabase();
+    check(after).not((it) => it.identicalTo(before));
+    check(await after.chatsDao.getChat(chatId)).isNull();
+    check(app.read(chatDraftQueueProvider)).isEmpty();
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+  });
+
+  test('a sign-out of everything that gave way leaves no mark', () async {
+    final app = runtime.container;
+    await ask();
+    await sessionEnds();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await until(
+      app,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.loading,
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await signingOut;
+    await inCharge(ada);
+    check(pendingWipes.where(PreferencesStore.containsKey)).isEmpty();
+    final database = await openDatabase();
+    check(await database.chatsDao.getChat(chatId)).isNotNull();
   });
 
   test("in a window's chat, too", () async {

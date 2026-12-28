@@ -21,6 +21,7 @@ import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/share_import.dart';
@@ -196,9 +197,9 @@ void main() {
     },
   );
 
-  testWidgets(
-    'prefill survives default-model settlement from Hermes to Open WebUI on a new chat',
-    (tester) async {
+  for (final folder in [null, 'folder-1']) {
+    testWidgets('prefill survives default-model settlement from Hermes to Open WebUI on a '
+        'new chat${folder == null ? '' : ' that goes to a folder'}', (tester) async {
       final database = AppDatabase(NativeDatabase.memory());
       try {
         await tester.runAsync(
@@ -228,6 +229,9 @@ void main() {
         // still Hermes, then default resolution switches to Open WebUI before
         // the frame's post-frame callback runs.
         container.read(activeConversationProvider.notifier).clear();
+        if (folder != null) {
+          container.read(pendingFolderIdProvider.notifier).fileIn(folder);
+        }
         container
             .read(prefilledInputTextProvider.notifier)
             .set('Shared prompt');
@@ -241,8 +245,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.runAsync(database.close);
       }
-    },
-  );
+    });
+  }
 
   for (final picked in [false, true]) {
     testWidgets(
@@ -343,6 +347,78 @@ void main() {
     await tester.pumpAndSettle();
     await take(nets, after: lamps);
     expect(_composerText(tester), 'The net list.');
+  });
+
+  testWidgets('a text shared later goes below one that is still unsent, in the '
+      'same new chat, and alone once that one is gone', (tester) async {
+    final database = AppDatabase(NativeDatabase.memory());
+    try {
+      final container = await _pumpChat(
+        tester,
+        onSend: (_) {},
+        database: database,
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Future<void> take(String words) async {
+        await container
+            .read(shareImportProvider)
+            .process(
+              IncomingShare(text: words),
+              attachmentsAvailable: () => true,
+              uploads: () => throw StateError('No files here.'),
+            );
+        await settle();
+      }
+
+      final chats = container.read(activeConversationProvider.notifier)
+        ..clear();
+      await settle();
+      await tester.enterText(find.byType(TextField), 'My own.');
+      await settle();
+
+      // The user's own words stay out of it.
+      await take('The tide list.');
+      expect(_composerText(tester), 'The tide list.');
+      final picks = container.read(chatPicksSessionProvider.notifier);
+      final chat = picks.conversation;
+      await take('The lamp list.');
+      expect(_composerText(tester), 'The tide list.\n\nThe lamp list.');
+      expect(picks.conversation, same(chat));
+
+      // Nor does another chat looked at in between change that.
+      chats.set(
+        Conversation(
+          id: 'chat-1',
+          title: 'Routing',
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+      );
+      await settle();
+      await take('The net list.');
+      expect(
+        _composerText(tester),
+        'The tide list.\n\nThe lamp list.\n\nThe net list.',
+      );
+
+      // Emptied, the user's own words are back, and the next one is alone.
+      await tester.enterText(find.byType(TextField), '');
+      await settle();
+      expect(_composerText(tester), 'My own.');
+      await take('The sail list.');
+      expect(_composerText(tester), 'The sail list.');
+      expect(picks.conversation, isNot(same(chat)));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.runAsync(database.close);
+    }
   });
 
   testWidgets('declining leaves the chat and composer as they were', (

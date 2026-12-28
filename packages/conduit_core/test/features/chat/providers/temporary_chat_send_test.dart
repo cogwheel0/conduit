@@ -735,6 +735,10 @@ void main() {
       container.read(temporaryChatEnabledProvider.notifier).set(temporary);
       check(container.read(comparisonRuntimeAvailableProvider))
           .equals(!temporary && !enforced);
+      // With Advanced off, as here, only the command goes.
+      final (read, off) = (container.read, comparisonCommandAvailableFor);
+      check(comparisonAnswersFor(read, model: _model, chat: null)).equals(!temporary && !enforced);
+      check(off(read, model: _model, chat: null)).isFalse();
     }
   });
 

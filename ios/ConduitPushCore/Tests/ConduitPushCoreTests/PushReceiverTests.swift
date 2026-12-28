@@ -202,6 +202,18 @@ final class PushReceiverTests: XCTestCase {
       receiver.receive(userInfo: userInfo(channel)), .reject(.switchedOff, scope: channel.scope))
   }
 
+  func testASwitchedOffReplyStillEndsItsWait() throws {
+    let hermes = try TestVectors.cp1Case("hermes_reply")
+    try subscribe(hermes)
+    var config = PushConfig.default
+    config.enabledKinds = ["waiting", "test"]
+    try configStore.save(config)
+    guard case .reject(.switchedOff, let scope, let ending?) = receiver.receive(userInfo: userInfo(hermes))
+    else { return XCTFail("switched off, with the wait it ends") }
+    XCTAssertEqual(scope, hermes.scope)
+    XCTAssertTrue(ending.endsWaiting)
+  }
+
   func testARepeatComesBackWithItsContentButSilent() throws {
     let vector = try TestVectors.cp1Case("hermes_reply")
     try subscribe(vector)

@@ -184,6 +184,7 @@ use conduit_components::views::focus::ControlExt as _;
 mod area_hint;
 mod chat_marks;
 mod compose;
+mod deletable;
 mod empty_list;
 mod folder_empty;
 mod hermes_commands;
@@ -5162,7 +5163,9 @@ impl SidebarView {
         if self.bulk_supported(cx) {
             items.push((l.desktop_select_chats(), ChatCommand::Select));
         }
-        items.push((l.desktop_delete_ellipsis(), ChatCommand::Delete));
+        if offered.delete {
+            items.push((l.desktop_delete_ellipsis(), ChatCommand::Delete));
+        }
         // The order every chat menu shares (the Chat menu's too).
         items.sort_by_key(|(_, c)| ChatCommandSlot::of(c).rank());
         items
@@ -5294,7 +5297,10 @@ impl SidebarView {
                     .detach();
             }
             ChatCommand::Rename => self.start_rename(&id, window, cx),
-            ChatCommand::Delete => self.confirm_delete(vec![id], window, cx),
+            ChatCommand::Delete if self.deletes(&id, cx) => {
+                self.confirm_delete(vec![id], window, cx)
+            }
+            ChatCommand::Delete => {}
             ChatCommand::Share => {
                 crate::views::chat::share_sheet::open(id, window, cx);
             }
@@ -5942,6 +5948,7 @@ impl SidebarView {
             .stores
             .chat_list
             .update(cx, |c, cx| c.share(chat_id, true, None, None, cx));
+        let turn = crate::copy_turn::CopyTurn::begin(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let Ok(share) = task.await else {
                 return;
@@ -5951,6 +5958,9 @@ impl SidebarView {
             };
             let url = share_url(&server, &share_id);
             this.update(cx, |s, cx| {
+                if !turn.may_write(cx) {
+                    return;
+                }
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
                 let text = cx.l10n().desktop_share_link_copied();
                 s.toast(NoticeLevel::Success, text, cx);
@@ -6080,7 +6090,9 @@ impl SidebarView {
             return;
         }
         if action == BulkChatAction::Delete {
-            self.confirm_delete(ids, window, cx);
+            if self.deletes_selected(cx) {
+                self.confirm_delete(ids, window, cx);
+            }
             return;
         }
         self.stores
@@ -6119,27 +6131,6 @@ impl SidebarView {
             );
         }
         menu
-    }
-
-    /// The context menu of a multiple selection: what the bar above the
-    /// list does, in the chat menus' order (Mail's menu with several
-    /// messages selected).
-    fn selected_menu(&self, menu: NativeMenu, cx: &App) -> NativeMenu {
-        let l = cx.l10n();
-        menu.submenu(l.desktop_move_to_menu(), self.move_selected_menu(cx))
-            .menu(
-                l.desktop_archive_chat(),
-                Box::new(ActOnSelected {
-                    action: BulkChatAction::Archive,
-                }),
-            )
-            .separator()
-            .menu(
-                l.desktop_delete_ellipsis(),
-                Box::new(ActOnSelected {
-                    action: BulkChatAction::Delete,
-                }),
-            )
     }
 
     fn selection_bar(&mut self, t: &ConduitTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -6213,12 +6204,12 @@ impl SidebarView {
                         .size(26., 16.)
                         .on_click(move_menu),
                 )
-                .child(
+                .children(self.deletes_selected(cx).then(|| {
                     IconButton::new("bulk-delete", IconName::Trash, l.desktop_delete_ellipsis())
                         .size(26., 16.)
                         .shortcut(delete_keys)
-                        .on_click(act(BulkChatAction::Delete)),
-                )
+                        .on_click(act(BulkChatAction::Delete))
+                }))
                 // Done in words, as Mail's Edit/Done: what ends the
                 // checkboxes reads as a command, not as one more glyph beside
                 // the three actions. A selection made with ⌘ or ⇧ ends as
@@ -6770,18 +6761,21 @@ impl Render for SidebarView {
             )
             // ⌘⌫ (Chat › Delete…) on the row the keyboard is on: a chat, or
             // the account's own folder (Delete Folder…, which asks first).
-            .on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
-                if this.run_on_selection(&ChatCommand::Delete, window, cx) {
-                    return;
-                }
-                match this.cursor.clone() {
-                    Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
-                        this.run(&id, ChatCommand::Delete, window, cx)
+            // Without one no handler, so that Chat › Delete… greys out.
+            .when(self.deletes_from_list(cx), |d| {
+                d.on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
+                    if this.run_on_selection(&ChatCommand::Delete, window, cx) {
+                        return;
                     }
-                    Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
-                    _ => {}
-                }
-            }))
+                    match this.cursor.clone() {
+                        Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
+                            this.run(&id, ChatCommand::Delete, window, cx)
+                        }
+                        Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
+                        _ => {}
+                    }
+                }))
+            })
             // A right click between rows: the list's own menu (New Folder).
             .on_mouse_down(
                 MouseButton::Right,
@@ -6882,6 +6876,7 @@ impl Render for SidebarView {
 #[cfg(test)]
 mod selection_tests {
     mod chat_marks;
+    mod delete_kept;
     mod footer_ring;
     mod hermes_footer;
     mod more_menu_cases;
@@ -6936,8 +6931,10 @@ mod selection_tests {
         let now = Local::now().timestamp_millis();
         let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": [
-                {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now},
-                {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1},
+                {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now,
+                    "menu": {"delete": true}},
+                {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1,
+                    "menu": {"delete": true}},
             ],
             "folders": [{"id": "recipes", "name": "Recipes"}],
         }))
@@ -7642,6 +7639,7 @@ mod selection_tests {
         // The open chat as the menu bar reads it, everything offered.
         let state = |choosing: bool| MenuState {
             choosing,
+            deletes: true,
             chat: Some(ChatMenuState {
                 pinned: false,
                 archived: false,

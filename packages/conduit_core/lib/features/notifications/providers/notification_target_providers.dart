@@ -1,12 +1,10 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
-import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notifications/models/notification_target.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -118,16 +116,6 @@ final notificationTargetsAvailableProvider = Provider<bool>((ref) {
     permissions: permissions,
   );
 });
-
-/// The server's own explanation for a refused request, such as "Webhook URL is
-/// required", or null when it gave none. Never the request body or URL.
-String? notificationTargetErrorDetail(Object error) {
-  if (error is! DioException) return null;
-  final apiError = error.error;
-  if (apiError is! ApiError) return null;
-  final detail = apiError.details?.message ?? apiError.message;
-  return detail == null || detail.isEmpty ? null : detail;
-}
 
 // A refused or failed load is shown as it is. Riverpod's default would send the
 // same authenticated request again, up to ten times, behind the user's back;

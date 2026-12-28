@@ -316,7 +316,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     final hermes = model != null && isHermesModel(model)
         ? '$_hermes${ref.watch(hermesActiveConnectionIdProvider)}'
         : '';
-    return '$hermes\n${ref.watch(pendingFolderIdProvider) ?? ''}';
+    return '$hermes\n${ref.watch(newChatDraftFolderProvider) ?? ''}';
   }
 
   static const _hermes = 'hermes:';
@@ -411,6 +411,16 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       state;
 
   bool isAside(T? item) => item != null && !identical(boxOf(item), state);
+
+  /// Whether [item]'s chat is the open one. Not the same as not aside: who
+  /// hears of the next chat before this box does still finds the last one's
+  /// items in it.
+  bool isInOpenChat(T? item) {
+    if (isAside(item)) return false;
+    final open = ref.read(activeConversationProvider);
+    return !followsChats ||
+        _shown?.chat == (open == null ? null : conversationScopedId(open));
+  }
 
   /// Empties every chat's box, as when the account goes.
   void clearEverywhere() {

@@ -161,7 +161,11 @@ class _VoiceIsland extends StatelessWidget {
             collapsedSize: collapsedSize,
             expandedSize: expandedSize,
             collapsed: _CollapsedVoicePill(snapshot: snapshot, onGlass: true),
-            expanded: _ExpandedVoicePanel(snapshot: snapshot, onGlass: true),
+            expanded: _ExpandedVoicePanel(
+              snapshot: snapshot,
+              onGlass: true,
+              messageLines: metrics.messageLines,
+            ),
           ),
         );
       },
@@ -176,6 +180,7 @@ class _VoiceIslandMetrics {
     required this.pillWidth,
     required this.pillHeight,
     required this.panelHeight,
+    required this.messageLines,
   });
 
   /// The pill's width, glass included: room for the longest status label.
@@ -185,9 +190,13 @@ class _VoiceIslandMetrics {
   final double pillHeight;
 
   /// The panel's height inside its glass: room for the header, a two-line
-  /// error, the whole of the one about the Voice Provider, one with its button
-  /// or the voice's caption, and the controls.
+  /// error, the whole of the one about the Voice Provider, one with a server's
+  /// words, one with its button or the voice's caption, and the controls.
   final double panelHeight;
+
+  /// The lines that fit there of an error with a server's words, which can be
+  /// longer than the room kept for them.
+  final int messageLines;
 
   /// The metrics last measured, with what they were measured for. The
   /// overlay rebuilds with every change of the call, such as the voice's
@@ -291,6 +300,14 @@ class _VoiceIslandMetrics {
     final error = [
       linesHeight(smallStyle, _errorMaxLines),
       wholeHeight(smallStyle, l10n.voiceProviderNotSetUp),
+      math.min(
+        wholeHeight(
+          smallStyle,
+          '${l10n.voiceCallFailed}\n'
+          '${l10n.answerErrorServerSays('Open WebUI', _longServerWords)}',
+        ),
+        linesHeight(smallStyle, _messageMaxLines),
+      ),
       linesHeight(smallStyle, _captionMaxLines) +
           Spacing.xxs +
           linesHeight(smallStyle, _modelLineMaxLines),
@@ -312,6 +329,7 @@ class _VoiceIslandMetrics {
       pillWidth: pillWidth,
       pillHeight: pillHeight,
       panelHeight: panelHeight.ceilToDouble(),
+      messageLines: math.max(_errorMaxLines, error ~/ smallLine),
     );
     _last = (key, metrics);
     return metrics;
@@ -327,8 +345,17 @@ const double _pillMinHeight = 52;
 /// The pill's room above and below its row.
 const double _pillVerticalPadding = 10;
 
+/// As long as the longest sentence Open WebUI refuses a call with.
+const String _longServerWords =
+    'Provider rejected voice configuration. Check model, voice, and '
+    'transcription model.';
+
 /// The lines an error may take in the panel.
 const int _errorMaxLines = 2;
+
+/// The lines the island keeps at most for an error with a server's words: large
+/// text would make it taller than the screen.
+const int _messageMaxLines = 6;
 
 /// The lines the voice's words, and the line about the model, may take.
 const int _captionMaxLines = 2;
@@ -339,9 +366,13 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     super.key,
     required this.snapshot,
     this.onGlass = false,
+    this.messageLines,
   });
 
   final ChatVoiceModeSnapshot snapshot;
+
+  /// The lines a [ChatVoiceModeError.message] may take; null for all it has.
+  final int? messageLines;
 
   /// Whether the panel is the island's content, which keeps one height: room
   /// for an error or the voice's caption sits under the header.
@@ -399,15 +430,17 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
-    final expandError = switch (snapshot.errorKind) {
+    final errorLines = switch (snapshot.errorKind) {
       ChatVoiceModeError.onDeviceSttPowerSave ||
       ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
       ChatVoiceModeError.onDeviceSttFailed ||
       ChatVoiceModeError.onDeviceSttFailedUseServer ||
-      ChatVoiceModeError.onDeviceSttLanguageMissing => !onGlass,
+      ChatVoiceModeError.onDeviceSttLanguageMissing =>
+        onGlass ? _errorMaxLines : null,
       // The island keeps room for it ([_VoiceIslandMetrics]).
-      ChatVoiceModeError.voiceProviderNotSetUp => true,
-      _ => false,
+      ChatVoiceModeError.voiceProviderNotSetUp => null,
+      ChatVoiceModeError.message => messageLines,
+      _ => _errorMaxLines,
     };
     final message =
         voiceModeErrorText(
@@ -444,8 +477,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: expandError ? null : _errorMaxLines,
-            overflow: expandError ? null : TextOverflow.ellipsis,
+            maxLines: errorLines,
+            overflow: errorLines == null ? null : TextOverflow.ellipsis,
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {

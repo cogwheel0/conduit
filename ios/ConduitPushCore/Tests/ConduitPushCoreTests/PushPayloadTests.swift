@@ -238,4 +238,49 @@ final class PushPayloadTests: XCTestCase {
 
     XCTAssertNil(PushNotificationUserInfo.generic(original, scope: nil)[PushUserInfoKey.scope])
   }
+
+  /// A finished or failed Hermes reply takes the chat's waiting notifications
+  /// away: pushes and the app's own, of that connection and session only.
+  func testAReplyEndsItsSessionsWaitingNotifications() throws {
+    func payload(_ kind: String, _ key: String, source: String = "hermes") throws -> PushPayload {
+      let json = #"{"v":1,"k":"\#(kind)","src":"\#(source)","dk":"\#(key)","g":"hermes:s1"}"#
+      return try PushPayload.parse(Data(json.utf8))
+    }
+    func pushed(_ payload: PushPayload) -> [AnyHashable: Any] {
+      ["conduit_tap": ["scope": "hermes:c1", "payload": payload.json, "sig": "x"]]
+    }
+    let waiting = pushed(try payload("waiting", "hermes:s1:waiting:r1"))
+    let own: [AnyHashable: Any] = ["payload": #"{"v":2,"kind":"chat_waiting","sourceId":"s1"}"#]
+    let shown: [(id: String, thread: String, userInfo: [AnyHashable: Any])] = [
+      ("waiting", "hermes:c1|hermes:s1", waiting),
+      ("own", "hermes:c1|hermes:s1", own),
+      ("another session", "hermes:c1|hermes:s2", waiting),
+      ("another connection", "hermes:c2|hermes:s1", waiting),
+      ("earlier reply", "hermes:c1|hermes:s1", pushed(try payload("reply", "hermes:s1:t0"))),
+      ("generic", "hermes:c1|hermes:s1", [:]),
+    ]
+    for (kind, source, gone) in [
+      ("reply", "hermes", ["waiting", "own"]), ("reply_failed", "hermes", ["waiting", "own"]),
+      ("waiting", "hermes", []), ("cron", "hermes", []), ("reply", "owui", []),
+    ] {
+      let answered = try payload(kind, "hermes:s1:t1", source: source)
+      XCTAssertEqual(answered.endedWaiting(among: shown, scope: "hermes:c1"), gone, "\(kind) \(source)")
+    }
+
+    // A reply's push that comes late: asked since is a question of the next turn.
+    func asked(_ time: String) throws -> [AnyHashable: Any] {
+      let json = #"{"v":1,"k":"waiting","src":"hermes","dk":"w","g":"hermes:s1"\#(time)}"#
+      return pushed(try PushPayload.parse(Data(json.utf8)))
+    }
+    let times = try [
+      ("before", asked(#","ts":100"#)), ("since", asked(#","ts":300"#)), ("no time", asked("")), ("own", own),
+    ].map { (id: $0.0, thread: "hermes:c1|hermes:s1", userInfo: $0.1) }
+    for (time, gone) in [
+      (#","ts":200"#, ["before", "no time", "own"]), ("", ["before", "since", "no time", "own"]),
+    ] {
+      let json = #"{"v":1,"k":"reply","src":"hermes","dk":"hermes:s1:t1","g":"hermes:s1"\#(time)}"#
+      let reply = try PushPayload.parse(Data(json.utf8))
+      XCTAssertEqual(reply.endedWaiting(among: times, scope: "hermes:c1"), gone, time)
+    }
+  }
 }

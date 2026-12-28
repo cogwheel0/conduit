@@ -95,11 +95,12 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     // Saved without being put in use: [LibreChatAccountForm.onSignedIn]
     // switches to it, asking first when that would stop a reply, and only
     // while the form is still open.
-    saveSignedIn: ({required server, required session, info}) => ref
+    saveSignedIn: ({required server, required session, routing, info}) => ref
         .read(libreChatAccountsProvider)
         .saveSignedIn(
           server: server,
           session: session,
+          routing: routing,
           info: info,
           activate: false,
         ),
@@ -121,7 +122,11 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     value: _shownRouting,
     onChanged: busy || _savedRouting != null
         ? null
-        : _controller.chooseRouting,
+        : (value) {
+            // Automatic picked here does not close what it was picked in.
+            _advancedOpened = true;
+            _controller.chooseRouting(value);
+          },
   );
 
   /// The routing a sign-in at the address typed goes by, as it is saved: only
@@ -133,8 +138,20 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     return registry?.savedRoutingAt(baseUrl);
   }
 
+  /// The routing a sign-in at the address typed goes by: as saved, else as
+  /// chosen here, else that of the server whose http address led to it.
   ServerTailscaleRouting get _shownRouting =>
-      _savedRouting ?? _controller.routing ?? ServerTailscaleRouting.auto;
+      _savedRouting ??
+      _controller.routing ??
+      _routingLedFrom ??
+      ServerTailscaleRouting.auto;
+
+  ServerTailscaleRouting? get _routingLedFrom {
+    final baseUrl = LibreChatServer.normalizeBaseUrl(_controller.address.text);
+    final from = baseUrl == null ? null : _controller.ledFrom(baseUrl);
+    if (from == null) return null;
+    return ref.watch(libreChatRegistryProvider).value?.savedRoutingAt(from);
+  }
 
   final _serverFocus = FocusNode();
   final _emailFocus = FocusNode();

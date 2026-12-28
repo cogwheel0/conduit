@@ -460,6 +460,7 @@ fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppCon
     daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft {
         text: words.into(),
         stored: true,
+        items: None,
     });
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();

@@ -7,6 +7,7 @@ use gpui_kit::{Hsla, Rgba};
 
 use crate::l10n::L10n;
 use crate::shell::date_picker::{WallClock, seconds_of};
+use crate::views::chat::error_words::refusal_text;
 use crate::views::dates::{Form, format};
 
 /// `wall` as the date picker holds it.
@@ -228,8 +229,8 @@ pub const COLORS: [(&str, &str); 6] = [
     ("#14b8a6", "teal"),
 ];
 
-/// Why a calendar call was refused, in the phone's words; `fallback` when
-/// it gave no reason.
+/// Why a calendar call was refused, in the phone's words; `fallback`, with
+/// what the server said, when it gave no reason.
 pub fn failure_text(e: &conduit_protocol::RpcError, fallback: String, l: &L10n) -> String {
     match e.args.get("reason").map(String::as_str) {
         Some("accountChanged") => l.calendar_account_changed(),
@@ -239,12 +240,7 @@ pub fn failure_text(e: &conduit_protocol::RpcError, fallback: String, l: &L10n) 
         Some("notOwnCalendar") => l.calendar_make_default_failed(),
         Some("scheduledTaskEntry") => l.calendar_scheduled_entry_read_only(),
         Some("notFound") => l.calendar_not_found(),
-        _ => e
-            .args
-            .get("detail")
-            .filter(|d| !d.trim().is_empty())
-            .cloned()
-            .unwrap_or(fallback),
+        _ => refusal_text(fallback, e, l),
     }
 }
 

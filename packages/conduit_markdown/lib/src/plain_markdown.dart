@@ -30,7 +30,9 @@ final _linkDestination = RegExp(
 );
 // A one-line link reference definition, as the preprocessor strips them.
 final _referenceDefinition = RegExp(
-  r'''^ {0,3}\[[^\]\n]+\]:[ \t]*\S+'''
+  r'^ {0,3}\['
+  '$notAFootnote'
+  r'''[^\]\n]+\]:[ \t]*\S+'''
   r'''(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$''',
   multiLine: true,
 );

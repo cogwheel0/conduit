@@ -4,8 +4,13 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConfigProvider;
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleReadyProvider;
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -88,6 +93,50 @@ void main() {
     container.invalidate(syncApiClientProvider);
     await pumpEventQueue();
     expect(engine.pulls, [first, second]);
+  });
+
+  test('the start clears what is unsent for Hermes connections that are gone, '
+      'in an account opened later too', () async {
+    final dir = Directory.systemTemp.createTempSync('gone-drafts-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final open = NotifierProvider<_Flag, bool>(_Flag.new);
+    final account = AppDatabase(NativeDatabase.memory());
+    addTearDown(account.close);
+    const gone = 'new:hermes:0f0f:';
+    await account.composerDraftsDao.saveDraft(
+      scope: gone,
+      chatId: '',
+      content: 'Half a thought',
+      updatedAt: 1,
+    );
+    final runtime = await startTestCore(
+      dir,
+      preferences: InMemoryKeyValueStore(<String, Object?>{
+        PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+          connections: const [],
+        ).encode(),
+      }),
+      overrides: [
+        appDatabaseProvider.overrideWith(
+          (ref) => ref.watch(open) ? account : null,
+        ),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    await pumpEventQueue();
+    final drafts = account.composerDraftsDao;
+    expect(await drafts.readDraft(gone, ''), isNotNull);
+
+    runtime.container.read(open.notifier).value = true;
+    await pumpEventQueue();
+    // It looks there first, and then takes its turn.
+    await drafts.hermesIdentities();
+    await pumpEventQueue();
+    // In turn with the changes of connections, so this one is after it.
+    await runtime.container
+        .read(hermesConfigProvider.notifier)
+        .setEnabled(false);
+    expect(await drafts.readDraft(gone, ''), isNull);
   });
 
   // #1860: the chat list a refusal kept from refreshing, and the sends it

@@ -276,9 +276,15 @@ void main() {
           () => _Conversations([queued, listed]),
         ),
         currentUserProvider2.overrideWithValue(null),
+        userPermissionsProvider.overrideWith(
+          (_) async => {
+            'chat': {'delete': false},
+          },
+        ),
       ],
     );
     addTearDown(container.dispose);
+    await container.read(userPermissionsProvider.future);
     final repository = container.read(chatDatabaseRepositoryProvider);
     await repository.persistNewDirectChat(
       repository.openWebUiLocation!,
@@ -306,6 +312,9 @@ void main() {
     // Not in the list: no summary to read a menu from.
     expect(found.hits[2].summary, isNull);
     expect(found.hits.last.summary, isNull);
+    // Whether it may be deleted is said all the same: this account may delete
+    // none its server has. The other two are only on this device.
+    expect(found.hits.map((hit) => hit.deletable), [true, false, false, true]);
   });
 
   group('an answer from this device', () {

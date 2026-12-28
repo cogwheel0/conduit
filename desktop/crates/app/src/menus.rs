@@ -48,6 +48,8 @@ use crate::views::sidebar::ChatCommand;
 
 mod file;
 use file::file_menu_items;
+mod state;
+pub use state::{ChatMenuState, MenuState};
 
 /// GPUI Kit's own key bindings, captured after `gpui_kit::init` so a
 /// keymap rebuild can restore them.
@@ -218,7 +220,7 @@ impl Default for ZoomState {
 /// View › Actual Size, Zoom In and Zoom Out (the message text size) and
 /// Chat › Stop Speaking (the reading), on the root of a window that shows
 /// chat text: the main window, Settings (Appearance shows the size change,
-/// Audio's preview reads) and Quick Ask. Each only while it would act, by
+/// Voice's preview reads) and Quick Ask. Each only while it would act, by
 /// the rule its item is built with ([`ZoomState`], `SpeechStore::is_active`
 /// in [`menu_state`]), so AppKit greys it otherwise.
 pub fn app_commands<E: InteractiveElement + FluentBuilder>(
@@ -571,128 +573,6 @@ pub fn shortcut_hints(keymap: &Keymap, quick_ask: Option<&KeyStroke>) -> Shortcu
     }
 }
 
-/// The open chat, as the Chat menu acts on it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ChatMenuState {
-    pub pinned: bool,
-    pub archived: bool,
-    pub folder_id: Option<String>,
-    /// It has an unread dot (Mark as Read offered instead).
-    pub unread: bool,
-    /// What its menus offer, by the core's rule for its backend (Share,
-    /// Duplicate, Move To, Mark as Unread, Generate Title, Export): the
-    /// sidebar's context menu reads the same.
-    pub offered: conduit_protocol::ChatMenuAbilities,
-    /// Show Branches…: the open chat's versions live on the server (the
-    /// core's branch rule, from the chat's detail once loaded).
-    pub branches: bool,
-}
-
-/// What the menu bar follows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuState {
-    /// The Go menu's sections: the areas the sidebar shows, in its order
-    /// (⌘1 the first). Empty without the main frame.
-    pub areas: Vec<Area>,
-    pub can_go_back: bool,
-    pub can_go_forward: bool,
-    pub sidebar_visible: bool,
-    /// View › Show or Hide Side Pane: whether it is open; `None` where the
-    /// side pane is not offered (off the Mac).
-    pub side_pane: Option<bool>,
-    pub full_screen: bool,
-    /// The open chat, when it takes changes (not another user's).
-    pub chat: Option<ChatMenuState>,
-    /// The open chat is another user's, and may still be exported.
-    pub read_only_export: bool,
-    /// The open Hermes session, whose commands the Chat menu has instead.
-    pub hermes: Option<conduit_protocol::HermesSessionDto>,
-    /// Chats are chosen in the sidebar: Archive, Move to and Delete… act
-    /// on them, and the commands for one chat are off
-    /// (`SidebarView::on_selection`).
-    pub choosing: bool,
-    /// Folders a chat may be filed in: `(id, name)`, by name.
-    pub folders: Vec<(String, String)>,
-    /// The View menu's zoom items.
-    pub zoom: ZoomState,
-    /// Chat › Chat Settings… and Tool Settings… have something to show.
-    pub chat_settings: bool,
-    pub tool_settings: bool,
-    /// No New Temporary Chat: the account may not start one with any model.
-    pub no_temporary: bool,
-    /// Chat › Save Chat: a temporary chat with messages is open.
-    pub save_chat: bool,
-    /// The open chat is a Hermes session: Chat › Context & Usage….
-    pub hermes_context: bool,
-    /// The open chat is an Open WebUI chat its server compacts: Chat ›
-    /// Compact Chat.
-    pub compact: bool,
-    /// The open Hermes chat's checkpoints can be looked at and restored:
-    /// Chat › Checkpoints….
-    pub hermes_checkpoints: bool,
-    /// The Hermes connection in use is a Desktop Gateway: its sessions
-    /// offer Export Chat….
-    pub hermes_gateway: bool,
-    /// The composer is dictating: Chat › Stop Dictation.
-    pub dictating: bool,
-    /// Hermes's list filters, ticked or not, while Hermes is set up: View's
-    /// checkmark items, the keyboard's way to them (the funnel on the
-    /// Conversations heading is a Tab stop only with Full Keyboard Access).
-    pub hermes_filters: Vec<(crate::views::sidebar::HermesFilter, bool)>,
-    /// The main window shows a chat whose composer takes Chat › Ask
-    /// Conduit's selection: a temporary or Hermes chat too, not a read-only
-    /// one (`ChatPane::can_ask_conduit`).
-    pub ask_conduit: bool,
-    /// The main window shows a chat to read from (Chat › Read Aloud): a
-    /// read-only, temporary or Hermes chat too.
-    pub read_aloud: bool,
-    /// Something is being read aloud (Chat › Stop Speaking).
-    pub speaking: bool,
-    /// A voice call is on (Chat › End Voice Call).
-    pub in_call: bool,
-    /// A call can start in the open chat (Chat › Start Voice Call): the
-    /// composer's call button is ready, and the window online.
-    pub call_ready: bool,
-    /// The account in use is an admin on its Open WebUI server: Admin
-    /// Panel… after Settings….
-    pub admin_panel: bool,
-}
-
-impl Default for MenuState {
-    fn default() -> Self {
-        Self {
-            hermes_filters: vec![],
-            areas: vec![],
-            can_go_back: false,
-            can_go_forward: false,
-            sidebar_visible: true,
-            side_pane: None,
-            full_screen: false,
-            chat: None,
-            read_only_export: false,
-            hermes: None,
-            choosing: false,
-            folders: vec![],
-            zoom: ZoomState::default(),
-            chat_settings: false,
-            tool_settings: false,
-            no_temporary: false,
-            save_chat: false,
-            hermes_context: false,
-            compact: false,
-            hermes_checkpoints: false,
-            hermes_gateway: false,
-            dictating: false,
-            ask_conduit: false,
-            read_aloud: false,
-            speaking: false,
-            in_call: false,
-            call_ready: false,
-            admin_panel: false,
-        }
-    }
-}
-
 /// The menu bar as last installed, and whether the main window is full
 /// screen (its bounds observer reports it).
 #[derive(Default)]
@@ -790,15 +670,18 @@ pub fn menu_state(cx: &App) -> MenuState {
         }
         _ => None,
     };
-    let dictating = state.main_view.as_ref().filter(|_| main).is_some_and(|v| {
-        let composer = v.read(cx).chat_pane.read(cx).composer.clone();
-        composer.read(cx).dictating(cx)
-    });
-    let choosing = state
-        .main_view
-        .as_ref()
-        .filter(|_| main)
-        .is_some_and(|v| v.read(cx).sidebar.read(cx).has_selection());
+    let (dictation, dictating) = (state.main_view.as_ref().filter(|_| main))
+        .map(|v| v.read(cx).chat_pane.read(cx))
+        .map_or((true, false), |pane| {
+            let allowed = pane.composer_store.read(cx).options.dictation;
+            (allowed, pane.composer.read(cx).dictating(cx))
+        });
+    let sidebar = (state.main_view.as_ref().filter(|_| main)).map(|v| v.read(cx).sidebar.read(cx));
+    let choosing = sidebar.is_some_and(|s| s.has_selection());
+    let deletes = match sidebar {
+        Some(sidebar) if choosing => sidebar.deletes_selected(cx),
+        _ => chat.as_ref().is_some_and(|c| c.offered.delete),
+    };
     let hermes_filters = state
         .main_view
         .as_ref()
@@ -817,6 +700,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         read_only_export,
         hermes,
         choosing,
+        deletes,
         folders,
         zoom,
         chat_settings: state
@@ -843,6 +727,7 @@ pub fn menu_state(cx: &App) -> MenuState {
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).hermes_checkpoints(cx)),
         hermes_gateway: crate::views::sidebar::hermes_gateway(&state.stores, cx),
+        dictation,
         dictating,
         ask_conduit: state
             .main_view
@@ -1574,7 +1459,8 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                     MenuItem::action(l10n.save_chat(), SaveTemporaryChat)
                         .disabled(!state.save_chat),
                     MenuItem::separator(),
-                    MenuItem::action(l10n.desktop_menu_delete_chat(), DeleteChat).disabled(no_chat),
+                    MenuItem::action(l10n.desktop_menu_delete_chat(), DeleteChat)
+                        .disabled(no_chat || !state.deletes),
                 ]);
             }
         }
@@ -1589,14 +1475,13 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
         MenuItem::action(l10n.desktop_menu_choose_model(), FocusModelPicker),
         MenuItem::action(l10n.desktop_shortcut_focus_composer(), FocusComposer),
         MenuItem::action(l10n.desktop_expand_editor(), crate::actions::ExpandEditor),
-        MenuItem::action(
-            if state.dictating {
-                l10n.desktop_stop_dictation()
-            } else {
-                l10n.start_dictation()
-            },
-            crate::actions::Dictate,
-        ),
+    ]);
+    if state.dictating {
+        items.push(MenuItem::action(l10n.desktop_stop_dictation(), Dictate));
+    } else if state.dictation {
+        items.push(MenuItem::action(l10n.start_dictation(), Dictate));
+    }
+    items.extend([
         MenuItem::action(l10n.ask_conduit_action(), crate::actions::AskConduit)
             .disabled(!state.ask_conduit),
         MenuItem::separator(),

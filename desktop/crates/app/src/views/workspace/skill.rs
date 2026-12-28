@@ -402,7 +402,11 @@ impl ItemEditor for SkillEditor {
                         }
                         Err(e) => {
                             log::warn!("workspace.save skill: {e}");
-                            s.failure = Some(editor::failure_text(&e, &l));
+                            s.failure = Some(editor::refused_text(
+                                &e,
+                                l.workspace_skill_save_failed(),
+                                &l,
+                            ));
                         }
                     }
                     cx.notify();

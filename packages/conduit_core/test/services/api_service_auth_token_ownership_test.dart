@@ -50,6 +50,31 @@ void main() {
         .equals('Bearer owned-session-token');
   });
 
+  test('what a refusal is filtered by is each token a request went out with, '
+      'also the one before a renewal', () async {
+    final workerManager = WorkerManager(worker: const InlineWorkerPort());
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'server',
+        name: 'Server',
+        url: 'https://server.example',
+      ),
+      workerManager: workerManager,
+      authToken: 'token-first',
+    );
+    api.dio.httpClientAdapter = _RecordingAdapter();
+    addTearDown(() {
+      api.dispose();
+      workerManager.dispose();
+    });
+
+    await api.dio.get<void>('/api/v1/chats/');
+    for (final token in ['token-unused', 'token-now']) {
+      api.updateAuthToken(token);
+    }
+    check(api.sentSecrets.toSet()).deepEquals({'token-first', 'token-now'});
+  });
+
   test(
     'credentialed API client never follows a cross-origin redirect',
     () async {

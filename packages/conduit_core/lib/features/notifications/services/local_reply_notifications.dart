@@ -1,7 +1,7 @@
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show withShownText;
+    show withWordsAlone;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -44,7 +44,7 @@ AppNotification? appNotificationForDirectRun(DirectRunCompletion completion) {
     body: failed
         ? ''
         : notificationPreviewText(
-            withShownText(completion.message, conversationId).content,
+            withWordsAlone(completion.message, conversationId).content,
           ),
     sourceId: conversationId,
     dedupKey: scope.dedupKey(
@@ -84,7 +84,7 @@ AppNotification? appNotificationForHermesTurn(
     body: failed
         ? ''
         : notificationPreviewText(
-            withShownText(completion.message, '$kHermesSessionConversationIdPrefix$sessionId').content,
+            withWordsAlone(completion.message, '$kHermesSessionConversationIdPrefix$sessionId').content,
           ),
     sourceId: sessionId,
     dedupKey: scope.dedupKey('hermes:$sessionId:${completion.turnKey}'),

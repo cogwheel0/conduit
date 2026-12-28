@@ -11,6 +11,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesModelSwitchKeptKey;
@@ -303,6 +304,21 @@ void main() {
       check(container.read(chatMessagesProvider).last.id).equals('answer-0');
     });
   }
+
+  test('a thought stays before its words when the end corrects them', () async {
+    await ask(const [
+      HermesTokenDelta('I look it up.'),
+      HermesReasoningDelta('The gate shuts early.'),
+      HermesTokenDelta('Open until ten.'),
+      HermesFinalOutput('I look it up at the pier.\n\nOpen until ten.'),
+    ]);
+    final answer = container.read(chatMessagesProvider).last;
+    check(answer.content)
+        .equals('I look it up at the pier.\n\nOpen until ten.');
+    final thought = hermesThoughtsOf(answer.metadata).single;
+    check(thought.text).equals('The gate shuts early.');
+    check(answer.content.substring(thought.at)).equals('Open until ten.');
+  });
 
   test('a chat opened again while its answer is written has one answer, which '
       'goes on', () async {
