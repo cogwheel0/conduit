@@ -43,6 +43,7 @@
   "failedToLoadFiles": "Impossibile caricare i file",
   "availableModels": "Modelli disponibili",
   "noResults": "Nessun risultato",
+  "closeWhatIsOpenFirst": "C'è ancora qualcosa di aperto. Chiudilo prima.",
   "searchModels": "Cerca modelli...",
   "searchFiles": "Cerca file...",
   "errorMessage": "Qualcosa è andato storto. Riprova.",

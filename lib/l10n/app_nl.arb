@@ -43,6 +43,7 @@
   "failedToLoadFiles": "Kan bestanden niet laden",
   "availableModels": "Beschikbare modellen",
   "noResults": "Geen resultaten",
+  "closeWhatIsOpenFirst": "Er staat nog iets open. Sluit dat eerst.",
   "searchModels": "Modellen zoeken...",
   "searchFiles": "Bestanden zoeken...",
   "errorMessage": "Er is iets misgegaan. Probeer het opnieuw.",

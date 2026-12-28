@@ -11,6 +11,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../calendar/views/calendar_page.dart';
 import '../settings_pages.dart';
 import 'settings_page_view.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// The window width from which the Flutter Settings pages show the root
 /// list beside the page it opened: Material's expanded window class. A
@@ -268,6 +269,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
   /// in the column: moving the pages to one column would close it, with
   /// what it holds.
   bool get holdsOverPages => _overPages.open > 0;
+  bool _holdsOverPages() => holdsOverPages;
   final List<_ColumnEntry> _entries = [];
   final List<SettingsColumnMember> _members = [];
   String? _selected;
@@ -285,6 +287,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
   @override
   void initState() {
     super.initState();
+    NavigationService.unsavedHolders.add(_holdsOverPages);
     final ids = widget.initialPageIds;
     if (ids.isNotEmpty) {
       _selected = ids.first;
@@ -307,6 +310,7 @@ class SettingsColumnsState extends ConsumerState<SettingsColumns>
 
   @override
   void dispose() {
+    NavigationService.unsavedHolders.remove(_holdsOverPages);
     for (final entry in _entries) {
       entry.close();
     }

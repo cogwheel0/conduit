@@ -1,6 +1,5 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
-import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/platform/app_intents_service.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
@@ -61,7 +60,6 @@ void main() {
           'a link',
           (app) => app.sendUrl('uncover-link', 'https://tides.example/week'),
         ),
-        ('a voice call', (app) => app.startVoiceCall('uncover-call')),
       ]) {
     test('$what closes the sheet over the app before it shows', () async {
       final order = <String>[];
@@ -78,9 +76,6 @@ void main() {
           chatEntryReadyProvider.overrideWithValue(true),
           defaultModelProvider.overrideWith((_) async => _model),
           modelsProvider.overrideWith(_NoModels.new),
-          voiceCallLauncherProvider.overrideWith(
-            (ref) => _Launcher(ref, () => order.add('shown')),
-          ),
         ],
       );
       addTearDown(container.dispose);
@@ -91,18 +86,6 @@ void main() {
       check(order).deepEquals(['closed', 'shown']);
     });
   }
-}
-
-final class _Launcher extends VoiceCallLauncher {
-  _Launcher(super.ref, this.onLaunch);
-
-  final void Function() onLaunch;
-
-  @override
-  Future<void> launch({
-    required bool startNewConversation,
-    Object? agreed,
-  }) async => onLaunch();
 }
 
 final class _NoModels extends Models {

@@ -14,6 +14,7 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 
 import '../../../core/utils/current_localizations.dart';
 import '../../../platform/uncover_app.dart';
+import '../../../platform/way_to_chat.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../hermes/widgets/hermes_session_tile.dart';
@@ -48,6 +49,9 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     }
     return null;
   }
+
+  @override
+  Future<void>? untilWayClear() => untilWayToChat();
 
   void _showMessage(String message) {
     final context = NavigationService.context;

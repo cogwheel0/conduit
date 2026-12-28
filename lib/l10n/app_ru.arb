@@ -49,6 +49,7 @@
   "failedToLoadFiles": "Не удалось загрузить файлы",
   "availableModels": "Доступные модели",
   "noResults": "Нет результатов",
+  "closeWhatIsOpenFirst": "Что-то ещё открыто. Сначала закройте это.",
   "searchModels": "Поиск моделей...",
   "searchFiles": "Поиск файлов...",
   "errorMessage": "Что-то пошло не так. Пожалуйста, попробуйте еще раз.",

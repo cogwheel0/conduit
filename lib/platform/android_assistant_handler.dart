@@ -22,6 +22,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 
 final androidAssistantProvider = Provider(
   (ref) => AndroidAssistantHandler(ref),
@@ -159,6 +160,7 @@ class AndroidAssistantHandler {
   /// as chat; going to chat closes it either way. The sidebar is not a route,
   /// so it is asked to close as well.
   Future<void> _showChat() async {
+    await untilWayToChat();
     await NavigationService.navigateToChat();
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
   }
@@ -264,9 +266,7 @@ class AndroidAssistantHandler {
       DebugLogger.log('Starting voice call from assistant', scope: 'assistant');
       // A cold start can still be signing in or loading models, and a call
       // started then fails back to text chat (#514).
-      if (await waitForChatEntryReady(_ref, requireModel: true)) {
-        await _showChat();
-      }
+      await waitForChatEntryReady(_ref, requireModel: true);
       await _ref
           .read(voiceCallLauncherProvider)
           .launch(startNewConversation: true);
@@ -279,6 +279,7 @@ class AndroidAssistantHandler {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is VoiceCallStartException && error.chatCovered) return;
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;

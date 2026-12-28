@@ -15,6 +15,13 @@ final class NativeSheetNavigationOrigin {
   const NativeSheetNavigationOrigin();
 }
 
+/// Settings of a route pushed without the router that may be closed when a
+/// chat has to be seen: it holds nothing of the user's. A route without them
+/// stays ([NavigationService.closeOverChat]).
+final class ClosesForChat extends RouteSettings {
+  const ClosesForChat();
+}
+
 /// Service for handling navigation throughout the app.
 ///
 /// With GoRouter in place, this class mostly provides convenient wrappers
@@ -23,6 +30,14 @@ final class NativeSheetNavigationOrigin {
 class NavigationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>(debugLabel: 'rootNavigator');
+
+  /// The navigator of the shell's branch the chat is in.
+  static final GlobalKey<NavigatorState> chatNavigatorKey =
+      GlobalKey<NavigatorState>(debugLabel: 'chatNavigator');
+
+  /// Asked whether they hold something of the user's that going to the chat
+  /// would drop: forms with unsaved changes, which are the router's pages.
+  static final Set<bool Function()> unsavedHolders = {};
 
   static GoRouter? _router;
   static int _routeRevision = 0;
@@ -74,14 +89,32 @@ class NavigationService {
 
   /// Whether a sheet of the app's lies over the page, whichever navigator it
   /// opened on, or a dialog or a menu on the root navigator.
-  static bool get isUnderPopup {
-    if (ThemedSheets.hasActiveSheet) return true;
+  static bool get isUnderPopup =>
+      ThemedSheets.hasActiveSheet || _topOf(navigator) is PopupRoute;
+
+  static Route<dynamic>? _topOf(NavigatorState? navigator) {
     Route<dynamic>? top;
     navigator?.popUntil((route) {
       top = route;
       return true;
     });
-    return top is PopupRoute;
+    return top;
+  }
+
+  /// Closes what lies over the chat without the router, from the top, as far
+  /// as it [ClosesForChat]: going to the chat leaves it there. Returns whether
+  /// nothing is in the way any more.
+  static bool closeOverChat() {
+    if (unsavedHolders.any((holds) => holds())) return false;
+    for (final navigator in [navigator, chatNavigatorKey.currentState]) {
+      while (true) {
+        final top = _topOf(navigator);
+        if (top == null || top.isFirst || top.settings is Page) break;
+        if (top.settings is! ClosesForChat) return false;
+        navigator!.pop();
+      }
+    }
+    return true;
   }
 
   static void _handleRouteChanged() {

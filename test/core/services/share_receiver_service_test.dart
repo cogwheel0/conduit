@@ -253,7 +253,6 @@ void main() {
         container,
         dismissNativeSheet: () async {
           steps.add('sheet');
-          return true;
         },
       );
 
@@ -272,7 +271,6 @@ void main() {
         container,
         dismissNativeSheet: () async {
           dismissals += 1;
-          return false;
         },
       );
 
@@ -295,7 +293,7 @@ void main() {
 
       final revealed = revealChatForIncomingShare(
         container,
-        dismissNativeSheet: () async => false,
+        dismissNativeSheet: () async {},
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 

@@ -113,6 +113,11 @@ notificationDestination(NotificationKind kind, String? rawScope) {
 /// telling, and going places. [NotificationTapRouter] decides what to do;
 /// this does it.
 abstract interface class NotificationTapNavigator {
+  /// Completes once nothing the user has half done, such as a dialog with
+  /// words typed into it, would hide or lose to what opens. Says that
+  /// something is in the way; null when nothing is.
+  Future<void>? untilWayClear();
+
   /// Asks whether to switch accounts although that stops a reply still being
   /// written, as the Accounts page asks.
   Future<bool> confirmSwitchStopsReply();
@@ -278,6 +283,12 @@ class NotificationTapRouter {
       final target = notificationDestination(kind, scope);
       if (target == null || sourceId.isEmpty) return;
       final tapped = ++_taps;
+      // Before an account is switched: what is half done belongs to this one.
+      // Nothing in the way, nothing waits: a pick made next comes after it.
+      if (_navigator.untilWayClear() case final wait?) {
+        await wait;
+        if (!_ref.mounted || tapped != _taps) return;
+      }
       switch (target.scope) {
         case OpenWebUiNotificationScope(:final accountId):
           if (!await _enterOpenWebUiAccount(accountId) ||

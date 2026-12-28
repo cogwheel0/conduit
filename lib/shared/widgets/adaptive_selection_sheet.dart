@@ -5,6 +5,7 @@ import 'modal_safe_area.dart';
 import 'sheet_handle.dart';
 import 'themed_sheets.dart';
 import 'utility_components.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// Presents the canonical adaptive selector surface.
 Future<T?> showAdaptiveSelectionSheet<T>({
@@ -18,6 +19,7 @@ Future<T?> showAdaptiveSelectionSheet<T>({
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
     barrierColor: Colors.transparent,
+    routeSettings: const ClosesForChat(),
     builder: builder,
   );
 }

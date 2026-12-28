@@ -1632,10 +1632,31 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     }
 
     func dismiss() throws -> Bool {
+        let close = {
+            NativeImageViewerBridge.shared.dismissViewer()
+            self.dismissActive()
+        }
         if Thread.isMainThread {
-            dismissActive()
+            close()
         } else {
-            DispatchQueue.main.sync { dismissActive() }
+            DispatchQueue.main.sync(execute: close)
+        }
+        return true
+    }
+
+    func holdsUnsaved(tell: String?) throws -> Bool {
+        let sheet = activeController as? NativeSheetCloseGuarding
+        guard pendingTextEditorResult != nil || sheet?.guardingClosePage != nil else {
+            return false
+        }
+        if let tell, var top = activeController {
+            while let presented = top.presentedViewController { top = presented }
+            // Said already, by a tap before this one.
+            if top is UIAlertController { return true }
+            let alert = UIAlertController(title: nil, message: tell, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: nativeLocalized("native.ok", "OK"), style: .default))
+            top.present(alert, animated: true)
+            NativeSheetTheme.shared.applyAccent(to: alert)
         }
         return true
     }

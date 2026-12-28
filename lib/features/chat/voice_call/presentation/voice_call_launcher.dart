@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show EarlierMessagesYes, requireEarlierMessagesSent;
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit/platform/way_to_chat.dart';
+import 'package:conduit/platform/uncover_app.dart';
 
 /// A voice call that did not start. [kind] says why, so a host can show it in
 /// the user's language (see `voiceModeErrorText`); [message] is the log text.
@@ -31,6 +33,10 @@ class VoiceCallStartException implements Exception {
   /// When the call was refused before it started, why.
   final VoiceCallRefusal? refusal;
   final String message;
+
+  /// Whether the call would have run unseen, under something that stays open.
+  /// The app has said so ([clearWayToChat]).
+  bool get chatCovered => refusal == VoiceCallRefusal.chatCovered;
 
   @override
   String toString() => message;
@@ -66,6 +72,10 @@ class VoiceCallLauncher {
       unawaited(socketService.connect());
     }
 
+    if (!await clearWayToChat()) {
+      throw VoiceCallStartException.refused(VoiceCallRefusal.chatCovered);
+    }
+    await uncoverApp();
     if (!NavigationService.isChatOnTop) {
       await NavigationService.navigateToChat();
       await Future<void>.delayed(const Duration(milliseconds: 50));

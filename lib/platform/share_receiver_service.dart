@@ -18,13 +18,14 @@ import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../core/services/media_upload_controller.dart';
-import '../core/services/native_sheet_bridge.dart';
 import '../core/utils/current_localizations.dart';
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/chat/services/shared_link_opener.dart';
 import '../features/navigation/providers/sidebar_providers.dart';
 import '../shared/services/navigation_service.dart';
 import '../shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/platform/way_to_chat.dart';
+import 'package:conduit/platform/uncover_app.dart';
 
 export 'package:conduit_core/services/share_import.dart'
     show
@@ -169,9 +170,10 @@ Future<bool> fenceTerminalNativeSharePayloadUntilAcknowledgedForTest({
 @visibleForTesting
 Future<bool> revealChatForIncomingShare(
   dynamic ref, {
-  Future<bool> Function()? dismissNativeSheet,
+  Future<void> Function()? dismissNativeSheet,
 }) async {
-  await (dismissNativeSheet ?? NativeSheetBridge.instance.dismiss)();
+  if (!await clearWayToChat(tell: false)) return false;
+  await (dismissNativeSheet ?? uncoverApp)();
   if (!NavigationService.isChatOnTop) {
     await NavigationService.navigateToChat();
     await Future<void>.delayed(const Duration(milliseconds: 75));
@@ -504,6 +506,15 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     try {
       var result = SharedPayloadProcessResult.processed;
       if (admission == ShareAdmission.process) {
+        if (untilWayToChat() case final wait?) {
+          await wait;
+          // Another account or share can have come meanwhile.
+          if (!canTake(pending) ||
+              !identical(ref.read(pendingSharedPayloadProvider), pending)) {
+            scheduleProcessPending();
+            return;
+          }
+        }
         if (!await revealChatForIncomingShare(ref)) {
           scheduleProcessPending();
           return;

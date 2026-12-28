@@ -252,6 +252,12 @@ class _RecordingNavigator implements NotificationTapNavigator {
   /// another switch does.
   Completer<void>? forcedTurn;
 
+  /// When set, something half written is in the way until it completes.
+  Completer<void>? wayGate;
+
+  @override
+  Future<void>? untilWayClear() => wayGate?.future;
+
   @override
   Future<bool> confirmSwitchStopsReply() async {
     calls.add('confirm');
@@ -607,6 +613,26 @@ void main() {
       );
       check(accounts.switches).deepEquals([('acct-2', false)]);
       check(settledAccount()).equals('acct-2');
+      check(navigator.calls).deepEquals(['chat:c2']);
+    });
+
+    test('something half written is waited for before the account is switched, '
+        'and only the last notification tapped then opens', () async {
+      final router = build(results: [OpenWebUiAccountChangeResult.done]);
+      navigator.wayGate = Completer();
+      final first = router.openTap(
+        tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
+      );
+      final last = router.openTap(
+        tap(NotificationKind.replyFailed, 'c2', scope: 'owui:acct-2'),
+      );
+      await pumpEventQueue();
+      check(accounts.switches).isEmpty();
+      check(navigator.calls).isEmpty();
+
+      navigator.wayGate!.complete();
+      await Future.wait([first, last]);
+      check(accounts.switches).deepEquals([('acct-2', false)]);
       check(navigator.calls).deepEquals(['chat:c2']);
     });
 

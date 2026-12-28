@@ -38,6 +38,7 @@ import '../core/services/media_upload_controller.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/voice/voice_session.dart'
     show ChatVoiceModeError;
+import 'package:conduit/platform/way_to_chat.dart';
 
 part 'app_intents_service.g.dart';
 
@@ -1067,6 +1068,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     bool resetChat = false,
   }) async {
     if (!ref.mounted) throw StateError('App not ready');
+    await untilWayToChat();
     await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
 
@@ -1110,8 +1112,6 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
   }
 
   Future<void> _startVoiceCall() async {
-    if (!ref.mounted) throw StateError('App not ready');
-    await uncoverApp();
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)

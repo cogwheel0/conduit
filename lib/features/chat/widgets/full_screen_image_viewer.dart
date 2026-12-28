@@ -244,6 +244,7 @@ Future<void> showImageFile(
 
 PageRouteBuilder<void> _imageViewerRoute(FullScreenImageViewer viewer) =>
     PageRouteBuilder<void>(
+      settings: const ClosesForChat(),
       opaque: false,
       fullscreenDialog: true,
       transitionDuration: const Duration(milliseconds: 250),

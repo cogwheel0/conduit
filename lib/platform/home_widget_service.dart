@@ -271,6 +271,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is VoiceCallStartException && error.chatCovered) return;
       // Fall back to opening chat with focus
       await ref
           .read(appIntentCoordinatorProvider.notifier)

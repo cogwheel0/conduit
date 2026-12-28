@@ -521,10 +521,7 @@ enum class PlatformNativeChatReadAloud(val raw: Int) {
 /** The app's dictation in the composer, as the native chat page draws it. */
 enum class PlatformNativeChatDictation(val raw: Int) {
   IDLE(0),
-  /**
-   * Asked to start: permissions, the engine and the recording getting
-   * ready.
-   */
+  /** Asked to start: permissions, the engine and the recording getting ready. */
   STARTING(1),
   /** Listening: the words reach the draft as they come. */
   LISTENING(2),
@@ -2548,8 +2545,7 @@ data class PlatformNativeSheetMonthCalendar (
   val id: String,
   /**
    * The language the grid's month and weekday names are in, as a BCP 47
-   * tag: the app's own, which may not be the device's. Null for the
-   * device's.
+   * tag: the app's own, which may not be the device's. Null for the device's.
    */
   val locale: String? = null,
   /**
@@ -7815,6 +7811,8 @@ interface NativeSheetHostApi {
   fun setTheme(theme: PlatformNativeSheetTheme)
   fun presentProfileMenu(config: PlatformNativeProfileSheetConfig, callback: (Result<Boolean>) -> Unit)
   fun dismiss(): Boolean
+  /** Whether closing it would drop a form's changes or a text; says [tell] then. */
+  fun holdsUnsaved(tell: String?): Boolean
   fun requestAppStoreReview(): Boolean
   fun presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, callback: (Result<String?>) -> Unit)
   fun updateModelSelectorModels(presentationId: String, models: List<PlatformNativeSheetModelOption>)
@@ -7905,6 +7903,23 @@ interface NativeSheetHostApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.dismiss())
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeSheetHostApi.holdsUnsaved$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val tellArg = args[0] as String?
+            val wrapped: List<Any?> = try {
+              listOf(api.holdsUnsaved(tellArg))
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)
             }

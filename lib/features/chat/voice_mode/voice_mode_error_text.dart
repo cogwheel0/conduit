@@ -66,6 +66,7 @@ String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
       VoiceCallRefusal.signInRequired => l10n.voiceCallSignInRequired,
       VoiceCallRefusal.backendUnsupported => l10n.voiceCallLibreChatUnavailable,
       VoiceCallRefusal.notAllowed => l10n.voiceCallNotAllowed,
+      VoiceCallRefusal.chatCovered => l10n.closeWhatIsOpenFirst,
     };
 
 /// The text a call notice shows, in the user's language.

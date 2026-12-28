@@ -94,14 +94,11 @@ void main() {
       pendingAction: const {'method': 'startVoiceCall', 'arguments': null},
       launcher: (ref) => _RecordingVoiceCallLauncher(ref, launches),
     );
-    unawaited(NavigationService.pushTo(Routes.profile));
-    await tester.pumpAndSettle();
 
     container.read(androidAssistantProvider);
     await tester.pumpAndSettle();
 
     expect(launches, [isTrue]);
-    expect(find.text('Settings'), findsNothing);
   });
 
   testWidgets('a cold-start voice call waits until chat is ready', (

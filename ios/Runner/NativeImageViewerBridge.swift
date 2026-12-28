@@ -186,6 +186,12 @@ final class NativeImageViewerBridge: NSObject, ConduitBridge, NativeImageViewerH
         }
     }
 
+    /// Closes the viewer, if it is up: from below, so a share sheet over it
+    /// goes with it.
+    func dismissViewer() {
+        session?.controller?.presentingViewController?.dismiss(animated: true)
+    }
+
     /// Completes `present` so Dart can delete the files and open the next viewer.
     private func endSession(_ session: NativeImageViewerSession) {
         if self.session === session {

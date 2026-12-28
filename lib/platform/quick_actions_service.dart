@@ -239,6 +239,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
             error: error,
             stackTrace: stackTrace,
           );
+          if (error is VoiceCallStartException && error.chatCovered) return;
           await ref
               .read(appIntentCoordinatorProvider.notifier)
               .openChatFromExternal(focusComposer: true, resetChat: true);

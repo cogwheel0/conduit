@@ -43,6 +43,7 @@
   "failedToLoadFiles": "Dateien konnten nicht geladen werden",
   "availableModels": "Verfügbare Modelle",
   "noResults": "Keine Ergebnisse",
+  "closeWhatIsOpenFirst": "Es ist noch etwas geöffnet. Schließe es zuerst.",
   "searchModels": "Modelle suchen...",
   "searchFiles": "Dateien suchen...",
   "errorMessage": "Etwas ist schief gelaufen. Bitte versuche es erneut.",
