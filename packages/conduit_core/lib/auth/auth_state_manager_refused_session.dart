@@ -112,6 +112,14 @@ final class _IssuedForAnotherUser implements Exception {
   const _IssuedForAnotherUser();
 }
 
+/// The end of the session of [token], the [signIn]th committed.
+final class _OwedEnd {
+  const _OwedEnd(this.token, this.signIn);
+
+  final String token;
+  final int signIn;
+}
+
 /// What follows once Open WebUI itself refused the session in use, and which
 /// saved sign-ins can answer that without the user.
 extension RefusedOpenWebUiSession on AuthStateManager {
@@ -465,16 +473,15 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     );
   }
 
-  /// [end]s the session of the refused [token], once the messages on their way
-  /// are sent, and forgets the token. A sign-in under way by then comes first:
+  /// [end]s the session [owed] is of, once the messages on their way are sent,
+  /// and forgets its token. A sign-in under way by then comes first:
   /// a new session stays, whatever its token, and one that is called off leaves
   /// the refused session, which ends after all.
   Future<void> _endOwedSession(
     OptimizedStorageService storage,
-    String token,
+    _OwedEnd owed,
     Future<void> Function(bool Function() canCommit) end,
   ) async {
-    final owed = _endOwed;
     bool isInUse() =>
         _ref.mounted && identical(_endOwed, owed) && _endIsOwed;
     try {
@@ -486,7 +493,7 @@ extension RefusedOpenWebUiSession on AuthStateManager {
         }
         final revision = _authAttemptRevision;
         await end(() => isInUse() && _authAttemptRevision == revision);
-        await _dropRefusedToken(storage, token);
+        await _dropRefusedToken(storage, owed.token);
       }
     } finally {
       if (identical(_endOwed, owed)) _endOwed = null;

@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/host_ports.dart'
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
+import 'package:conduit_core/auth/sign_in_failure.dart'
+    show openWebUiSessionEndedMessage;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
@@ -23,12 +25,14 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
     show chatVoiceSendProvider;
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/model.dart' show Model;
+import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/chat_locks.dart'
     show ConversationLocks, chatLocksProvider;
+import 'package:conduit_core/utils/debug_logger.dart' show DebugLogger;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -73,6 +77,25 @@ final class _Browser extends BrowserSignInService {
     await closes;
     return null;
   }
+}
+
+/// Hands on each line that is logged.
+final class _Log implements LogSink {
+  _Log(this.onLine);
+
+  final void Function(String line) onLine;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => onLine(message);
 }
 
 /// Counts the pulls asked for, and can fail to make due what waits.
@@ -252,18 +275,20 @@ void main() {
     await drafts.save(const DraftSave(chatId: chatId, text: draft));
   }
 
-  /// Completes once the app is told that the session ended.
-  Future<void> theEnd() {
+  /// Completes as the sign-in state next becomes [status].
+  Future<void> nextStatus(AuthStatus status) {
     final ended = Completer<void>();
     final watch = runtime.container.listen(authStateManagerProvider, (_, next) {
-      if (next.value?.status == AuthStatus.credentialError &&
-          !ended.isCompleted) {
+      if (next.value?.status == status && !ended.isCompleted) {
         ended.complete();
       }
     });
     addTearDown(watch.close);
     return ended.future;
   }
+
+  /// Completes once the app is told that the session ended.
+  Future<void> theEnd() => nextStatus(AuthStatus.credentialError);
 
   /// Ada's session ends before the second message.
   Future<void> messageMeetsTheEnd({String? to = chatId}) async {
@@ -559,11 +584,13 @@ void main() {
           over = manager.loginWithBrowser(config: config);
         } else {
           owui.holdConfig = answers;
+          final begun = nextStatus(AuthStatus.loading);
           over = check(
             auth.loginWithPassword(
               const PasswordLogin(username: 'ada@example.com', password: 'no'),
             ),
           ).throws<RpcError>();
+          await begun;
         }
         message.complete();
         await going;
@@ -584,6 +611,98 @@ void main() {
       },
     );
   }
+
+  test('a sign-in taken back as it is stored leaves the end that waits: the '
+      'saved one is not asked again', () async {
+    await signIn('ada');
+    await openedFor('user-ada');
+    final container = runtime.container;
+    final manager = container.read(authStateManagerProvider.notifier);
+    String? inUse() => container.read(authStateManagerProvider).value?.token;
+    final refused = inUse();
+    final message = Completer<void>();
+    final going = container
+        .read(messagesOnTheirWayProvider)
+        .during(() => message.future);
+    final waits = endWaits = Completer<void>();
+    owui.revokeSessions();
+    owui.changePassword('ada@example.com', 'pw-ada-new');
+    manager.onAuthIssue(AuthFailureKind.sessionRejected);
+    await waits.future;
+
+    // Called off once it shows, before the device has it for good.
+    final pasted = owui.sessionFor('ada@example.com');
+    var shown = false;
+    final watch = container.listen(
+      authStateManagerProvider,
+      (_, next) => shown |= next.value?.token == pasted,
+    );
+    addTearDown(watch.close);
+    check(await manager.loginWithApiKey(pasted, canCommit: () => !shown))
+        .isFalse();
+    check(shown).isTrue();
+    check(inUse()).equals(refused);
+
+    final tried = <String>[];
+    owui.onRequest = (request) {
+      if (request == 'POST /api/v1/auths/signin') tried.add(request);
+    };
+    manager.onAuthIssue(AuthFailureKind.sessionRejected);
+    await pumpEventQueue();
+    check(await manager.silentLogin()).isFalse();
+    check(tried).isEmpty();
+    final ended = theEnd();
+    message.complete();
+    await going;
+    await ended;
+    check(inUse()).isNull();
+  });
+
+  test('a session refused while an earlier end still waits ends by its own '
+      'refusal, and says why', () async {
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    // The saved sign-in is refused, too, and the session's end waits.
+    Future<void> refused() {
+      final waits = Completer<void>();
+      DebugLogger.sink = _Log((line) {
+        if (line.contains('Session end waits')) waits.complete();
+      });
+      runtime.container
+          .read(authStateManagerProvider.notifier)
+          .onAuthIssue(AuthFailureKind.sessionRejected);
+      return waits.future;
+    }
+
+    owui.sessionRoutes.enabled = true;
+    await signIn('ada');
+    await openedFor('user-ada');
+    final container = runtime.container;
+    final message = Completer<void>();
+    final going = container
+        .read(messagesOnTheirWayProvider)
+        .during(() => message.future);
+    owui.sessionRoutes.endAll();
+    owui.revokeSessions();
+    await refused();
+
+    owui.sessionRoutes.enabled = false;
+    await signIn('ada');
+    owui.revokeSessions();
+    owui.changePassword('ada@example.com', 'pw-ada-new');
+    await refused();
+
+    final ended = theEnd();
+    message.complete();
+    await going;
+    await ended;
+    check(container.read(authStateManagerProvider).value?.error)
+        .isNotNull()
+        .not((it) => it.equals(openWebUiSessionEndedMessage));
+    await pumpEventQueue();
+    final storage = container.read(optimizedStorageServiceProvider);
+    check(await storage.getSavedCredentialsStrict()).isNull();
+    check(await storage.getAuthToken()).isNull();
+  });
 
   // Older servers can give every sign-in the same token.
   for (final sameToken in [false, true]) {
