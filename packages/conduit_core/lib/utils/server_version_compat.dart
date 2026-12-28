@@ -140,6 +140,10 @@ class ServerVersionCompat {
   /// below its parent.
   static const String queuedMessagesVersion = '0.13.5';
 
+  /// The first Open WebUI release that lists its terminals, at
+  /// `/api/v1/terminals`.
+  static const String terminalsVersion = '0.8.6';
+
   /// The first Open WebUI release that serves its terminals as machines, at
   /// `/api/v1/machines` instead of `/api/v1/terminals`.
   static const String machinesVersion = '0.13.5';
