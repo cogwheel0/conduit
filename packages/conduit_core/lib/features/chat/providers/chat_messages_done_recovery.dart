@@ -874,10 +874,14 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (serverIndex < 0) return false;
     final live =
         streaming ?? _serverReportsRunning(serverMessages[serverIndex]);
-    // Open WebUI advances history.currentId on every streamed upsert. The
-    // assistant being resumed must therefore be the fetched active-branch tip;
-    // never mark an older assistant and the current tip as streaming together.
-    if (live && serverIndex != serverMessages.length - 1) return false;
+    // Never mark an older assistant and the current tip as streaming together.
+    // An older one that still runs, as when another person wrote on in a shared
+    // chat meanwhile, is followed as the page's last; what comes after it is
+    // taken at its end.
+    if (live && serverIndex != serverMessages.length - 1) {
+      if (!_serverReportsRunning(serverMessages[serverIndex])) return false;
+      serverMessages = serverMessages.sublist(0, serverIndex + 1);
+    }
 
     final authoritativeServerTail = serverMessages[serverIndex];
     // No task runs for the answer, yet the server's copy is not done: Open
