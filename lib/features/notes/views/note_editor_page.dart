@@ -41,6 +41,7 @@ import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show SpeechAccountChangedException;
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
+import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
     show kNoteFileShareMaxBytes;
 import 'package:conduit_core/features/notes/utils/note_access.dart';
@@ -51,6 +52,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
     show WorkspacePrincipalType;
 import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
+import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/services/worker_manager.dart';
 
 import '../utils/note_context_actions.dart';
@@ -110,7 +112,23 @@ class NoteEditorPage extends ConsumerStatefulWidget {
   ConsumerState<NoteEditorPage> createState() => _NoteEditorPageState();
 }
 
-class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
+class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
+    implements AddressedNoteEditor {
+  late final NoteEditorAddress _address;
+  StreamSubscription<RemapEvent>? _remaps;
+
+  /// The servers' ids of notes made here, by the one they had before.
+  final _serverIds = <String, String>{};
+
+  @override
+  Key? get pageKey => widget.key;
+
+  @override
+  String get addressId => widget.noteId;
+
+  @override
+  bool shows(String id) => id == _note?.id || id == _serverIds[_note?.id];
+
   final TextEditingController _titleController = TextEditingController();
   FleatherController? _contentController;
   StreamSubscription<ParchmentChange>? _contentChangesSubscription;
@@ -269,6 +287,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _openDb = ref.read(appDatabaseProvider);
     _openAuthEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _openUserId = ref.read(currentUserProvider2)?.id;
+    _address = NoteEditorAddress(this, fromChat: widget.fromChat);
+    _remaps = ref.read(syncEngineProvider.notifier).remapEvents.listen((event) {
+      if (event.entityKind == 'note') _serverIds[event.fromId] = event.toId;
+    });
     _attachments = NoteAttachmentsController(
       container: _container,
       store: createNoteAudioUploadStore(),
@@ -325,6 +347,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                 edited: changedDuringRecovery,
               );
             });
+            _address.moveTo(_serverIds[note.id] ?? note.id);
           },
       onFailure: () => _showError(
         AppLocalizations.of(context)!.errorMessage,
@@ -421,6 +444,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   @override
   void dispose() {
+    _address.dispose();
+    unawaited(_remaps?.cancel());
     _persistence.cancel();
     unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
@@ -550,6 +575,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       );
       if (!unsaved) _persistence.cancel();
     });
+    _address.moveTo(_serverIds[copy.id] ?? copy.id);
     return true;
   }
 

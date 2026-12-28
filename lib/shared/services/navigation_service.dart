@@ -260,6 +260,15 @@ class NavigationService {
     );
   }
 
+  /// The page at [from] is at [to] from now on: back returns to it there.
+  static void movedPath(String from, String to) {
+    for (final (index, location) in _history.indexed) {
+      if ((Uri.tryParse(location)?.path ?? location) == from) {
+        _history[index] = to;
+      }
+    }
+  }
+
   /// The current location reported by GoRouter.
   static String? get currentRoute {
     final router = _router;
