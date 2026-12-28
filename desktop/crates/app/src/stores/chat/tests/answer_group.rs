@@ -404,10 +404,11 @@ fn an_answer_is_copied_with_its_thinking_whole_or_as_shown(cx: &mut TestAppConte
     messages[1].answer = Some(listed(&["copy"]));
     messages[1].versions = serde_json::from_value(json!([
         {"id": "a0-first", "content": "Closed.", "timestampMs": 1},
-        {"id": "a0-second", "content": "Shut.", "timestampMs": 2},
+        {"id": "a0", "content": "Shut.", "timestampMs": 2},
     ]))
     .unwrap();
-    // The first's provider keeps its thinking to itself.
+    // The first's provider keeps its thinking to itself; the second is one of
+    // a Direct answer, which keeps the answer's own id.
     messages[1].versions[0].blocks = vec![thinking(" ")];
     messages[1].versions[1].blocks = vec![thinking("Is it?")];
     daemon.returns::<methods::ChatsGet>(chat("c1", messages));

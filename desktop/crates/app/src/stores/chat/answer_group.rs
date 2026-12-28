@@ -245,7 +245,9 @@ impl ChatStore {
         let Some(m) = self.messages().get(i) else {
             return false;
         };
-        if self.shown_version_id(m) != m.id {
+        // By its place: one of a Direct answer keeps the answer's own id.
+        let shown = self.versions.get(&m.id);
+        if shown.is_some_and(|ix| *ix < m.versions.len()) {
             return blocks.iter().any(|b| {
                 b.kind == MessageBlockKind::Reasoning
                     && (b.body.as_deref()).is_some_and(|body| !body.trim().is_empty())
@@ -387,20 +389,16 @@ impl ChatStore {
         cx: &mut Context<Self>,
     ) -> Task<Result<String, RpcError>> {
         let gone = || conduit_daemon::protocol::error(codes::INTERNAL, "no settled answer");
-        let ids = match parts {
-            [] => vec![id.to_string()],
-            parts => parts.to_vec(),
-        };
-        let (Some(copy), Some(pressed)) = (
-            self.copy_ref(id, parts, with_thinking),
-            self.settled_words(&ids),
-        ) else {
+        let Some(copy) = self.copy_ref(id, parts, with_thinking) else {
             return Task::ready(Err(gone()));
         };
-        let copy = self.rpc.call::<methods::MessagesCopyText>(&copy);
+        let Some(pressed) = self.settled_words(&copy) else {
+            return Task::ready(Err(gone()));
+        };
+        let read = self.rpc.call::<methods::MessagesCopyText>(&copy);
         cx.spawn(async move |this, cx| {
-            let copied = copy.await?.text;
-            let now = this.read_with(cx, |s, _| s.settled_words(&ids));
+            let copied = read.await?.text;
+            let now = this.read_with(cx, |s, _| s.settled_words(&copy));
             match now {
                 Ok(Some(now)) if now == pressed => Ok(copied),
                 _ => Err(gone()),
@@ -408,16 +406,25 @@ impl ChatStore {
         })
     }
 
-    /// What answers `ids` hold as stored; None while one of them is written,
-    /// or its stored copy may be the one before.
-    fn settled_words(&self, ids: &[String]) -> Option<Vec<String>> {
-        let behind = |id: &String| {
+    /// What the answers `copy` names hold as stored, in the version it names;
+    /// None while one of them is written, or its stored copy may be the one
+    /// before.
+    fn settled_words(&self, copy: &MessageCopyRef) -> Option<Vec<String>> {
+        let behind = |id: &str| {
             let overlays = self.live.iter().chain(&self.companions);
-            self.ended_at.contains_key(id) || overlays.into_iter().any(|l| &l.message_id == id)
+            self.ended_at.contains_key(id) || overlays.into_iter().any(|l| l.message_id == id)
         };
-        ids.iter()
-            .map(|id| self.version_text(id).filter(|_| !behind(id)))
-            .collect()
+        let words = |id: &String| {
+            let m = self.messages().iter().find(|m| &m.id == id)?;
+            let Some(ix) = copy.version else {
+                return (!behind(id)).then(|| m.content.clone());
+            };
+            let v = m.versions.get(usize::try_from(ix).ok()?)?;
+            // A version under the answer's own id is an earlier one, and stays.
+            let settled = v.id == m.id || !behind(&v.id);
+            settled.then(|| v.content.clone())
+        };
+        copy.message_ids.iter().map(words).collect()
     }
 
     /// What Auto-Copy takes of answer `id`, which just ended with `text`:

@@ -316,3 +316,31 @@ fn copy_takes_the_answer_it_was_pressed_on(cx: &mut TestAppContext) {
         assert_eq!(clipboard(vcx), "Beans for \\$5.");
     }
 }
+
+/// An earlier version is copied as the core gives it, also when the answer in
+/// front of it was run again while the copy waited: it is still the same.
+#[gpui_kit::test]
+fn an_earlier_version_is_copied_while_the_answer_changes(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::MessagesCopyText>(|p| Ok(json!({"text": format!("{p:#}")})));
+    let (store, vcx) = open(&daemon, cx);
+    vcx.run_until_parked();
+    store.update(vcx, |s, cx| s.show_version("a1", 0, cx));
+    let item = stored(&store, 0, vcx);
+    for with_thinking in [false, true] {
+        let held = daemon.hold_one::<methods::MessagesCopyText>(0);
+        let copy = store.update(vcx, |s, cx| {
+            s.answer_copy(&item.key, &[], with_thinking, cx)
+        });
+        let copy = vcx.update(|_, cx| cx.spawn(async move |_| copy.await));
+        vcx.run_until_parked();
+        store.update(vcx, |s, _| {
+            let changed = format!("Carrots, {with_thinking}.");
+            s.detail.as_mut().unwrap().messages[0].content = changed;
+        });
+        drop(held);
+        vcx.run_until_parked();
+        let copied = futures::FutureExt::now_or_never(copy).unwrap();
+        assert!(copied.is_ok(), "{copied:?}");
+    }
+}
