@@ -82,7 +82,7 @@ String _asRead(String text, bool growing) {
   final notes = _Footnotes();
   final document = md.Document(
     withDefaultBlockSyntaxes: false,
-    inlineSyntaxes: [LongAlphanumericRunSyntax()],
+    inlineSyntaxes: spokenInlineSyntaxes(),
     extensionSet: md.ExtensionSet([
       for (final syntax in conduitGitHubWebExtensionSet.blockSyntaxes)
         syntax is md.FootnoteDefSyntax ? notes : syntax,
@@ -132,6 +132,10 @@ String _asRead(String text, bool growing) {
   return [for (var i = 0; i < end; i++) hidden.contains(i) ? '' : lines[i]]
       .join('\n');
 }
+
+/// What the text is read with before the parser's own: a long run of letters is
+/// taken at once, not tried again at each of them.
+List<md.InlineSyntax> spokenInlineSyntaxes() => [LongAlphanumericRunSyntax()];
 
 void _collect(List<md.Node> nodes, Set<md.Node> into) {
   final open = [...nodes];

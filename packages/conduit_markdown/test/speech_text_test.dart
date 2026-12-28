@@ -1,5 +1,24 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:conduit_markdown/src/spoken_definitions.dart'
+    show spokenInlineSyntaxes;
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
+
+/// Counts the places at which the parser looks for something.
+final class _Places extends md.InlineSyntax {
+  _Places() : super(r'(?!)');
+
+  var tried = 0;
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    tried++;
+    return false;
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => false;
+}
 
 void main() {
   group('getMessageContentParts', () {
@@ -187,16 +206,14 @@ void main() {
     });
 
     test('a long run of letters with a footnote after it is read at once', () {
-      final written = 'Hi.\n\n${'a1' * 25000}\n\n[^n]: Extra note text.';
-      final watch = Stopwatch()..start();
-      for (final growing in [true, false]) {
-        expect(
-          ConduitMarkdownPreprocessor.replyToSpeak(written, growing: growing),
-          startsWith('Hi.\n\na1a1'),
-        );
-      }
-      // Tried again at each letter, it takes a minute.
-      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      final written = 'Hi.\n\n${'a1' * 500}\n\n[^n]: Extra note text.';
+      final places = _Places();
+      md.Document(
+        extensionSet: conduitGitHubWebExtensionSet,
+        inlineSyntaxes: [...spokenInlineSyntaxes(), places],
+      ).parse(written);
+      // Every place the parser tries: none is within the run.
+      expect(places.tried, lessThan(30));
     });
 
     test('holds the growing chunk back until the answer is done', () {

@@ -26,6 +26,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
@@ -39,7 +40,7 @@ const Set<int> publicHealthRedirectStatusCodes = {
 };
 
 final class PublicHealthDeadline {
-  PublicHealthDeadline(this.budget) : _clock = Stopwatch()..start();
+  PublicHealthDeadline(this.budget) : _clock = clock.stopwatch()..start();
 
   final Duration budget;
   final Stopwatch _clock;
