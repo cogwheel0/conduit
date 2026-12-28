@@ -143,10 +143,22 @@ final class PrimaryAccountSwitcher {
           return await _ref.read(replyStopsProvider).inOneLeave(run);
         } finally {
           // The next one, and whoever asks who is in charge once this is
-          // done, reads the account it ended on. Storage that does not answer
-          // holds nobody else up.
+          // done, reads the account it ended on, and routing the sign-in saved
+          // for it: until then it shows the loading page. Storage that does
+          // not answer holds nobody else up.
           await _ref
               .read(activeServerProvider.future)
+              .then<void>((_) {}, onError: (Object _) {})
+              .then<Object?>(
+                (_) => switch (_ref.read(primaryAccountKindProvider)) {
+                  PrimaryAccountKind.openWebUi => _ref.read(
+                    authStateManagerProvider.future,
+                  ),
+                  PrimaryAccountKind.libreChat => _ref.read(
+                    libreChatSessionProvider.future,
+                  ),
+                },
+              )
               .then<void>((_) {}, onError: (Object _) {})
               .timeout(_settledReadLimit, onTimeout: () {});
         }

@@ -465,6 +465,23 @@ void main() {
     check(rig.ticked()).deepEquals(['Account b']);
   });
 
+  testWidgets('Add Account fills itself in, opened while Settings has '
+      'forgotten its pages and left open as it forgets them', (tester) async {
+    final rig = await _pump(
+      tester,
+      home: const SettingsDetailPage(detailId: nativeAccountsAddItemId),
+      overrides: [optimizedStorageServiceProvider.overrideWithValue(_Storage())],
+    );
+    // Hermes and a provider: the forms that open in Settings.
+    final forms = find.byWidgetPredicate(
+      (row) => row is SettingsRow && row.navigable,
+    );
+    check(because: 'opened', forms.evaluate()).length.equals(2);
+    rig.signIn(_user('b'));
+    await tester.pumpAndSettle();
+    check(because: 'left open', forms.evaluate()).length.equals(2);
+  });
+
   group('Accounts left open, with a LibreChat account in charge,', () {
     late _Rig rig;
 

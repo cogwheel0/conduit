@@ -20,10 +20,10 @@ void main() {
     bool hermes = false,
   }) async {
     final app = await device.start(save: ['owui'], hermes: hermes);
-    await app.settled();
+    await app.opened();
+    await app.arrived();
     final account = await device.addLibreChat(app);
-    await app.quiet();
-    app.forget();
+    app.backToChats();
     return (app, account);
   }
 
@@ -38,14 +38,13 @@ void main() {
       if (away) device.openWebUiHeld = Completer<void>();
 
       await app.switcher.useLibreChat(account.id);
-      await app.quiet();
+      await app.arrived();
       check(because: 'to LibreChat', app.visited).isEmpty();
       check(app.primary.kind).equals(PrimaryAccountKind.libreChat);
 
-      app.forget();
-      app.location = Routes.chat;
+      app.backToChats();
       await app.switcher.useOpenWebUi('owui');
-      await app.quiet();
+      await app.arrived();
       check(because: 'to Open WebUI', app.visited).isEmpty();
       check(app.primary.kind).equals(PrimaryAccountKind.openWebUi);
     });
@@ -54,15 +53,14 @@ void main() {
   test('switching between two Open WebUI accounts shows no other page on the '
       'way', () async {
     final app = await device.start(save: ['owui', 'second']);
-    await app.settled();
+    await app.opened();
+    await app.arrived();
     await app.switcher.useOpenWebUi('second', force: true);
-    await app.quiet();
-    app
-      ..forget()
-      ..location = Routes.chat;
+    await app.arrived(Routes.authentication);
+    app.backToChats();
 
     await app.switcher.useOpenWebUi('owui', force: true);
-    await app.quiet();
+    await app.arrived();
     check(app.visited).isEmpty();
     check(app.primary.id).equals('owui');
   });
@@ -70,15 +68,14 @@ void main() {
   test('a switch ends on the sign-in of an account whose session has run out, '
       'with no page before it', () async {
     final (app, account) = await inOpenWebUi();
-    await app.parkWith(OpenWebUiSession.expired);
+    await app.parkExpired();
+    app.backToChats();
     await app.switcher.useLibreChat(account.id);
-    await app.quiet();
-    app
-      ..forget()
-      ..location = Routes.chat;
+    await app.arrived();
+    app.backToChats();
 
     await app.switcher.useOpenWebUi('owui');
-    await app.quiet();
+    await app.arrived(Routes.authentication);
     check(app.visited).deepEquals([Routes.authentication]);
   });
 
@@ -87,15 +84,13 @@ void main() {
     () async {
       final (app, account) = await inOpenWebUi();
       await app.switcher.useLibreChat(account.id);
-      await app.quiet();
+      await app.arrived();
       await app.switcher.signOutOfOpenWebUi('owui', force: true);
-      await app.quiet();
-      app
-        ..forget()
-        ..location = Routes.chat;
+      await app.arrived();
+      app.backToChats();
 
       await app.switcher.signOutOfLibreChat(account.id);
-      await app.quiet();
+      await app.arrived(Routes.backendChooser);
       check(app.visited).deepEquals([Routes.backendChooser]);
     },
   );
