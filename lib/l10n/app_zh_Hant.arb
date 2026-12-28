@@ -4805,6 +4805,8 @@
   "chatStatusSearching": "正在搜尋",
   "chatStatusQuerying": "正在查詢",
   "chatStatusSources": "{count, plural, =0{找不到來源} other{已取得 {count} 個來源}}",
+  "chatStatusArguments": "引數",
+  "chatStatusResult": "結果",
   "chatStatusProcessing": "正在處理",
   "accountsSavedServers": "已儲存的伺服器",
   "computerEnabledDescription": "在聊天中檢視及控制桌面與瀏覽器工作階段。",

@@ -4805,6 +4805,8 @@
   "chatStatusSearching": "Buscando",
   "chatStatusQuerying": "Consultando",
   "chatStatusSources": "{count, plural, =0{No se encontraron fuentes} one{Se obtuvo {count} fuente} other{Se obtuvieron {count} fuentes}}",
+  "chatStatusArguments": "Argumentos",
+  "chatStatusResult": "Resultado",
   "chatStatusProcessing": "Procesando",
   "accountsSavedServers": "Servidores guardados",
   "computerEnabledDescription": "Observa y controla sesiones de escritorio y navegador en los chats.",

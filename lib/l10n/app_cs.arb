@@ -6951,6 +6951,8 @@
   "chatStatusSearching": "Vyhledávání",
   "chatStatusQuerying": "Dotazování",
   "chatStatusSources": "{count, plural, =0{Nenalezeny žádné zdroje} one{Nalezen {count} zdroj} few{Nalezeny {count} zdroje} other{Nalezeno {count} zdrojů}}",
+  "chatStatusArguments": "Argumenty",
+  "chatStatusResult": "Výsledek",
   "chatStatusProcessing": "Zpracování",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládejte plochu a prohlížeč v chatech.",

@@ -9103,6 +9103,8 @@
       }
     }
   },
+  "chatStatusArguments": "Argumenty",
+  "chatStatusResult": "Wynik",
   "chatStatusProcessing": "Przetwarzanie",
   "accountsSavedServers": "Zapisane serwery",
   "computerEnabledDescription": "Obserwuj i kontroluj sesje pulpitu i przeglądarki w czatach.",

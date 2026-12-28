@@ -10918,6 +10918,14 @@
       }
     }
   },
+  "chatStatusArguments": "Arguments",
+  "@chatStatusArguments": {
+    "description": "In the details of a tool a Hermes agent used: what stands before the arguments it was called with, as in \"Arguments: …\"."
+  },
+  "chatStatusResult": "Result",
+  "@chatStatusResult": {
+    "description": "In the details of a tool a Hermes agent used: what stands before what it gave back, as in \"Result: …\"."
+  },
   "chatStatusProcessing": "Processing",
   "@chatStatusProcessing": {
     "description": "A line of an answer's status timeline for an update that says nothing more."

@@ -4805,6 +4805,8 @@
   "chatStatusSearching": "正在搜索",
   "chatStatusQuerying": "正在查询",
   "chatStatusSources": "{count, plural, =0{未找到来源} other{已获取 {count} 个来源}}",
+  "chatStatusArguments": "参数",
+  "chatStatusResult": "结果",
   "chatStatusProcessing": "正在处理",
   "accountsSavedServers": "已保存的服务器",
   "computerEnabledDescription": "在聊天中查看和控制桌面与浏览器会话。",

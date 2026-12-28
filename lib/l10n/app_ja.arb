@@ -6645,6 +6645,8 @@
   "chatStatusSearching": "検索中",
   "chatStatusQuerying": "問い合わせ中",
   "chatStatusSources": "{count, plural, =0{ソースが見つかりませんでした} other{{count} 件のソースを取得しました}}",
+  "chatStatusArguments": "引数",
+  "chatStatusResult": "結果",
   "chatStatusProcessing": "処理中",
   "accountsSavedServers": "保存済みのサーバー",
   "computerEnabledDescription": "チャットでデスクトップとブラウザのセッションを表示・操作します。",
