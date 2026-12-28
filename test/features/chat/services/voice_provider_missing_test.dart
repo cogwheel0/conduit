@@ -22,17 +22,36 @@ void main() {
         '$chat, set to ${preference.name}, says '
         '${missing ? 'that it is missing' : 'what the device says'}',
         () async {
-          for (final offered in [true, false]) {
+          // Not there; there and unable to start; and as Android tells it,
+          // only once it listens.
+          for (final (offered, later) in [
+            (false, null),
+            (true, null),
+            (true, 'ANDROID_SPEECH_12'), // the language can't be used
+            (true, 'ANDROID_SPEECH_13'), // its download is missing
+            (true, 'ANDROID_SPEECH_START_FAILED'),
+            (true, 'MLKIT_ERROR_8'),
+          ]) {
             final service = _Voice(
-              nativeStt: _CannotListen(offered: offered),
+              nativeStt: _CannotListen(offered: offered, later: later),
               serverSpeech: () => speech,
             )..updatePreference(preference);
             await service.initialize();
             final failure = await (await service.startListening()).first
                 .then<Object?>((_) => null, onError: (Object error) => error);
-            missing
-                ? check(failure).isA<VoiceProviderNotSetUpException>()
-                : check(failure).isA<VoiceInputUnavailableException>();
+            if (missing) {
+              check(
+                because: later ?? 'at the start',
+                failure,
+              ).isA<VoiceProviderNotSetUpException>();
+            } else {
+              check(failure)
+                  .isNotNull()
+                  .not((it) => it.isA<VoiceProviderNotSetUpException>());
+              if (later == null) {
+                check(failure).isA<VoiceInputUnavailableException>();
+              }
+            }
             await service.dispose();
           }
         },
@@ -51,11 +70,13 @@ class _Voice extends VoiceInputService {
   String get deviceLocaleTag => 'en-US';
 }
 
-/// A recognizer that is not there, or is [offered] and then can't start.
+/// A recognizer that is not there, or is [offered] and then can't start, or
+/// starts and fails with the code [later].
 class _CannotListen extends NativeSttService {
-  _CannotListen({required this.offered});
+  _CannotListen({required this.offered, this.later});
 
   final bool offered;
+  final String? later;
 
   @override
   bool get isSupportedPlatform => true;
@@ -81,10 +102,14 @@ class _CannotListen extends NativeSttService {
     bool accumulateResults = true,
     bool allowOnlineFallback = true,
     bool emitAudio = false,
-  }) async => throw const NativeSttException(
-    'synthetic',
-    code: 'IOS_SPEECH_UNAVAILABLE',
-  );
+  }) async => later == null
+      ? throw const NativeSttException(
+          'synthetic',
+          code: 'IOS_SPEECH_UNAVAILABLE',
+        )
+      : Stream.value(
+          NativeSttEvent(type: 'error', message: 'synthetic', code: later),
+        );
 
   @override
   Future<void> stopListening() async {}

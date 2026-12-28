@@ -757,6 +757,34 @@ void main() {
       expectOnFloatingIslandGlass(tester, action(l10n.voiceCallEnd));
     }
 
+    /// Expects the whole sentence about the Voice Provider above the controls:
+    /// its end says where to set it up.
+    Future<void> expectVoiceProviderSaidWhole(
+      WidgetTester tester,
+      AppLocalizations l10n,
+      _TestVoiceModeController controller,
+    ) async {
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.error,
+          errorMessage: 'synthetic',
+          errorKind: ChatVoiceModeError.voiceProviderNotSetUp,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sentence = find.text(l10n.voiceProviderNotSetUp);
+      expect(
+        tester.renderObject<RenderParagraph>(
+          find.descendant(of: sentence, matching: find.byType(RichText)),
+        ).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.getRect(sentence).bottom,
+        lessThanOrEqualTo(tester.getRect(action(l10n.voiceCallEnd)).top),
+      );
+    }
+
     testWidgets(
       'morphs between the pill and a panel that keeps room for an error but '
       'leaves the call text to the chat',
@@ -795,6 +823,10 @@ void main() {
           expect(floatingIslandGlass(tester), panel);
           expectErrorFitsWithoutCallText(tester, l10n);
         }
+        await expectVoiceProviderSaidWhole(tester, l10n, controller);
+        expect(floatingIslandGlass(tester), panel);
+        controller.update(speaking);
+        await tester.pumpAndSettle();
 
         tester
             .widget<AdaptiveButton>(action(l10n.voiceCallMinimize))
@@ -852,6 +884,12 @@ void main() {
         expect(tester.state(find.byType(CNFloatingIsland)), same(island));
         expect(floatingIsland(tester).expandedHeight, greaterThan(height));
         expectErrorFitsWithoutCallText(tester, l10n);
+        await expectVoiceProviderSaidWhole(
+          tester,
+          l10n,
+          container.read(chatVoiceModeControllerProvider.notifier)
+              as _TestVoiceModeController,
+        );
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),

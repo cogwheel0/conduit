@@ -184,7 +184,8 @@ class _VoiceIslandMetrics {
   final double pillHeight;
 
   /// The panel's height inside its glass: room for the header, a two-line
-  /// error, one with its button or the voice's caption, and the controls.
+  /// error, the whole of the one about the Voice Provider, one with its button
+  /// or the voice's caption, and the controls.
   final double panelHeight;
 
   /// The metrics last measured, with what they were measured for. The
@@ -225,6 +226,23 @@ class _VoiceIslandMetrics {
     // Lines with an ascender, an accent and a descender.
     double linesHeight(TextStyle style, int lines) {
       final painter = layOut(style, List.filled(lines, 'Åg').join('\n'), lines);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    double wholeHeight(TextStyle style, String text) {
+      final painter = TextPainter(
+        // As `Text` draws it under Bold Text.
+        text: TextSpan(
+          text: text,
+          style: MediaQuery.boldTextOf(context)
+              ? style.copyWith(fontWeight: FontWeight.bold)
+              : style,
+        ),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout(maxWidth: panelWidth);
       final height = painter.height;
       painter.dispose();
       return height;
@@ -271,6 +289,7 @@ class _VoiceIslandMetrics {
     ].reduce(math.max);
     final error = [
       linesHeight(smallStyle, _errorMaxLines),
+      wholeHeight(smallStyle, l10n.voiceProviderNotSetUp),
       linesHeight(smallStyle, _captionMaxLines) +
           Spacing.xxs +
           linesHeight(smallStyle, _modelLineMaxLines),
@@ -379,17 +398,16 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
-    final expandError =
-        !onGlass &&
-        switch (snapshot.errorKind) {
-          ChatVoiceModeError.onDeviceSttPowerSave ||
-          ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
-          ChatVoiceModeError.onDeviceSttFailed ||
-          ChatVoiceModeError.onDeviceSttFailedUseServer ||
-          ChatVoiceModeError.onDeviceSttLanguageMissing ||
-          ChatVoiceModeError.voiceProviderNotSetUp => true,
-          _ => false,
-        };
+    final expandError = switch (snapshot.errorKind) {
+      ChatVoiceModeError.onDeviceSttPowerSave ||
+      ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+      ChatVoiceModeError.onDeviceSttFailed ||
+      ChatVoiceModeError.onDeviceSttFailedUseServer ||
+      ChatVoiceModeError.onDeviceSttLanguageMissing => !onGlass,
+      // The island keeps room for it ([_VoiceIslandMetrics]).
+      ChatVoiceModeError.voiceProviderNotSetUp => true,
+      _ => false,
+    };
     final message =
         voiceModeErrorText(
           l10n,
