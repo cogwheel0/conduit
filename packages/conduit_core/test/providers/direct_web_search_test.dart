@@ -20,6 +20,28 @@ final class _Selection extends SelectedModel {
   void choose(Model model) => state = model;
 }
 
+// Registry-issued Direct models have no defaultFeatureIds today. Override
+// just the fallback so the model keeps its trusted registry identity.
+final class _DefaultOn extends WebSearchEnabledNotifier {
+  @override
+  bool get webSearchDefault => true;
+}
+
+final class _FailingStore extends InMemoryKeyValueStore {
+  String? blocked;
+  @override
+  Future<bool> remove(String key) async {
+    if (key == blocked) throw StateError('Removal failed');
+    return super.remove(key);
+  }
+
+  @override
+  Future<bool> setBool(String key, bool value) async {
+    if (key == blocked) return false;
+    return super.setBool(key, value);
+  }
+}
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
@@ -27,7 +49,11 @@ void main() {
   test(
     'Direct web search remembers explicit choices per profile and model',
     () async {
-      ProviderContainer launch(String profile, String modelId) {
+      ProviderContainer launch(
+        String profile,
+        String modelId, {
+        bool defaultOn = false,
+      }) {
         final registry = DirectModelRegistry();
         final model = registry.replaceProfileModels(
           DirectConnectionProfile(
@@ -45,6 +71,8 @@ void main() {
         ).single;
         final container = ProviderContainer(
           overrides: [
+            if (defaultOn)
+              webSearchEnabledProvider.overrideWith(_DefaultOn.new),
             selectedModelProvider.overrideWithValue(model),
             directModelRegistryProvider.overrideWithValue(registry),
           ],
@@ -54,6 +82,8 @@ void main() {
       }
 
       final search = webSearchEnabledProvider;
+      final store = _FailingStore();
+      PreferencesStore.debugOverride(store);
       final first = launch('one', 'a');
       check(first.read(search)).isFalse();
       await first.read(search.notifier).setFromComposer(true);
@@ -65,7 +95,16 @@ void main() {
       check(reopened.read(search)).isFalse();
       reopened.read(search.notifier).set(false);
       check(launch('one', 'a').read(search)).isTrue();
-      await reopened.read(search.notifier).setFromComposer(false);
+      store.blocked = PreferencesStore.keys().single;
+      check(await reopened.read(search.notifier).setFromComposer(false))
+          .isFalse();
+      check(reopened.read(search)).isFalse();
+      check(launch('one', 'a').read(search)).isTrue();
+      store.blocked = null;
+      check(await reopened.read(search.notifier).setFromComposer(false))
+          .isTrue();
+      check(launch('one', 'a', defaultOn: true).read(search)).isFalse();
+      check(launch('one', 'b', defaultOn: true).read(search)).isTrue();
       check(launch('one', 'a').read(search)).isFalse();
     },
   );
@@ -110,7 +149,9 @@ void main() {
     check(container.read(search)).isTrue();
   });
 
-  test('removing a connection clears only its own models', () async {
+  test('endpoint replacement and deletion clear only the affected choices', () async {
+    final store = _FailingStore();
+    PreferencesStore.debugOverride(store);
     final container = ProviderContainer(
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
@@ -119,19 +160,34 @@ void main() {
     addTearDown(container.dispose);
     await container.read(directConnectionProfilesProvider.future);
     final profiles = container.read(directConnectionProfilesProvider.notifier);
-    await profiles.upsert(
-      DirectConnectionProfile(
-        id: 'one',
-        name: 'Test',
-        adapterKey: kOllamaAdapterKey,
-        baseUrl: 'https://example.test',
-      ),
+    final profile = DirectConnectionProfile(
+      id: 'one',
+      name: 'Test',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'https://example.test',
     );
+    await profiles.upsert(profile);
     String key(String profile, String model) =>
         '${PreferenceKeys.directWebSearchPrefix}${DirectModelId.encode(profile, model)}';
     await PreferencesStore.put(key('one', 'a'), true);
     await PreferencesStore.put(key('one', 'b'), false);
     await PreferencesStore.put(key('one2', 'a'), true);
+    await profiles.upsert(profile.copyWith(name: 'Renamed'));
+    check(PreferencesStore.getBool(key('one', 'a'))).equals(true);
+    await profiles.upsert(
+      profile.copyWith(baseUrl: 'https://replacement.test'),
+    );
+    check(PreferencesStore.getBool(key('one', 'a'))).isNull();
+    check(PreferencesStore.getBool(key('one', 'b'))).isNull();
+    await PreferencesStore.put(key('one', 'a'), true);
+    await PreferencesStore.put(key('one', 'b'), false);
+    store.blocked = key('one', 'a');
+    await profiles.remove('one');
+    check(await container.read(directConnectionProfilesProvider.future))
+        .isEmpty();
+    check(PreferencesStore.getBool(key('one', 'a'))).equals(true);
+    check(PreferencesStore.getBool(key('one', 'b'))).isNull();
+    store.blocked = null;
     await profiles.remove('one');
     check(PreferencesStore.getBool(key('one', 'a'))).isNull();
     check(PreferencesStore.getBool(key('one', 'b'))).isNull();

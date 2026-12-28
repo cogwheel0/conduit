@@ -7,6 +7,7 @@ import '../../terminal/widgets/terminal_section_components.dart'
 import '../../tools/tool_sign_in_page.dart' show openToolSignInIfNeeded;
 
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -778,6 +779,20 @@ List<ComposerOverflowItem> buildComposerOverflowFilterItems({
   ];
 }
 
+Future<void> _setWebSearch(WidgetRef ref, bool selected) async {
+  final context = ref.context;
+  final saved = await ref
+      .read(webSearchEnabledProvider.notifier)
+      .setFromComposer(selected);
+  if (!saved && context.mounted) {
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+}
+
 void setComposerOverflowSelection(
   WidgetRef ref, {
   required String actionId,
@@ -785,9 +800,7 @@ void setComposerOverflowSelection(
 }) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      unawaited(
-        ref.read(webSearchEnabledProvider.notifier).setFromComposer(selected),
-      );
+      unawaited(_setWebSearch(ref, selected));
       return;
     case ComposerOverflowActionIds.imageGeneration:
       ref.read(imageGenerationEnabledProvider.notifier).set(selected);

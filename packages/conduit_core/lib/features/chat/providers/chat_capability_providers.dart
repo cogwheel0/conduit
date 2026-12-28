@@ -433,7 +433,7 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     }
     // Watched even while the user's choice holds, so a later reset follows
     // the model again.
-    final fallback = ref.watch(_chatFeatureDefaultsProvider).webSearchEnabled;
+    final fallback = webSearchDefault;
     final saved = key == null ? null : PreferencesStore.getBool(key);
     if (_picked != null) return _picked!;
     if (saved != true) return saved ?? fallback;
@@ -447,21 +447,25 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     };
   }
 
-  // Only explicit choices persist. A tool conflict can disable search for
-  // a single turn without changing the next chat's default.
-  Future<void> setFromComposer(bool value) async {
+  @protected
+  bool get webSearchDefault =>
+      ref.watch(_chatFeatureDefaultsProvider).webSearchEnabled;
+
+  /// A failed save still applies to this chat. Let the composer report it.
+  Future<bool> setFromComposer(bool value) async {
     final key = _directKey;
     set(value);
-    if (key == null) return;
+    if (key == null) return true;
     try {
-      await PreferencesStore.put(key, value);
-    } catch (error, stackTrace) {
+      await PreferencesStore.putChecked(key, value);
+      return true;
+    } catch (_) {
+      // A store exception may contain the preference key and model identity.
       DebugLogger.error(
         'Could not save the web search preference',
         scope: 'chat/preferences',
-        error: error,
-        stackTrace: stackTrace,
       );
+      return false;
     }
   }
 

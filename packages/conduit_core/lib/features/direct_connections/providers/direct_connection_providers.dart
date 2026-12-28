@@ -650,6 +650,11 @@ class DirectConnectionProfilesController
       );
       _removeProfileModelsBestEffort(resources.modelRegistry, profile.id);
     }
+    if (previous != null &&
+        (previous.baseUrl != persistedProfile.baseUrl ||
+            previous.adapterKey != persistedProfile.adapterKey)) {
+      await _forgetWebSearch(profile.id);
+    }
     if (ref.mounted) state = AsyncValue.data(persisted);
     if (transportChanged) {
       _cancelProfileRunsBestEffort(resources.runRegistry, profile.id);
@@ -683,6 +688,23 @@ class DirectConnectionProfilesController
     }
   }
 
+  Future<void> _forgetWebSearch(String profileId) async {
+    const failure = 'Could not clear a Direct web search preference';
+    await _bestEffort(() async {
+      final prefix =
+          '${PreferenceKeys.directWebSearchPrefix}$kDirectModelIdPrefix$profileId:';
+      final keys = PreferencesStore.keys()
+          .where((key) => key.startsWith(prefix))
+          .toList();
+      for (final key in keys) {
+        await _bestEffort(
+          () => PreferencesStore.putChecked(key, null),
+          failure,
+        );
+      }
+    }, failure);
+  }
+
   Future<void> remove(String profileId) async {
     final resources = _captureMutationResources();
     await _serializeMutation(() async {
@@ -691,7 +713,7 @@ class DirectConnectionProfilesController
       final updated = current
           .where((profile) => profile.id != profileId)
           .toList(growable: false);
-      if (updated.length == current.length) return;
+      if (updated.length == current.length) return _forgetWebSearch(profileId);
       final persisted = await resources.store.save(updated);
       _invalidateDirectProfileTransportBestEffort(
         resources.clientPool,
@@ -700,13 +722,7 @@ class DirectConnectionProfilesController
       _removeProfileModelsBestEffort(resources.modelRegistry, profileId);
       if (ref.mounted) state = AsyncValue.data(persisted);
       _cancelProfileRunsBestEffort(resources.runRegistry, profileId);
-      final prefix =
-          '${PreferenceKeys.directWebSearchPrefix}$kDirectModelIdPrefix$profileId:';
-      for (final key in PreferencesStore.keys().where(
-        (k) => k.startsWith(prefix),
-      )) {
-        await PreferencesStore.remove(key);
-      }
+      await _forgetWebSearch(profileId);
     });
   }
 
