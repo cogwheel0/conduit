@@ -86,6 +86,8 @@ pub struct EventEditor {
     pub people_results: Vec<AccessPrincipal>,
     /// The last search didn't reach the server.
     people_failure: Option<String>,
+    /// Counts the searches that failed: each is heard, also in the same words.
+    failed_searches: u64,
     /// The person search field is showing.
     pub adding_people: bool,
     search: Option<Task<()>>,
@@ -166,6 +168,7 @@ impl EventEditor {
             people,
             people_results: vec![],
             people_failure: None,
+            failed_searches: 0,
             adding_people: false,
             search: None,
             check: None,
@@ -416,6 +419,7 @@ impl EventEditor {
                 let _ = this.update(cx, |s, cx| {
                     s.people_failure =
                         words::search_not_reached(&result, |kind| kind == "user", cx.l10n());
+                    s.failed_searches += u64::from(s.people_failure.is_some());
                     match result {
                         Ok(list) => {
                             let invited: Vec<String> = s
@@ -461,6 +465,8 @@ impl EventEditor {
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.people_results.clear();
         self.people_failure = None;
+        // The field empties with no change event: a search still out ends here.
+        self.search = None;
         self.adding_people = false;
         self.edit(
             |f| {
@@ -833,9 +839,10 @@ impl EventEditor {
                 .child(Input::new(&self.people));
             let typed = !self.people.read(cx).value().trim().is_empty();
             if let Some(failure) = &self.people_failure {
-                search = search.child(crate::views::forms::form_error(
+                search = search.child(crate::views::forms::form_error_answered(
                     "calendar-people-failure",
                     failure.clone(),
+                    self.failed_searches,
                     cx,
                 ));
             } else if typed && self.people_results.is_empty() {
@@ -1312,6 +1319,37 @@ mod tests {
                 assert_eq!(invited[0].user_id, "noor");
             });
         }
+    }
+
+    /// A person added while a search is still out: what it finds is not put
+    /// under the emptied field.
+    #[gpui_kit::test]
+    fn adding_a_person_ends_the_search_still_out(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, editor, vcx) = editor(cx);
+        let person = AccessPrincipal {
+            r#type: "user".into(),
+            id: "mira".into(),
+            name: "Mira".into(),
+            email: None,
+        };
+        // Another one as well: who is invited is not offered anyway.
+        let other = AccessPrincipal {
+            id: "milo".into(),
+            ..person.clone()
+        };
+        daemon.returns::<methods::AccessPrincipals>(conduit_protocol::AccessPrincipals {
+            items: vec![person.clone(), other],
+            not_reached: vec![],
+        });
+        let held = daemon.hold::<methods::AccessPrincipals>();
+        vcx.update(|_, cx| editor.update(cx, |e, cx| e.search_people("mi", cx)));
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::AccessPrincipals>().len(), 1);
+        vcx.update(|window, cx| editor.update(cx, |e, cx| e.add_person(&person, window, cx)));
+        drop(held);
+        vcx.run_until_parked();
+        editor.read_with(vcx, |e, _| assert!(e.people_results.is_empty()));
     }
 
     /// A start time picked while the day picked before it is still being

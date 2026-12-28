@@ -6156,6 +6156,7 @@
   "resourceSharingMissing": "Táto položka už neexistuje.",
   "resourceSharingLoadFailed": "Nepodarilo sa načítať, kto má prístup.",
   "resourceSharingSaveFailed": "Prístup sa nepodarilo uložiť. Skúste to znova.",
+  "resourceSharingNotConfirmed": "Server zmenu nepotvrdil, takže nie je známe, či sa uložila. Skôr než to skúsite znova, skontrolujte, kto má prístup.",
   "resourceAudiencePrivateHint": "Otvoriť ju môžu len ľudia a skupiny uvedené nižšie.",
   "resourceAudienceOpenHint": "Zobraziť ju môže ktokoľvek s odkazom.",
   "channelMembersSearchHint": "Hľadať členov",

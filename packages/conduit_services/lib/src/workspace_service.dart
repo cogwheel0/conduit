@@ -29,6 +29,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'settled.dart';
 import 'valves_service.dart';
+import 'workspace_access.dart';
 import 'workspace_valves.dart';
 
 /// Implements `workspace.*` over the core's workspace providers.
@@ -524,47 +525,21 @@ final class WorkspaceService {
     return item;
   });
 
+  /// Saves who has access, and reads back what the server kept. Not known to
+  /// be saved, it says so by the reason a sharing sheet knows.
   Future<WorkspaceDetail> setAccess(WorkspaceAccessEdit edit) =>
-      _guard(() async {
-        final grants = [for (final g in edit.grants) _grantInput(g)];
-        switch (edit.kind) {
-          case WorkspaceKind.models:
-            final session = _container.read(openWebUiAuthSessionEpochProvider);
-            final model = await _api().getWorkspaceModel(edit.id);
-            if (model == null) throw _notFound(edit.kind, edit.id);
-            // Read under one account, it is not written under the next.
-            if (!identical(
-              session,
-              _container.read(openWebUiAuthSessionEpochProvider),
-            )) {
-              throw const RpcError(
-                code: ConduitErrorCodes.sessionExpired,
-                debugMessage: 'the account changed',
-              );
-            }
-            await _container
-                .read(workspaceModelsProvider.notifier)
-                .updateAccess(edit.id, model.name, grants);
-          case WorkspaceKind.knowledge:
-            await _container
-                .read(workspaceKnowledgeProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.prompts:
-            await _container
-                .read(workspacePromptsProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.tools:
-            await _container
-                .read(workspaceToolsProvider.notifier)
-                .updateAccess(edit.id, grants);
-          case WorkspaceKind.skills:
-            await _container
-                .read(workspaceSkillsProvider.notifier)
-                .updateAccess(edit.id, grants);
-        }
-        _announce(edit.kind, edit.id);
-        return _detail(edit.kind, edit.id);
-      });
+      _guard(
+        () => saveWorkspaceAccess(
+          _container,
+          edit,
+          modelName: () async =>
+              (await _api().getWorkspaceModel(edit.id) ??
+                      (throw _notFound(edit.kind, edit.id)))
+                  .name,
+          written: () => _announce(edit.kind, edit.id),
+          detail: () => _detail(edit.kind, edit.id),
+        ),
+      );
 
   Future<WorkspacePrincipals> principals(WorkspacePrincipalQuery query) =>
       _guard(() async {

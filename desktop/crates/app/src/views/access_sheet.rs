@@ -132,6 +132,8 @@ pub struct AccessSheet {
     pub results: Vec<AccessPrincipal>,
     /// The last search didn't reach the server, for people or for groups.
     pub search_failure: Option<String>,
+    /// Counts the searches that failed: each is heard, also in the same words.
+    failed_searches: u64,
     saving: bool,
     pub failure: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -176,6 +178,7 @@ impl AccessSheet {
             search,
             results: vec![],
             search_failure: None,
+            failed_searches: 0,
             saving: false,
             failure: None,
             _subscriptions: subscriptions,
@@ -199,7 +202,8 @@ impl AccessSheet {
                         Ok(state) => s.adopt(state),
                         Err(e) => {
                             log::warn!("access.get: {e}");
-                            s.failure = Some(failure_text(&e, &cx.l10n().clone()));
+                            // A save that isn't known to be made says more.
+                            s.failure.get_or_insert_with(|| failure_text(&e, cx.l10n()));
                         }
                     }
                     cx.notify();
@@ -208,6 +212,22 @@ impl AccessSheet {
         );
         // Groups first, before anything is typed.
         self.find(String::new(), cx);
+    }
+
+    fn try_again(&mut self, cx: &mut Context<Self>) {
+        self.failure = None;
+        self.load(cx);
+        cx.notify();
+    }
+
+    /// Reads who has access now. Until that is there nothing can be saved over
+    /// it: what the sheet held is no longer the start of a change.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.state = None;
+        self.grants.clear();
+        self.initial.clear();
+        self.picked_audience = None;
+        self.load(cx);
     }
 
     fn adopt(&mut self, state: AccessState) {
@@ -259,6 +279,7 @@ impl AccessSheet {
                 let _ = this.update(cx, |s, cx| {
                     s.search_failure =
                         words::search_not_reached(&result, |kind| s.may_grant(kind), cx.l10n());
+                    s.failed_searches += u64::from(s.search_failure.is_some());
                     s.results = result.map(|r| r.items).unwrap_or_default();
                     cx.notify();
                 });
@@ -410,6 +431,9 @@ impl AccessSheet {
                         Err(e) => {
                             log::warn!("access.set: {e}");
                             s.failure = Some(failure_text(&e, &l10n));
+                            if e.args.get("reason").is_some_and(|r| r == "notConfirmed") {
+                                s.read_again(cx);
+                            }
                         }
                     }
                     cx.notify();
@@ -723,6 +747,7 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
         Some("notEditable") | Some("denied") => l10n.library_access_account_cant_share(),
         Some("sessionChanged") => l10n.chat_settings_owner_changed(),
         Some("missing") => l10n.folder_project_gone(),
+        Some("notConfirmed") => l10n.resource_sharing_not_confirmed(),
         _ => crate::views::words::failed_or_not_reached(e, l10n.error_message(), l10n),
     }
 }
@@ -821,17 +846,28 @@ impl Render for AccessSheet {
                 .into_any_element(),
         ];
         match self.state.clone() {
-            None => body.push(
-                div()
-                    .px(px(4.))
-                    .text_color(t.roles.text_subtle)
-                    .child(
-                        self.failure
-                            .clone()
-                            .unwrap_or_else(|| l10n.desktop_loading()),
-                    )
-                    .into_any_element(),
-            ),
+            None => {
+                body.push(
+                    div()
+                        .px(px(4.))
+                        .text_color(t.roles.text_subtle)
+                        .child(
+                            self.failure
+                                .clone()
+                                .unwrap_or_else(|| l10n.desktop_loading()),
+                        )
+                        .into_any_element(),
+                );
+                if self.failure.is_some() {
+                    let view = cx.entity().downgrade();
+                    let again = Button::new("access-again", l10n.desktop_try_again()).on_click(
+                        Rc::new(move |_, _, cx| {
+                            let _ = view.update(cx, |v, cx| v.try_again(cx));
+                        }),
+                    );
+                    body.push(div().flex().child(again).into_any_element());
+                }
+            }
             Some(state) => {
                 if Self::offers_audience(&state) {
                     body.push(self.audience_section(&state, &l10n, window, cx));
@@ -886,7 +922,13 @@ impl Render for AccessSheet {
                             .into_any_element(),
                     ];
                     add.extend(self.search_failure.clone().map(|failure| {
-                        forms::form_error("access-search-failure", failure, cx).into_any_element()
+                        forms::form_error_answered(
+                            "access-search-failure",
+                            failure,
+                            self.failed_searches,
+                            cx,
+                        )
+                        .into_any_element()
                     }));
                     add.extend(self.results_rows(&l10n, cx));
                     body.push(grouped_section(None, add, None, cx).into_any_element());
@@ -1116,6 +1158,48 @@ mod tests {
         );
     }
 
+    /// A save that isn't known to be made says that, and leaves nothing to be
+    /// saved over it: who has access is read again, by itself and by Try Again.
+    #[gpui_kit::test]
+    fn an_unconfirmed_save_reads_the_access_again(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, sheet, held, vcx) = saving_robin(cx, true);
+        drop(held);
+        settle(vcx);
+        let said = Some(crate::l10n::L10n::new("en").resource_sharing_not_confirmed());
+        let away = || conduit_daemon::protocol::error("net.connectionFailed", "x");
+        let save = |vcx: &mut gpui_kit::VisualTestContext| {
+            let mut open = away();
+            open.args.insert("reason".into(), "notConfirmed".into());
+            daemon.once::<methods::AccessSet>(Err(open));
+            let read = daemon.calls::<methods::AccessGet>().len();
+            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+            settle(vcx);
+            assert_eq!(daemon.calls::<methods::AccessGet>().len(), read + 1);
+        };
+
+        daemon.once::<methods::AccessGet>(Err(away()));
+        save(vcx);
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!(s.failure, said);
+            assert!(s.state.is_none() && !s.can_save() && !s.is_dirty());
+        });
+        sheet.update(vcx, |s, cx| s.try_again(cx));
+        settle(vcx);
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!(s.failure, None);
+            assert!(s.state.is_some());
+        });
+
+        vcx.update(|window, cx| {
+            sheet.update(cx, |s, cx| s.add(&principal("user", "robin"), window, cx))
+        });
+        save(vcx);
+        sheet.read_with(vcx, |s, _| {
+            assert_eq!(s.failure, said);
+            assert!(s.state.is_some() && s.grants.is_empty() && !s.is_dirty());
+        });
+    }
+
     /// A search that didn't reach the server says so in place of "nobody",
     /// beside what the other lookup found, until one that did. The failed Save
     /// stays told throughout. This account may add no groups: a lookup of
@@ -1159,6 +1243,23 @@ mod tests {
                 assert_eq!(s.results_rows(&l10n, cx).len(), rows, "{case}");
                 assert_eq!(s.failure, saved, "{case}");
             });
+        }
+
+        // Heard for each search that failed, not for a redraw.
+        vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+        let away = crate::l10n::L10n::new("en").desktop_couldnt_reach_server();
+        for heard in 1..=2 {
+            daemon.once::<methods::AccessPrincipals>(error("net.connectionFailed"));
+            sheet.update(vcx, |s, cx| s.find("mira".into(), cx));
+            settle(vcx);
+            sheet.update(vcx, |_, cx| cx.notify());
+            settle(vcx);
+            let log = vcx.update(|_, cx| {
+                cx.global::<conduit_components::announce::AnnouncementLog>()
+                    .0
+                    .clone()
+            });
+            assert_eq!(log.iter().filter(|a| a.text == away).count(), heard);
         }
     }
 

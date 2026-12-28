@@ -4010,6 +4010,7 @@
   "resourceSharingMissing": "Dieses Element existiert nicht mehr.",
   "resourceSharingLoadFailed": "Zugriffsberechtigte konnten nicht geladen werden.",
   "resourceSharingSaveFailed": "Der Zugriff konnte nicht gespeichert werden. Versuche es erneut.",
+  "resourceSharingNotConfirmed": "Der Server hat die Änderung nicht bestätigt, daher ist nicht bekannt, ob sie gespeichert wurde. Prüfe, wer Zugriff hat, bevor du es erneut versuchst.",
   "resourceAudiencePrivateHint": "Nur die unten aufgeführten Personen und Gruppen können es öffnen.",
   "resourceAudienceOpenHint": "Jeder mit dem Link kann es ansehen.",
   "channelMembersSearchHint": "Mitglieder suchen",

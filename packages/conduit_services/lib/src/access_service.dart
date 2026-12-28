@@ -495,6 +495,8 @@ final class AccessService {
           ResourceAccessFailure.denied ||
           ResourceAccessFailure.notEditable => ConduitErrorCodes.unauthorized,
           ResourceAccessFailure.missing => ConduitErrorCodes.notFound,
+          ResourceAccessFailure.notConfirmed =>
+            ConduitErrorCodes.connectionFailed,
         },
         args: <String, String>{'reason': error.failure.name},
         debugMessage: 'access: ${error.failure.name}',
