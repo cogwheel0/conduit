@@ -223,6 +223,43 @@ void main() {
       expect(server.askedAs, isEmpty);
     });
 
+    test('is still loading where the first read was given up as the session '
+        'settled, until the next one ends', () async {
+      for (final status in [HttpStatus.ok, HttpStatus.internalServerError]) {
+        connect();
+        server.machinesStatus = status;
+        final container = ProviderContainer(
+          retry: (_, _) => Duration.zero,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+        final version = server.holdNextConfig();
+        final shown = <TerminalListState>[];
+        container.listen(
+          terminalAvailableServersProvider,
+          (_, servers) => shown.add(terminalServerListState(servers, null)),
+          fireImmediately: true,
+        );
+        await version.reached;
+        final second = server.holdNext();
+        api.updateAuthToken('token-ada-settled');
+        version.answerWith([]);
+        await second.reached;
+        await pumpEventQueue();
+        expect(shown.toSet(), {TerminalListState.loading}, reason: '$status');
+
+        second.answerWith(['box']);
+        await container.read(terminalAvailableServersProvider.future);
+        await pumpEventQueue();
+        expect(shown.toSet(), {
+          TerminalListState.loading,
+          status == HttpStatus.ok
+              ? TerminalListState.read
+              : TerminalListState.failed,
+        }, reason: '$status');
+      }
+    });
+
     group('never tells one account of another\'s terminals, when that signs in '
         'while the server is asked for its version:', () {
       /// What [ask] gives where [server] lists nothing to the next account.
