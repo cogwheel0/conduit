@@ -556,13 +556,11 @@ final class ProtocolByteRoutes {
     final key = request.headers['x-conduit-hold-key'];
     final sequence =
         int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
-    ByteResponse tooLarge() => _problem(
-      400,
-      ConduitErrorCodes.invalidParams,
-      'larger than Hermes takes '
-      '(${HermesFilesService.largestFile ~/ (1024 * 1024)} MB)',
-      args: <String, String>{'limit': '${HermesFilesService.largestFile}'},
-    );
+    ByteResponse tooLarge() {
+      final error = HermesFilesService.tooLarge(name);
+      return _problem(400, error.code, error.debugMessage, args: error.args);
+    }
+
     final length = int.tryParse(request.headers['content-length'] ?? '');
     if (length != null && length > HermesFilesService.largestFile) {
       return tooLarge();

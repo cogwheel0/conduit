@@ -18,11 +18,13 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart'
     show kHermesMaxAggregateLocalDocumentBytes;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'held_files_folder.dart';
 import 'settled.dart';
+import 'turns_service.dart' show OpenChatSend;
 
 /// The Hermes connection a file is held for, by its identity
 /// ([hermesConnectionIdentity]): a client built again for the same
@@ -69,6 +71,11 @@ final class HermesFilesService {
 
   /// The largest file held: Hermes' cap on one file or image.
   static const int largestFile = kHermesMaxAttachmentBytes;
+
+  /// The refusal of the file [name], over [largestFile].
+  static RpcError tooLarge(String name) => OpenChatSend.fileRefused(
+    FileRefusal.over(FileRefusalReason.fileTooLarge, largestFile, name: name),
+  );
 
   /// Whether [id] names a file held here (never an Open WebUI file).
   static bool holds(String id) => id.startsWith(_prefix);
@@ -208,24 +215,15 @@ final class HermesFilesService {
     stillWanted();
     _fences.removeWhere((_, fence) => fence.connection != held.connection);
     if (bytes.isEmpty) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'Hermes attachments cannot be empty',
+      throw OpenChatSend.fileRefused(
+        FileRefusal(FileRefusalReason.fileEmpty, name: name),
       );
     }
     final image = _imageType(name, contentType);
-    if (bytes.length > largestFile) {
-      throw RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: const <String, String>{'limit': '$largestFile'},
-        debugMessage:
-            'larger than Hermes takes (${largestFile ~/ (1024 * 1024)} MB)',
-      );
-    }
+    if (bytes.length > largestFile) throw tooLarge(name);
     if (image == null && _isPdf(name, contentType) && !_pdfMagic(bytes)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'this attachment is not a valid PDF document',
+      throw OpenChatSend.fileRefused(
+        FileRefusal(FileRefusalReason.fileUnreadable, name: name),
       );
     }
     // The copies this one replaces go first: their room is free only once

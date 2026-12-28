@@ -53,6 +53,7 @@ fn budget_uploader(gates: NamedGates) -> Uploader {
                     wait: Duration::ZERO,
                     reason: Some(reason.into()),
                     limit,
+                    refusal: None,
                 }),
                 None => uploaded(&id),
             }
@@ -395,6 +396,7 @@ fn a_file_over_the_limits_goes_once_another_is_removed(cx: &mut TestAppContext) 
                     wait: Duration::ZERO,
                     reason: Some("tooManyDocuments".into()),
                     limit: Some(1),
+                    refusal: None,
                 })
             } else {
                 uploaded(&id)
@@ -489,6 +491,7 @@ fn a_file_over_a_direct_models_limits_never_goes_up_on_its_own(cx: &mut TestAppC
                     wait: Duration::ZERO,
                     reason: Some("tooManyDocuments".into()),
                     limit: Some(1),
+                    refusal: None,
                 })
             } else {
                 uploaded(&id)

@@ -268,6 +268,7 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
                 wait: Duration::ZERO,
                 reason: Some("tooManyImages".into()),
                 limit: Some(4),
+                refusal: None,
             })
         })
     });
@@ -290,6 +291,63 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
     });
 }
 
+/// A file that is itself the trouble says so on its chip and in its notice,
+/// not that it is for another model; from a daemon this build is behind,
+/// that it was not attached.
+#[gpui_kit::test]
+fn a_file_with_something_wrong_says_what(cx: &mut TestAppContext) {
+    use crate::views::chat::composer_notices::composer_notice;
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+    let l10n = crate::l10n::L10n::new("en");
+    for (reason, limit, words) in [
+        (
+            "fileTooLarge",
+            Some("16"),
+            l10n.file_refusal_file_too_large("tides.pdf", 16),
+        ),
+        ("fileEmpty", None, l10n.file_refusal_file_empty("tides.pdf")),
+        (
+            "aLaterReason",
+            None,
+            l10n.desktop_attachment_failed("tides.pdf"),
+        ),
+    ] {
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        let refusing: Uploader = Arc::new(move |_| {
+            let mut args = serde_json::json!({"reason": "fileRefused", "refusal": reason,
+                "name": "tides.pdf"});
+            if let Some(limit) = limit {
+                args["limit"] = limit.into();
+            }
+            let error: conduit_daemon::RpcError = serde_json::from_value(
+                serde_json::json!({"code": "rpc.invalidParams", "args": args}),
+            )
+            .unwrap();
+            Box::pin(async move { Err(UploadError::from_rpc(&error)) })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(refusing)).with_converter(None));
+        let seen = events(&store, cx);
+        open_chat(&store, "c-direct", cx);
+        store.update(cx, |s, cx| {
+            s.add_text_file("tides.pdf".into(), "High water".into(), cx)
+        });
+        cx.run_until_parked();
+        let said: Vec<String> = (seen.lock().unwrap().iter())
+            .filter_map(|e| composer_notice(&l10n, e))
+            .collect();
+        assert_eq!(said, [words], "{reason}");
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert!(matches!(a.refusal(), Some(Refusal::File { .. })));
+            assert!(a.can_retry() && s.send_blocked());
+        });
+    }
+}
+
 /// Review (4875553449, 4877531528): every way a chip leaves the
 /// composer, or is tried again, says which chip, so what was said about
 /// it goes too; two files of one name are two chips.
@@ -308,6 +366,7 @@ fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
                 wait: Duration::ZERO,
                 reason: Some("documentTooLarge".into()),
                 limit: None,
+                refusal: None,
             })
         })
     });

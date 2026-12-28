@@ -181,8 +181,7 @@ fn the_core_shared_error_wording_cases() {
     verdict(FILE, results, ERROR_WORDING_DIFFERENCES);
 }
 
-/// Cases on which the desktop differs from the core; their row is in
-/// docs/parity/desktop.md.
+/// Cases on which the desktop differs from the core, on purpose.
 const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[(
     "kept odd case: whitespace content is shown as it is, not as the generic sentence",
     "the desktop says the plain sentence for an error of spaces alone",
