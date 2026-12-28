@@ -96,7 +96,7 @@ final userPermissionsRereadsProvider = Provider<UserPermissionsRereads>((ref) {
   // On the container, as nobody watches this provider. Weak: no check of the
   // connection starts for it.
   final online = ref.container.listen<bool>(isOnlineProvider, (was, online) {
-    if (was == false && online) unawaited(rereads.mayHaveChanged());
+    if (was == false && online) unawaited(rereads.changed());
   }, weak: true);
   ref.onDispose(online.close);
   return rereads;

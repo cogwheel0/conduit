@@ -627,10 +627,10 @@ void main() {
 
         c.listen(isOnlineProvider, (_, _) {});
         c.read(_onlineProvider.notifier).set(online: false);
-        await Future<void>.delayed(const Duration(minutes: 3));
+        await Future<void>.delayed(const Duration(minutes: 1));
         c.read(_onlineProvider.notifier).set(online: true);
         await Future<void>.delayed(const Duration(seconds: 1));
-        expect(config.refreshes, 2);
+        expect(config.refreshes, 2, reason: 'however short it was gone');
 
         adapter.failing.add(a);
         readOffersAgain(c);

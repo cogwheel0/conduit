@@ -74,7 +74,6 @@ final class ChatDataSession {
 
   Future<void> sync() {
     requireCurrent();
-    readRightsAgain(container, asked: true);
     return syncChatDataControlsOwner(
       container,
       owner!,
