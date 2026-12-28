@@ -51,6 +51,37 @@ void _httpsAddressTests(_Bench Function() benchOf) {
     expect(gates(), [null, 'synthetic']);
   });
 
+  test('a sign-in whose address was never checked says where to sign in, '
+      'too', () async {
+    final bench = benchOf();
+    bench.fake.on(
+      'GET',
+      '/api/config',
+      (request, match) => request.uri.isScheme('http')
+          ? FakeLibreChatResponse(
+              301,
+              headers: const {
+                'location': 'https://chat.example.com:3443/api/config',
+              },
+            )
+          : FakeLibreChatResponse.json(bench.fake.startupConfig),
+    );
+    final held = await bench.service.signIn(
+      const LibreChatSignIn(
+        url: 'http://chat.example.com:3080',
+        email: _avery,
+        password: 'pw-avery',
+      ),
+    );
+    expect(held.outcome, LibreChatSignInOutcome.needsHttps);
+    expect(held.httpsAddress, 'https://chat.example.com:3443');
+    expect(held.serverMessage, contains('https://chat.example.com:3443'));
+    expect(
+      bench.fake.requests.where((request) => request.method == 'POST'),
+      isEmpty,
+    );
+  });
+
   test('single sign-on held back from an http address says so too, and its '
       'server goes on at https as it is saved', () async {
     final bench = benchOf();

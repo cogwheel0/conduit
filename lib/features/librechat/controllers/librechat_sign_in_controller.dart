@@ -108,7 +108,10 @@ class LibreChatSignInController extends ChangeNotifier {
   String? serverMessage;
 
   /// Where [LibreChatSignInIssue.needsHttps] says to sign in.
-  String? httpsAddress;
+  String? get httpsAddress => _offered?.baseUrl;
+
+  /// The server there, reached as the one is whose http address led to it.
+  LibreChatServer? _offered;
 
   bool busy = false;
 
@@ -163,11 +166,10 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
+    final offered = _offered?.baseUrl == baseUrl ? _offered : null;
+    final asked = offered ?? LibreChatServer(baseUrl: baseUrl);
     final candidate = await _saved(
-      LibreChatServer(
-        baseUrl: baseUrl,
-        tailscaleRouting: routing ?? ServerTailscaleRouting.auto,
-      ),
+      asked.withRouting(routing ?? asked.tailscaleRouting),
     );
     final result = await probeLibreChatServer(
       candidate,
@@ -180,7 +182,7 @@ class LibreChatSignInController extends ChangeNotifier {
         this.info = info;
         step = LibreChatSignInStep.methods;
       case LibreChatProbeNeedsHttps(:final address):
-        httpsAddress = address;
+        _offered = candidate.at(address);
         issue = LibreChatSignInIssue.needsHttps;
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         issue = looksLikeOpenWebUi
@@ -339,7 +341,7 @@ class LibreChatSignInController extends ChangeNotifier {
     try {
       await action();
     } on LibreChatSignInNeedsHttps catch (error) {
-      httpsAddress = error.address;
+      _offered = server!.at(error.address);
       issue = LibreChatSignInIssue.needsHttps;
     } on LibreChatApiException catch (error) {
       if (_refused(error) case final refused?) {

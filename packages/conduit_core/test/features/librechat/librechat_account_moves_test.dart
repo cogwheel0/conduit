@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -9,6 +10,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -224,6 +226,7 @@ void main() {
       final container = start();
       final before = await save(container, _http, await signIn(_http));
       await write(container);
+      final stored = await secure.read(key: _sessionKey(before.id));
       leadsTo = '${_https.baseUrl}/api/auth/login';
 
       secure.refuses = session
@@ -232,6 +235,7 @@ void main() {
       await check(save(container, _https, await signIn(_https)))
           .throws<StateError>();
       secure.refuses = null;
+      check(await secure.read(key: _sessionKey(before.id))).equals(stored);
 
       final next = start();
       check(await saved(next)).deepEquals([(before.id, _http.baseUrl)]);
@@ -247,6 +251,96 @@ void main() {
       await checkWritten(next);
     });
   }
+
+  for (final lands in [false, true]) {
+    test('has at no moment the new session at the old address'
+        '${lands ? ', also when its write is refused and lands' : ''}', () async {
+      final container = start();
+      final before = await save(container, _http, await signIn(_http));
+      final old = await secure.read(key: _sessionKey(before.id));
+      leadsTo = '${_https.baseUrl}/api/auth/login';
+      final seen = <(bool, bool)>{};
+      secure.written = () async => seen.add((
+        (await secure.read(key: LibreChatRegistryStore.key))!
+            .contains(_https.baseUrl),
+        await secure.read(key: _sessionKey(before.id)) != old,
+      ));
+      if (lands) secure.lies = (key) => key == _sessionKey(before.id);
+
+      final moving = save(container, _https, await signIn(_https));
+      lands ? await check(moving).throws<StateError>() : await moving;
+
+      check(seen).not((it) => it.contains((false, true)));
+      check(seen.last).equals((true, true));
+    });
+  }
+
+  test('a sign-in at the address it left is another account, and one at its '
+      'new address finds it', () async {
+    final container = start();
+    final before = await save(container, _http, await signIn(_http));
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    await save(container, _https, await signIn(_https));
+
+    leadsTo = null;
+    final other = await save(container, _http, await signIn(_http));
+    check(other.id).not((it) => it.equals(before.id));
+    final both = [(before.id, _https.baseUrl), (other.id, _http.baseUrl)];
+    check(await saved(container)).deepEquals(both);
+    check((await save(container, _http, await signIn(_http))).id)
+        .equals(other.id);
+    check((await save(container, _https, await signIn(_https))).id)
+        .equals(before.id);
+    check(await saved(container)).deepEquals(both);
+  });
+
+  test('stays when its user got an account at the new address while its server '
+      'was asked', () async {
+    final container = start();
+    final before = await save(container, _http, await signIn(_http));
+    final (first, second) = (await signIn(_https), await signIn(_https));
+    final asked = Completer<void>();
+    final answered = Completer<void>();
+    fake.beforeAnswer = (request) async {
+      if (!request.uri.isScheme('http') || asked.isCompleted) return;
+      asked.complete();
+      await answered.future;
+    };
+    final slow = save(container, _https, first);
+    await asked.future;
+    final other = await save(container, _https, second);
+    leadsTo = '${_https.baseUrl}/api/auth/login';
+    answered.complete();
+
+    check((await slow).id).equals(other.id);
+    check(await saved(container))
+        .deepEquals([(before.id, _http.baseUrl), (other.id, _https.baseUrl)]);
+  });
+
+  test('keeps how its server is reached, unless the sign-in says '
+      'otherwise', () async {
+    const own = LibreChatServer(
+      baseUrl: 'http://chat.example:3080',
+      customHeaders: {'X-Gate': 'synthetic'},
+      allowSelfSignedCertificates: true,
+      tailscaleRouting: ServerTailscaleRouting.never,
+    );
+    for (final (asked, expected) in [
+      (_https, own.at(_https.baseUrl)),
+      (
+        _https.withRouting(ServerTailscaleRouting.always),
+        _https.withRouting(ServerTailscaleRouting.always),
+      ),
+    ]) {
+      secure = _Storage();
+      leadsTo = null;
+      final container = start();
+      await save(container, own, await signIn(own));
+      leadsTo = '${_https.baseUrl}/api/auth/login';
+      final moved = await save(container, asked, await signIn(_https));
+      check(moved.server.toJson()).deepEquals(expected.toJson());
+    }
+  });
 
   test('beside one there is already, it is left alone', () async {
     final container = start();
@@ -283,9 +377,24 @@ final class _Files implements DatabaseOpenerPort {
 final class _Storage extends InMemorySecureKeyValueStore {
   bool Function(String key)? refuses;
 
+  /// Of these it says so, too, and has written them.
+  bool Function(String key)? lies;
+
+  /// After each write.
+  Future<void> Function()? written;
+
   @override
-  Future<void> write({required String key, required String? value}) =>
-      refuses?.call(key) ?? false
-      ? Future.error(StateError('The Keychain refused the write.'))
-      : super.write(key: key, value: value);
+  Future<void> write({required String key, required String? value}) async {
+    if (refuses?.call(key) ?? false) {
+      throw StateError('The Keychain refused the write.');
+    }
+    await super.write(key: key, value: value);
+    await written?.call();
+    if (lies?.call(key) ?? false) {
+      throw StateError('The Keychain refused the write.');
+    }
+  }
 }
+
+String _sessionKey(String accountId) =>
+    SecureLibreChatSessionStore.keyFor(accountId);

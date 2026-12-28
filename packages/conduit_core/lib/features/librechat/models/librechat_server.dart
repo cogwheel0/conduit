@@ -74,6 +74,14 @@ final class LibreChatServer {
   LibreChatServer atHttps() =>
       at(Uri.parse(baseUrl).replace(scheme: 'https').toString());
 
+  /// Whether nothing but the address says how it is reached.
+  bool get isPlain =>
+      customHeaders.isEmpty &&
+      !allowSelfSignedCertificates &&
+      mtlsCertificateChainPem == null &&
+      mtlsPrivateKeyPem == null &&
+      tailscaleRouting == ServerTailscaleRouting.auto;
+
   /// This server, at [baseUrl].
   LibreChatServer at(String baseUrl) => LibreChatServer(
     baseUrl: baseUrl,

@@ -31,10 +31,11 @@ final class LibreChatAccount {
   factory LibreChatAccount.forUser(
     LibreChatServer server,
     LibreChatUser user, {
+    String? id,
     String? serverTitle,
     DateTime? lastUsedAt,
   }) => LibreChatAccount(
-    id: idFor(server.baseUrl, user.id),
+    id: id ?? idFor(server.baseUrl, user.id),
     server: server,
     userId: user.id,
     serverTitle: serverTitle,
@@ -262,16 +263,25 @@ final class LibreChatRegistry {
   LibreChatAccount? byId(String id) =>
       accounts.where((account) => account.id == id).firstOrNull;
 
-  /// The account of [userId] on the server at [baseUrl]. One whose server moved
-  /// to that address keeps the id it had ([LibreChatAccount.idFor]).
-  LibreChatAccount? of(String userId, String baseUrl) =>
-      byId(LibreChatAccount.idFor(baseUrl, userId)) ??
-      accounts
-          .where(
-            (account) =>
-                account.userId == userId && account.server.baseUrl == baseUrl,
-          )
-          .firstOrNull;
+  /// The account of [userId] on the server at [baseUrl], as it is saved there:
+  /// one whose server moved keeps its id, which says nothing of the address.
+  LibreChatAccount? of(String userId, String baseUrl) => accounts
+      .where(
+        (account) =>
+            account.userId == userId && account.server.baseUrl == baseUrl,
+      )
+      .firstOrNull;
+
+  /// The id of a new account of [userId] on the server at [baseUrl]:
+  /// [LibreChatAccount.idFor], or another where an account that moved away
+  /// keeps that one.
+  String newIdFor(String userId, String baseUrl) {
+    var id = LibreChatAccount.idFor(baseUrl, userId);
+    for (var next = 2; byId(id) != null; next++) {
+      id = LibreChatAccount.idFor('$baseUrl#$next', userId);
+    }
+    return id;
+  }
 
   /// The server at [baseUrl] with the settings its saved accounts reach it
   /// by, those that cannot be read last; null when no account is on it.

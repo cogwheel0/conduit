@@ -14,6 +14,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart'
+    show LibreChatUser;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -497,6 +499,62 @@ void main() {
     check(saved?.customHeaders).isNotNull().deepEquals({'X-Gate': 'open'});
     for (final request in fake.requests) {
       check(because: request.path, request.header('X-Gate')).equals('open');
+    }
+  });
+
+  test('the https address a server saved at http leads to is asked as that '
+      'server is, once it is typed', () async {
+    fake
+      ..addUser()
+      ..on(
+        'GET',
+        '/api/config',
+        (request, _) => request.uri.isScheme('http')
+            ? FakeLibreChatResponse(
+                301,
+                headers: const {
+                  'location': 'https://chat.example.com:3443/api/config',
+                },
+              )
+            : FakeLibreChatResponse.json(fake.startupConfig),
+      );
+    const before = LibreChatServer(
+      baseUrl: 'http://chat.example.com:3080',
+      customHeaders: {'X-Gate': 'open'},
+      allowSelfSignedCertificates: true,
+      tailscaleRouting: ServerTailscaleRouting.never,
+    );
+    const user = LibreChatUser(id: 'from-before');
+    const https = LibreChatServer(baseUrl: 'https://chat.example.com:3443');
+    for (final (at, expected) in [
+      ([before], before.at(https.baseUrl)),
+      // Saved there, too: as it is there.
+      ([before, https], https),
+    ]) {
+      final registry = LibreChatRegistry(
+        accounts: [
+          for (final server in at) LibreChatAccount.forUser(server, user),
+        ],
+      );
+      LibreChatServer? saved;
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, info}) async {
+          saved = server;
+          return LibreChatAccount.forUser(server, session.user);
+        },
+        asSaved: (asked) async => registry.asSaved(asked),
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.startAt(before.baseUrl);
+      check(controller.issue).equals(LibreChatSignInIssue.needsHttps);
+      await controller.startAt(controller.httpsAddress!);
+      controller.email.text = 'dev@example.com';
+      controller.password.text = 'devpassword';
+      await controller.signIn();
+
+      check(saved?.toJson()).isNotNull().deepEquals(expected.toJson());
     }
   });
 

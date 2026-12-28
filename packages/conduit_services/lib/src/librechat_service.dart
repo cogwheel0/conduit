@@ -252,13 +252,34 @@ final class LibreChatService {
     );
   }
 
+  /// [_server], or why the sign-in ends there.
+  Future<(_Target?, LibreChatSignInResult)> _serverOrWhyNot(
+    String url,
+    String? routing,
+  ) async {
+    const unreachable = LibreChatSignInResult(
+      outcome: LibreChatSignInOutcome.unreachable,
+    );
+    try {
+      return (await _server(url, routing), unreachable);
+    } on LibreChatSignInNeedsHttps catch (error, stackTrace) {
+      return (null, _failure(error, stackTrace));
+    }
+  }
+
   /// The server at [url] as a sign-in that picked [routing] asks it, with
-  /// what its probe read, probing it again when this run has not.
+  /// what its probe read, probing it again when this run has not. Throws
+  /// [LibreChatSignInNeedsHttps] where that says to go on at https.
   Future<_Target?> _server(String url, String? routing) async {
     final baseUrl = LibreChatServer.normalizeBaseUrl(url);
     if (baseUrl == null) return null;
     if (!_probed.containsKey(_sentOn[baseUrl] ?? baseUrl)) {
-      await probe(LibreChatProbe(url: baseUrl, tailscaleRouting: routing));
+      final asked = await probe(
+        LibreChatProbe(url: baseUrl, tailscaleRouting: routing),
+      );
+      if (asked.httpsAddress case final address?) {
+        throw LibreChatSignInNeedsHttps(address);
+      }
     }
     final found = _sentOn[baseUrl] ?? baseUrl;
     final info = _probed[found];
@@ -272,12 +293,11 @@ final class LibreChatService {
 
   Future<LibreChatSignInResult> signIn(LibreChatSignIn request) async {
     final begun = _beginSignIn();
-    final target = await _server(request.url, request.tailscaleRouting);
-    if (target == null) {
-      return const LibreChatSignInResult(
-        outcome: LibreChatSignInOutcome.unreachable,
-      );
-    }
+    final (target, whyNot) = await _serverOrWhyNot(
+      request.url,
+      request.tailscaleRouting,
+    );
+    if (target == null) return whyNot;
     final auth = _auth(target);
     try {
       final result = await auth.signIn(
@@ -384,7 +404,7 @@ final class LibreChatService {
     final startId = _uuid.v4();
     final routing = request.tailscaleRouting;
     _ssoStarted = (id: startId, begun: begun, routing: routing);
-    final target = await _server(request.url, routing);
+    final (target, _) = await _serverOrWhyNot(request.url, routing);
     if (target == null) {
       throw RpcError(
         code: ConduitErrorCodes.connectionFailed,
@@ -435,12 +455,11 @@ final class LibreChatService {
     if (started == null || started.id != request.startId) return _superseded;
     final begun = started.begun;
     if (!_current(begun)) return _superseded;
-    final target = await _server(request.url, started.routing);
-    if (target == null) {
-      return const LibreChatSignInResult(
-        outcome: LibreChatSignInOutcome.unreachable,
-      );
-    }
+    final (target, whyNot) = await _serverOrWhyNot(
+      request.url,
+      started.routing,
+    );
+    if (target == null) return whyNot;
     final cookies = libreChatCookiesFrom(<String, String>{
       for (final entry in request.cookies.entries)
         if (entry.key == LibreChatCookies.refreshTokenName ||
