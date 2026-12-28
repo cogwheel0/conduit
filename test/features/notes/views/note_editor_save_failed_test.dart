@@ -263,6 +263,20 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
+    /// The shared note is still here, as its server has it, and the only other
+    /// one is the user's own.
+    Future<void> expectBoth() async {
+      final (shared, own) = switch (await db.select(db.notes).get()) {
+        [final a, final b] when a.id == _tides => (a, b),
+        [final a, final b] => (b, a),
+        final rows => throw TestFailure('${rows.length} notes'),
+      };
+      expect(own.id, startsWith('local:'));
+      expect(shared.id, _tides);
+      expect(shared.dirtyData || shared.dirtyTitle, isFalse);
+      expect(shared.data, isNot(contains('Low at noon')));
+    }
+
     testWidgets('are offered at once, and again as the note is opened', (
       tester,
     ) async {
@@ -315,8 +329,7 @@ void main() {
         expect(shown(tester), 'Low at noon. High at six');
         await tester.tap(find.byKey(own));
         await settle(tester);
-        final row = await db.select(db.notes).getSingle();
-        expect(row.id, startsWith('local:'));
+        await expectBoth();
         expect(shown(tester), 'Low at noon. High at six');
         await close(tester);
       });
@@ -332,9 +345,7 @@ void main() {
         await settle(tester);
         expect(find.byKey(own), findsNothing);
         expect(shown(tester), '${typedOn}Low at noon. High at six');
-        final rows = await db.select(db.notes).get();
-        expect(rows.where((row) => row.id == _tides), isEmpty);
-        expect(rows.single.id, startsWith('local:'));
+        await expectBoth();
         await close(tester);
       });
     }
@@ -493,10 +504,7 @@ void main() {
       syncing.complete();
       await settle(tester);
       expect(shown(tester), 'Low at noon. Buoys');
-      expect(
-        (await db.select(db.notes).getSingle()).id,
-        startsWith('local:'),
-      );
+      await expectBoth();
       await close(tester);
     });
 

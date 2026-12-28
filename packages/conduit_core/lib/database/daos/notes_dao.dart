@@ -1163,9 +1163,9 @@ WHERE deleted = 0
   }
 
   /// Of what [row] holds unsent, only its title, if [title], and its text, if
-  /// [text], as [data] has it, are still to be sent. The rest is the server's again as the
-  /// next pull brings it, as after [dropRefusedDelete]. Caller holds the note
-  /// lock.
+  /// [text], as [data] has it, are still to be sent. The rest is the server's
+  /// again as the next pull brings it; the note stays till then, as it is here.
+  /// Caller holds the note lock.
   Future<void> keepUnsentOnly(
     NoteRow row, {
     required bool title,
@@ -1173,6 +1173,9 @@ WHERE deleted = 0
     required Map<String, dynamic> data,
   }) => transaction(() async {
     final there = row.serverUpdatedAt;
+    if (!title && !text) {
+      await _outboxDao.purgeNoteUpdates(row.id);
+    }
     await (update(notes)..where((t) => t.id.equals(row.id))).write(
       NotesCompanion(
         dirtyTitle: Value(title),

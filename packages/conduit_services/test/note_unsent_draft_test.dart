@@ -165,6 +165,12 @@ void main() {
     );
   });
 
+  /// The shared note has been read again, which nobody waits for: it had the
+  /// note's lock before this.
+  Future<void> readAgain() => container
+      .read(noteLocksProvider)
+      .runExclusive('rope-list', () async {});
+
   test('words stored before the right to edit went are told of, and only as '
       'long as it is gone', () async {
     final held = (await notes.get('rope-list'))!;
@@ -189,12 +195,48 @@ void main() {
       );
       check(own.markdown).equals('Three ropes');
       check(own.summary.canEdit).isTrue();
+      // It stays with the notes here, before the server is asked, or without it.
+      final row = await db.notesDao.getNote('rope-list');
+      check(row).isNotNull();
+      check(row!.dirtyData || row.dirtyTitle).isFalse();
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
       final there = (await notes.get('rope-list'))!;
       check(there.unsentDraft).isFalse();
       check(there.markdown).equals('Two ropes');
       check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
     },
   );
+
+  test('kept as one\'s own, the other note stays readable without a connection, '
+      'and goes once it may not be read', () async {
+    const own = NoteSave(
+      title: 'Rope list',
+      markdown: 'Three ropes',
+      draftOf: 'rope-list',
+    );
+    api.status = null;
+    await notes.save(own);
+    await readAgain();
+    final row = (await db.notesDao.getNote('rope-list'))!;
+    check(row.dirtyData || row.dirtyTitle).isFalse();
+    check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    // The next sync takes the server's.
+    await db.notesDao.mergeServerNote(serverRaw: _there(), readerId: 'ren');
+    check(noteDataMarkdown((await db.notesDao.getNote('rope-list'))!))
+        .equals('Two ropes');
+
+    await (db.update(db.notes)..where((note) => note.id.equals('rope-list')))
+        .write(
+          NotesCompanion(
+            data: Value(jsonEncode({'content': {'md': 'Three ropes'}})),
+            dirtyData: const Value(true),
+          ),
+        );
+    api.status = 403;
+    await notes.save(own);
+    await readAgain();
+    check(await db.notesDao.getNote('rope-list')).isNull();
+  });
 
   test('given up, they make way for the server\'s text, or for none where the '
       'account may no longer read it', () async {
@@ -249,6 +291,7 @@ void main() {
       }
       check(back).isNotNull();
       await back;
+      await readAgain();
       final row = await db.notesDao.getNote('rope-list');
       check(row?.dirtyData ?? false).isFalse();
       check(row?.data ?? '').not((it) => it.contains('Three ropes'));
@@ -439,6 +482,7 @@ void main() {
           pageId: 'p2',
         ),
       );
+      await readAgain();
       final row = await db.notesDao.getNote('rope-list');
       check(
         because: '$dirty, seen: $seen',

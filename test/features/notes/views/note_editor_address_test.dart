@@ -297,6 +297,9 @@ void main() {
     expect(shown(tester), 'Three hooks. Two ropes');
     expect(marked(tester), [copy]);
     expect(router.state.matchedLocation, '/notes/$copy');
+    // The shared one stays in the list, with its server's words.
+    expect(row(_ledger), findsOneWidget);
+    expect((await db.notesDao.getNote(_ledger))!.data, isNot(contains('hooks')));
 
     // Still the same editor: nothing was read again, or lost.
     type(tester, 'One lamp. ');
@@ -305,11 +308,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
 
-    await db.notesDao.mergeServerNote(
-      serverRaw: await api.getNoteById(_ledger),
-      readerId: 'ada',
-    );
-    await settle(tester);
     await tester.tap(row(_ledger));
     await tester.pumpAndSettle();
     expect(marked(tester), [_ledger]);

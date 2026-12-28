@@ -879,6 +879,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         .watch();
   }
 
+  /// Hard-delete the waiting edits of note [id]: its words are no longer to be
+  /// sent. A pin still is.
+  Future<int> purgeNoteUpdates(String id) =>
+      (delete(outboxOps)..where(
+            (t) =>
+                t.chatId.equals(id) &
+                t.kind.equals(OutboxKind.noteUpdate.name),
+          ))
+          .go();
+
   /// IDs can coincide across notes, folders and chats. A confirmed removal
   /// also clears parked work, but only within the entity's own domain.
   Future<int> purgeFor(Iterable<String> ids, OutboxKind domainKind) =>

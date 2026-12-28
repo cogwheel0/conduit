@@ -102,7 +102,8 @@ typedef KeptNoteWords = ({
 /// of here, also when the right to edit has come back: they were taken out. A
 /// sync waits meanwhile, and one under way is waited for: [keep] looks again
 /// whether it still may. What the editor did not hold stays: other pages, and
-/// words that another one has stored since. All of it does with none kept.
+/// words that another one has stored since. All of it does with none kept. The
+/// note itself stays with the others here, and is read again.
 Future<T> takeNoteWordsOut<T>(
   dynamic ref,
   AppDatabase db,
@@ -111,7 +112,10 @@ Future<T> takeNoteWordsOut<T>(
 ) => (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
   final (made, kept) = await keep();
   try {
-    if (kept != null) await _letGoOf(db, id, kept);
+    // Not waited for: the words are out, and the server may be out of reach.
+    if (kept != null && await _letGoOf(db, id, kept)) {
+      _readAgain(ref, db, id).ignore();
+    }
   } catch (error, stackTrace) {
     // They are kept all the same: failing here would have them kept twice.
     DebugLogger.error(
@@ -125,16 +129,54 @@ Future<T> takeNoteWordsOut<T>(
   return made;
 });
 
-Future<void> _letGoOf(AppDatabase db, String id, KeptNoteWords kept) async {
+/// Note [id], of which nothing is unsent any more, as its server has it. Where
+/// that can't be asked it stays as it is until the next sync; one that is gone
+/// there, or that the account may no longer read, goes.
+Future<void> _readAgain(dynamic ref, AppDatabase db, String id) async {
+  final owner = NoteMutationOwner.capture(ref);
+  final api = owner.api;
+  if (api == null || !identical(owner.db, db)) return;
+  final accountId = ref.read(currentUserProvider2)?.id as String?;
+  await (ref.read(noteLocksProvider) as NoteLocks).runExclusive(id, () async {
+    Map<String, dynamic>? there;
+    try {
+      there = await api.getNoteById(id);
+    } catch (error) {
+      if (error is! DioException ||
+          noteServerNotReached(error) ||
+          !const {403, 404}.contains(error.response?.statusCode)) {
+        return;
+      }
+    }
+    final row = await db.notesDao.getNote(id);
+    if (!owner.isCurrent(ref) ||
+        row == null ||
+        row.deleted ||
+        row.dirtyTitle ||
+        row.dirtyData) {
+      return;
+    }
+    if (there == null) {
+      await db.notesDao.dropRefusedDelete(id);
+    } else {
+      await db.notesDao.mergeServerNote(serverRaw: there, readerId: accountId);
+    }
+  });
+}
+
+/// Whether nothing is unsent any more.
+Future<bool> _letGoOf(AppDatabase db, String id, KeptNoteWords kept) async {
   final row = await db.notesDao.getNote(id);
-  if (row == null || row.deleted || !row.dirtyTitle && !row.dirtyData) return;
+  if (row == null || row.deleted || !row.dirtyTitle && !row.dirtyData) {
+    return false;
+  }
   bool among(Iterable<String> held, String stored) =>
       held.any((words) => words.trim() == stored.trim());
   final data = decodeNoteData(row.data);
   final pages = noteDirtyPageIds(data);
   final paged = noteDataIsMultiPage(data);
   // With none marked, an earlier build edited all of them as one text.
-  if (row.dirtyData && paged && pages.isEmpty) return;
+  if (row.dirtyData && paged && pages.isEmpty) return false;
   final textGoes =
       row.dirtyData &&
       (!paged || pages.contains(kept.pageId)) &&
@@ -146,9 +188,7 @@ Future<void> _letGoOf(AppDatabase db, String id, KeptNoteWords kept) async {
   final textStays =
       row.dirtyData && (!textGoes || paged && pagesLeft.isNotEmpty);
   final titleStays = row.dirtyTitle && !among(kept.titles, row.title);
-  if (!textStays && !titleStays) {
-    await db.notesDao.dropRefusedDelete(id);
-  } else if (textGoes || row.dirtyTitle && !titleStays) {
+  if (textGoes || row.dirtyTitle && !titleStays) {
     await db.notesDao.keepUnsentOnly(
       row,
       title: titleStays,
@@ -156,4 +196,5 @@ Future<void> _letGoOf(AppDatabase db, String id, KeptNoteWords kept) async {
       data: paged ? {...data, kNoteDirtyPagesKey: pagesLeft} : data,
     );
   }
+  return !textStays && !titleStays;
 }
