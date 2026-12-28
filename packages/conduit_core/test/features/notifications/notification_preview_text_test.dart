@@ -77,6 +77,12 @@ void main() {
         // And the ellipsis: no pattern had more than that to look at.
         check(cleaned.runes.length)
             .isLessOrEqual(notificationCleanInputLimit + 1);
+        // Nor does what stands right after come through, where the rest is
+        // cleaned to nothing.
+        const past = notificationCleanInputLimit + 9;
+        final at = text.contains('<') ? text.indexOf('<', past) : past;
+        check(cleanNotificationText(text.replaceRange(at, at, ' heron ')))
+            .equals(cleaned);
       });
     }
 

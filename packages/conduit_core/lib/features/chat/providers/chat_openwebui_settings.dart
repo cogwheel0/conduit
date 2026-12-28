@@ -376,7 +376,7 @@ final class OpenWebUiUserSettingsCache {
     bool needed = false,
     Stopwatch? since,
   }) async {
-    final asked = since ?? (_clock.stopwatch()..start());
+    final asked = since ?? (steadyStopwatch(_clock)..start());
     // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy() =>
         needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);

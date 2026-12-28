@@ -1,6 +1,6 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_markdown/src/spoken_definitions.dart'
-    show spokenInlineSyntaxes;
+    show withoutDefinitions;
 import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
@@ -208,12 +208,17 @@ void main() {
     test('a long run of letters with a footnote after it is read at once', () {
       final written = 'Hi.\n\n${'a1' * 500}\n\n[^n]: Extra note text.';
       final places = _Places();
-      md.Document(
-        extensionSet: conduitGitHubWebExtensionSet,
-        inlineSyntaxes: [...spokenInlineSyntaxes(), places],
-      ).parse(written);
+      expect(
+        withoutDefinitions(
+          written,
+          atMargin: RegExp('(?!)'),
+          growing: false,
+          also: [places],
+        ),
+        startsWith('Hi.\n\na1a1'),
+      );
       // Every place the parser tries: none is within the run.
-      expect(places.tried, lessThan(30));
+      expect(places.tried, inInclusiveRange(1, 30));
     });
 
     test('holds the growing chunk back until the answer is done', () {
