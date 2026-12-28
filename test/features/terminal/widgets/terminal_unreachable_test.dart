@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/terminal/models/terminal_models.dart';
 import 'package:conduit/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit/features/terminal/services/terminal_service.dart';
+import 'package:conduit/features/terminal/widgets/terminal_sidebar_controls_sheet.dart';
 import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -23,6 +24,7 @@ void main() {
     WidgetTester tester,
     _Terminal terminal, {
     bool settle = true,
+    Widget shown = const TerminalTab(),
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -30,15 +32,15 @@ void main() {
           terminalServiceProvider.overrideWithValue(terminal),
           terminalAutoConnectProvider.overrideWithValue(false),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: TerminalTab()),
+          home: Scaffold(body: shown),
         ),
       ),
     );
     settle ? await tester.pumpAndSettle() : await tester.pump();
-    return ProviderScope.containerOf(tester.element(find.byType(TerminalTab)));
+    return ProviderScope.containerOf(tester.element(find.byType(Scaffold)));
   }
 
   testWidgets('a folder that could not be read is not called empty', (
@@ -134,6 +136,51 @@ void main() {
     await tester.pump();
     check(asked).equals(0);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a list half read keeps Retry, beside the terminals it has', (
+    tester,
+  ) async {
+    const select = 'Select a Terminal Server';
+    const failed = 'Something went wrong. Please try again.';
+    final spinner = find.byType(AdaptiveProgressIndicator);
+    HalfReadTerminalServers half(List<TerminalServerInfo> direct) =>
+        HalfReadTerminalServers(direct, StackTrace.fromString('$direct'));
+    final terminal = _Terminal()
+      ..reachable = true
+      ..servers = () async => half(const []);
+    final container = await open(tester, terminal);
+    check(find.text(failed).evaluate()).length.equals(1);
+    check(find.text('No terminal servers available.').evaluate()).isEmpty();
+
+    var list = Completer<List<TerminalServerInfo>>();
+    terminal.servers = () => list.future;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    check(spinner.evaluate()).length.equals(1);
+    list.complete(half([_server, _otherServer]));
+    await tester.pumpAndSettle();
+    await container.read(terminalSelectionControllerProvider).select(null);
+    await tester.pumpAndSettle();
+    check(find.text(failed).evaluate()).length.equals(1);
+    check(find.text(select).evaluate()).isEmpty();
+
+    await open(tester, terminal, shown: const TerminalSidebarControlsSheet());
+    await container.read(terminalSelectionControllerProvider).select(_server);
+    await tester.pumpAndSettle();
+    check(find.text('Workspace').evaluate()).isNotEmpty();
+    check(find.text(failed).evaluate()).length.equals(1);
+
+    // Only what is missing is waited for.
+    list = Completer();
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    check(spinner.evaluate()).length.equals(1);
+    check(find.text('Workspace').evaluate()).isNotEmpty();
+    list.complete([_server, _otherServer]);
+    await tester.pumpAndSettle();
+    check(find.text(failed).evaluate()).isEmpty();
+    check(find.text('Workspace').evaluate()).isNotEmpty();
   });
 
   testWidgets('a folder that did not open is told of while the one shown is '

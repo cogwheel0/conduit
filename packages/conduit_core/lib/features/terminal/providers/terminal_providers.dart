@@ -99,13 +99,18 @@ Future<List<TerminalServerInfo>> _probeTerminalServers(
   final hasModel =
       listed.any((server) => server.requiresModelContext) &&
       ref.watch(selectedModelProvider.select((model) => model != null));
-  final servers = listed
+  final offered = listed
       .where(
         (server) =>
             server.isAvailableForChatScope(sessionScopeId) &&
             (!server.requiresModelContext || hasModel),
       )
       .toList(growable: false);
+  final servers = listed is HalfReadTerminalServers
+      ? HalfReadTerminalServers(offered, listed.failure)
+      : offered;
+  // Nobody knows whether the other half has any.
+  if (servers is HalfReadTerminalServers && servers.isEmpty) return servers;
   // A real probe succeeded for the current API/session: persist whether
   // terminal is enabled so the offline/error fallback reflects the true
   // last-known state. Deferred — can't mutate a provider during build.
@@ -185,7 +190,8 @@ final terminalRouteAvailabilityProvider = Provider<TerminalAvailability>((ref) {
   return terminalAvailability(
     hermesOnly: ref.watch(hermesOnlyModeProvider),
     hasAccount: ref.watch(openWebUiAccountAvailableProvider),
-    serverCount: servers.isLoading || servers.hasError
+    serverCount:
+        servers.isLoading || servers.hasError || _isUnknown(servers.value)
         ? null
         : servers.value?.length,
   );
@@ -205,13 +211,26 @@ final terminalTabVisibleProvider = Provider<bool>((ref) {
   )[(service: service, sessionScopeId: sessionScopeId)];
   final serversAsync = ref.watch(terminalAvailableServersProvider);
   return serversAsync.maybeWhen(
-    data: (servers) => servers.isNotEmpty,
+    data: (servers) =>
+        _isUnknown(servers) ? cached ?? false : servers.isNotEmpty,
     orElse: () => cached ?? false,
   );
 });
 
-/// The failure of [terminalAvailableServersProvider] that Retry was asked for,
-/// by its stack trace. It stands beside the new try until that has ended.
+/// Whether [servers] is empty only because half of it could not be read.
+bool _isUnknown(List<TerminalServerInfo>? servers) =>
+    servers is HalfReadTerminalServers && servers.isEmpty;
+
+/// Where [servers] could not be read, or not the server's own; null where they
+/// were, and before.
+StackTrace? _failureOf(AsyncValue<List<TerminalServerInfo>> servers) =>
+    switch (servers.asData?.value) {
+      HalfReadTerminalServers(:final failure) => failure,
+      _ => servers.stackTrace,
+    };
+
+/// The failure of [terminalAvailableServersProvider], or of half of it, that
+/// Retry was asked for, by its stack trace. It stands beside the new try until that has ended.
 final terminalServersRetriedProvider =
     NotifierProvider<TerminalServersRetried, StackTrace?>(
       TerminalServersRetried.new,
@@ -224,25 +243,38 @@ class TerminalServersRetried extends Notifier<StackTrace?> {
   void set(StackTrace? failure) => state = failure;
 }
 
+/// How the reading of [servers] stands, all of them: half a list counts as one
+/// that failed. [retried] is [terminalServersRetriedProvider]'s.
+TerminalListState terminalServerListState(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  StackTrace? retried,
+) {
+  final asked = retried != null && identical(_failureOf(servers), retried);
+  // Tried again by itself for a while, which nobody should have to wait for,
+  // unless they asked for it.
+  if (servers.isLoading && asked) return TerminalListState.loading;
+  if (servers.asData == null) {
+    return servers.isLoading && !servers.retrying
+        ? TerminalListState.loading
+        : TerminalListState.failed;
+  }
+  return servers.value is HalfReadTerminalServers
+      ? TerminalListState.failed
+      : TerminalListState.read;
+}
+
 /// Whether it is known which terminal is [selected], out of [servers]. Only
-/// where it is does no terminal mean that none is. [retried] is
-/// [terminalServersRetriedProvider]'s.
+/// where it is does no terminal mean that none is: the selected one may be in
+/// the half that could not be read.
 TerminalListState terminalServersState(
   AsyncValue<List<TerminalServerInfo>> servers,
   AsyncValue<TerminalServerInfo?> selected,
   StackTrace? retried,
 ) {
-  if (servers.asData == null) {
-    // Tried again by itself for a while, which nobody should have to wait for,
-    // unless they asked for it.
-    final asked = retried != null && identical(servers.stackTrace, retried);
-    return servers.isLoading && (!servers.retrying || asked)
-        ? TerminalListState.loading
-        : TerminalListState.failed;
-  }
-  return selected.asData == null
-      ? TerminalListState.loading
-      : TerminalListState.read;
+  final list = terminalServerListState(servers, retried);
+  if (servers.asData == null) return list;
+  if (selected.asData == null) return TerminalListState.loading;
+  return selected.value == null ? list : TerminalListState.read;
 }
 
 final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
@@ -330,6 +362,8 @@ FolderMachine? folderMachineFor(
 ) {
   final machineId = folder?.machineId;
   if (machineId == null) return null;
+  // It is one of the server's own.
+  if (servers is HalfReadTerminalServers) servers = null;
   final server = servers
       ?.where((s) => s.isSystem && s.systemServerId?.trim() == machineId)
       .firstOrNull;
@@ -549,13 +583,11 @@ class TerminalSelectionController {
   /// it again would take a running terminal's connection.
   void retryAvailableServers() {
     final servers = ref.read(terminalAvailableServersProvider);
-    final state = terminalServersState(
-      servers,
-      ref.read(terminalSelectedServerProvider),
-      ref.read(terminalServersRetriedProvider),
-    );
-    if (state != TerminalListState.failed) return;
-    ref.read(terminalServersRetriedProvider.notifier).set(servers.stackTrace);
+    final retried = ref.read(terminalServersRetriedProvider);
+    if (terminalServerListState(servers, retried) != TerminalListState.failed) {
+      return;
+    }
+    ref.read(terminalServersRetriedProvider.notifier).set(_failureOf(servers));
     refreshAvailableServers();
   }
 

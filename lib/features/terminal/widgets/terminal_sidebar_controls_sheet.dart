@@ -78,25 +78,28 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
   );
   if (serversState == TerminalListState.loading) return false;
 
-  if (serversState == TerminalListState.failed) {
+  final servers = serversAsync.asData?.value ?? const <TerminalServerInfo>[];
+  final halfRead = servers is HalfReadTerminalServers;
+  final failure = [
+    NativeSheetItemConfig(
+      id: 'terminal-servers-error',
+      title: l10n.errorMessage,
+      sfSymbol: 'exclamationmark.triangle',
+      kind: NativeSheetItemKind.info,
+    ),
+    NativeSheetItemConfig(
+      id: _nativeRetryServersAction,
+      title: l10n.retry,
+      sfSymbol: 'arrow.clockwise',
+    ),
+  ];
+  if (serversState == TerminalListState.failed && servers.isEmpty) {
     final result = await NativeSheetBridge.instance.presentSheet(
       root: NativeSheetDetailConfig(
         id: 'terminal-sidebar-controls',
         title: l10n.sidebarTerminalTab,
         maxHeightFraction: _kTerminalSidebarControlsSheetMaxHeightFraction,
-        items: [
-          NativeSheetItemConfig(
-            id: 'terminal-servers-error',
-            title: l10n.errorMessage,
-            sfSymbol: 'exclamationmark.triangle',
-            kind: NativeSheetItemKind.info,
-          ),
-          NativeSheetItemConfig(
-            id: _nativeRetryServersAction,
-            title: l10n.retry,
-            sfSymbol: 'arrow.clockwise',
-          ),
-        ],
+        items: failure,
       ),
       rethrowErrors: true,
     );
@@ -104,7 +107,6 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
     return true;
   }
 
-  final servers = serversAsync.requireValue;
   if (servers.isEmpty) {
     await NativeSheetBridge.instance.presentSheet(
       root: NativeSheetDetailConfig(
@@ -126,7 +128,8 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
   }
 
   final sections = <NativeSheetSectionConfig>[
-    if (servers.length > 1)
+    if (halfRead) NativeSheetSectionConfig(items: failure),
+    if (servers.length > 1 || halfRead)
       NativeSheetSectionConfig(
         title: l10n.terminalSelectServer,
         items: [
@@ -232,6 +235,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
     final panel = ref.watch(terminalSidebarPanelProvider);
     final serversAsync = ref.watch(terminalAvailableServersProvider);
     final selectedAsync = ref.watch(terminalSelectedServerProvider);
+    final retried = ref.watch(terminalServersRetriedProvider);
     final selectedServer = selectedAsync.asData?.value;
     final controller = ref.read(terminalSelectionControllerProvider);
     final folderMachine = ref.watch(chatFolderMachineProvider);
@@ -243,6 +247,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
     final showServerPicker =
         serversAsync.isLoading ||
         serversAsync.hasError ||
+        servers is HalfReadTerminalServers ||
         servers.isEmpty ||
         servers.length > 1;
 
@@ -273,8 +278,9 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                   serversState: terminalServersState(
                     serversAsync,
                     selectedAsync,
-                    ref.watch(terminalServersRetriedProvider),
+                    retried,
                   ),
+                  listState: terminalServerListState(serversAsync, retried),
                   onRetry: controller.retryAvailableServers,
                   servers: servers,
                   selectedServer: selectedServer,
@@ -330,6 +336,7 @@ class _ServerDropdownBlock extends StatelessWidget {
     required this.l10n,
     required this.theme,
     required this.serversState,
+    required this.listState,
     required this.onRetry,
     required this.servers,
     required this.selectedServer,
@@ -340,6 +347,9 @@ class _ServerDropdownBlock extends StatelessWidget {
   final AppLocalizations l10n;
   final ConduitThemeExtension theme;
   final TerminalListState serversState;
+
+  /// Of the whole list, a part of which may be in [servers].
+  final TerminalListState listState;
   final VoidCallback onRetry;
   final List<TerminalServerInfo> servers;
   final TerminalServerInfo? selectedServer;
@@ -350,22 +360,27 @@ class _ServerDropdownBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (serversState == TerminalListState.loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: Spacing.md),
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: AdaptiveProgressIndicator(strokeWidth: 2),
-          ),
+    const spinner = Padding(
+      padding: EdgeInsets.symmetric(vertical: Spacing.md),
+      child: Center(
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: AdaptiveProgressIndicator(strokeWidth: 2),
         ),
-      );
-    }
+      ),
+    );
+    if (serversState == TerminalListState.loading) return spinner;
 
-    if (serversState == TerminalListState.failed) {
-      return TerminalInfoCard(l10n.errorMessage, onRetry: onRetry);
-    }
+    final missing = switch (listState) {
+      TerminalListState.loading => spinner,
+      TerminalListState.failed => TerminalInfoCard(
+        l10n.errorMessage,
+        onRetry: onRetry,
+      ),
+      TerminalListState.read || TerminalListState.unread => null,
+    };
+    if (missing != null && servers.isEmpty) return missing;
 
     if (servers.isEmpty) {
       return Text(
@@ -381,7 +396,7 @@ class _ServerDropdownBlock extends StatelessWidget {
       color: theme.textPrimary,
     );
 
-    return AdaptiveDropdownField<String?>(
+    final picker = AdaptiveDropdownField<String?>(
       value: selectedServer?.selectionId,
       decoration: InputDecoration(
         hintText: l10n.terminalSelectServer,
@@ -404,5 +419,8 @@ class _ServerDropdownBlock extends StatelessWidget {
               }
             },
     );
+    return missing == null
+        ? picker
+        : Column(mainAxisSize: MainAxisSize.min, children: [picker, missing]);
   }
 }

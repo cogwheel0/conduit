@@ -274,6 +274,45 @@ void main() {
       });
     });
 
+    test('says where only half of it could be read, but not where the server '
+        'has none', () async {
+      server.settings = {
+        'ui': {
+          'terminalServers': [
+            {'url': 'https://own.example', 'name': 'Own', 'enabled': true},
+          ],
+        },
+      };
+      for (final (status, half) in [
+        (HttpStatus.internalServerError, true),
+        (HttpStatus.unauthorized, true),
+        (HttpStatus.forbidden, false),
+        (HttpStatus.notFound, false),
+        (HttpStatus.ok, false),
+      ]) {
+        server.machinesStatus = status;
+        final listed = await service.getAvailableServers();
+        expect(listed is HalfReadTerminalServers, half, reason: '$status');
+        expect([for (final terminal in listed) terminal.name], [
+          'Own',
+          if (status == HttpStatus.ok) 'box',
+        ]);
+      }
+    });
+
+    test('of a server of unknown version is looked for at both addresses',
+        () async {
+      server
+        ..version = null
+        ..machinesStatus = HttpStatus.internalServerError;
+      expect(await service.getAvailableServers(), isA<HalfReadTerminalServers>());
+
+      server.olderMachines = ['old box'];
+      final listed = await service.getAvailableServers();
+      expect(listed, isNot(isA<HalfReadTerminalServers>()));
+      expect(listed.single.systemServerId, 'old box');
+    });
+
     test('is not read beside a read whose settings failed', () async {
       final machines = server.holdNext();
       server.settingsFail = true;
@@ -391,6 +430,12 @@ final class _MachineServer {
   List<String> machines = ['box'];
   bool settingsFail = false;
   int settingsReads = 0;
+  int machinesStatus = HttpStatus.ok;
+  String? version = '0.14.3';
+
+  /// What an older server's address answers with; null for no such address.
+  List<String>? olderMachines;
+  Map<String, Object?> settings = {'ui': <String, Object?>{}};
 
   /// Completed once a read of the settings was answered.
   final settingsAnswered = Completer<void>();
@@ -425,7 +470,7 @@ final class _MachineServer {
         final held = _heldConfig;
         _heldConfig = null;
         await held?.answer;
-        body = {'version': '0.14.3'};
+        body = {'version': version};
       case '/api/v1/users/user/settings':
         settingsReads++;
         final held = _heldSettings;
@@ -434,9 +479,16 @@ final class _MachineServer {
         if (settingsFail || held != null) {
           status = HttpStatus.internalServerError;
         }
-        body = {'ui': <String, Object?>{}};
+        body = settings;
+      case '/api/v1/terminals/':
+        final older = olderMachines;
+        if (older == null) status = HttpStatus.notFound;
+        body = [
+          for (final id in older ?? const <String>[]) {'id': id, 'name': id},
+        ];
       case '/api/v1/machines/':
         askedAs.add(request.headers.value('authorization'));
+        status = machinesStatus;
         final held = _held;
         _held = null;
         body = [
