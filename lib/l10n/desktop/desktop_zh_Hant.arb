@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "正在增強…",
   "desktopNoteGeneratingTitle": "正在產生標題…",
   "desktopNoteLoadFailed": "無法打開此筆記。",
-  "desktopNoteMissingMessage": "它可能已在其他裝置上刪除。",
   "desktopNoteCopyKept": "此筆記在兩處遭到更動。另一個版本保留在衝突副本中。",
   "desktopNoteOpenCopy": "打開副本",
   "desktopNoteUnsavedTitle": "要保留對「{title}」的更動嗎？",

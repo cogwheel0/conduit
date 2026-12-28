@@ -55,7 +55,6 @@
   "desktopNoteEnhancing": "Mejorando…",
   "desktopNoteGeneratingTitle": "Generando un título…",
   "desktopNoteLoadFailed": "No se pudo abrir esta nota.",
-  "desktopNoteMissingMessage": "Es posible que se haya eliminado en otro dispositivo.",
   "desktopNoteCopyKept": "Esta nota se modificó en dos sitios. La otra versión está en una copia en conflicto.",
   "desktopNoteOpenCopy": "Abrir copia",
   "desktopNoteUnsavedTitle": "¿Conservar los cambios de «{title}»?",

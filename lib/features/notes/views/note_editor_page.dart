@@ -296,6 +296,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// The note isn't on the device, and its server was not reached for it.
   bool _loadNotReached = false;
 
+  /// The note shown when it turned out deleted elsewhere, with nothing of this
+  /// device's in it. It can still be read, and written on in as a new one.
+  String? _goneId;
+
+  bool get _isGone => _goneId != null && _goneId == _note?.id;
+
   /// Its server answered, but not with the note, nor that it is gone.
   bool _loadFailed = false;
 
@@ -455,8 +461,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         type: AdaptiveSnackBarType.info,
       ),
       textUnsaved: () => _contentMarkdown != _persistence.savedMarkdown,
-      onNothingLeft: () =>
-          setState(() => _persistence.settle(_titleController.text)),
+      onNothingLeft: () => setState(() {
+        _goneId = _note?.id;
+        _persistence.settle(_titleController.text);
+      }),
     )..start();
     _loadNote();
     _titleController.addListener(_onContentChanged);
@@ -593,6 +601,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (previousId != null && next != null && previousId != next.id) {
       _persistence.noteRemapped(from: previousId, to: next.id);
     }
+    // Stored here, it isn't gone, or not any more.
+    if (next != null) _goneId = null;
     _note = next;
   }
 
@@ -2645,6 +2655,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     ConduitHaptics.lightImpact();
     final db = _openDb;
     final note = _note;
+    final wasGone = _isGone;
     // Read after the flush: its save may resolve an offline note's id.
     String currentId() => _note?.id ?? widget.noteId;
     var id = currentId();
@@ -2673,6 +2684,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return _recovery.followGone(_recoverySession, written: written);
         },
         publish: (stored) {
+          // The page said so already, over the text that is left to read.
+          if (stored == null && wasGone) return;
           ref.invalidate(noteByIdProvider(id));
           if (resolvedId != id) ref.invalidate(noteByIdProvider(resolvedId));
           var pageRemoved = false;
@@ -3030,10 +3043,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
   }
 
-  /// Why the note cannot be edited, or null when it can.
+  /// Why the note cannot be edited, or that it is gone; null when neither.
   String? _accessNotice(AppLocalizations l10n) {
     final note = _note;
     if (note == null) return null;
+    if (_isGone) return '${l10n.noteNotFound}\n${l10n.noteMissingMessage}';
     if (_persistence.writeRefused) return l10n.noteAccessRevokedNotice;
     if (_persistence.pageMissing) return l10n.notePageMissingNotice;
     return switch (noteWriteAccess(note, accountId: _openUserId)) {
@@ -3149,7 +3163,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    Platform.isIOS ? CupertinoIcons.lock : Icons.lock_outline,
+                    switch ((Platform.isIOS, _isGone)) {
+                      (true, true) => CupertinoIcons.info,
+                      (true, false) => CupertinoIcons.lock,
+                      (false, true) => Icons.info_outline,
+                      (false, false) => Icons.lock_outline,
+                    },
                     size: IconSize.small,
                     color: theme.iconSecondary,
                   ),
