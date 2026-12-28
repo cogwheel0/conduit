@@ -174,6 +174,24 @@ impl ProxySignInAgain {
     }
 }
 
+/// Sign In to Proxy Again, asked for in a chat, Quick Ask's too: the main
+/// window's, which says how it went.
+pub fn ask(cx: &mut App) {
+    // Once the window the click was in is free again.
+    cx.defer(|cx| {
+        let Some(state) = cx.try_global::<crate::AppState>() else {
+            return;
+        };
+        let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            let proxy = view.read(cx).proxy.clone();
+            proxy.update(cx, |p, cx| p.sign_in(window, cx));
+        });
+    });
+}
+
 /// The banner over the main frame while the proxy asks.
 pub fn banner(view: &Entity<ProxySignInAgain>, cx: &App) -> Option<Div> {
     let s = view.read(cx);

@@ -1,6 +1,7 @@
 //! What the card of an answer that waits to go out offers: Retry and Remove, or
-//! Use https where its server, saved with `http`, takes messages at its `https`
-//! address only.
+//! in place of Retry what it waits for: Use https where its server, saved with
+//! `http`, takes messages at its `https` address only, and the sign-in of the
+//! proxy in front of it.
 
 use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
 use gpui_kit::{App, WeakEntity, Window};
@@ -17,20 +18,24 @@ pub enum QueuedAction {
     /// Moves the server's saved address to `https`, which sends the answer's
     /// request, in place of a Retry that `http` would only send on again.
     UseHttps,
+    /// Opens the sign-in of the proxy in front of the server, which lets the
+    /// answer's request through.
+    SignInToProxy,
     Remove,
 }
 
 /// The buttons an answer waiting to go out offers, in order: Retry (and
 /// Retry Without Reasoning Effort, when the provider refused the effort),
 /// then Remove; Use https in place of Retry where the server takes messages
-/// only there; only Remove when its parent is gone, where Retry would be
-/// refused again.
+/// only there, and Sign In to Proxy Again where its proxy asks; only Remove
+/// when its parent is gone, where Retry would be refused again.
 pub fn queued_actions(state: QueuedState, reasoning_effort_rejected: bool) -> Vec<QueuedAction> {
     if state == QueuedState::ParentGone {
         return vec![QueuedAction::Remove];
     }
     let mut actions = vec![match state {
         QueuedState::HttpsOnly => QueuedAction::UseHttps,
+        QueuedState::ProxySignIn => QueuedAction::SignInToProxy,
         _ => QueuedAction::Retry,
     }];
     if reasoning_effort_rejected {
@@ -50,6 +55,7 @@ pub(super) fn press(
 ) {
     let _ = match action {
         QueuedAction::UseHttps => return start(store, window, cx),
+        QueuedAction::SignInToProxy => return crate::views::proxy_sign_in_again::ask(cx),
         QueuedAction::Retry => store.update(cx, |s, cx| s.retry_queued(message, false, cx)),
         QueuedAction::RetryWithout => store.update(cx, |s, cx| s.retry_queued(message, true, cx)),
         QueuedAction::Remove => store.update(cx, |s, cx| s.remove_queued(message, cx)),

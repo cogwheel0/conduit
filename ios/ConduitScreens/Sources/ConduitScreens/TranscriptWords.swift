@@ -308,18 +308,23 @@ public struct TranscriptWords {
   /// A queued answer's title and line, in Flutter's banner's words: never
   /// the request's own error text, but why it failed when `errorType` names
   /// it, a waiting one's last try too. A waiting one whose server is set to
-  /// Always, or takes messages at its `https` address only, says that (the
+  /// Always, or takes messages at its `https` address only, or behind a proxy
+  /// that asks for its sign-in, says that (the
   /// core's `queuedCard`, held to `queued_card.json`). No line once the message
   /// it follows is gone, as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
     let failed = queued.failed || queued.parentGone
+    let proxy = queued.errorType == "proxySignIn" && !failed && queued.alwaysRefused == nil
+    let offline = queued.offline && !proxy
     let title =
       failed
-      ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
+      ? strings.chatQueuedFailedTitle : offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
     let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
       if let refused {
         refused.words(strings)
+      } else if proxy {
+        strings.proxySignInEnded
       } else if queued.offline && !failed {
         strings.chatQueuedOfflineMessage
       } else if queued.errorType == "httpsOnly" && !failed {

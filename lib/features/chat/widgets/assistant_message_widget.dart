@@ -18,7 +18,9 @@ import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
+import '../../auth/services/proxy_sign_in_again.dart';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -1770,23 +1772,18 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       settingsUnread: info.settingsUnread,
       httpsOnly: info.httpsOnly,
       notAllowed: info.notAllowed,
+      proxyAsks: ref.watch(proxySignInNeededProvider) != null,
       alwaysRefused: info.showsFailed
           ? null
           : ref.watch(queuedAlwaysRefusalProvider),
     );
-    final title = switch (card.title) {
-      QueuedCardTitle.failed => l10n.chatQueuedFailedTitle,
-      QueuedCardTitle.offline => l10n.chatQueuedOfflineTitle,
-      QueuedCardTitle.pending => l10n.chatQueuedPendingTitle,
-    };
-    final message = queuedCardWords(card.line, l10n);
-    final icon = info.showsFailed
-        ? (Platform.isIOS
-              ? CupertinoIcons.exclamationmark_triangle
-              : Icons.error_outline)
-        : info.isOffline
-        ? (Platform.isIOS ? CupertinoIcons.wifi_slash : Icons.wifi_off)
-        : (Platform.isIOS ? CupertinoIcons.clock : Icons.schedule);
+    final (:title, :message) = queuedCardWords(
+      card.title,
+      card.line,
+      l10n,
+      proxySignIn: l10n.proxySignInEnded,
+    );
+    final icon = queuedCardIcon(card.title, failed: info.showsFailed);
 
     return Container(
       constraints: const BoxConstraints(maxWidth: 560),
@@ -1838,6 +1835,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               ?switch (card.button) {
                 QueuedCardButton.none => null,
                 QueuedCardButton.useHttps => const UseHttpsButton(),
+                QueuedCardButton.signInToProxy =>
+                  const ProxySignInAgainButton(),
                 QueuedCardButton.retry => ConduitButton(
                   onPressed: () => _retryQueuedCompletion(info),
                   text: l10n.retry,

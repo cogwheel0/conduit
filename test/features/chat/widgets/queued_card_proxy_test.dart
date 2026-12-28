@@ -1,0 +1,94 @@
+import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+final class _Asks extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void letThrough() => state = false;
+}
+
+class _Silent extends TextToSpeechController {
+  @override
+  TextToSpeechState build() => const TextToSpeechState();
+}
+
+final _asks = NotifierProvider<_Asks, bool>(_Asks.new);
+
+void main() {
+  testWidgets('while the proxy asks for its sign-in, a waiting answer says so '
+      'and offers that in place of Retry, which could not reach the server', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          textToSpeechControllerProvider.overrideWith(_Silent.new),
+          proxySignInNeededProvider.overrideWithBuild(
+            (ref, _) => ref.watch(_asks) ? 'server' : null,
+          ),
+          queuedCompletionInfoForMessageProvider('a1').overrideWith(
+            (ref) => Stream<QueuedCompletionInfo?>.value(
+              const QueuedCompletionInfo(
+                databaseOwner: Object(),
+                seq: 42,
+                chatId: 'chat-1',
+                scopedChatId: 'chat-1',
+                assistantMessageId: 'a1',
+                phase: QueuedCompletionPhase.pending,
+                isOffline: true,
+                lastError: 'offline',
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AssistantMessageWidget(
+              message: ChatMessage(
+                id: 'a1',
+                role: 'assistant',
+                content: '',
+                timestamp: DateTime(2026),
+              ),
+              isStreaming: false,
+              showFollowUps: false,
+              animateOnMount: false,
+              onCopy: () {},
+              onRegenerate: () {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Queued for Sending'), findsOneWidget);
+    expect(find.text('Your proxy sign-in has ended.'), findsOneWidget);
+    expect(find.text('Sign In to Proxy Again'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+
+    ProviderScope.containerOf(
+      tester.element(find.byType(AssistantMessageWidget)),
+    ).read(_asks.notifier).letThrough();
+    await tester.pump();
+    expect(find.text('Queued Offline'), findsOneWidget);
+    expect(find.text('Sign In to Proxy Again'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+}

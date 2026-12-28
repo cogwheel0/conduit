@@ -192,10 +192,15 @@ fn the_core_shared_queued_card_cases() {
                 failed: on("failed"),
                 parent_gone: on("parentGone"),
                 offline: on("offline"),
-                error_type: ["settingsUnread", "httpsOnly", "notAllowed"]
-                    .into_iter()
-                    .find(|kind| on(kind))
-                    .map(Into::into),
+                error_type: [
+                    ("settingsUnread", "settingsUnread"),
+                    ("httpsOnly", "httpsOnly"),
+                    ("notAllowed", "notAllowed"),
+                    ("proxyAsks", "proxySignIn"),
+                ]
+                .into_iter()
+                .find(|(waits, _)| on(waits))
+                .map(|(_, wire)| wire.into()),
                 always_refused: str_at(waits, "alwaysRefused").map(Into::into),
                 ..Default::default()
             };
@@ -215,6 +220,7 @@ fn the_core_shared_queued_card_cases() {
                 "settingsUnread" => l10n.settings_unread(),
                 "httpsOnly" => l10n.queued_needs_https(),
                 "notAllowed" => l10n.auth_forbidden(),
+                "proxySignIn" => l10n.proxy_sign_in_ended(),
                 "failed" => l10n.desktop_queued_failed_message(),
                 "offline" => l10n.chat_queued_offline_message(),
                 "pending" => l10n.chat_queued_pending_message(),
@@ -224,6 +230,7 @@ fn the_core_shared_queued_card_cases() {
                 _ if waits.get("parentGone").is_some_and(|v| v == true) => QueuedAction::Remove,
                 "retry" => QueuedAction::Retry,
                 "useHttps" => QueuedAction::UseHttps,
+                "signInToProxy" => QueuedAction::SignInToProxy,
                 other => panic!("{other} is new: say what the Mac shows for it"),
             };
             let (title_said, line_said) = queued_words(Q::of(&queued), &l10n);

@@ -2396,6 +2396,7 @@ impl AssistantRow {
         let glyph = match state {
             crate::stores::chat::QueuedState::Failed { .. }
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
+            crate::stores::chat::QueuedState::ProxySignIn => IconName::Clock,
             _ if queued.offline => IconName::CloudOff,
             _ => IconName::Clock,
         };
@@ -2429,6 +2430,12 @@ impl AssistantRow {
                     l10n.retry(),
                     Some(IconName::RotateCcw),
                     QueuedAction::Retry,
+                ),
+                QueuedAction::SignInToProxy => button(
+                    "proxy",
+                    l10n.proxy_auth_sign_in_again(),
+                    None,
+                    QueuedAction::SignInToProxy,
                 ),
                 QueuedAction::RetryWithout => button(
                     "retry-without",
@@ -3556,6 +3563,7 @@ pub fn queued_words(
         ),
         Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
         Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
+        Q::ProxySignIn => (l10n.chat_queued_pending_title(), l10n.proxy_sign_in_ended()),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
@@ -3698,6 +3706,10 @@ mod activity_tests {
         assert_eq!(
             queued_announcement(Q::ParentGone, &l10n).0,
             format!("{title}.")
+        );
+        assert_eq!(
+            queued_actions(Q::ProxySignIn, false),
+            vec![QueuedAction::SignInToProxy, QueuedAction::Remove]
         );
         let failed = Q::Failed {
             settings_unread: false,
