@@ -177,6 +177,49 @@ void main() {
     });
   });
 
+  // A proxy can give its own page with a 200, or nothing at all.
+  for (final (name, body, type) in [
+    ('a page', '<html>Sign in</html>', 'text/html'),
+    ('an empty answer', '', 'application/json'),
+    ('JSON of its own', '{"message":"Sign in"}', 'application/json'),
+    ('a status of its own', '{"status":"error"}', 'application/json'),
+  ]) {
+    test('$name in the server\'s place is a server out of reach: nothing '
+        'counts as set up, missing or removed', () async {
+      server
+        ..function = _function()
+        ..page = (body: body, type: type);
+      final probe = await backend.probe();
+      check(probe.outcome).equals(PushProbeOutcome.failed);
+      for (final failure in [
+        probe.failure!,
+        (await _backendError(backend.unsubscribe('A'))).failure,
+        (await _backendError(backend.subscribe(subscription()))).failure,
+        (await _backendError(backend.install())).failure,
+      ]) {
+        check(failure.reason).equals(PushFailureReason.serverUnreachable);
+      }
+      check(server.writes).isEmpty();
+    });
+  }
+
+  test('no valves yet, or empty ones, is a user with no subscription', () async {
+    server.function = _function();
+    for (final valves in [
+      null,
+      <String, dynamic>{},
+      <String, dynamic>{'status': '{}'},
+    ]) {
+      server
+        ..valves = valves
+        ..writes.clear();
+      await backend.unsubscribe('A');
+      check(server.writes).isEmpty();
+      await backend.subscribe(subscription());
+      check(server.writes).length.equals(1);
+    }
+  });
+
   group('install', () {
     test('creates the function, then switches it on', () async {
       server.role = 'admin';
@@ -557,6 +600,9 @@ final class _OpenWebUi implements HttpClientAdapter {
 
   /// Answered by a sign-in proxy in front of the server.
   var proxied = false;
+
+  /// What the proxy gives with a 200 in place of every answer.
+  ({String body, String type})? page;
   bool adminOnlyWrites = false;
   int dropWrites = 0;
 
@@ -584,6 +630,15 @@ final class _OpenWebUi implements HttpClientAdapter {
     if (options.method != 'GET') bodies.add(options.data);
     final path = options.uri.path;
     if (proxied) return _json(const <String, Object?>{}, 401);
+    if (page case (:final body, :final type)?) {
+      return ResponseBody.fromString(
+        body,
+        200,
+        headers: {
+          Headers.contentTypeHeader: [type],
+        },
+      );
+    }
     if (authFailure) {
       return _json({
         'detail': 'Your session has expired or the token is invalid. Please sign in again.',

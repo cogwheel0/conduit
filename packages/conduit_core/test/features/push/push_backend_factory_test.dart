@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart'
     show savedCredentialAuthApiFactoryProvider;
+import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -14,6 +17,8 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend_factory.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show apiServiceProvider;
 import 'package:conduit_core/services/api_service.dart';
@@ -21,6 +26,9 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../support/openwebui_session_tokens.dart';
+import '../../support/sign_out_device.dart';
 
 /// The saved connection's settings, as the Hermes controller hands them out.
 final class _Configs extends HermesConfigController {
@@ -337,6 +345,111 @@ void main() {
     });
   });
 
+  group("a token past its time by the phone's clock that can't be renewed", () {
+    late SignOutDevice device;
+    late _TokenServers servers;
+    final inUse = legacyToken(user: 'user-a', exp: 4102444800);
+    final other = legacyToken(user: 'user-b', exp: 4102444801);
+
+    setUp(() async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      device = await SignOutDevice.open();
+      servers = _TokenServers();
+      await device.twoAccounts(a: inUse, b: other);
+    });
+
+    tearDown(() async {
+      await device.close();
+      PreferencesStore.debugReset();
+      OpenWebUiServerVersions.debugReset();
+    });
+
+    /// What push finds of account [id] on a phone whose clock is past both
+    /// tokens' time.
+    Future<PushProbeOutcome> probed(SignOutProcess process, String id) =>
+        withClock(Clock.fixed(DateTime.utc(2101)), () async {
+          final PushBackend backend;
+          try {
+            backend = await process.container
+                .read(pushBackendFactoryProvider)
+                .open(OpenWebUiPushTarget(accountId: id, label: id));
+          } on PushBackendException catch (error) {
+            check(error.signInNeeded).isTrue();
+            return PushProbeOutcome.signInNeeded;
+          }
+          try {
+            return (await backend.probe()).outcome;
+          } finally {
+            backend.close();
+          }
+        });
+
+    test('is sent to the server of the account in use, which decides, and to '
+        "no other; the token of an account not in use isn't sent at all",
+        () async {
+      final process = await device.start(openWebUi: servers);
+      await pumpEventQueue();
+      servers.sent.clear();
+
+      check(await probed(process, 'a')).equals(PushProbeOutcome.needsAdminSetup);
+      check(servers.sent).isNotEmpty();
+      check(await probed(process, 'b')).equals(PushProbeOutcome.signInNeeded);
+      check(servers.sent.toSet())
+          .deepEquals({(Uri.parse(serverA.url).host, inUse)});
+
+      servers.refuses = true;
+      check(await probed(process, 'a')).equals(PushProbeOutcome.signInNeeded);
+    });
+
+    test("isn't sent once its account is removed", () async {
+      final process = await device.start(openWebUi: servers);
+      await process.auth.signOutAccount('a');
+      await pumpEventQueue();
+      servers.sent.clear();
+
+      check(await probed(process, 'a')).equals(PushProbeOutcome.signInNeeded);
+      check(servers.sent.where((sent) => sent.$2 == inUse)).isEmpty();
+    });
+  });
+
+  // By this device's clock: the server may think otherwise, and a session's
+  // token is renewed once it refuses it.
+  for (final refused in [false, true]) {
+    test("the active account's switch is written with a token past its time "
+        "that the server ${refused ? 'refuses, once it is renewed' : 'takes'}",
+        () async {
+      final began = sessionToken(user: 'user-a', session: 's-1', exp: 1000);
+      final renewed = sessionToken(user: 'user-a', session: 's-1', exp: 2000);
+      final server = _SettingsServer();
+      if (refused) server.refuses = began;
+      final live = _liveClient(server, token: began);
+      final asked = <String>[];
+      live.setAuthCallbacks(
+        renewSession: (stale) async {
+          asked.add(stale);
+          live.updateAuthToken(renewed);
+          return renewed;
+        },
+      );
+      final app = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWithValue(live)],
+      );
+      addTearDown(app.dispose);
+
+      await withClock(
+        Clock.fixed(DateTime.fromMillisecondsSinceEpoch(1500 * 1000)),
+        () => app
+            .read(pushBackendFactoryProvider)
+            .setOpenWebUiNotificationsEnabled('acct-1', enabled: true),
+      );
+
+      check(server.settings).deepEquals({
+        'ui': {'notificationEnabled': true},
+      });
+      check(asked).deepEquals([if (refused) began]);
+    });
+  }
+
   test('a switch its server already holds is kept when asked', () async {
     final server = _SettingsServer()..settings = {'notificationEnabled': false};
     final app = ProviderContainer(
@@ -380,7 +493,10 @@ void main() {
 }
 
 /// The live client of acct-1, the active account, talking to [server].
-ApiService _liveClient(_SettingsServer server) => ApiService(
+ApiService _liveClient(
+  _SettingsServer server, {
+  String token = 'live-token-0123456789',
+}) => ApiService(
   serverConfig: const ServerConfig(
     id: 'acct-1',
     name: 'Home',
@@ -388,12 +504,61 @@ ApiService _liveClient(_SettingsServer server) => ApiService(
     isActive: true,
   ),
   workerManager: WorkerManager(),
-  authToken: 'live-token-0123456789',
+  authToken: token,
 )..dio.httpClientAdapter = server;
+
+/// Open WebUI servers without the push function, one on every address.
+final class _TokenServers implements HttpClientAdapter {
+  /// The host and the token of each request that had one.
+  final sent = <(String, String)>[];
+
+  /// Whether every token's time is up for the servers too.
+  bool refuses = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final bearer = options.headers['Authorization'] as String?;
+    final token = bearer?.replaceFirst('Bearer ', '');
+    if (token != null) sent.add((options.uri.host, token));
+    final Object body = switch (options.uri.path) {
+      _ when refuses && token != null => {
+        'detail':
+            'Your session has expired or the token is invalid. Please sign in '
+            'again.',
+      },
+      '/api/config' => {'status': true, 'version': '0.13.5'},
+      '/api/v1/auths/' => {
+        'id': jwtClaims(token ?? '')?['id'],
+        'email': 'someone@example.test',
+        'name': 'Someone',
+        'role': 'user',
+      },
+      '/api/v1/functions/' => const <Object?>[],
+      _ => const {'status': true},
+    };
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      refuses && token != null ? 401 : 200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 /// Open WebUI's user settings document, replaced by every update.
 final class _SettingsServer implements HttpClientAdapter {
   Map<String, dynamic> settings = {};
+
+  /// The token whose time is up for this server.
+  String? refuses;
 
   /// Holds the next request until completed.
   Completer<void>? gate;
@@ -408,6 +573,20 @@ final class _SettingsServer implements HttpClientAdapter {
     if (held != null) {
       gate = null;
       await held.future;
+    }
+    if (refuses != null &&
+        options.headers['Authorization'] == 'Bearer $refuses') {
+      return ResponseBody.fromString(
+        jsonEncode({
+          'detail':
+              'Your session has expired or the token is invalid. Please sign '
+              'in again.',
+        }),
+        401,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
     }
     if (options.method == 'POST') {
       settings = Map<String, dynamic>.from(options.data as Map);

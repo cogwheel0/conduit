@@ -48,6 +48,9 @@ Future<({ServerConfig config, String token})?> openWebUiAccountSession(
 /// read together. Null when the account has no session, or its token has
 /// expired. The caller disposes it.
 ///
+/// The token of the account in use that nothing here can renew is left for
+/// its server to judge: the device's clock may be wrong.
+///
 /// A token of an Open WebUI 0.14.2 session this app keeps is renewed when
 /// the device's clock says it ran out, and when the server refuses it: the
 /// refused request is then sent once more with the renewal.
@@ -55,7 +58,8 @@ Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
   final session = await openWebUiAccountSession(ref, accountId);
   if (session == null) return null;
   var token = session.token;
-  if (TokenValidator.validateTokenFormat(token).isExpired) {
+  if (TokenValidator.validateTokenFormat(token).isExpired &&
+      !_onlyItsServerCanTell(ref, accountId, token)) {
     final renewed = await _renewedOpenWebUiToken(
       ref,
       accountId,
@@ -86,6 +90,14 @@ Future<ApiService?> openWebUiClientForAccount(Ref ref, String accountId) async {
   }
   return api;
 }
+
+/// Whether [token] is the one the live client uses for [accountId] right now,
+/// and names no session to renew. Asked with nothing awaited before the token
+/// is used: an account removed meanwhile has no live client any more. A
+/// renewal that failed is no such answer, since a removal may have ended it.
+bool _onlyItsServerCanTell(Ref ref, String accountId, String token) =>
+    openWebUiSessionKey(token) == token &&
+    liveOpenWebUiClient(ref, accountId)?.authToken == token;
 
 /// [staleToken], [accountId]'s token on [config]'s server, renewed when it
 /// names an Open WebUI 0.14.2 session this app keeps: through the auth state

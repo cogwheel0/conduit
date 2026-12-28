@@ -209,15 +209,17 @@ final class SignOutDevice {
     await storage.saveLocalUser(userOf(token));
   }
 
-  /// A and B signed in, each with a saved password; A in use, with [a].
+  /// A and B signed in, each with a saved password; A in use, with [a],
+  /// and B with [b].
   /// (The start-up sweep drops a browser sign-in session no browser sign-in
   /// saved; storage's own tests cover those sessions.)
   Future<void> twoAccounts({
     String a = tokenA,
+    String b = tokenB,
     ServerConfig aServer = serverA,
   }) async {
     await storage.saveServerConfigs([aServer, serverB, serverC]);
-    await _signIn(serverB, tokenB);
+    await _signIn(serverB, b);
     await storage.switchActiveServer(fromServerId: 'b', toServerId: 'a');
     await _signIn(aServer, a);
   }
