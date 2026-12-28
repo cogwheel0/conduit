@@ -205,11 +205,11 @@ class MessageBoxes {
         !binding._draft!.sent,
   );
 
-  /// Whether a new chat that was left holds such a text still.
-  bool get leftGiven => _bindings.any(
+  /// Whether the new chat of [left], which was left, holds such a text still.
+  bool leftGiven(ComposerDraftContext left) => _bindings.any(
     (binding) => binding._drafts.any(
       (draft) =>
-          draft.context.chatId.isEmpty &&
+          composerDraftKey(draft.context) == composerDraftKey(left) &&
           !draft.context.temporary &&
           draft.under != null &&
           draft.shown.isNotEmpty &&

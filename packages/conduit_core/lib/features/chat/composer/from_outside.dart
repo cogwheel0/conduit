@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -32,16 +33,19 @@ class FromOutside {
   /// What was picked in that chat, while another one is open.
   _Picks? _left;
 
+  /// What is to be given back to the new chat it names, once the model there is
+  /// settled.
+  ({Object chat, _Picks picks})? _due;
+
+  Object get _chat => _ref.read(chatPicksSessionProvider.notifier).conversation;
+
   /// Whether the open new chat still holds something that came from outside.
   /// Files don't say where they are from: only those of that very chat count.
   bool get unsentIsOpen =>
       _ref.read(activeConversationProvider) == null &&
       (_ref.read(prefilledInputTextProvider) != null ||
           _ref.read(messageBoxesProvider).holdGiven ||
-          identical(
-                _into,
-                _ref.read(chatPicksSessionProvider.notifier).conversation,
-              ) &&
+          identical(_into, _chat) &&
               _ref.read(attachedFilesProvider).isNotEmpty);
 
   /// Opens the new chat for something from outside, unless one that still
@@ -51,18 +55,41 @@ class FromOutside {
       final left = _left;
       final back =
           left != null &&
-          left.account == _ref.read(openWebUiAuthSessionEpochProvider) &&
-          (_ref.read(messageBoxesProvider).leftGiven || left.files);
+          draftOwnerStands(_ref.read, left.draft.owner) &&
+          (_ref.read(messageBoxesProvider).leftGiven(left.draft) || left.files);
       startNewChatUnchosen(_ref);
-      if (back) left.restore(_ref);
+      if (back) unawaited(_giveBack(left));
     }
     entered();
+  }
+
+  /// Gives the open new chat what was picked in it: the model at once, and all
+  /// else once that is settled, after what the model brings of its own. So it
+  /// counts as picked by hand, as before.
+  Future<void> _giveBack(_Picks picks) async {
+    final due = _due = (chat: _chat, picks: picks);
+    final settled = _ref.read(chatPicksSessionProvider.notifier).modelSettled;
+    if (picks.model case final model?) {
+      _ref.read(isManualModelSelectionProvider.notifier).set(true);
+      _ref
+          .read(selectedModelProvider.notifier)
+          .set(model, allowHidden: true);
+      await null;
+    } else {
+      await settled;
+    }
+    if (!_ref.mounted || _due != due) return;
+    _due = null;
+    if (identical(due.chat, _chat) &&
+        draftOwnerStands(_ref.read, picks.draft.owner)) {
+      picks.restore(_ref);
+    }
   }
 
   /// The open new chat is where something goes.
   void entered() {
     _left = null;
-    _into = _ref.read(chatPicksSessionProvider.notifier).conversation;
+    _into = _chat;
   }
 
   /// Puts [text] into the message box, below what came before.
@@ -72,14 +99,20 @@ class FromOutside {
   /// Another chat is about to be opened.
   void _leaving() {
     if (_ref.read(activeConversationProvider) != null) return;
-    _left = unsentIsOpen ? _Picks(_ref) : null;
+    final due = _due;
+    _due = null;
+    _left = !unsentIsOpen
+        ? null
+        : due != null && identical(due.chat, _chat)
+        ? due.picks
+        : _Picks(_ref);
   }
 }
 
 /// What a new chat was given by hand.
 final class _Picks {
   _Picks(Ref ref)
-    : account = ref.read(openWebUiAuthSessionEpochProvider),
+    : draft = ref.read(composerDraftContextProvider),
       files = ref.read(attachedFilesProvider).isNotEmpty,
       model = ref.read(isManualModelSelectionProvider)
           ? ref.read(selectedModelProvider)
@@ -92,7 +125,8 @@ final class _Picks {
       terminal = ref.read(selectedTerminalIdProvider),
       settings = ref.read(pendingOpenWebUiChatSettingsProvider);
 
-  final Object account;
+  /// The new chat's draft: another account's new chat is not this one.
+  final ComposerDraftContext draft;
 
   /// Whether files wait there: they come back with the chat.
   final bool files;
@@ -106,30 +140,12 @@ final class _Picks {
   final Map<String, dynamic> settings;
 
   void restore(Ref ref) {
-    if (model case final model?) {
-      ref.read(isManualModelSelectionProvider.notifier).set(true);
-      ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-    }
+    ref.read(selectedToolIdsProvider.notifier).set(tools);
     ref.read(selectedFilterIdsProvider.notifier).set(filters);
     ref.read(webSearchEnabledProvider.notifier).restorePick(webSearch);
     ref.read(imageGenerationEnabledProvider.notifier).restorePick(images);
     ref.read(selectedTerminalIdProvider.notifier).set(terminal);
     ref.read(codeInterpreterEnabledProvider.notifier).set(code);
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(settings);
-    ref.read(selectedToolIdsProvider.notifier).set(tools);
-    // A new chat adds its model's own tools in a moment, also one that was
-    // switched off here.
-    final chat = ref.read(chatPicksSessionProvider.notifier).conversation;
-    unawaited(
-      Future<void>.delayed(Duration.zero, () {
-        if (ref.mounted &&
-            identical(
-              ref.read(chatPicksSessionProvider.notifier).conversation,
-              chat,
-            )) {
-          ref.read(selectedToolIdsProvider.notifier).set(tools);
-        }
-      }),
-    );
   }
 }
