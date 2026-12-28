@@ -17,13 +17,17 @@ const THOUGHT: &str =
 const TOOL: &str =
     "<details type=\"tool_calls\" done=\"true\" arguments=\"&quot;{}&quot;\">\n</details>";
 
+const NOTE: &str = "> [!NOTE]\n> Water early.\n>\n> Never at noon.";
+const SECTION: &str = "<details>\n<summary>Tools</summary>\n\nA rake.\n</details>";
+
 /// An answer that thought, then said `drawn`.
 fn thought(drawn: &str) -> Value {
     json!([{"kind": "reasoning", "body": "Which bed?"}, {"kind": "text", "markdown": drawn}])
 }
 
 /// `c1`: an answer with an older version, one of two parts (its last only
-/// tool work), and one compared with another model's.
+/// tool work), one compared with another model's, one that is a note after
+/// thinking, one that is a section to open, and one with only tool work.
 fn garden() -> conduit_protocol::ChatResult {
     let answer = |id: &str, content: String, blocks: Value, more: Value| {
         let mut m = json!({"id": id, "role": "assistant", "content": content,
@@ -49,6 +53,13 @@ fn garden() -> conduit_protocol::ChatResult {
                 "comparison": [{"index": 0, "answerIds": ["d1"]}, {"index": 1, "answerIds": ["d2"]}],
                 "versions": [{"id": "d2", "content": format!("{THOUGHT}Hoe it."), "timestampMs": 1,
                     "blocks": thought("Hoe it, drawn.")}]})),
+            answer("e1", format!("{THOUGHT}{NOTE}"), json!([
+                {"kind": "reasoning", "body": "Which bed?"},
+                {"kind": "alert", "type": "note", "markdown": "Water early.\n\nNever at noon."}]),
+                json!({})),
+            answer("f1", SECTION.into(), json!([{"kind": "details", "type": "",
+                "summary": "Tools", "body": "A rake."}]), json!({})),
+            answer("g1", TOOL.into(), json!([{"kind": "toolCalls"}]), json!({})),
         ],
     }}))
     .unwrap()
@@ -224,4 +235,54 @@ fn stored_words_are_the_shown_versions_without_tool_work(cx: &mut TestAppContext
         vcx.run_until_parked();
         assert_eq!(*read.borrow(), words);
     }
+}
+
+/// A note and a section to open are an answer's own words: they are copied
+/// where the core has none to give, and such an answer can be shared. One with
+/// only tool work can't.
+#[gpui_kit::test]
+fn a_note_and_a_section_to_open_are_words(cx: &mut TestAppContext) {
+    use crate::views::chat::rows::{AnswerActions, RowFlags};
+    let daemon = FakeDaemon::new();
+    let (store, vcx) = open(&daemon, cx);
+    vcx.run_until_parked();
+    let l10n = crate::l10n::L10n::new("en");
+    for (row, words) in [(4, NOTE), (5, SECTION), (6, "")] {
+        let item = stored(&store, row, vcx);
+        assert_eq!(crate::views::chat::rows::whole_markdown(&item), words);
+        let offer = AnswerActions::of(&item, &RowFlags::default(), true, &l10n);
+        let shares = !words.is_empty() && crate::shell::share::OFFERED;
+        assert_eq!(offer.available.contains(&MessageAction::Share), shares);
+        if !words.is_empty() {
+            assert_eq!(copied(&store, &item, vcx), words);
+        }
+    }
+}
+
+/// Copy as Markdown, as Copy, leaves the clipboard as it was for an answer
+/// without words.
+#[gpui_kit::test]
+fn copy_as_markdown_of_no_words_leaves_the_clipboard(cx: &mut TestAppContext) {
+    use crate::views::chat::rows::{CopyAnswerMarkdown, register_actions, whole_markdown};
+    cx.update(register_actions);
+    let daemon = FakeDaemon::new();
+    let (store, vcx) = open(&daemon, cx);
+    vcx.run_until_parked();
+    let rake = stored(&store, 3, vcx);
+    assert_eq!(copied(&store, &rake, vcx), "Rake it.");
+    let item = stored(&store, 6, vcx);
+    vcx.update(|window, cx| {
+        window.dispatch_action(
+            Box::new(CopyAnswerMarkdown {
+                markdown: whole_markdown(&item),
+                stored: Some((store.downgrade(), item.key.clone())),
+                parts: vec![],
+                pane: None,
+                quick_ask: None,
+            }),
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    assert_eq!(clipboard(vcx), "Rake it.");
 }

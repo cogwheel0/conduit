@@ -46,9 +46,7 @@ use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
 use super::pace::Pace;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{
-    AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows, words_without_text,
-};
+use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows, words_of};
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
@@ -289,24 +287,9 @@ pub fn register_actions(cx: &mut App) {
     });
 }
 
-/// An answer as Markdown: its text blocks as written (no reasoning, tool
-/// calls or sources).
+/// An answer as Markdown: its words as drawn ([`words_of`]).
 pub fn answer_markdown(item: &RowItem) -> String {
-    let parts: Vec<&str> = item
-        .blocks
-        .iter()
-        .filter(|b| b.kind == MessageBlockKind::Text)
-        .filter_map(|b| b.markdown.as_deref())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .collect();
-    if parts.is_empty() {
-        words_without_text(&item.text, &item.blocks)
-            .trim()
-            .to_string()
-    } else {
-        parts.join("\n\n")
-    }
+    words_of(&item.text, &item.blocks)
 }
 
 /// The Markdown of the whole answer `item`'s row acts on: every part's,
@@ -631,7 +614,12 @@ pub(super) fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
     write_copy(text, pane, cx);
 }
 
+/// Puts `text` on the clipboard, or says that there is nothing to copy.
 fn write_copy(text: &str, pane: &RowSink, cx: &mut App) {
+    if text.trim().is_empty() {
+        pane.nothing_to_copy(cx);
+        return;
+    }
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     pane.copied(cx);
 }
@@ -646,11 +634,7 @@ pub(super) fn copy_answer(
     cx: &mut App,
 ) {
     with_copied_words(store, key, parts, shown, cx, move |text, cx| {
-        if text.is_empty() {
-            sink.nothing_to_copy(cx);
-        } else {
-            write_copy(&text, &sink, cx);
-        }
+        write_copy(&text, &sink, cx);
     });
 }
 

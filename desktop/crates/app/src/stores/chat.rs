@@ -79,7 +79,7 @@ mod names;
 mod queue_read;
 mod queued_state;
 mod sending;
-pub use answer_group::{AnswerGroup, hover_moves, words_without_text};
+pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::EarlierMessages;
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;

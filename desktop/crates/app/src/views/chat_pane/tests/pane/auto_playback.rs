@@ -466,6 +466,12 @@ fn auto_copy_leaves_the_thinking_out(cx: &mut TestAppContext) {
             true,
             "Peas, drawn.",
         ),
+        (
+            "a3",
+            "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.",
+            false,
+            "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.",
+        ),
     ] {
         let mut blocks = vec![];
         if thought {

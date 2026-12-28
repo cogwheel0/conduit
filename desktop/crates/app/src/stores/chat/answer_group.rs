@@ -65,34 +65,42 @@ impl AnswerGroup {
     }
 }
 
-/// `m`'s words as one part of a joined answer: its text blocks' Markdown.
+/// `m`'s words as one part of a joined answer.
 fn words(m: &ChatMessageDto) -> String {
     words_of(&m.content, &m.blocks)
 }
 
-/// The words of an answer without a text block: its content while it has no
-/// blocks at all. Thinking and tool work are blocks of their own, and markup
-/// in the content: no words.
-pub fn words_without_text(content: &str, blocks: &[MessageBlockDto]) -> String {
+/// An answer's words as drawn, as Markdown: its text, notes and sections to
+/// open, which the core's copy keeps too. Not its thinking and tool work,
+/// blocks of their own and markup in the `content`, which is taken only while
+/// there are no blocks at all, and it has none of that.
+pub fn words_of(content: &str, blocks: &[MessageBlockDto]) -> String {
     if blocks.is_empty() && !content.contains("<details") {
-        content.to_string()
-    } else {
-        String::new()
+        return trim_edges(content).to_string();
     }
+    let words: Vec<String> = blocks.iter().filter_map(block_words).collect();
+    joined(words.iter().map(|w| trim_edges(w)))
 }
 
-fn words_of(content: &str, blocks: &[MessageBlockDto]) -> String {
-    let markdown: Vec<&str> = blocks
-        .iter()
-        .filter(|b| b.kind == MessageBlockKind::Text)
-        .filter_map(|b| b.markdown.as_deref())
-        .map(trim_edges)
-        .filter(|t| !t.is_empty())
-        .collect();
-    if markdown.is_empty() {
-        trim_edges(&words_without_text(content, blocks)).to_string()
-    } else {
-        markdown.join("\n\n")
+/// What the answer wrote as block `b`, in the form it is written in.
+fn block_words(b: &MessageBlockDto) -> Option<String> {
+    let kind = b.r#type.as_deref().unwrap_or_default();
+    match b.kind {
+        MessageBlockKind::Text => b.markdown.clone(),
+        MessageBlockKind::Alert => {
+            let body = b.markdown.as_deref().unwrap_or_default();
+            let lines = body.lines().map(|line| format!("\n> {line}"));
+            let quoted: String = lines.map(|l| l.trim_end().to_string()).collect();
+            Some(format!("> [!{}]{quoted}", kind.to_uppercase()))
+        }
+        MessageBlockKind::Details => {
+            let summary = b.summary.as_deref().unwrap_or_default();
+            let body = b.body.as_deref().unwrap_or_default().trim();
+            Some(format!(
+                "<details>\n<summary>{summary}</summary>\n\n{body}\n</details>"
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -377,9 +385,9 @@ impl ChatStore {
             .map_or(&[][..], |l| &l.blocks);
         let sections = blocks.iter().any(|b| {
             use MessageBlockKind::*;
-            matches!(b.kind, Reasoning | ToolCalls | CodeInterpreter | Details)
+            matches!(b.kind, Reasoning | ToolCalls | CodeInterpreter)
         });
-        if sections || text.contains("<details") {
+        if sections || blocks.is_empty() {
             words_of(text, blocks)
         } else {
             text.to_string()
