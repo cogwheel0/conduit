@@ -118,8 +118,15 @@ void main() {
     await syncing;
     both(TerminalListState.failed);
 
-    // Nothing was known of the terminal, so all of it is asked for again.
+    // A shell about to open is not taken away.
     features = Completer()..complete(const TerminalServerFeatures());
+    gateway.connectionState = const TerminalConnectionState.connecting();
+    await harness.context.reloadBrowser();
+    check(gateway.currentPath).equals('/');
+
+    // None came. Nothing is known of the terminal, so all is asked for again.
+    gateway.connectionState = const TerminalConnectionState.disconnected();
+    check(await harness.context.connect()).isFalse();
     await harness.context.reloadBrowser();
     both(TerminalListState.read);
     check(gateway.currentPath).equals('/work/');

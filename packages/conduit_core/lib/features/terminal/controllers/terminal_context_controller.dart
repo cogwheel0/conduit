@@ -46,7 +46,8 @@ final class TerminalContextController with TerminalChangeNotifier {
 
   Future<void> reloadBrowser() async {
     if (_disposed || !_gateway.isActive) return;
-    if (_syncFailed) return sync(force: true);
+    // A sync takes the shell away.
+    if (_syncFailed && !_sessionController.hasShell) return sync(force: true);
     await _browserController.reload();
   }
 
@@ -162,14 +163,14 @@ final class TerminalContextController with TerminalChangeNotifier {
     final service = _gateway.service;
     final server = _gateway.selectedServer;
     if (service == null || server == null) return false;
-    // A sync from here on would take this shell away.
-    _syncFailed = false;
-    return _connect(
+    final shown = await _connect(
       service,
       server,
       _gateway.sessionScopeId,
       shellId: shellId,
     );
+    if (_sessionController.shellId != null) _syncFailed = false;
+    return shown;
   }
 
   Future<void> deactivate() async {
