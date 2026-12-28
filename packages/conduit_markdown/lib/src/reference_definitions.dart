@@ -1,3 +1,7 @@
+/// In a pattern for a definition, right after the `[` of its label: not a
+/// footnote's name, whose text has the shape of an address when it is one word.
+const notAFootnote = r'(?!\^[^\]\s]+\])';
+
 /// Those of [lines], each shaped like `[label]: target` in [text] and in its
 /// order, that are not words to show.
 ///

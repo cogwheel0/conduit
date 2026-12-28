@@ -36,11 +36,7 @@ String _without(String text, RegExp atMargin, bool growing) {
   if (!text.contains(']:')) return text;
   final kept = StringBuffer();
   var from = 0;
-  // A footnote of one word has the shape of one, and may go on below.
-  final addresses = atMargin
-      .allMatches(text)
-      .where((line) => !line[1]!.startsWith('^'));
-  for (final line in definitionsToHide(text, addresses)) {
+  for (final line in definitionsToHide(text, atMargin.allMatches(text))) {
     kept.write(text.substring(from, line.start));
     from = line.end;
   }
