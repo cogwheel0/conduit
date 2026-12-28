@@ -186,6 +186,14 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
     (`chrome/activation.rs`), and must learn that it was dropped. Covered by
     `an_injected_alt_dropped_in_the_switch_is_no_longer_owed`.
 
+15. `src/app.rs`, `App::clipboard_writes`: how many times the app has
+    written the clipboard, counted in `App::write_to_clipboard`.
+
+    A copy that waits for its words must not write over one made since, and
+    ⌘C on selected text and in a text field, and a code block's button, are
+    written by views that know nothing of it. Covered by the app's
+    `a_waiting_copy_gives_way_to_what_came_after_it`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

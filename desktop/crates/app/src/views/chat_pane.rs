@@ -3890,7 +3890,6 @@ impl ChatPane {
             .as_ref()
             .and_then(|c| c.transcript.read(cx).selected_reply_text(cx))
         {
-            crate::views::chat::rows::take_copy_turn(cx);
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
@@ -3920,7 +3919,6 @@ impl ChatPane {
             let store = self.chat.as_ref().map(|c| c.store.read(cx));
             let words = store.map(|s| s.finished_words(&message_id, &text));
             if let Some(words) = words.filter(|w| !w.trim().is_empty()) {
-                crate::views::chat::rows::take_copy_turn(cx);
                 cx.write_to_clipboard(ClipboardItem::new_string(words));
             }
         }
@@ -4014,6 +4012,7 @@ impl ChatPane {
         let store = self.chat.as_ref().map(|c| c.store.clone());
         let last = store.and_then(|s| Some((s.downgrade(), s.read(cx).last_answer()?)));
         let Some((store, item)) = last else {
+            crate::copy_turn::CopyTurn::begin(cx);
             self.notify_nothing_to_copy(cx);
             return;
         };
@@ -4036,12 +4035,12 @@ impl ChatPane {
 
     pub fn copy_last_code_block(&mut self, cx: &mut Context<Self>) {
         self.copy_from_last_answer(cx, |p, text, cx| match last_code_block(&text) {
-            Some(code) => {
+            Some(code) if !code.trim().is_empty() => {
                 cx.write_to_clipboard(ClipboardItem::new_string(code));
                 let text = cx.l10n().desktop_code_copied();
                 p.toast(NoticeLevel::Info, text, cx);
             }
-            None => p.notify_nothing_to_copy(cx),
+            _ => p.notify_nothing_to_copy(cx),
         });
     }
 

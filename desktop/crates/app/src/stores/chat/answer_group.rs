@@ -377,12 +377,17 @@ impl ChatStore {
 
     /// What Auto-Copy takes of answer `id`, which just ended with `text`:
     /// `text` as written, or what is drawn where it holds thinking or tool
-    /// work.
+    /// work. One whose end was missed has only its stored copy left.
     pub fn finished_words(&self, id: &str, text: &str) -> String {
         let mut overlays = self.live.iter().chain(&self.companions);
-        let blocks = overlays
-            .find(|l| l.message_id == id)
-            .map_or(&[][..], |l| &l.blocks);
+        let messages = self.messages();
+        let stored = || {
+            let versions = messages.iter().flat_map(|m| &m.versions);
+            let message = messages.iter().find(|m| m.id == id).map(|m| &m.blocks);
+            message.or_else(|| versions.into_iter().find(|v| v.id == id).map(|v| &v.blocks))
+        };
+        let live = overlays.find(|l| l.message_id == id).map(|l| &l.blocks);
+        let blocks = live.or_else(stored).map_or(&[][..], Vec::as_slice);
         let sections = blocks.iter().any(|b| {
             use MessageBlockKind::*;
             matches!(b.kind, Reasoning | ToolCalls | CodeInterpreter)

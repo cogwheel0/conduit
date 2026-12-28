@@ -1,6 +1,8 @@
 //! The Chat menu's items that act on the newest answer, on an answer of
 //! several messages (a Hermes turn): each targets the message it must.
 
+use gpui_kit::ClipboardItem;
+
 use super::*;
 
 /// `chat-a` open, its newest answer three messages whose row is the last's
@@ -109,5 +111,83 @@ fn copying_the_last_answer_leaves_its_thinking_out(cx: &mut TestAppContext) {
             "As stored:\n```\ngauge --tide\n```".into(),
             "gauge --tide".into()
         )
+    );
+}
+
+/// A copy that waits for the core's words writes them only while it is the
+/// latest copy, whatever the later one was and even if that had nothing to
+/// copy, and only under the account it began in.
+#[gpui_kit::test]
+fn a_waiting_copy_gives_way_to_what_came_after_it(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([answered(
+        "a1",
+        "Low water at six.",
+        1
+    )])));
+    daemon.returns::<methods::MessagesCopyText>(conduit_protocol::MessageCopyText {
+        text: "Low water at six.".into(),
+    });
+    let clipboard = |vcx: &mut VisualTestContext| vcx.read_from_clipboard().and_then(|c| c.text());
+    type Later = fn(&Stores, &Entity<ChatPane>, &mut VisualTestContext);
+    let later: [(&str, Later, &str); 4] = [
+        ("nothing came", |_, _, _| {}, "Low water at six."),
+        (
+            "a code block's button",
+            |_, _, vcx| {
+                vcx.update(|_, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string("gauge --tide".into()))
+                })
+            },
+            "gauge --tide",
+        ),
+        (
+            "a copy in a new chat, which has nothing",
+            |stores, pane, vcx| {
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+                pane.update(vcx, |p, cx| p.copy_last_response(cx));
+            },
+            "before",
+        ),
+        (
+            "another account",
+            |stores, _, vcx| switch_account(stores, vcx),
+            "before",
+        ),
+    ];
+    for (what, then, copied) in later {
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("before".into())));
+        let held = daemon.hold_one::<methods::MessagesCopyText>(0);
+        pane.update(vcx, |p, cx| p.copy_last_response(cx));
+        vcx.run_until_parked();
+        then(&stores, &pane, vcx);
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(clipboard(vcx).as_deref(), Some(copied), "{what}");
+    }
+}
+
+/// An empty last code block is nothing to copy.
+#[gpui_kit::test]
+fn an_empty_last_code_block_leaves_the_clipboard(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([answered(
+        "a1",
+        "Run this:\n\n```\n\n```",
+        1
+    )])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+    pane.update(vcx, |p, cx| p.copy_last_code_block(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("before")
     );
 }

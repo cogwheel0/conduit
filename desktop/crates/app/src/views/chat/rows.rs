@@ -45,6 +45,7 @@ use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
 use super::markdown::chat_text_of;
 use super::pace::Pace;
+use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows, words_of};
 use crate::stores::composer::ComposerStore;
@@ -274,12 +275,11 @@ pub fn register_actions(cx: &mut App) {
             copy_text(&a.markdown, &sink, cx);
             return;
         };
-        let turn = take_copy_turn(cx);
+        let turn = CopyTurn::begin(cx);
         let markdown = a.markdown.clone();
         super::actions::with_stored_text(store, target, &a.parts, markdown, cx, move |text, cx| {
             cx.update(|cx| {
-                // A copy made while these words were read is the newer one.
-                if cx.default_global::<CopyTurn>().0 == turn {
+                if turn.may_write(cx) {
                     write_copy(&text, &sink, cx);
                 }
             });
@@ -610,7 +610,7 @@ fn announce_version(step: Option<crate::stores::chat::VersionStep>, cx: &mut App
 }
 
 pub(super) fn copy_text(text: &str, pane: &RowSink, cx: &mut App) {
-    take_copy_turn(cx);
+    CopyTurn::begin(cx);
     write_copy(text, pane, cx);
 }
 
@@ -640,7 +640,7 @@ pub(super) fn copy_answer(
 
 /// Hands answer `key`'s words (every part's, of an answer of several `parts`)
 /// to `then` as the core copies them, or `shown`, what is drawn, where it can't
-/// say. Not once a later copy has begun.
+/// say: only while the copy may still write ([`CopyTurn`]).
 pub(crate) fn with_copied_words(
     store: &WeakEntity<ChatStore>,
     key: &str,
@@ -649,7 +649,7 @@ pub(crate) fn with_copied_words(
     cx: &mut App,
     then: impl FnOnce(String, &mut App) + 'static,
 ) {
-    let turn = take_copy_turn(cx);
+    let turn = CopyTurn::begin(cx);
     let read = store.update(cx, |s, cx| s.answer_copy(key, parts, cx)).ok();
     cx.spawn(async move |cx| {
         let copied = match read {
@@ -658,26 +658,12 @@ pub(crate) fn with_copied_words(
         };
         let text = super::actions::stored_or_shown(copied, shown);
         cx.update(|cx| {
-            if cx.default_global::<CopyTurn>().0 == turn {
+            if turn.may_write(cx) {
                 then(text, cx);
             }
         });
     })
     .detach();
-}
-
-/// The latest copy a message action began: one whose words are still being
-/// read writes them only while no later copy has begun.
-#[derive(Default)]
-struct CopyTurn(u64);
-
-impl gpui_kit::Global for CopyTurn {}
-
-/// Begins a copy, which is now the latest.
-pub(crate) fn take_copy_turn(cx: &mut App) -> u64 {
-    let turn = &mut cx.default_global::<CopyTurn>().0;
-    *turn += 1;
-    *turn
 }
 
 /// A question as it reads: Open WebUI's mention tokens (`<@U:id|Riley>`,

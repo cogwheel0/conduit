@@ -458,31 +458,45 @@ fn auto_copy_leaves_the_thinking_out(cx: &mut TestAppContext) {
     stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
     vcx.run_until_parked();
     let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
-    for (id, text, thought, copied) in [
-        ("a1", "Seeds cost $5.", false, "Seeds cost $5."),
+    let block = |kind| crate::stores::chat::empty_block(kind);
+    let thinking = block(conduit_protocol::MessageBlockKind::Reasoning);
+    let section = conduit_protocol::MessageBlockDto {
+        summary: Some("Tools".into()),
+        body: Some("A rake, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Details)
+    };
+    let peas = conduit_protocol::MessageBlockDto {
+        markdown: Some("Peas, drawn.".into()),
+        ..block(conduit_protocol::MessageBlockKind::Text)
+    };
+    let thought = "<details type=\"reasoning\">\n&gt; Which?\n</details>\n";
+    let tools = "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.";
+    for (id, text, blocks, copied) in [
+        (
+            "a1",
+            "Seeds cost $5.".to_string(),
+            vec![peas.clone()],
+            "Seeds cost $5.",
+        ),
         (
             "a2",
-            "<details type=\"reasoning\">\n&gt; Which?\n</details>\nPeas.",
-            true,
+            format!("{thought}Peas."),
+            vec![thinking.clone(), peas.clone()],
             "Peas, drawn.",
         ),
         (
             "a3",
-            "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.",
-            false,
-            "<details>\n<summary>Tools</summary>\nA rake.\n</details>\nPeas for $5.",
+            tools.to_string(),
+            vec![section.clone(), peas.clone()],
+            tools,
+        ),
+        (
+            "a4",
+            format!("{thought}{tools}"),
+            vec![thinking, section, peas],
+            "<details>\n<summary>Tools</summary>\n\nA rake, drawn.\n</details>\n\nPeas, drawn.",
         ),
     ] {
-        let mut blocks = vec![];
-        if thought {
-            blocks.push(crate::stores::chat::empty_block(
-                conduit_protocol::MessageBlockKind::Reasoning,
-            ));
-        }
-        blocks.push(conduit_protocol::MessageBlockDto {
-            markdown: Some("Peas, drawn.".into()),
-            ..crate::stores::chat::empty_block(conduit_protocol::MessageBlockKind::Text)
-        });
         store.update(vcx, |s, cx| {
             s.on_event(&turn_started("chat-a", id, &[]), cx);
             s.on_event(
@@ -498,7 +512,7 @@ fn auto_copy_leaves_the_thinking_out(cx: &mut TestAppContext) {
                 cx,
             );
         });
-        completes(&store, id, text, vcx);
+        completes(&store, id, &text, vcx);
         assert_eq!(
             vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
             Some(copied)
