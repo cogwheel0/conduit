@@ -199,6 +199,22 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
     })
 }
 
+/// What is wrong with the attached file `name`, as its chip and its notice
+/// say it; that it was not attached, for a reason this build does not know.
+pub fn attached_file_refusal_text(
+    reason: &str,
+    name: &str,
+    limit: Option<u64>,
+    l10n: &L10n,
+) -> String {
+    let mut args = BTreeMap::from([
+        ("refusal".to_string(), reason.to_string()),
+        ("name".to_string(), name.to_string()),
+    ]);
+    args.extend(limit.map(|limit| ("limit".to_string(), limit.to_string())));
+    file_refusal_text(&args, l10n).unwrap_or_else(|| l10n.desktop_attachment_failed(name))
+}
+
 /// `ids` (a JSON array) by their names in `models`, an unlisted one by
 /// its id, as one phrase ("A, B and C"), and how many there are.
 fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
