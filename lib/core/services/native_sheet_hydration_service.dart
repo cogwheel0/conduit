@@ -33,6 +33,10 @@ import 'package:conduit_core/models/server_memory.dart';
 import '../network/image_header_utils.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider, libreChatSessionProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -155,6 +159,7 @@ class NativeSheetHydrationService {
         // and the pages it would hand over were forgotten with the sheet.
         _notificationsHydration.begin();
         stopFollowing(nativeSocketHealthDetailId);
+        stopFollowing(nativeAccountsDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
         if (_openPage == event.detailId) _openPage = null;
@@ -166,6 +171,7 @@ class NativeSheetHydrationService {
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
     _ref.onDispose(_stopFollowingAutoSend);
+    _ref.onDispose(() => stopFollowing(nativeAccountsDetailId));
     // The native sheet keeps the rows it was handed, so a language chosen
     // inside it left every label in the old language until the sheet was
     // reopened. Hand it rows built in the new language: the root, where the
@@ -192,6 +198,10 @@ class NativeSheetHydrationService {
   /// Whether Preview Voice can be used, followed for as long.
   ProviderSubscription<bool>? _previewAllowed;
   var _voiceOnScreen = false;
+
+  /// The saved accounts and the one in charge, followed while Accounts is on
+  /// screen. Each time it opens has a list of its own.
+  List<ProviderSubscription<Object?>> _accountsShown = const [];
   MemoryOwner? _memoryOwner;
   NativeProfileRoot? _profileRoot;
 
@@ -741,6 +751,11 @@ class NativeSheetHydrationService {
     } else {
       _stopFollowingAutoSend();
     }
+    if (detailId == nativeAccountsDetailId) {
+      _followAccounts();
+    } else {
+      stopFollowing(nativeAccountsDetailId);
+    }
     return _newLanguagePages.containsKey(detailId)
         ? _showInNewLanguage(detailId)
         : hydrateDetail(detailId);
@@ -804,7 +819,11 @@ class NativeSheetHydrationService {
       case nativeAccountsDetailId:
         // As they are now: the Direct providers may have been read since the
         // sheet opened, and a pushed page comes back to this one.
+        final shown = _accountsShown;
         await settleNativeAccountsDetail(_ref.read);
+        // Left meanwhile: the server's page opened from it would be put back
+        // to loading.
+        if (!identical(shown, _accountsShown)) return;
         final accounts = readNativeAccountsDetail(_ref.read, l10n);
         final apple = _ref.read(applePccPlatformSupportedProvider);
         await _surface.applyDetailPatch(
@@ -2016,9 +2035,34 @@ class NativeSheetHydrationService {
     );
   }
 
+  /// Draws Accounts again when its accounts are read anew: after a switch the
+  /// page can describe itself before they are, with the last one still ticked.
+  void _followAccounts() {
+    if (_accountsShown.isNotEmpty) return;
+    void redraw() => unawaited(hydrateDetail(nativeAccountsDetailId));
+    // Not this service's own listeners, which pause while nobody watches it.
+    ProviderSubscription<Object?> read<T>(
+      ProviderListenable<AsyncValue<T>> provider,
+    ) => _ref.container.listen<AsyncValue<T>>(provider, (_, next) {
+      if (!next.isLoading) redraw();
+    });
+    _accountsShown = [
+      read(openWebUiAccountsProvider),
+      read(libreChatRegistryProvider),
+      read(libreChatSessionProvider),
+      _ref.container.listen(primaryAccountProvider, (_, _) => redraw()),
+    ];
+  }
+
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
     if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
+    if (detailId == nativeAccountsDetailId) {
+      for (final shown in _accountsShown) {
+        shown.close();
+      }
+      _accountsShown = const [];
+    }
     if (detailId != nativeSocketHealthDetailId) return;
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;

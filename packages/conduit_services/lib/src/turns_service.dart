@@ -68,6 +68,7 @@ import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show HermesFilesRefusedException, hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
@@ -253,6 +254,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _blockParser = blockParser ?? BlockParserWorker(),
        _ownsBlockParser = blockParser == null,
        _scopeOverrides = scopeOverrides {
+    hermes?.sessionAskedIn = _hermesSessionAskedIn;
     // A chat keeps its scope while it has answers waiting to go out, so one
     // that goes out streams there; once none wait it may go.
     queued?.onChanged = (chatId) {
@@ -4910,6 +4912,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
       _hermes?.setRunning(sessionId, false);
+    } else if (_hermesSessionAskedIn(turn.chatId) != null) {
+      _hermes?.announceSessions();
     }
     // Unscoped: every window hears it, whichever chat it shows.
     _remember(turn.messageId);

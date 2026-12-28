@@ -89,6 +89,9 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
         ...(await attachedDatabase.composerRecordingsDao.newChatScopes()).where(
           where,
         ),
+        ...(await attachedDatabase.composerItemsDao.newChatScopes()).where(
+          where,
+        ),
       },
       drafts: drafts,
     );
@@ -135,6 +138,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   Future<void> deleteDraft(String scope, String chatId) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
     await attachedDatabase.composerRecordingsDao.discardChat(scope, resolved);
+    await attachedDatabase.composerItemsDao.discardChat(scope, resolved);
     await (delete(composerDrafts)..where(
       (row) => row.scope.equals(scope) & row.chatId.equals(resolved),
     )).go();
@@ -149,6 +153,7 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       localId,
       serverId,
     );
+    await attachedDatabase.composerItemsDao.remap(scope, localId, serverId);
     if (scope == 'chat') {
       final recovered = await _readExact(recoveredChatScope, localId);
       if (recovered != null) {

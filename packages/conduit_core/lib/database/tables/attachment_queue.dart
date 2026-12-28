@@ -9,6 +9,9 @@ import 'package:drift/drift.dart';
 class AttachmentQueue extends Table {
   TextColumn get id => text()();
   TextColumn get filePath => text()();
+
+  /// The attached file that [filePath] was converted from, where it was.
+  TextColumn get sourcePath => text().nullable()();
   TextColumn get fileName => text()();
   IntColumn get fileSize => integer()();
   TextColumn get mimeType => text().nullable()();

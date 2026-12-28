@@ -23,11 +23,17 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/account_change_chats.dart' show asToldTo;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -459,6 +465,56 @@ void main() {
       check(service.asked).length.equals(3);
     });
   }
+
+  test('what Hermes answers or asks in such a chat is not announced while the '
+      'chat is on screen, and is once it is not', () async {
+    final container = await opened(_Desktop());
+    final finished = <AppNotification>[];
+    final completions = container
+        .read(hermesRunRegistryProvider)
+        .completions
+        .listen((turn) => finished.add(appNotificationForHermesTurn(turn)!));
+    addTearDown(completions.cancel);
+    // Begun on a connection of this device's.
+    final open = container.read(activeConversationProvider.notifier);
+    open.set(asToldTo(container.read(activeConversationProvider)!, _reef));
+    void show(String? chat) =>
+        container.read(shownChatsProvider.notifier).show('page', chat);
+    show(_chatId);
+    pick(container, heron);
+    final earlier = await askedBy(durableSend(container, 'Low tide?', null));
+    await durableSend(
+      container,
+      'Low tide?',
+      null,
+      agreed: EarlierMessagesYes(earlier),
+    );
+    await pumpEventQueue();
+    final waiting = appNotificationForWaitingPrompt(
+      const WaitingPromptOpened(
+        'heron:1',
+        scope: NotificationScope.hermes('heron'),
+        chatId: 'session-1',
+        group: 'hermes:session-1',
+      ),
+      '1',
+    );
+    final alerts = [finished.single, waiting];
+    List<bool> viewing() => [
+      for (final alert in alerts)
+        container.read(activeViewProvider).isViewing(alert),
+    ];
+    check(finished.single.sourceId).equals('session-1');
+    check(viewing()).deepEquals([true, true]);
+    // Under another page, or with the app away.
+    show(null);
+    check(viewing()).deepEquals([false, false]);
+    show(_chatId);
+    check(viewing()).deepEquals([true, true]);
+    // Another chat has nothing to do with the session.
+    open.clear();
+    check(viewing()).deepEquals([false, false]);
+  });
 
   test('Hermes gives no answer again in such a chat, so nothing is asked '
       'about', () async {

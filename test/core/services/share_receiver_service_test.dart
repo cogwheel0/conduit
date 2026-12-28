@@ -1445,6 +1445,7 @@ final class _FailSecondDurableQueue extends AttachmentUploadQueue {
   @override
   Future<DurableAttachmentEnqueueResult> enqueueOrJoin({
     required String filePath,
+    String? sourcePath,
     required String fileName,
     required int fileSize,
     String? mimeType,
