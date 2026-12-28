@@ -923,7 +923,11 @@ Future<void> durableSend(
               await db.chatsDao.getChatParams(chatId) ??
               activeConversation!.chatParams;
           sendHandle._beginStoring();
-          noteChatConnection(ref, chatId, null);
+          noteChatConnection(
+            ref,
+            activeConversation!.copyWith(id: chatId),
+            null,
+          );
           await db.chatsDao.appendMessagesWithUpdateOp(
             chatId: chatId,
             messages: [userRow, asstRow],
@@ -934,7 +938,7 @@ Future<void> durableSend(
                 ? null
                 : completionFor(
                     storedChatParams,
-                    legacyChatSystem: activeConversation!.systemPrompt,
+                    legacyChatSystem: activeConversation.systemPrompt,
                     // A reply may be running here, which Open WebUI 0.13.5
                     // holds a message under only when asked.
                     queue:

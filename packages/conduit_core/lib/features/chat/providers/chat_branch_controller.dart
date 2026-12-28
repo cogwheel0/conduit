@@ -351,6 +351,7 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
       authSnapshot: token.openWebUiAuthSnapshot,
     ),
   );
+  await _copyGoesOnWhere(ref, token, conversation.id, outcome.chatId);
 
   final fork = await _loadStoredOpenWebUiConversation(
     ref,
@@ -434,7 +435,20 @@ Future<String> cloneChatOnServer(
       return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
     },
   );
+  await _copyGoesOnWhere(ref, token, conversation.id, outcome.chatId);
   return outcome.chatId;
+}
+
+/// Copy [to] of chat [from] is answered by the connection that answered [from].
+Future<void> _copyGoesOnWhere(
+  dynamic ref,
+  ChatMutationOwnerToken owner,
+  String from,
+  String to,
+) async {
+  if (!_branchMutationContextIsCurrent(ref, owner)) return;
+  await (ref.read(chatConnectionNotesProvider.notifier) as ChatConnectionNotes)
+      .copy(from, to);
 }
 
 /// The words of answer [messageId] of [conversation] as stored on this

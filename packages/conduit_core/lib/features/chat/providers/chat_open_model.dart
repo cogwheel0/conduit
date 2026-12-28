@@ -843,17 +843,16 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) =>
         : null) ??
     whyModelIsGone(ref, _savedModelId(chat));
 
-/// Notes which connection kept in Open WebUI answers [chatId], a chat stored in
-/// the account, from now on: [model]'s, at [address] where the caller knows it;
-/// none for any other model.
+/// Notes which connection kept in Open WebUI answers [chat] from now on:
+/// [model]'s, at [address] where the caller knows it; none for any other model.
+/// A temporary chat leaves nothing here.
 void noteChatConnection(
   dynamic ref,
-  String chatId,
+  Conversation chat,
   Model? model, {
   String? address,
 }) {
-  // One that is only here is noted once the server has it.
-  if (isTemporaryChat(chatId)) return;
+  if (isUnstoredChat(chat)) return;
   final binding = directBindingOf(model);
   final wireId = binding?.openWebUiModelId;
   final records =
@@ -871,7 +870,7 @@ void noteChatConnection(
       ref.read(chatConnectionNotesProvider.notifier) as ChatConnectionNotes;
   unawaited(
     notes.put(
-      chatId,
+      chat.id,
       binding == null || wireId == null
           ? null
           : ChatConnectionNote(

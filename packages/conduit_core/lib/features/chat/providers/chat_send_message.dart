@@ -1383,7 +1383,7 @@ Future<void> _sendMessageInternal(
   if (openWebUiDirectRoute != null && activeConversation != null) {
     noteChatConnection(
       ref,
-      activeConversation.id,
+      activeConversation,
       openWebUiDirectRoute.model,
       address: openWebUiDirectRoute.profile.baseUrl,
     );

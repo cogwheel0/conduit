@@ -8,6 +8,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/app_cache_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Which Direct connection kept in Open WebUI last answered a chat stored in
@@ -40,12 +41,11 @@ final class ChatConnectionNote {
 
   static ChatConnectionNote? decode(String value) {
     try {
-      if (jsonDecode(value)
-          case {
-                'model': final String modelId,
-                'profile': final String profileId,
-                'address': final String address,
-              }) {
+      if (jsonDecode(value) case {
+        'model': final String modelId,
+        'profile': final String profileId,
+        'address': final String address,
+      }) {
         return ChatConnectionNote(
           modelId: modelId,
           profileId: profileId,
@@ -74,6 +74,13 @@ class ChatConnectionNotes
   FutureOr<Map<String, ChatConnectionNote>> build() {
     final database = _database = ref.watch(appDatabaseProvider);
     if (database == null) return const {};
+    // `remapRouteSyncProvider` runs in the phones' app only.
+    final moves = ref
+        .read(syncEngineProvider.notifier)
+        .remapEvents
+        .where((event) => event.entityKind == 'chat')
+        .listen((event) => _moved(event.fromId, event.toId));
+    ref.onDispose(moves.cancel);
     return database.appCacheDao
         .entriesWithPrefix(kChatConnectionKeyPrefix)
         .then(
@@ -101,18 +108,42 @@ class ChatConnectionNotes
       {...notes, chatId: ?note}
         ..removeWhere((id, _) => note == null && id == chatId),
     );
+    if (database == null) return;
     try {
-      final key = '$kChatConnectionKeyPrefix$chatId';
-      await (note == null
-          ? database?.appCacheDao.deleteKey(key)
-          : database?.appCacheDao.setValue(
-              key,
-              note.encode(),
-              updatedAt: DateTime.now().millisecondsSinceEpoch,
-            ));
+      // The chat may have got its server's id since, and its note has moved.
+      final id = await database.transaction(() async {
+        final id =
+            await database.syncMetaDao.getChatRemapTarget(chatId) ?? chatId;
+        final key = '$kChatConnectionKeyPrefix$id';
+        await (note == null
+            ? database.appCacheDao.deleteKey(key)
+            : database.appCacheDao.setValue(
+                key,
+                note.encode(),
+                updatedAt: DateTime.now().millisecondsSinceEpoch,
+              ));
+        return id;
+      });
+      if (id != chatId && ref.mounted && identical(database, _database)) {
+        _moved(chatId, id);
+      }
     } catch (error) {
       _failed('write', error);
     }
+  }
+
+  void _moved(String fromId, String toId) {
+    final notes = state.value;
+    final note = notes?[fromId];
+    if (note == null) return;
+    state = AsyncData({...?notes, toId: note}..remove(fromId));
+  }
+
+  /// Chat [to] is a copy of [from]: it goes on where that one was.
+  Future<void> copy(String from, String to) async {
+    if (!state.hasValue) await future;
+    final note = ref.mounted ? state.value![from] : null;
+    if (note != null) await put(to, note);
   }
 
   void _failed(String what, Object error) => DebugLogger.warning(

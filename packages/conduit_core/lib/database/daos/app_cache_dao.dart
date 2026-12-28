@@ -41,6 +41,16 @@ class AppCacheDao extends DatabaseAccessor<AppDatabase>
     return (delete(appCache)..where((t) => t.key.isIn(keys))).go();
   }
 
+  /// Moves [from]'s entry, if there is one, to [to], over what was there.
+  Future<void> moveKey(String from, String to) => transaction(() async {
+    final row = await (select(
+      appCache,
+    )..where((t) => t.key.equals(from))).getSingleOrNull();
+    if (row == null) return;
+    await setValue(to, row.value, updatedAt: row.updatedAt);
+    await deleteKey(from);
+  });
+
   /// Sets [key]'s write time without rewriting its value.
   Future<void> touch(String key, {required int updatedAt}) {
     return (update(appCache)..where((t) => t.key.equals(key))).write(
