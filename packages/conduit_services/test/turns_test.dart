@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSessionRegistryProvider,
         isChatStreamingProvider;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueAdmissionWaitProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
@@ -985,6 +986,55 @@ void main() {
     expect(prompts.current('chat-root-only'), isNull);
     expect(of('root', ConduitEvents.chatPromptsChanged), isEmpty);
     expect(answers, isEmpty);
+  });
+
+  test('forms the root holds are offered in their chats, and opening a chat '
+      'brings up the one that waits there', () async {
+    open('forms');
+    final live = runtime.container.read(openWebUiLivePromptProvider.notifier);
+    final answers = <(String, Object?)>[];
+    Map<String, dynamic> form(String chat) => <String, dynamic>{
+      'mode': 'form',
+      'message': 'Which berth?',
+      'server_name': 'harbour',
+      'interaction_id': 'i-$chat',
+      'requestedSchema': const <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'berth': <String, dynamic>{'type': 'string'},
+        },
+      },
+    };
+    // As they come after a relaunch: both chats are kept, neither has a scope.
+    final kept = runtime.container.read(openWebUiWaitingFormsProvider.notifier);
+    for (final chat in ['chat-a', 'chat-b']) {
+      kept.remember(chat, DateTime.now().add(const Duration(minutes: 2)));
+      live.handleSocketRequest(
+        conversationId: chat,
+        type: 'request:elicitation',
+        data: form(chat),
+        acknowledge: (answer) => answers.add((chat, answer)),
+      );
+    }
+    expect(prompts.current('chat-a')?.message, 'Which berth?');
+    expect(prompts.current('chat-b'), isNull);
+
+    final b = (await prompts.get(const ChatPromptRef(chatId: 'chat-b'))).prompt!;
+    expect(b.kind, ChatPromptKind.elicitation);
+    expect(answers, isEmpty);
+    final accepted = prompts.elicit(
+      ChatPromptElicitation(
+        chatId: 'chat-b',
+        promptId: b.id,
+        action: ChatElicitationAction.decline,
+      ),
+    );
+    expect(accepted.accepted, isTrue);
+    expect(answers.single.$1, 'chat-b');
+    expect(answers.single.$2, {'action': 'decline'});
+    await until(() => prompts.current('chat-a') != null);
+    kept.forget('chat-a');
+    live.cancel();
   });
 
   test('a finished chat lets its scope go', () async {

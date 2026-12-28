@@ -7,7 +7,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatSessionRegistryProvider, openChatAwaitsAnswer;
+    show ChatSessionScope, chatSessionRegistryProvider, openChatAwaitsAnswer;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -16,10 +16,9 @@ import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider, socketServiceProvider;
 import 'package:conduit_core/services/socket_service.dart';
 
-/// Whether a form held in this container's live prompt joins its chat on
-/// Open WebUI's socket, so that it comes back after a reconnect or a
-/// relaunch. The app's own chat does; a window's chat (a chat scope)
-/// overrides this off, as a form sent again reaches no scope.
+/// Whether this container's live prompt is the app's own, where what waits in
+/// one chat steps aside for another's. A window's chat (a chat scope) overrides
+/// this off: it holds its own chat's alone. A form is kept in either.
 final openWebUiFormsRejoinProvider = Provider<bool>((ref) => true);
 
 /// Whether what Open WebUI asks in a chat the person has left waits there for
@@ -37,7 +36,7 @@ final openWebUiTextQuestionLimitProvider = Provider<Duration?>((ref) => null);
 /// stopped waiting.
 const Duration kOpenWebUiFormResendWait = Duration(seconds: 5);
 
-/// The chats an MCP server's form waits in, in the app's own chat, by when
+/// The chats an MCP server's form waits in, by when
 /// Open WebUI stops waiting. Kept across a relaunch (the chat's id and that
 /// time only, nothing from the form) until the time passes or the account
 /// changes, and joined on the socket while kept: the chat list marks them as
@@ -77,8 +76,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       for (final limit in _recoveryLimits.values) {
         limit.cancel();
       }
+      // Unanswered: Open WebUI sends them again after a relaunch.
       for (final chat in _parked.keys.toList()) {
-        _letParkedGo(chat, answer: true);
+        _letParkedGo(chat, answer: false);
       }
     });
     // Another person or server: what waited was theirs. A first sign-in
@@ -230,6 +230,28 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     _write({..._kept}..remove(chatId));
   }
 
+  /// The window's chat that held the form [data] for [chatId] closed: it waits
+  /// on in the app's own live prompt, or behind what that holds.
+  void takeOver(
+    String chatId,
+    Map<String, dynamic> data,
+    void Function(dynamic response)? acknowledge,
+    SocketService? socket,
+  ) {
+    if (!ref.mounted || !_kept.containsKey(chatId)) return;
+    // Its connection had gone: the chat's join brings it back.
+    if (acknowledge == null) return _startRecoveryLimit(chatId);
+    ref
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'request:elicitation',
+          data: data,
+          acknowledge: acknowledge,
+          socket: socket,
+        );
+  }
+
   /// A form for [chatId] arrived (or arrived again): nothing waits for it
   /// any more.
   void formArrived(String chatId) {
@@ -241,7 +263,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (_recoveryLimits.containsKey(chatId)) return;
     _recoveryLimits[chatId] = Timer(kOpenWebUiFormReconnectWait, () {
       _recoveryLimits.remove(chatId);
-      if (!ref.mounted || (_live()?.holdsFormIn(chatId) ?? false)) return;
+      if (!ref.mounted || (_live(chatId)?.holdsFormIn(chatId) ?? false)) return;
       _gaveUp(chatId);
     });
   }
@@ -288,7 +310,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     _resendWaits.remove(chatId)?.cancel();
     if (_parked.containsKey(chatId) ||
-        (_live()?.holdsAnswerableForm(chatId) ?? false)) {
+        (_live(chatId)?.holdsAnswerableForm(chatId) ?? false)) {
       return;
     }
     _resendWaits[chatId] = Timer(kOpenWebUiFormResendWait, () {
@@ -334,7 +356,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     final kept = type == 'request:elicitation' && deadlineFor(chatId) != null;
     final shown = kept ? null : _showing(chatId, event['message_id']);
     final live = kept
-        ? _live()
+        ? _live(chatId)
         : shown?.read(openWebUiLivePromptProvider.notifier);
     if (live == null) {
       return _live()?.waitInLeftChat(
@@ -379,12 +401,30 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// Nothing came back for [chatId]: its form ends, and it is forgotten.
   void _gaveUp(String chatId) {
-    _live()?.gaveUp(chatId);
+    _live(chatId)?.gaveUp(chatId);
     forget(chatId);
   }
 
-  OpenWebUiLivePromptNotifier? _live() {
+  /// The live prompt [chatId]'s form goes to: of the window's chat that holds
+  /// one already, or has that chat open, else the app's own.
+  OpenWebUiLivePromptNotifier? _live([String? chatId]) {
     try {
+      if (chatId != null) {
+        ChatSessionScope? open;
+        for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
+          if (scope.container
+                  .read(openWebUiLivePromptProvider)
+                  ?.conversationId ==
+              chatId) {
+            open = scope;
+            break;
+          }
+          if (scope.conversation?.id == chatId) open ??= scope;
+        }
+        if (open != null) {
+          return open.container.read(openWebUiLivePromptProvider.notifier);
+        }
+      }
       return ref.read(openWebUiLivePromptProvider.notifier);
     } on Object {
       return null;
@@ -393,7 +433,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   void _forgetAll() {
     for (final chat in _kept.keys.toList()) {
-      _live()?.gaveUp(chat);
+      _live(chat)?.gaveUp(chat);
       forget(chat);
     }
   }

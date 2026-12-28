@@ -138,6 +138,9 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// The answer that asked the question held, when it is known. A server's
   /// form, which is kept and sent again by rules of its own, has none.
   String? _heldAnswerId;
+  /// Where the form held is kept, and for which chat, for when this goes:
+  /// `ref` can't be read by then.
+  (OpenWebUiWaitingForms, String)? _keptIn;
 
   /// Who was signed in when the form held arrived.
   String? _heldUserId;
@@ -169,6 +172,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _timeout?.cancel();
       _reconnectWait?.cancel();
       _unwatchEnd();
+      _leaveForm();
       _respondToAbandonedPrompt();
       for (final chat in [..._left.keys]) {
         _letLeftGo(chat, answer: true);
@@ -216,6 +220,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     }
     return null;
   }
+
+  /// A window opened [chatId], in a host whose own page has no chat open: a
+  /// form that waits there takes the one live place.
+  void windowOpened(String chatId) => _opened(chatId);
 
   String? get _openChatId => ref.read(activeConversationProvider)?.id;
 
@@ -266,7 +274,6 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     // not: answered as expired, never given a new deadline, and a form held
     // for that chat ends with it.
     if (type == 'request:elicitation' &&
-        ref.read(openWebUiFormsRejoinProvider) &&
         (_waitingForms()?.expired(conversationId) ?? false)) {
       _safeAcknowledge(acknowledge, OpenWebUiElicitation.cancelled);
       final held = state;
@@ -701,7 +708,6 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// Whether a form is kept in [chatId] ([OpenWebUiWaitingForms]): one Open
   /// WebUI may send again, by whichever route.
   bool _keeps(String chatId) =>
-      ref.read(openWebUiFormsRejoinProvider) &&
       _waitingForms()?.deadlineFor(chatId) != null;
 
   /// A form for a chat a form is kept in, while another chat's prompt holds
@@ -920,14 +926,13 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     SocketService? socket,
   ) {
     final form = prompt.kind == OpenWebUiComposerPromptKind.elicitation;
-    // A form in a saved chat of the app's own chat joins it, so that Open
-    // WebUI can send it again after a reconnect (a temporary chat cannot be
-    // joined: Open WebUI's `is_saved_chat_id`).
+    // A form in a saved chat joins it, so that Open WebUI can send it again
+    // after a reconnect (a temporary chat cannot be joined: Open WebUI's
+    // `is_saved_chat_id`).
     _rejoins =
         form &&
         !conversationId.startsWith('local:') &&
-        !conversationId.startsWith('temporary:') &&
-        ref.read(openWebUiFormsRejoinProvider);
+        !conversationId.startsWith('temporary:');
     final waiting = _rejoins ? _waitingForms() : null;
     // A form sent again after a relaunch keeps the deadline Open WebUI
     // counts from its first send.
@@ -939,6 +944,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _heldData = data;
     _heldSocket = socket;
     _heldUserId = _signedInUserId();
+    _keptIn = waiting == null ? null : (waiting, conversationId);
     state = OpenWebUiLivePromptState(
       conversationId: conversationId,
       prompt: prompt,
@@ -1092,6 +1098,20 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _heldAnswerId = null;
     state = null;
     return acknowledge;
+  }
+
+  /// This goes with a form held that is kept: nothing answers it. A window's
+  /// chat that closed leaves it to the app's own; with the app itself gone,
+  /// Open WebUI sends it again after a relaunch.
+  void _leaveForm() {
+    final kept = _keptIn;
+    final data = _heldData;
+    if (kept == null || data == null || !_rejoins) return;
+    final (forms, chatId) = kept;
+    final acknowledge = _acknowledge;
+    final socket = _heldSocket;
+    _acknowledge = null;
+    scheduleMicrotask(() => forms.takeOver(chatId, data, acknowledge, socket));
   }
 
   void _respondToAbandonedPrompt() {

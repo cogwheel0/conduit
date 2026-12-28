@@ -51,6 +51,10 @@ final class ChatPromptsService {
   StoredPromptLookup? storedPrompt;
   StoredPromptResolver? resolveStored;
 
+  /// Told of a chat a window asks about ([get]), before it is looked up: a
+  /// form that waits there behind another chat's comes to the front.
+  void Function(String chatId)? opened;
+
   /// Told of each change of [waitingChatIds].
   void Function(Set<String> chatIds)? onWaiting;
 
@@ -261,6 +265,7 @@ final class ChatPromptsService {
   /// answered it).
   Future<ChatPromptState> get(ChatPromptRef ref) async {
     final chatId = ref.chatId;
+    if (_held[chatId] == null) opened?.call(chatId);
     final held = _held[chatId];
     if (held != null && held.stored == null) {
       return ChatPromptState(chatId: chatId, prompt: held.dto);
