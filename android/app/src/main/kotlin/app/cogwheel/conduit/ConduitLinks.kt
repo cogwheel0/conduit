@@ -47,10 +47,17 @@ internal class ConduitLinks {
         if (!link?.scheme.equals(CONDUIT_SCHEME, ignoreCase = true)) return intent
         val opensAgain = isRecreated ||
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (!opensAgain && link?.host in LINK_HOSTS) {
+        if (!opensAgain && opens(intent)) {
             waiting = intent.dataString
             channel?.invokeMethod("linkWaiting", null)
         }
         return Intent(Intent.ACTION_MAIN).setComponent(intent.component).setFlags(intent.flags)
+    }
+
+    companion object {
+        /** Whether [intent]'s address is a link that opens something here. */
+        fun opens(intent: Intent): Boolean =
+            intent.data?.scheme.equals(CONDUIT_SCHEME, ignoreCase = true) &&
+                intent.data?.host in LINK_HOSTS
     }
 }

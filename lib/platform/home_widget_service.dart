@@ -14,6 +14,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart'
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
@@ -28,6 +29,7 @@ import 'app_intents_service.dart';
 import 'conduit_links.dart';
 import '../core/services/media_upload_controller.dart';
 import '../shared/services/navigation_service.dart';
+import 'way_to_chat.dart';
 
 part 'home_widget_service.g.dart';
 
@@ -63,7 +65,7 @@ const String _iOSWidgetKind = 'ConduitWidget';
 @Riverpod(keepAlive: true)
 class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   StreamSubscription<Uri?>? _widgetClickSubscription;
-  Uri? _pendingWidgetAction;
+  ({Uri uri, FrontRequest asked})? _pending;
 
   @override
   FutureOr<void> build() async {
@@ -117,7 +119,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   /// [open]s [uri] once the router and chat are ready, as the app starts or
   /// its account signs in. The last one asked for opens.
   Future<void> openOnceReady(Uri uri) async {
-    _pendingWidgetAction = uri;
+    _pending = (uri: uri, asked: askForFront(ref.read));
 
     // Wait for router to be attached first
     for (var i = 0; i < 50; i++) {
@@ -138,21 +140,20 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
         'Widget: Timeout waiting for router, clearing pending action',
         scope: 'widget',
       );
-      _pendingWidgetAction = null;
+      _pending = null;
       return;
     }
 
     // Check if action was already processed by stream handler while waiting
-    if (_pendingWidgetAction == null) return;
+    if (_pending == null) return;
 
-    final pendingUri = _pendingWidgetAction;
+    final pendingUri = _pending?.uri;
     if (pendingUri != null &&
         homeWidgetVoiceActionCanDispatch(
           pendingUri,
           canBypassOpenWebUiAuth: voiceCallCanResolveWithoutOpenWebUiAuth(ref),
         )) {
-      _pendingWidgetAction = null;
-      await open(pendingUri);
+      await _openPending();
       return;
     }
 
@@ -165,11 +166,11 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
           'Widget: Provider disposed while waiting for chat readiness',
           scope: 'widget',
         );
-        _pendingWidgetAction = null;
+        _pending = null;
         return;
       }
 
-      final pendingUri = _pendingWidgetAction;
+      final pendingUri = _pending?.uri;
       if (pendingUri != null &&
           homeWidgetVoiceActionCanDispatch(
             pendingUri,
@@ -177,8 +178,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
               ref,
             ),
           )) {
-        _pendingWidgetAction = null;
-        await open(pendingUri);
+        await _openPending();
         return;
       }
 
@@ -189,9 +189,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
           'Widget: Chat ready, processing pending action',
           scope: 'widget',
         );
-        final uri = _pendingWidgetAction;
-        _pendingWidgetAction = null;
-        await open(uri);
+        await _openPending();
         return;
       }
     }
@@ -200,7 +198,15 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       'Widget: Timeout waiting for chat readiness, clearing pending action',
       scope: 'widget',
     );
-    _pendingWidgetAction = null;
+    _pending = null;
+  }
+
+  /// [open]s what waited, unless something asked for since took its place.
+  Future<void> _openPending() async {
+    final pending = _pending;
+    _pending = null;
+    if (pending == null || gaveWay(ref.read, pending.asked)) return;
+    await open(pending.uri);
   }
 
   /// Does what [uri], the widget's, asks for.
