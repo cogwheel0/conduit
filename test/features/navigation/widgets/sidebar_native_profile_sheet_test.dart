@@ -4,7 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart'
-    show nativeAccountSwitchActionId, nativeAccountsDetailId;
+    show nativeAccountSwitchActionId, nativeAccountsDetailId, nativeDetailRetryPrefix;
 import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
     show AppKeyboardShortcuts;
@@ -639,22 +639,76 @@ void main() {
         .isEmpty();
   });
 
-  testWidgets('with no cached profile the sheet waits for the profile to '
-      'load', (tester) async {
+  List<String> profilePageIds(NativeProfileSheetConfig sheet) {
+    final page = sheet.detailSheets.singleWhere(
+      (detail) => detail.id == NativeSheetRoutes.profile,
+    );
+    return [
+      ...page.items.map((item) => item.id),
+      for (final section in page.sections)
+        ...section.items.map((item) => item.id),
+    ];
+  }
+
+  testWidgets('with no cached profile the sheet opens at once, and its Profile '
+      'page and editors take the one that comes', (tester) async {
     final harness = await _pump(tester, cached: null);
 
     await _tapAvatar(tester);
-    check(harness.presented).isEmpty();
+    check(profilePageIds(harness.presented.single))
+        .deepEquals(['${NativeSheetRoutes.profile}-loading']);
 
     harness.profiles.pending!.complete(_profile(bio: 'Loaded'));
     await tester.pump();
     await tester.pump();
 
-    check(harness.presented).length.equals(1);
-    check(harness.presented.single.profile.bio).equals('Loaded');
-    // It opened on the fresh copy, so there is nothing to hand it later.
     check(harness.profiles.refreshes).equals(1);
+    check(harness.profileUpdates.single['bio']).equals('Loaded');
+    final page = harness.patches.singleWhere(
+      (patch) => patch.detailId == NativeSheetRoutes.profile,
+    );
+    check(_itemIds(page.sections)).contains('profile-details');
+  });
+
+  testWidgets('with no profile and no server the sheet stays, its Profile page '
+      'says so without an editor, and Retry there loads it', (tester) async {
+    final harness = await _pump(tester, cached: null);
+    harness.profiles.storesErrors = true;
+    List<String> page() {
+      final patch = harness.patches.lastWhere(
+        (patch) => patch.detailId == NativeSheetRoutes.profile,
+      );
+      return [
+        ...patch.items.map((item) => item.id),
+        ..._itemIds(patch.sections),
+      ];
+    }
+
+    await _tapAvatar(tester);
+    harness.profiles.pending!.completeError(StateError('offline'));
+    await tester.pump();
+    await tester.pump();
+    check(harness.presented).length.equals(1);
+    const retry = '$nativeDetailRetryPrefix${NativeSheetRoutes.profile}';
+    check(page()).deepEquals(['${NativeSheetRoutes.profile}-error', retry]);
     check(harness.profileUpdates).isEmpty();
+
+    unawaited(
+      harness.container
+          .read(nativeSheetHydrationServiceProvider)
+          .retryDetail(
+            NativeSheetRoutes.profile,
+            lookupAppLocalizations(const Locale('en')),
+          ),
+    );
+    await tester.pump();
+    check(page()).deepEquals(['${NativeSheetRoutes.profile}-loading']);
+    harness.profiles.pending!.complete(_profile(bio: 'Loaded'));
+    await tester.pump();
+    await tester.pump();
+    // The editors save every field: they have the profile before the page.
+    check(harness.profileUpdates.single['bio']).equals('Loaded');
+    check(page()).contains('profile-details');
   });
 
   testWidgets('the first open waits for the saved accounts and lists the '

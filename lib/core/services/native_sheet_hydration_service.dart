@@ -236,14 +236,19 @@ class NativeSheetHydrationService {
   void rememberProfileRoot(
     NativeProfileRootAccount? account, {
     NativeProfileSheetPages? pages,
+    Future<void> Function()? retryProfile,
   }) {
     _profileRoot = NativeProfileRoot(
       account: account,
       pages: pages,
+      retryProfile: retryProfile,
       api: _ref.read(apiServiceProvider),
       userId: _ref.read(currentUserProvider2)?.id,
     );
   }
+
+  /// The root last remembered was not shown.
+  void forgetProfileRoot() => _profileRoot = null;
 
   /// Rebuilds the rows of the open native Settings root, for when something
   /// it shows (Advanced, the language) changed while it was up. Nothing is
@@ -2109,22 +2114,7 @@ class NativeSheetHydrationService {
     return _surface.applyDetailPatch(
       detailId: detailId,
       clearSubtitle: true,
-      items: [
-        NativeSheetItemConfig(
-          id: '$detailId-error',
-          title: title,
-          sfSymbol: 'exclamationmark.triangle',
-          kind: NativeSheetItemKind.info,
-        ),
-        if (retry != null)
-          NativeSheetItemConfig(
-            id: '$nativeDetailRetryPrefix$detailId',
-            title: retry,
-            sfSymbol: 'arrow.clockwise',
-            accent: true,
-            showsDisclosure: false,
-          ),
-      ],
+      items: buildNativeDetailErrorItems(detailId, title, retry: retry),
     );
   }
 
@@ -2132,7 +2122,8 @@ class NativeSheetHydrationService {
   /// couldn't be loaded.
   Future<void> retryDetail(String detailId, AppLocalizations l10n) =>
       detailId == NativeSheetRoutes.profile
-      ? hydrateFlutterProfileDetail(l10n)
+      // The native sheet's editors hold a profile of their own.
+      ? _profileRoot?.retryProfile?.call() ?? hydrateFlutterProfileDetail(l10n)
       : hydrateDetail(detailId);
 
   /// [provider]'s value, read again when the last read failed. Held while it
