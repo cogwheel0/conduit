@@ -296,6 +296,7 @@ class NativeSheetHydrationService {
         },
         appLanguageTag: readNativeAppLanguageTag(_ref.read),
         otherAccountCount: readNativeOtherAccountCount(_ref.read),
+        messagesWait: readNativeMessagesWait(_ref.read),
       ),
       detailSheets: pages?.details ?? const [],
     );

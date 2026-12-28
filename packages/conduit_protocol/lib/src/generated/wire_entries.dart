@@ -421,7 +421,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto HermesMarkedAllRead': 0x9a22152471d4,
   'dto HermesMcpAdd': 0xea020759169d,
   'dto HermesMcpApiKey': 0x0b76cb154b80,
-  'dto HermesMcpCatalog': 0x51253d6451c6,
+  'dto HermesMcpCatalog': 0x4e617d3851ee,
   'dto HermesMcpCatalogAdd': 0x0f36e7006f11,
   'dto HermesMcpCatalogAdded': 0x38e207ce2846,
   'dto HermesMcpCatalogCredentialDto': 0x026b82a07cad,
