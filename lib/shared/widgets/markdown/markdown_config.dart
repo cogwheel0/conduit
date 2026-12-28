@@ -2497,12 +2497,14 @@ class ChartJsDiagram extends StatefulWidget {
   static String buildPreviewHtmlForTesting({
     required String htmlContent,
     String script = '/* chartjs */',
+    String serverRule = '',
     String failure = "Couldn't draw this chart: {error}",
   }) {
     return const _ChartJsDocumentComposer().build(
       htmlContent: htmlContent,
       script: script,
       failure: failure,
+      serverRule: serverRule,
     );
   }
 
@@ -2785,13 +2787,11 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> with OpensLater {
   }
 
   String _buildHtml(String htmlContent, String script, String failure) {
-    return withWebEmbedServerRule(
-      const _ChartJsDocumentComposer().build(
-        htmlContent: htmlContent,
-        script: script,
-        failure: failure,
-      ),
-      widget.serverRule,
+    return const _ChartJsDocumentComposer().build(
+      htmlContent: htmlContent,
+      script: script,
+      failure: failure,
+      serverRule: widget.serverRule,
     );
   }
 }
@@ -2800,11 +2800,15 @@ class _ChartJsDocumentComposer {
   const _ChartJsDocumentComposer();
 
   /// [failure] is shown for a chart whose code fails, with what the code
-  /// reported in place of `{error}`.
+  /// reported in place of `{error}`. The page is under [serverRule].
+  ///
+  /// It is loaded by itself, in no frame, so it needs its doctype first: the
+  /// app's own, then the rule, then all that comes from the answer.
   String build({
     required String htmlContent,
     required String script,
     required String failure,
+    required String serverRule,
   }) {
     final chart = chartMarkup(htmlContent);
     final fallbackCanvasMarkup = !chart.needsCanvas
@@ -2847,12 +2851,13 @@ class _ChartJsDocumentComposer {
 <script>$script</script>
 ''';
 
-    return _composeChartDocument(
+    final document = _composeChartDocument(
       markup: chart.markup,
       headInjection: headInjection,
       fallbackCanvasMarkup: fallbackCanvasMarkup,
       runtimeScript: runtimeScript,
     );
+    return '<!DOCTYPE html>\n${withWebEmbedServerRule(document, serverRule)}';
   }
 
   bool _containsHtmlTag(String html, String tagName) {
@@ -2916,7 +2921,6 @@ $fallbackShim
 
     if (!hasHtmlTag) {
       return '''
-<!DOCTYPE html>
 <html>
 <head>
 $headInjection

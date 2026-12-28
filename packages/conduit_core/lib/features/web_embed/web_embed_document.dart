@@ -568,6 +568,7 @@ String webEmbedGroundScript(bool? dark) =>
 ///
 /// The app's own part goes first of all, before a doctype too: a frame's page is
 /// laid out by the standards with one, without one, and with one that comes late.
+/// A page loaded by itself is not: there a doctype of the app's comes before this.
 String withWebEmbedServerRule(String source, String rule) => rule.isEmpty
     ? source
     : '<meta http-equiv="Content-Security-Policy" '
