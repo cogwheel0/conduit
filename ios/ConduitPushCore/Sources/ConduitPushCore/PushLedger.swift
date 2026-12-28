@@ -310,7 +310,8 @@ public final class PushLedger {
     var id: String?
     try file.updateLocked { entries in
       guard var existing = entries[key] else {
-        entries[key] = Entry(claimedAt: now().timeIntervalSince1970, localNotificationId: nil)
+        entries[key] = Entry(
+          claimedAt: now().timeIntervalSince1970, localNotificationId: nil, pushDelivered: true)
         return
       }
       guard existing.heldByApp else { return }

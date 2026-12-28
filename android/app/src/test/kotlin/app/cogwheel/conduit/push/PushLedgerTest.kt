@@ -89,6 +89,8 @@ class PushLedgerTest {
         // The system refused the reminder, so the app gave its claim back.
         ledger.releaseReminder("k", "7")
         assertNull(ledger.takeOver("k"))
+        // A repeat of it that is not shown takes nothing back.
+        ledger.release("k")
         assertFalse(ledger.claimReminder("k", "9", now + 600_000))
         assertEquals(PushClaim.Duplicate, ledger.claimForPush("k"))
     }

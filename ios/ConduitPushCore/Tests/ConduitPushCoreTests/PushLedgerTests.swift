@@ -95,6 +95,8 @@ final class PushLedgerTests: XCTestCase {
     // The system refused the reminder, so the app gave its claim back.
     try ledger.releaseReminder("k", localNotificationId: "7")
     try ledger.whileRemovalsHeld { _ in XCTAssertNil(try ledger.takeOverLocked("k")) }
+    // A repeat of it that is not shown takes nothing back.
+    try ledger.releasePushClaim("k", claimedAt: 1_000, waitingAtMost: nil)
     XCTAssertFalse(try ledger.claimReminder("k", localNotificationId: "9", alertsAt: alertsAt))
     XCTAssertEqual(try ledger.claimForPush("k"), .duplicate)
   }

@@ -108,7 +108,7 @@ class PushLedger internal constructor(
         val entries = load()
         val existing = entries[key]
         if (existing == null) {
-            entries[key] = Claim(key, clock(), null)
+            entries[key] = Claim(key, clock(), null, pushDelivered = true)
             persist(entries)
             return null
         }
@@ -162,13 +162,13 @@ class PushLedger internal constructor(
     /**
      * Gives back a push's claim on [key] when its notification was not shown
      * after all, so the message can still show later. A claim the app took
-     * for its own notification stays.
+     * for its own notification stays, and so does one whose push was shown.
      */
     @Synchronized
     fun release(key: String) {
         val entries = load()
         val claim = entries[key] ?: return
-        if (claim.localNotificationId != null) return
+        if (claim.localNotificationId != null || claim.pushDelivered) return
         entries.remove(key)
         persist(entries)
     }
