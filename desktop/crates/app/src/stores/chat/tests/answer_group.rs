@@ -287,6 +287,7 @@ fn an_answer_that_ended_unheard_waits_for_its_stored_copy(cx: &mut TestAppContex
                     code: Some("server.error".into()),
                     queued: false,
                     held: false,
+                    stopped_empty: false,
                 }),
                 cx,
             );
@@ -728,6 +729,7 @@ fn the_parts_an_answer_replaces_go_while_it_is_written(cx: &mut TestAppContext) 
                         code: None,
                         queued: false,
                         held: false,
+                        stopped_empty: false,
                     }),
                     cx,
                 );

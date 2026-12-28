@@ -6973,6 +6973,7 @@ mod tests {
                     code: None,
                     queued: false,
                     held: false,
+                    stopped_empty: false,
                 }),
                 cx,
             );
@@ -9019,6 +9020,7 @@ mod tests {
             code: None,
             queued: false,
             held: true,
+            stopped_empty: false,
         })
     }
 

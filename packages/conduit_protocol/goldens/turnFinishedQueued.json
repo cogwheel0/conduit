@@ -3,5 +3,6 @@
   "messageId": "msg-assistant-1",
   "ok": true,
   "queued": true,
-  "held": false
+  "held": false,
+  "stoppedEmpty": false
 }

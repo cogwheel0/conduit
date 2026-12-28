@@ -23,8 +23,6 @@ fn typed_after_stop(all_controls: bool, cx: &mut TestAppContext) {
     });
     draw(cx);
     let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(500));
     cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
     draw(cx);
     assert_eq!(*seen.borrow(), vec![ChatComposerEvent::Stop]);
@@ -41,39 +39,57 @@ fn typed_after_stop(all_controls: bool, cx: &mut TestAppContext) {
 }
 
 /// A second click meant for Send lands on Stop, which has just come there; a
-/// key's press on it stops at once, and every answer starts that anew.
+/// key's press on it stops at once, and every message sent starts that anew.
+/// Stop for an answer that ran when the chat came up takes a click at once.
 #[gpui_kit::test]
 fn a_click_as_stop_takes_sends_place_is_not_a_stop(cx: &mut TestAppContext) {
+    use super::super::round_button::STOP_TAKES_SENDS_PLACE;
+    let shared = crate::shared_cases::file("chat_page/stop_and_ask_again.json");
+    assert_eq!(
+        STOP_TAKES_SENDS_PLACE.as_millis() as u64,
+        shared["stopTakesSendsPlaceMs"].as_u64().unwrap()
+    );
     let (view, cx, seen) = composer(cx);
     let wait = |ms: u64, cx: &mut VisualTestContext| {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(ms));
     };
-    for _ in 0..2 {
+    let answers = |on: bool, cx: &mut VisualTestContext| {
         view.update(cx, |c, cx| {
-            c.streaming = true;
+            c.streaming = on;
             cx.notify();
         });
         draw(cx);
+    };
+    let click = |cx: &mut VisualTestContext| {
         let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
         cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+    };
+    for _ in 0..2 {
+        cx.simulate_input("Which glaze?");
+        cx.simulate_keystrokes("enter");
+        assert!(
+            matches!(seen.take()[..], [ChatComposerEvent::Submit { .. }]),
+            "the message went out"
+        );
+        answers(true, cx);
+        click(cx);
         wait(490, cx);
         draw(cx);
-        cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+        click(cx);
         assert!(seen.borrow().is_empty(), "a click meant for Send stopped");
         view.update(cx, |c, cx| {
             c.stop_pressed(&gpui_kit::ClickEvent::default(), cx)
         });
         assert_eq!(seen.take(), vec![ChatComposerEvent::Stop], "a key's press");
         wait(10, cx);
-        cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
+        click(cx);
         assert_eq!(seen.take(), vec![ChatComposerEvent::Stop]);
-        view.update(cx, |c, cx| {
-            c.streaming = false;
-            cx.notify();
-        });
-        draw(cx);
+        answers(false, cx);
     }
+    answers(true, cx);
+    click(cx);
+    assert_eq!(seen.take(), vec![ChatComposerEvent::Stop], "it ran already");
 }
 
 #[gpui_kit::test]

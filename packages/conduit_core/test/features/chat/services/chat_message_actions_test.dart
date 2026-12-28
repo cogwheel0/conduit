@@ -336,31 +336,16 @@ void main() {
       check(await resendEditedUserMessage(ref, messageId: 'nope', newText: 'x'))
           .isFalse();
       check(ref.read(chatMessagesProvider)).length.equals(4);
-    });
 
-    test('sends a question\'s own words again only when it ends the chat with '
-        'no answer, and none owed by the server', () async {
-      final ref = container();
-      final chat = _linearChat();
-      final question = chat[2];
-      final notifier = ref.read(chatMessagesProvider.notifier);
-      Future<bool> again() => resendEditedUserMessage(
-        ref,
-        messageId: question.id,
-        newText: question.content,
-      );
-
-      notifier.setMessages([
-        ...chat.take(2),
-        question.copyWith(
-          metadata: {kMessageHeldByServerMetadataKey: true},
-        ),
+      // The server still answers it.
+      final [...before, question, _] = _linearChat();
+      ref.read(chatMessagesProvider.notifier).setMessages([
+        ...before,
+        question.copyWith(metadata: {kMessageHeldByServerMetadataKey: true}),
       ]);
-      check(await again()).isFalse();
-
-      notifier.setMessages(chat.take(3).toList());
-      // It goes on to its send, which finds no model here.
-      await check(again()).throws<StateError>();
+      check(
+        await resendEditedUserMessage(ref, messageId: 'u2', newText: 'user u2'),
+      ).isFalse();
     });
 
     // Nothing could send it: the transcript is not cut for a send that fails.
@@ -373,6 +358,14 @@ void main() {
       ).throws<StateError>();
 
       check(ref.read(chatMessagesProvider)).length.equals(4);
+
+      // So are a question's own words, sent again for want of an answer.
+      final unanswered = _linearChat().take(3).toList();
+      ref.read(chatMessagesProvider.notifier).setMessages(unanswered);
+      await check(
+        resendEditedUserMessage(ref, messageId: 'u2', newText: 'user u2'),
+      ).throws<StateError>();
+      check(ref.read(chatMessagesProvider)).length.equals(3);
     });
 
     test('is a message on its way from its first wait on', () async {

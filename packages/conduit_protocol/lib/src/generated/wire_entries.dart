@@ -800,7 +800,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto TurnDelta': 0xc27d3b12cefc,
   'dto TurnFailed': 0x844025287f40,
   'dto TurnFeedback': 0x5f146770049f,
-  'dto TurnFinished': 0xb64f29b0df11,
+  'dto TurnFinished': 0xb1e2f0b69620,
   'dto TurnStarted': 0xc20aba6eb1e3,
   'dto TwoStepChallenge': 0x9d7cca53db1e,
   'dto TwoStepCode': 0x66e65b3e4c8d,

@@ -253,11 +253,15 @@ void main() {
     const chatId = 'chat-porch';
     final chats = owui.chats..seed(chatId, userId: 'user-ada');
     final held = savesHeld = Completer<void>();
-    final finished = <(Object?, Object?)>[];
+    final finished = <(Object?, Object?, Object?)>[];
     addTearDown(
       events.tap((event, _, payload) {
         if (event != ConduitEvents.turnFinished) return;
-        finished.add((payload['messageId'], payload['ok']));
+        finished.add((
+          payload['messageId'],
+          payload['ok'],
+          payload['stoppedEmpty'],
+        ));
       }),
     );
     final sending = clock.during(
@@ -286,7 +290,8 @@ void main() {
     final sent = await sending;
     await stopping;
 
-    expect(finished, [(sent.assistantMessageId, true)]);
+    // Neither a notice nor a Shortcut takes it for an answer.
+    expect(finished, [(sent.assistantMessageId, true, true)]);
     expect(chats.completions, isEmpty);
     final rows = await database.messagesDao.getForChat(chatId);
     expect(rows.map((row) => row.id), [sent.userMessageId]);
@@ -329,6 +334,13 @@ void main() {
     'a message sent after a Stop before the first word goes at once',
     () async {
       const chatId = 'chat-pantry';
+      final empty = <Object?>[];
+      addTearDown(
+        events.tap((event, _, payload) {
+          if (event != ConduitEvents.turnFinished) return;
+          empty.add(payload['stoppedEmpty']);
+        }),
+      );
       await askSlow(chatId);
       await clock.during(turns.stop(chatId));
       await clock.during(
@@ -341,6 +353,7 @@ void main() {
         ),
       );
       await until(() => !turns.isRunning(chatId));
+      expect(empty, <bool>[true, false]);
       expect(asked(), <String>['Answer slow', 'And the south side?']);
     },
   );

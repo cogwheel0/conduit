@@ -254,31 +254,51 @@ void main() {
           stopGenerationProvider.overrideWithValue(() => stops += 1),
         ],
       );
-      await tester.enterText(find.byType(TextField), 'Two lanterns');
-      await tester.pump();
-      final place = tester.getCenter(
-        find.byKey(const ValueKey('primary-btn-send')),
-      );
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ModernChatInput)),
       );
+      final stop = find.byKey(const ValueKey('primary-btn-stop'));
+      Future<void> answers(bool value) async {
+        container.read(streaming.notifier).set(value);
+        await tester.pump();
+      }
 
       for (final answer in [1, 2]) {
-        container.read(streaming.notifier).set(true);
+        await tester.enterText(find.byType(TextField), 'Two lanterns');
         await tester.pump();
-        expect(find.byKey(const ValueKey('primary-btn-stop')), findsOneWidget);
+        final place = tester.getCenter(
+          find.byKey(const ValueKey('primary-btn-send')),
+        );
+        await tester.tapAt(place);
+        await answers(true);
         stops = 0;
         await tester.tapAt(place);
         await tester.pump(const Duration(milliseconds: 490));
         await tester.tapAt(place);
         expect(stops, screenReader ? 2 : 0, reason: 'answer $answer');
-        await tester.pump(const Duration(milliseconds: 10));
+        // A key pressed on the button is meant for it.
         stops = 0;
+        Focus.of(
+          tester.element(
+            find.descendant(of: stop, matching: find.byIcon(Icons.stop)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        expect(stops, 1, reason: 'a key, answer $answer');
+        await tester.pump(const Duration(milliseconds: 10));
         await tester.tapAt(place);
-        expect(stops, 1, reason: 'answer $answer');
-        container.read(streaming.notifier).set(false);
+        expect(stops, 2, reason: 'answer $answer');
+        await answers(false);
         await tester.pump(const Duration(seconds: 1));
       }
+
+      // Nothing was sent for this one: it ran when the chat came up.
+      await answers(true);
+      stops = 0;
+      await tester.tap(stop);
+      expect(stops, 1, reason: 'an answer that ran already');
+      await tester.pump(const Duration(seconds: 1));
     });
   }
 

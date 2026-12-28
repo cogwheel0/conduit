@@ -1034,6 +1034,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       case ComposerBusyReturn.send:
         break;
     }
+    // A channel's post brings no answer.
+    _justSent = widget.onPostDraft == null;
     // A project draft that starts with two saved models sends to both, through
     // the same committed-turn path as the Compare command. A host that cannot
     // admit a comparison sends the message the ordinary way.
@@ -5247,14 +5249,38 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
-  /// When Stop took Send's place; null while it does not stand there.
+  /// A message went out from here, and Stop hasn't come for it yet.
+  bool _justSent = false;
+  bool _stopDrawn = false;
+
+  /// When Stop took Send's place for a message sent from here.
   DateTime? _sendsPlaceTaken;
 
-  /// Whether a press on Stop now is a second one on Send. A screen reader's is
-  /// not: it activates what it has just named.
-  bool get _pressMeantForSend {
+  /// A finger or a pointer went down on Stop, and its press hasn't come yet.
+  bool _pointerOnStop = false;
+
+  /// Notes when Stop comes. Not one that comes with a chat whose answer
+  /// already runs.
+  void _noteStop(bool stops, {required bool refused}) {
+    if (!stops) {
+      _sendsPlaceTaken = null;
+      _pointerOnStop = false;
+      if (refused) _justSent = false;
+    } else if (!_stopDrawn) {
+      _sendsPlaceTaken = _justSent ? clock.now() : null;
+      _justSent = false;
+    }
+    _stopDrawn = stops;
+  }
+
+  /// Whether a press on Stop now is a second one on Send. A key's is not, nor
+  /// a screen reader's: it activates what it has just named.
+  bool _pressMeantForSend() {
+    final byPointer = _pointerOnStop;
+    _pointerOnStop = false;
     final since = _sendsPlaceTaken;
-    return since != null &&
+    return byPointer &&
+        since != null &&
         clock.now().difference(since) < kStopTakesSendsPlace &&
         !MediaQuery.accessibleNavigationOf(context);
   }
@@ -5294,31 +5320,34 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.
     final stops = isGenerating && canStop;
-    if (stops && _sendsPlaceTaken == null) _sendsPlaceTaken = clock.now();
-    if (!stops) _sendsPlaceTaken = null;
+    _noteStop(stops, refused: enabled && !_sendingDraft);
     if (stops) {
       final stopLabel = AppLocalizations.of(context)!.stopGenerating;
       return AdaptiveTooltip(
         message: stopLabel,
         excludeFromSemantics: true,
-        child: _buildComposerIconButton(
-          key: const ValueKey('primary-btn-stop'),
-          onPressed: () {
-            if (_pressMeantForSend) return;
-            ConduitHaptics.lightImpact();
-            stopGeneration();
-          },
-          size: buttonSize,
-          visualSize: primaryVisualSize,
-          semanticLabel: stopLabel,
-          iosSymbolSize: primaryIconSize,
-          isProminent: true,
-          iosSymbol: 'stop.fill',
-          iosSymbolColor: context.conduitTheme.buttonPrimaryText,
-          child: ConduitSystemAdaptiveIcon(
-            Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
-            size: primaryIconSize,
-            color: context.conduitTheme.buttonPrimaryText,
+        child: Listener(
+          onPointerDown: (_) => _pointerOnStop = true,
+          onPointerCancel: (_) => _pointerOnStop = false,
+          child: _buildComposerIconButton(
+            key: const ValueKey('primary-btn-stop'),
+            onPressed: () {
+              if (_pressMeantForSend()) return;
+              ConduitHaptics.lightImpact();
+              stopGeneration();
+            },
+            size: buttonSize,
+            visualSize: primaryVisualSize,
+            semanticLabel: stopLabel,
+            iosSymbolSize: primaryIconSize,
+            isProminent: true,
+            iosSymbol: 'stop.fill',
+            iosSymbolColor: context.conduitTheme.buttonPrimaryText,
+            child: ConduitSystemAdaptiveIcon(
+              Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
+              size: primaryIconSize,
+              color: context.conduitTheme.buttonPrimaryText,
+            ),
           ),
         ),
       );

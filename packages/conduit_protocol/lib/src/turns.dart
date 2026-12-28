@@ -456,6 +456,12 @@ abstract class TurnFinished with _$TurnFinished {
     /// waiting ([ChatMessageDto.held]) until `chats.changed` brings the
     /// answer. Nothing is ready yet, so no "answer ready"; [ok] stays true.
     @Default(false) bool held,
+
+    /// It was stopped before anything of it came: there is no answer to tell
+    /// of, so no "answer ready"; [ok] stays true. Where its request had not
+    /// left either, [messageId] is gone and the chat's stored copy ends with
+    /// the question.
+    @Default(false) bool stoppedEmpty,
   }) = _TurnFinished;
 
   factory TurnFinished.fromJson(Map<String, dynamic> json) =>

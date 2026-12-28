@@ -12,17 +12,26 @@ pub(super) enum RoundButton {
 }
 
 /// How long a click on Stop does nothing once it has taken Send's place: a
-/// second click meant for Send (`kStopTakesSendsPlace`).
-const STOP_TAKES_SENDS_PLACE: std::time::Duration = std::time::Duration::from_millis(500);
+/// second click meant for Send (`kStopTakesSendsPlace`, held to
+/// `stop_and_ask_again.json`).
+pub(super) const STOP_TAKES_SENDS_PLACE: std::time::Duration =
+    std::time::Duration::from_millis(500);
 
 impl ChatComposer {
-    /// What the round button is now, for a frame: notes when Stop comes.
+    /// What the round button is now, for a frame: notes when a message sent
+    /// from here puts Stop in Send's place. Not a Stop that comes with a chat
+    /// whose answer already runs.
     pub(super) fn round_button_drawn(&mut self, cx: &App) -> RoundButton {
         let button = self.round_button(cx);
-        self.stop_since = (button == RoundButton::Stop).then(|| {
-            self.stop_since
-                .unwrap_or_else(|| cx.background_executor().now())
-        });
+        if button != RoundButton::Stop {
+            self.stop_since = None;
+            // Given back, or something new: that message brings no Stop.
+            self.just_sent &= !self.can_send(cx);
+        } else if !self.stop_drawn {
+            let sent = std::mem::take(&mut self.just_sent);
+            self.stop_since = sent.then(|| cx.background_executor().now());
+        }
+        self.stop_drawn = button == RoundButton::Stop;
         button
     }
 

@@ -2,20 +2,30 @@
 
 use super::*;
 
-/// A question without an answer is asked again with its own words; one that has
-/// its answer, or whose answer the server owes, keeps it and the field closes.
+/// The core's shared cases (`isUnansweredQuestion`): the same words go out
+/// again, or the field closes and nothing does.
 #[gpui_kit::test]
 fn edit_sends_the_same_words_again_only_without_an_answer(cx: &mut TestAppContext) {
-    let question = || message("u1", "user", "Which glaze?");
-    let held = ChatMessageDto {
-        held: true,
-        ..question()
-    };
-    for (messages, sent) in [
-        (vec![question()], 1),
-        (vec![question(), answer("a1", 1, &[])], 0),
-        (vec![held], 0),
-    ] {
+    let shared = crate::shared_cases::file("chat_page/stop_and_ask_again.json");
+    for case in shared["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let messages: Vec<ChatMessageDto> = case["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(i, m)| ChatMessageDto {
+                held: m["held"].as_bool().unwrap_or(false),
+                ..message(
+                    &format!("m{i}"),
+                    m["role"].as_str().unwrap(),
+                    "Which glaze?",
+                )
+            })
+            .collect();
+        let asked = case["question"]
+            .as_u64()
+            .map_or(messages.len() - 1, |i| i as usize);
         let (_, transcript, cx, daemon) = open_with(messages, cx);
         daemon.returns::<methods::TurnsEdit>(conduit_protocol::SendTurnAccepted {
             chat_id: "c1".into(),
@@ -23,16 +33,17 @@ fn edit_sends_the_same_words_again_only_without_an_answer(cx: &mut TestAppContex
             assistant_message_id: "a2".into(),
         });
         draw(&transcript, cx);
-        assert!(
-            cx.update(|window, cx| transcript.update(cx, |t, cx| t.edit_last_message(window, cx)))
-        );
-        transcript.update(cx, |t, cx| {
-            let Some(RowView::User(row)) = t.rows.get("u1") else {
-                panic!("the question has its row");
-            };
-            row.clone().update(cx, |r, cx| r.save(cx));
+        let row = transcript.read_with(cx, |t, _| match t.rows.get(&format!("m{asked}")) {
+            Some(RowView::User(row)) => row.clone(),
+            _ => panic!("the question has its row: {name}"),
+        });
+        cx.update(|window, cx| row.update(cx, |r, cx| r.start_editing(window, cx)));
+        row.update(cx, |r, cx| {
+            assert!(r.editing(), "{name}");
+            r.save(cx);
         });
         cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::TurnsEdit>().len(), sent);
+        let sent = daemon.calls::<methods::TurnsEdit>().len() == 1;
+        assert_eq!(sent, case["sentAgain"].as_bool().unwrap(), "{name}");
     }
 }

@@ -1494,7 +1494,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageId": "msg-assistant-1",
   "ok": true,
   "queued": false,
-  "held": false
+  "held": false,
+  "stoppedEmpty": false
 }''',
 
   'turnFinishedFailed': r'''
@@ -1504,7 +1505,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ok": false,
   "code": "net.serverError",
   "queued": false,
-  "held": false
+  "held": false,
+  "stoppedEmpty": false
 }''',
 
   'turnFinishedQueued': r'''
@@ -1513,7 +1515,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "messageId": "msg-assistant-1",
   "ok": true,
   "queued": true,
-  "held": false
+  "held": false,
+  "stoppedEmpty": false
+}''',
+
+  'turnFinishedStoppedEmpty': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-1",
+  "ok": true,
+  "queued": false,
+  "held": false,
+  "stoppedEmpty": true
 }''',
 
   'stopTurn': r'''

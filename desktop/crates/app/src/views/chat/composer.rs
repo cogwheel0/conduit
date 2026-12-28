@@ -275,6 +275,10 @@ pub struct ChatComposer {
     leaving_picker: Option<Picker>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
+    /// A message went out from here, and Stop hasn't come for it yet.
+    just_sent: bool,
+    /// The round button was Stop when last drawn.
+    stop_drawn: bool,
     /// When Stop took Send's place, as drawn.
     stop_since: Option<std::time::Instant>,
     /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
@@ -655,6 +659,8 @@ impl ChatComposer {
             picker: None,
             leaving_picker: None,
             streaming: false,
+            just_sent: false,
+            stop_drawn: false,
             stop_since: None,
             waits: false,
             follow_ups: true,
@@ -1246,6 +1252,7 @@ impl ChatComposer {
         if self.expanded {
             self.set_expanded(false, window, cx);
         }
+        self.just_sent = true;
         cx.emit(ChatComposerEvent::Submit { text, mentions });
         cx.notify();
     }
@@ -6627,8 +6634,6 @@ mod tests {
         seen.borrow_mut().clear();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let stop = cx.debug_bounds("composer-stop").expect("Stop is offered");
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(500));
         cx.simulate_click(stop.center(), gpui_kit::Modifiers::none());
         assert_eq!(*seen.borrow(), vec![ChatComposerEvent::Stop]);
         seen.borrow_mut().clear();

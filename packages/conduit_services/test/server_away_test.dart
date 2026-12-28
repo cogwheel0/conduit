@@ -169,7 +169,14 @@ void main() {
       check(await waits()).isTrue();
       check(await shown()).deepEquals([...before, 'And the tide?', '']);
 
+      final empty = <Object?>[];
+      final untap = events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        empty.add(payload['stoppedEmpty']);
+      });
       await turns.stop(sent.chatId);
+      untap();
+      check(empty).deepEquals([true]);
       check(await waits()).isFalse();
       check(await shown()).deepEquals([...before, 'And the tide?']);
 

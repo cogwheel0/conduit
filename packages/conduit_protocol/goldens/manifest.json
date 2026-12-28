@@ -1036,6 +1036,7 @@
   "turnFinished": "TurnFinished",
   "turnFinishedFailed": "TurnFinished",
   "turnFinishedQueued": "TurnFinished",
+  "turnFinishedStoppedEmpty": "TurnFinished",
   "turnStarted": "TurnStarted",
   "turnStartedCompared": "TurnStarted",
   "twoStepChallengeCodes": "TwoStepChallenge",
