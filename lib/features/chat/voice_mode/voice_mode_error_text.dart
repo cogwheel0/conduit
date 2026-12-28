@@ -57,6 +57,23 @@ String voiceCallStartErrorText(
   refusal: error.refusal,
 )!;
 
+/// What a voice call that did not start for [error] says, and whether the
+/// words can be any length, as a server's or the system's.
+({String text, bool foreign}) voiceCallFailure(
+  AppLocalizations l10n,
+  Object error,
+) => switch (error) {
+  VoiceCallStartException(:final kind, :final message, :final refusal) => (
+    text: voiceCallStartErrorText(l10n, error),
+    foreign:
+        kind == ChatVoiceModeError.message &&
+        refusal == null &&
+        message.isNotEmpty,
+  ),
+  StateError(:final message) => (text: message, foreign: true),
+  _ => (text: l10n.errorMessage, foreign: false),
+};
+
 String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
     switch (refusal) {
       VoiceCallRefusal.modelRequired => l10n.voiceCallModelRequired,
@@ -66,6 +83,7 @@ String _refusalText(AppLocalizations l10n, VoiceCallRefusal refusal) =>
       VoiceCallRefusal.signInRequired => l10n.voiceCallSignInRequired,
       VoiceCallRefusal.backendUnsupported => l10n.voiceCallLibreChatUnavailable,
       VoiceCallRefusal.notAllowed => l10n.voiceCallNotAllowed,
+      VoiceCallRefusal.chatCovered => l10n.closeWhatIsOpenFirst,
     };
 
 /// The text a call notice shows, in the user's language.
@@ -74,6 +92,8 @@ String voiceModeNoticeText(AppLocalizations l10n, ChatVoiceModeNotice notice) =>
       ChatVoiceModeNotice.transcriptionFailed =>
         l10n.voiceCallNoticeTranscriptionFailed,
       ChatVoiceModeNotice.replyIncomplete => l10n.voiceCallNoticeReplyIncomplete,
+      ChatVoiceModeNotice.nothingHeard => l10n.voiceCallNoticeNothingHeard,
+      ChatVoiceModeNotice.holdTooLong => l10n.voiceCallNoticeHoldTooLong,
       ChatVoiceModeNotice.transcriptNotSaved =>
         l10n.voiceCallNoticeTranscriptNotSaved,
     };

@@ -206,7 +206,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   /// Whether a native sheet lies over the app's window ([NativeSheetCover]).
   ValueListenable<bool> get covering => _cover;
-  final _cover = NativeSheetCover();
+  final _cover = NativeSheetCover.instance;
 
   Future<bool> presentProfileMenu(NativeProfileSheetConfig config) async {
     if (!_isIOS) return false;
@@ -235,6 +235,20 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
       return false;
     } catch (error, stackTrace) {
       _logNativeSheetBridgeError('dismiss', error, stackTrace);
+      return false;
+    }
+  }
+
+  /// Closes what iOS shows over the app and holds nothing unsaved; [tell] shows
+  /// over what stays. Whether nothing does: false too without a timely answer.
+  Future<bool> uncover({String? tell}) async {
+    if (!_isIOS) return true;
+    try {
+      return await _api
+          .uncover(tell)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+    } catch (error, stackTrace) {
+      _logNativeSheetBridgeError('uncover', error, stackTrace);
       return false;
     }
   }

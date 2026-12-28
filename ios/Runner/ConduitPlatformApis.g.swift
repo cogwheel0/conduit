@@ -380,8 +380,7 @@ enum PlatformNativeChatReadAloud: Int, CaseIterable {
 /// The app's dictation in the composer, as the native chat page draws it.
 enum PlatformNativeChatDictation: Int, CaseIterable {
   case idle = 0
-  /// Asked to start: permissions, the engine and the recording getting
-  /// ready.
+  /// Asked to start: permissions, the engine and the recording getting ready.
   case starting = 1
   /// Listening: the words reach the draft as they come.
   case listening = 2
@@ -2436,8 +2435,7 @@ struct PlatformNativeSheetDetail: Hashable, CustomStringConvertible {
 struct PlatformNativeSheetMonthCalendar: Hashable, CustomStringConvertible {
   var id: String
   /// The language the grid's month and weekday names are in, as a BCP 47
-  /// tag: the app's own, which may not be the device's. Null for the
-  /// device's.
+  /// tag: the app's own, which may not be the device's. Null for the device's.
   var locale: String? = nil
   /// The first day of the month to show, `yyyy-MM-dd`. The grid keeps the
   /// month the person paged to unless this changes.
@@ -7404,6 +7402,8 @@ protocol NativeSheetHostApi {
   func setTheme(theme: PlatformNativeSheetTheme) throws
   func presentProfileMenu(config: PlatformNativeProfileSheetConfig, completion: @escaping (Result<Bool, Error>) -> Void)
   func dismiss() throws -> Bool
+  /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+  func uncover(tell: String?, completion: @escaping (Result<Bool, Error>) -> Void)
   func requestAppStoreReview() throws -> Bool
   func presentModelSelector(request: PlatformNativeSheetModelSelectorRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func updateModelSelectorModels(presentationId: String, models: [PlatformNativeSheetModelOption]) throws
@@ -7484,6 +7484,24 @@ class NativeSheetHostApiSetup {
       }
     } else {
       dismissChannel.setMessageHandler(nil)
+    }
+    /// Closes what holds nothing unsaved; whether the app is free, else [tell]s.
+    let uncoverChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.uncover\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      uncoverChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let tellArg: String? = nilOrValue(args[0])
+        api.uncover(tell: tellArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      uncoverChannel.setMessageHandler(nil)
     }
     let requestAppStoreReviewChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeSheetHostApi.requestAppStoreReview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

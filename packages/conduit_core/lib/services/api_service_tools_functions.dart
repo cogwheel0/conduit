@@ -178,11 +178,10 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
       '/api/v1/tools/id/${Uri.encodeComponent(toolId)}/access/update',
       data: {'access_grants': workspaceGrantInputs(grants)},
     );
-    return response.data is Map
-        ? WorkspaceToolSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
-          )
-        : null;
+    // Any other answer is a proxy's: what became of the change is not known.
+    return WorkspaceToolSummary.fromJson(
+      _requireResponseMap(response.data, 'updateWorkspaceToolAccess'),
+    );
   }
 
   /// Runs one request of the MCP App [app] through Open WebUI's app RPC

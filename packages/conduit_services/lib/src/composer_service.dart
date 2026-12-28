@@ -347,6 +347,7 @@ final class ComposerService {
           newChatOwner(_container, answersFor, temporary: query.temporary) ==
               ChatOwner.openWebUi,
       voiceCall: voiceCall,
+      voiceCallAllowed: voiceCallAllowedFor(read, answersFor),
       dictation: dictationAllowedFor(read, answersFor),
       webSearch: webSearch,
       imageGeneration: imageGeneration,

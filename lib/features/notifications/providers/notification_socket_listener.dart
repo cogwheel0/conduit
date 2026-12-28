@@ -57,7 +57,8 @@ NotificationRouter notificationRouter(Ref ref) {
   // A native screen pushed over the app hides Flutter's page: a banner there
   // goes unseen, and the chat under it is not on screen.
   final screenPushed = ref.read(nativeScreenPushedProvider);
-  final router = NotificationRouter(
+  late final NotificationRouter router;
+  router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
     isAppForeground: () => _isAppForeground() && !screenPushed.value,
@@ -69,7 +70,7 @@ NotificationRouter notificationRouter(Ref ref) {
     ),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
-    showInAppBanner: (n) => _showInAppBanner(ref, n),
+    showInAppBanner: (n) => _showInAppBanner(ref, n, router),
     onChannelUnread: (n) => _bumpChannelUnread(ref, n),
     // The ledger the push extension shares: a socket notification and a push
     // for the same event never both show.
@@ -202,15 +203,24 @@ bool _isAppForeground() {
   return state == null || state == AppLifecycleState.resumed;
 }
 
-void _showInAppBanner(Ref ref, AppNotification notification) {
+void _showInAppBanner(
+  Ref ref,
+  AppNotification notification,
+  NotificationRouter router,
+) {
   final context = NavigationService.navigatorKey.currentContext;
   if (context == null) return;
   final l10n = currentAppLocalizations();
+  final before = router.signOutMark(notification.scope);
   AdaptiveSnackBar.show(
     context,
     message: notificationBannerText(notification, l10n),
     type: AdaptiveSnackBarType.info,
     maxLines: 3,
+    whileMeant: () =>
+        ref.mounted &&
+        router.signOutMark(notification.scope) == before &&
+        !ref.read(activeViewProvider).isViewing(notification),
     action: l10n.notificationViewAction,
     onActionPressed: () => unawaited(
       ref.read(notificationTapRouterProvider).openNotification(notification),

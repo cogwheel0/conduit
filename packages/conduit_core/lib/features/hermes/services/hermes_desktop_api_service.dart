@@ -55,6 +55,7 @@ import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesSandboxApprovalSummary;
+import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
 import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show kHermesScheduledSessionSource, kMaxHermesSessionTitleCharacters;

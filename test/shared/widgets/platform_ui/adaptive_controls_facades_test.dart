@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show PlatformVersion;
@@ -10,6 +11,38 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a menu closes when a chat has to be seen, on ${platform.name}', (
+      tester,
+    ) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      final chosen = <int>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AdaptivePopupMenuButton.text<int>(
+              label: 'Speed',
+              items: const [
+                AdaptivePopupMenuItem<int>(label: 'Slow', value: 1),
+                AdaptivePopupMenuItem<int>(label: 'Fast', value: 2),
+              ],
+              onSelected: (_, item) => chosen.add(item.value!),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Speed'));
+      await tester.pumpAndSettle();
+      final menu = ModalRoute.of(tester.element(find.text('Fast')))!;
+      expect(menu.settings, isA<ClosesForChat>());
+      menu.navigator!.pop();
+      await tester.pumpAndSettle();
+      expect(chosen, isEmpty);
+    });
+  }
 
   testWidgets('covered routes hide native buttons beneath dialogs', (
     tester,

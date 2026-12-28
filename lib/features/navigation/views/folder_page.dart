@@ -82,7 +82,7 @@ import '../../chat/widgets/context_attachment_widget.dart';
 import '../../chat/widgets/modern_chat_input.dart';
 import '../../chat/widgets/server_file_picker_sheet.dart';
 import '../../chat/voice_call/presentation/voice_call_launcher.dart';
-import '../../chat/voice_mode/voice_mode_error_text.dart';
+import '../../chat/voice_call/presentation/voice_call_not_started.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
@@ -508,6 +508,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
       await ThemedSheets.showCustom<void>(
         context: context,
+        routeSettings: const ClosesForChat(),
         isScrollControlled: true,
         builder: (sheetContext) => ModelSelectorSheet(
           models: models,
@@ -1045,6 +1046,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         }
         ThemedSheets.showCustom<void>(
           context: context,
+          routeSettings: const ClosesForChat(),
           isScrollControlled: true,
           builder: (_) => ServerFilePickerSheet(
             onSelected: (file) {
@@ -1058,6 +1060,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
     ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       builder: (_) => ServerFilePickerSheet(
         onSelected: (file) {
@@ -1165,13 +1168,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      final message = error is VoiceCallStartException
-          ? voiceCallStartErrorText(l10n, error)
-          : error is StateError
-          ? error.message.toString()
-          : l10n.errorMessage;
-      AdaptiveSnackBar.show(context, message: message);
+      sayVoiceCallNotStarted(context, error);
     }
   }
 

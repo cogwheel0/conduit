@@ -2960,6 +2960,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     phrase: StatusPhrase.sourcesRetrieved,
     count: 3,
   ),
+  'messageStatusToolFailed': const MessageStatusDto(
+    description: 'Failed write_file: No room',
+    action: 'hermes_tool_write_file',
+    done: true,
+    phrase: StatusPhrase.hermesToolFailed,
+    tool: 'write_file',
+  ),
   'folderSummary': const FolderSummary(
     id: 'folder-1d7c',
     name: 'Research',

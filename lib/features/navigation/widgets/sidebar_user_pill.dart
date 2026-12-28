@@ -1088,6 +1088,7 @@ final class NativeSettingsSheet {
       card: (title: card.title, subtitle: card.subtitle),
       appLanguageTag: readNativeAppLanguageTag(ref.read),
       otherAccountCount: readNativeOtherAccountCount(ref.read),
+      messagesWait: readNativeMessagesWait(ref.read),
     );
     final supportItems = buildNativeSupportItems(l10n);
     // The native sheet lays itself out from [sections]; the flat lists are

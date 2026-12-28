@@ -37,16 +37,33 @@ final class TerminalContextController with TerminalChangeNotifier {
   bool _mayJoinShell = false;
   bool _disposed = false;
   String? _syncKey;
+
+  /// Whether the last sync ended before the terminal answered.
+  bool _syncFailed = false;
+
+  /// The session as the last sync left it, for that to connect it. Another by
+  /// now, it is as the user wants it; null where it was that before.
+  int? _leftAt;
   int _syncGeneration = 0;
 
   bool get terminalSupported => _terminalSupported;
 
+  /// Reads the lists again, as the user asks, or makes up for a sync that
+  /// failed.
   Future<void> reloadBrowser() async {
     if (_disposed || !_gateway.isActive) return;
+    // A sync takes the shell away.
+    if (_syncFailed && !_sessionController.hasShell) {
+      return _sync(force: true, again: true);
+    }
     await _browserController.reload();
   }
 
-  Future<void> sync({required bool force}) async {
+  Future<void> sync({required bool force}) => _sync(force: force, again: false);
+
+  /// [again]: in place of one that failed. It goes on with the directory the
+  /// user or a chat has gone to, and with the session as they left it.
+  Future<void> _sync({required bool force, required bool again}) async {
     if (_disposed) return;
     if (!_gateway.isActive) {
       await deactivate();
@@ -87,15 +104,25 @@ final class TerminalContextController with TerminalChangeNotifier {
     if (!force && _syncKey == nextSyncKey) return;
     _syncKey = nextSyncKey;
     _mayJoinShell = false;
+    _syncFailed = false;
+    if (!again) _gateway.setCurrentPath(_gateway.currentPath);
+    final mayConnect = !again || _leftAt == _sessionController.connection;
     final syncGeneration = ++_syncGeneration;
 
     _browserController.stopLiveUpdates();
-    await _sessionController.disconnect(showClosedBanner: false);
+    final disconnected = _sessionController.disconnect(showClosedBanner: false);
+    final left = _sessionController.connection;
+    _leftAt = mayConnect ? left : null;
+    await disconnected;
     if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
       return;
     }
-    _sessionController.clear();
-    _gateway.setConnectionState(const TerminalConnectionState.disconnected());
+    _browserController.startReading();
+    // Not over a shell asked for meanwhile.
+    if (_sessionController.connection == left) {
+      _sessionController.clear();
+      _gateway.setConnectionState(const TerminalConnectionState.disconnected());
+    }
 
     try {
       final features = await service.getFeatures(
@@ -109,20 +136,25 @@ final class TerminalContextController with TerminalChangeNotifier {
       _mayJoinShell = selectedServer.listsOwnShells(features);
       _browserController.setFeatures(selectedServer, sessionScopeId, features);
 
-      final cwd = await service.getCwd(
-        selectedServer,
-        sessionScopeId: sessionScopeId,
-      );
-      if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
-        return;
+      final asksFolder = !_gateway.currentPathChosen;
+      if (asksFolder) {
+        final cwd = await service.getCwd(
+          selectedServer,
+          sessionScopeId: sessionScopeId,
+        );
+        if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
+          return;
+        }
+        // One gone to meanwhile stays.
+        if (!_gateway.currentPathChosen) {
+          _gateway.setCurrentPath(ensureTerminalDirectoryPath(cwd ?? '/'));
+        }
       }
-      final initialPath = ensureTerminalDirectoryPath(cwd ?? '/');
-      _gateway.setCurrentPath(initialPath);
 
       await _browserController.loadDirectory(
         service,
         selectedServer,
-        path: initialPath,
+        path: _gateway.currentPath,
         updateServerCwd: false,
       );
       if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
@@ -132,13 +164,22 @@ final class TerminalContextController with TerminalChangeNotifier {
       if (!_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
         return;
       }
+      if (!asksFolder && !_browserController.anyRead) {
+        // Nothing has answered yet, and the lists have said so.
+        _syncFailed = true;
+        return;
+      }
       _browserController.startLiveUpdates(service, selectedServer);
 
-      if (_gateway.autoConnect && terminalSupported) {
+      if (_gateway.autoConnect &&
+          terminalSupported &&
+          _leftAt == _sessionController.connection) {
         await _connect(service, selectedServer, sessionScopeId);
       }
     } catch (_) {
       if (_isCurrentSync(syncGeneration, selectedServer, sessionScopeId)) {
+        _syncFailed = true;
+        _browserController.readingFailed(selectedServer, sessionScopeId);
         _onFailure(TerminalContextFailure.load);
       }
     }
@@ -154,12 +195,14 @@ final class TerminalContextController with TerminalChangeNotifier {
     final service = _gateway.service;
     final server = _gateway.selectedServer;
     if (service == null || server == null) return false;
-    return _connect(
+    final shown = await _connect(
       service,
       server,
       _gateway.sessionScopeId,
       shellId: shellId,
     );
+    if (_sessionController.shellId != null) _syncFailed = false;
+    return shown;
   }
 
   Future<void> deactivate() async {

@@ -6,6 +6,23 @@ use std::collections::{HashMap, HashSet};
 
 use super::*;
 
+/// Whose message something is. In New Chat what came from outside has the box
+/// beside the draft ([`aside`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Home {
+    draft: DraftKey,
+    outside: bool,
+}
+
+impl From<DraftKey> for Home {
+    fn from(draft: DraftKey) -> Self {
+        Self {
+            draft,
+            outside: false,
+        }
+    }
+}
+
 /// What a stored draft is to hold, and which save asked for it last.
 #[derive(Default)]
 pub(super) struct Owed {
@@ -17,8 +34,9 @@ pub(super) struct Owed {
     /// below them once they can be.
     below: HashMap<DraftKey, String>,
     /// What went with the words of unsent messages, for chats that are not
-    /// open.
-    unsent: HashMap<DraftKey, OneShot>,
+    /// open: a message left there, or one that was not sent. As long as the app
+    /// runs: a file held on this computer has no lasting copy.
+    unsent: HashMap<Home, OneShot>,
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
@@ -67,13 +85,13 @@ impl Owed {
             let there = self.below.entry(key).or_default();
             *there = joined(there, &typed);
         }
-        for (key, used) in self
+        for (mut home, used) in self
             .unsent
-            .extract_if(|key, _| old(key))
+            .extract_if(|home, _| old(&home.draft))
             .collect::<Vec<_>>()
         {
-            let key = self.now(&key);
-            self.unsent.insert(key, used);
+            home.draft = self.now(&home.draft);
+            self.unsent.insert(home, used);
         }
         for (key, owed) in self
             .drafts
@@ -119,6 +137,14 @@ impl OneShot {
         (e.args.get("fileId"))
             .filter(|_| refusal.reason.as_deref() == Some("heldFileGone"))
             .is_some_and(|held| self.file_gone(held, &refusal.message))
+    }
+
+    fn holds_nothing(&self) -> bool {
+        self.attachments.is_empty()
+            && self.knowledge.is_empty()
+            && self.context.is_empty()
+            && self.mention.is_none()
+            && self.compare_with.is_empty()
     }
 }
 
@@ -299,26 +325,104 @@ impl ComposerStore {
         used: OneShot,
         cx: &mut Context<Self>,
     ) {
-        let held = self.owed.unsent.remove(&key).unwrap_or_else(|| OneShot {
-            scope: used.scope,
-            ..OneShot::default()
-        });
         // A stored draft is words alone.
         let used = used.with_mentions(vec![]).with_along(Along::default());
-        let (_, held) = OneShot::merge("", held, "", used);
-        self.owed.unsent.insert(key.clone(), held);
+        self.hold_unsent(key.clone().into(), used);
         self.save_below(key, text, cx);
     }
 
-    /// The draft shown is open: what is held for it is back, with its words
-    /// and not before them, which come as the draft is read. Not while
-    /// something from outside has the box.
-    pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
-        if self.from_outside() || self.draft_reading.is_some() || self.draft_unknown {
+    fn hold_unsent(&mut self, home: Home, used: OneShot) {
+        let used = match self.owed.unsent.remove(&home) {
+            Some(held) => OneShot::merge("", held, "", used).1,
+            None => used,
+        };
+        self.owed.unsent.insert(home, used);
+    }
+
+    /// None for a chat opened as temporary, whose words are kept nowhere either,
+    /// unless Save Chat is on its way for it.
+    fn home(&self) -> Option<Home> {
+        let saved_soon = || {
+            let chat = self.chat_id().filter(|chat| self.is_saving(chat));
+            chat.map(|id| DraftKey {
+                chat_id: Some(id),
+                folder_id: None,
+            })
+        };
+        Some(Home {
+            draft: self.draft.clone().or_else(saved_soon)?,
+            outside: self.from_outside(),
+        })
+    }
+
+    /// Another chat is about to be shown: what the box holds beside its words is
+    /// held for the one it shows. Every file goes along, those still on their
+    /// way too ([`ComposerStore::take_draft`]).
+    pub(super) fn leave_message(&mut self, cx: &mut Context<Self>) {
+        let home = self.home();
+        let used = self.take_draft(cx);
+        match home {
+            Some(home) if !used.holds_nothing() => self.hold_unsent(home, used),
+            _ => self.let_go_left(used, cx),
+        }
+    }
+
+    /// `chat` stays temporary: what is held for it is back if it is shown, and
+    /// goes if not. One that has a draft keeps it as before.
+    pub(super) fn drop_unsent_of_unsaved(&mut self, chat: &str, cx: &mut Context<Self>) {
+        let shown = self.chat_id().as_deref() == Some(chat);
+        if shown && self.draft.is_some() {
             return;
         }
-        let held = (self.draft.as_ref()).and_then(|key| self.owed.unsent.remove(key));
-        if let Some(held) = held {
+        let of_it = |home: &Home| home.draft.chat_id.as_deref() == Some(chat);
+        let held: Vec<_> = (self.owed.unsent)
+            .extract_if(|home, _| of_it(home))
+            .collect();
+        for (_, used) in held {
+            if shown {
+                self.put_draft(used, cx);
+            } else {
+                self.let_go_left(used, cx);
+            }
+        }
+    }
+
+    /// The chat `id` is deleted: what is held for it, or shown, goes unsent.
+    pub fn chat_deleted(&mut self, id: &str, cx: &mut Context<Self>) {
+        let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
+        if self.draft.as_ref().is_some_and(of_it) {
+            self.discard_message(cx);
+        }
+        let held: Vec<_> = (self.owed.unsent)
+            .extract_if(|home, _| of_it(&home.draft))
+            .collect();
+        for (_, used) in held {
+            self.let_go_left(used, cx);
+        }
+    }
+
+    /// [`Self::let_go`] for a message whose files may be on their way: those are
+    /// parked as they are by now.
+    fn let_go_left(&mut self, mut used: OneShot, cx: &mut Context<Self>) {
+        for file in &mut used.attachments {
+            if let Some(at) = (self.parked.iter()).position(|p| p.local_id == file.local_id) {
+                *file = self.parked.remove(at);
+            }
+        }
+        self.let_go(&used, cx);
+    }
+
+    /// The draft shown is open: what is held for it is back, with its words
+    /// and not before them, which come as the draft is read. What came from
+    /// outside has its own at once, while it has the box.
+    pub(super) fn put_unsent_back(&mut self, cx: &mut Context<Self>) {
+        let Some(home) = self.home() else {
+            return;
+        };
+        if !home.outside && (self.draft_reading.is_some() || self.draft_unknown) {
+            return;
+        }
+        if let Some(held) = self.owed.unsent.remove(&home) {
             self.put_draft(held, cx);
         }
     }

@@ -23,6 +23,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -314,6 +315,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('what is shared behind another share goes below what the user '
+      'made of the first, and alone once that is gone', (tester) async {
+    final container = await _pumpChat(tester, onSend: (_) {});
+    Future<void> take(IncomingShare share, {IncomingShare? after}) async {
+      final result = await container
+          .read(shareImportProvider)
+          .process(
+            share,
+            after: after,
+            attachmentsAvailable: () => true,
+            uploads: () => throw StateError('No files here.'),
+          );
+      expect(result, SharedPayloadProcessResult.processed);
+      await tester.pump();
+      await tester.pumpAndSettle();
+    }
+
+    const tides = IncomingShare(text: 'The tide list.');
+    const lamps = IncomingShare(text: 'The lamp list.');
+    const nets = IncomingShare(text: 'The net list.');
+    await take(tides);
+    expect(_composerText(tester), 'The tide list.');
+    await tester.enterText(find.byType(TextField), 'Tides, but shorter.');
+    await take(lamps, after: tides);
+    expect(_composerText(tester), 'Tides, but shorter.\n\nThe lamp list.');
+
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    await take(nets, after: lamps);
+    expect(_composerText(tester), 'The net list.');
+  });
 
   testWidgets('declining leaves the chat and composer as they were', (
     tester,

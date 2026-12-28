@@ -715,6 +715,7 @@ Future<_ConversationMoveTarget?> _showConversationMoveSheet(
 
   return ThemedSheets.showSurface<_ConversationMoveTarget>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (sheetContext) {
       final theme = sheetContext.conduitTheme;

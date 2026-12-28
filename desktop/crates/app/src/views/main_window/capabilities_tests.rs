@@ -161,6 +161,38 @@ fn every_moved_control_acts_from_the_main_window(cx: &mut TestAppContext) {
     );
 }
 
+/// A Hermes without a catalog offers none, whether the page learns it
+/// beside the servers or from opening it; another connection is asked anew.
+#[gpui_kit::test]
+fn a_hermes_without_a_catalog_offers_none(cx: &mut TestAppContext) {
+    let daemon = gateway();
+    let removed = || serde_json::from_value(json!({"entries": [], "removed": true})).unwrap();
+    // The page's own read fails: still offered, and opening it says.
+    daemon.once::<methods::HermesMcpCatalog>(Err(conduit_daemon::RpcError::new(
+        conduit_protocol::ErrorCode::Timeout,
+    )));
+    daemon.returns::<methods::HermesMcpCatalog>(removed());
+    let (stores, view, vcx) = page(&daemon, CapTab::Mcp, cx);
+    let said = |vcx: &mut VisualTestContext| -> Vec<String> {
+        stores.toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        })
+    };
+    let before = said(vcx);
+    click("capabilities-mcp-catalog", &view, vcx);
+    assert!(vcx.debug_bounds("capabilities-mcp-catalog").is_none());
+    assert!(vcx.debug_bounds("capabilities-add-mcp").is_some());
+    assert_eq!(said(vcx), before, "no \"Nothing more to add\"");
+    // Once for a connection, however often the page is drawn.
+    drawn(&view, vcx);
+    assert_eq!(daemon.calls::<methods::HermesMcpCatalog>().len(), 2);
+
+    stores.hermes_admin.update(vcx, |a, cx| a.reset(cx));
+    drawn(&view, vcx);
+    assert_eq!(daemon.calls::<methods::HermesMcpCatalog>().len(), 3);
+    assert!(vcx.debug_bounds("capabilities-mcp-catalog").is_none());
+}
+
 /// Add from Catalog's menu is shown in the main window: its pick is
 /// taken there (no Settings window handles it), and adds the server picked
 /// under the connection in use.

@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/core/services/native_sheet_cover.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -128,6 +129,176 @@ void main() {
       semantics.dispose();
     });
   }
+
+  testWidgets('on Android, a notice that means nothing any more goes alone, '
+      'though two scaffolds draw it', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Row(
+          children: [
+            Expanded(child: Scaffold(body: SizedBox.expand())),
+            Expanded(child: Scaffold(body: SizedBox.expand())),
+          ],
+        ),
+      ),
+    );
+    final page = tester.element(find.byType(Row).first);
+    AdaptiveSnackBar.show(page, message: 'Not sent', whileMeant: () => false);
+    AdaptiveSnackBar.show(page, message: 'Lost', whileMeant: () => true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    check(find.text('Lost').evaluate()).length.equals(2);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('on Android, a notice that means nothing any more as its turn '
+      'comes is not shown, and the next one is', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+    );
+    final page = tester.element(find.byType(SizedBox).first);
+    var meant = true;
+    AdaptiveSnackBar.show(page, message: 'Copied');
+    AdaptiveSnackBar.show(page, message: 'Not sent', whileMeant: () => meant);
+    AdaptiveSnackBar.show(page, message: 'Lost', whileMeant: () => true);
+    await tester.pump();
+    meant = false;
+    var seen = 0.0;
+    for (var frame = 0; frame < 70; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.text('Lost').evaluate().isNotEmpty) break;
+      if (find.byType(SnackBar).evaluate().isNotEmpty &&
+          find.text('Not sent').evaluate().isNotEmpty) {
+        final box = tester.getRect(find.byType(SnackBar));
+        seen = box.height > seen ? box.height : seen;
+      }
+    }
+    check(find.text('Lost').evaluate()).isNotEmpty();
+    check(seen).equals(0);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  group('on the iPhone, a notice not to be missed', () {
+    final cover = NativeSheetCover.instance;
+    late BuildContext page;
+
+    Future<void> open(WidgetTester tester) async {
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      addTearDown(() => cover.settings = false);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      page = tester.element(find.byType(SizedBox).first);
+    }
+
+    VoidCallback say(String message, {bool Function()? whileMeant}) =>
+        AdaptiveSnackBar.show(
+          page,
+          message: message,
+          whileMeant: whileMeant ?? () => true,
+        );
+    List<String> shown(WidgetTester tester) => [
+      for (final text in ['Lost', 'Not sent', 'Gone', 'Copied'])
+        if (find.text(text).evaluate().isNotEmpty) text,
+    ];
+
+    testWidgets('waits for the sheet, and each for its turn, but for one that '
+        'means nothing any more', (tester) async {
+      await open(tester);
+      var opened = false;
+      cover.settings = true;
+      say('Lost');
+      say('Not sent', whileMeant: () => !opened);
+      final gone = say('Gone');
+      say('Copied');
+      await tester.pump(const Duration(seconds: 5));
+      check(shown(tester)).isEmpty();
+
+      opened = true;
+      gone();
+      cover.settings = false;
+      await tester.pump();
+      check(shown(tester)).deepEquals(['Lost']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      check(shown(tester)).deepEquals(['Copied']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      check(shown(tester)).isEmpty();
+    });
+
+    testWidgets('shows again after a sheet that covered it', (tester) async {
+      await open(tester);
+      say('Lost');
+      await tester.pump(const Duration(seconds: 1));
+      check(shown(tester)).deepEquals(['Lost']);
+      cover.settings = true;
+      await tester.pump(const Duration(seconds: 5));
+      check(shown(tester)).isEmpty();
+      cover.settings = false;
+      await tester.pump();
+      check(shown(tester)).deepEquals(['Lost']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      check(shown(tester)).isEmpty();
+    });
+
+    testWidgets('once it is over, or its page gone, holds nothing back', (
+      tester,
+    ) async {
+      for (final page in ['over', 'gone', 'taken away']) {
+        await open(tester);
+        final takeAway = say('Lost');
+        await tester.pump();
+        check(shown(tester)).deepEquals(['Lost']);
+        switch (page) {
+          case 'over':
+            await tester.pump(const Duration(seconds: 4));
+          case 'gone':
+            await tester.pumpWidget(const SizedBox());
+          case _:
+            takeAway();
+        }
+        await tester.pump();
+        // Nobody waits for the sheet to have left: no time is counted.
+        await cover.over(() async {});
+        check(because: page, cover.value).isFalse();
+      }
+    });
+
+    testWidgets('is not taken away by another that may be', (tester) async {
+      await open(tester);
+      say('Lost');
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pump();
+      check(shown(tester)).deepEquals(['Lost']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      check(shown(tester)).deepEquals(['Copied']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      check(shown(tester)).isEmpty();
+    });
+
+    testWidgets('one that may be missed does not wait for the sheet', (
+      tester,
+    ) async {
+      await open(tester);
+      cover.settings = true;
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      cover.settings = false;
+      await tester.pump();
+      check(shown(tester)).isEmpty();
+    });
+  });
 
   group('on Android, over what lies on the page,', () {
     late BuildContext page;
@@ -307,6 +478,114 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
+
+    testWidgets('one of the page still to come goes before one over the sheet, '
+        'and is never beside it', (tester) async {
+      await open(tester);
+      Navigator.of(popup!).pop();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Saved');
+      AdaptiveSnackBar.show(page, message: 'Copied');
+      final taken = AdaptiveSnackBar.show(page, message: 'Moved');
+      await tester.pumpAndSettle();
+      showModalBottomSheet<void>(
+        context: page,
+        builder: (_) => const SizedBox(height: 300),
+      ).ignore();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(page, message: 'Not shared');
+      taken();
+      List<String> shown() => [
+        for (final text in ['Saved', 'Copied', 'Moved', 'Not shared'])
+          if (find.text(text).evaluate().isNotEmpty) text,
+      ];
+      await tester.pumpAndSettle();
+      check(shown()).deepEquals(['Copied']);
+      check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+      Navigator.of(page).pop();
+      await tester.pumpAndSettle();
+      check(shown()).deepEquals(['Copied']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(shown()).deepEquals(['Not shared']);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      check(shown()).isEmpty();
+    });
+
+    for (final (whose, asked) in [
+      ('the sheet\'s', () => popup!),
+      ('the page\'s', () => page),
+    ]) {
+      testWidgets('$whose with an action goes when TalkBack dismisses it, and '
+          'the next comes', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(accessibleNavigation: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final semantics = tester.ensureSemantics();
+        await open(tester);
+        AdaptiveSnackBar.show(asked(), message: 'Not shared', action: 'Retry');
+        AdaptiveSnackBar.show(page, message: 'Copied');
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 30));
+        check(seen.evaluate()).isNotEmpty();
+
+        tester.semantics.performAction(
+          find.semantics.byAction(SemanticsAction.dismiss).last,
+          SemanticsAction.dismiss,
+        );
+        await tester.pumpAndSettle();
+        check(find.text('Not shared').evaluate()).isEmpty();
+        check(find.text('Copied').hitTestable().evaluate()).isNotEmpty();
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        check(find.text('Copied').evaluate()).isEmpty();
+        semantics.dispose();
+      });
+    }
+
+    testWidgets(
+      'the page\'s with an action comes again after one over a sheet, '
+      'and one without does not',
+      (tester) async {
+        for (final action in ['Undo', null]) {
+          await open(tester);
+          Navigator.of(popup!).pop();
+          await tester.pumpAndSettle();
+          var undone = 0;
+          AdaptiveSnackBar.show(
+            page,
+            message: 'Removed',
+            action: action,
+            onActionPressed: () => undone++,
+          );
+          await tester.pumpAndSettle();
+          showModalBottomSheet<void>(
+            context: page,
+            builder: (_) => const SizedBox(height: 300),
+          ).ignore();
+          await tester.pumpAndSettle();
+          AdaptiveSnackBar.show(page, message: 'Not shared');
+          await tester.pumpAndSettle();
+          check(seen.evaluate()).isNotEmpty();
+          check(find.text('Removed').evaluate()).isEmpty();
+
+          await tester.pump(const Duration(seconds: 4));
+          await tester.pumpAndSettle();
+          check(find.text('Not shared').evaluate()).isEmpty();
+          check(find.text('Removed').evaluate()).length
+              .equals(action == null ? 0 : 1);
+          if (action != null) await tester.tap(find.text(action));
+          await tester.pumpAndSettle();
+          check(undone).equals(action == null ? 0 : 1);
+          Navigator.of(page).pop();
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+        }
+      },
+    );
 
     testWidgets('one said as the sheet closes is the page\'s', (tester) async {
       await open(tester);
