@@ -45,6 +45,8 @@ use crate::stores::navigation::{
 };
 use crate::stores::rpc::Rpc;
 
+pub mod mcp_catalog;
+
 /// How often the jobs are read while a run is going or being stopped: a
 /// Stop lands at the run's next check, about a second after it is asked.
 pub const LIVE_POLL: Duration = Duration::from_secs(2);
@@ -146,6 +148,7 @@ pub struct HermesAdminStore {
     /// entry's values sheet from it, or adds it to that connection.
     mcp_catalog: Vec<HermesMcpCatalogEntryDto>,
     mcp_catalog_for: Option<String>,
+    pub mcp_catalog_offer: mcp_catalog::McpCatalogOffer,
     /// Catalog servers Hermes is still installing, and whether each signs
     /// in with OAuth once listed: Settings says so until they are listed.
     pub mcp_installing: Vec<(String, bool)>,
@@ -416,6 +419,7 @@ impl HermesAdminStore {
     fn forget_catalog(&mut self) {
         self.mcp_catalog.clear();
         self.mcp_catalog_for = None;
+        self.mcp_catalog_offer = Default::default();
     }
 
     /// The connection in use now, for a sheet or question to keep.

@@ -5908,7 +5908,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "runsOnHost": false,
       "hostSetup": false
     }
-  ]
+  ],
+  "removed": false
 }''',
 
   'hermesMcpAdd': r'''
