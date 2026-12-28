@@ -495,10 +495,15 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
     bool anothers() => owner != null && !owner.isCurrent(ref.read);
     ServerSpeechProvider? speech;
     if (!failed && _service.mayUseServer && !anothers()) {
-      // This can take a while: the reading before it, and its words, don't
-      // stand for this one meanwhile.
+      // This can take a while: the reading before it, its words and its time
+      // don't stand for this one meanwhile.
       if (!await _stopPlayback(epoch)) return;
       state = state.copyWith(
+        elapsed: Duration.zero,
+        duration: Duration.zero,
+        canSeek: false,
+        canSeekSentences: false,
+        seeking: false,
         sentences: const [],
         sentenceOffsets: const [],
         activeSentenceIndex: -1,

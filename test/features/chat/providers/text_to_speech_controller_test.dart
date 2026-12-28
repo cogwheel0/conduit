@@ -193,7 +193,10 @@ void main() {
 
   test('while it is asked whose an answer is, it is on its way and nothing '
       'else is read, and Stop ends it', () async {
+    speech.seekable = true;
     await play();
+    speech.seekResult = Future.value(const Duration(seconds: 30));
+    await controller.seekTo(const Duration(seconds: 30));
     speech.mayUseServer = true;
     final asked = Completer<ServerSpeechProvider?>();
     Future<void> press() => controller.readShown(
@@ -207,6 +210,7 @@ void main() {
     expect(waiting.activeMessageId, 'reply');
     expect(waiting.isBusy, isTrue);
     expect(waiting.sentences, isEmpty);
+    expect((waiting.elapsed, waiting.canSeek), (Duration.zero, false));
     expect(speech.playing, isFalse);
 
     await press();

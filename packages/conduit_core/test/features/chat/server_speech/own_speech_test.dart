@@ -564,6 +564,15 @@ void main() {
     ('a new chat\'s', null, 'harbor', true, 'openWebUi', false),
     ('a connection\'s model', account, 'direct', true, 'direct', false),
     ('a gone connection\'s', onDirect, goneDirect, true, null, false),
+    // It may be a connection's.
+    (
+      'the server\'s model named like a connection\'s',
+      account,
+      goneDirect,
+      true,
+      'openWebUi',
+      true,
+    ),
     ('a connection not read yet', account, 'direct', false, null, true),
     (
       'a Hermes session\'s',
