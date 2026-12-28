@@ -412,18 +412,10 @@ fn hash_of(s: &str) -> u64 {
 
 /// The colours a picture is drawn in, as the renderer reads them.
 fn theme_json(t: &ConduitTheme) -> String {
-    let p = PreviewTheme::from_theme(t);
-    serde_json::json!({
-        "dark": p.dark,
-        "bg": p.background,
-        "text": p.text,
-        "line": p.line,
-        "fill": p.fill,
-        "fillAlt": p.fill_alt,
-        // The lines' grey, faint: a chart's grid.
-        "grid": format!("{}40", p.line),
-    })
-    .to_string()
+    let mut theme = PreviewTheme::from_theme(t).json();
+    // The lines' grey, faint: a chart's grid.
+    theme["grid"] = format!("{}40", theme["line"].as_str().unwrap_or_default()).into();
+    theme.to_string()
 }
 
 /// `code`'s picture as `kind` for this window: asks the renderer the first
@@ -818,7 +810,7 @@ fn pump(wk: u64, cx: &mut App) {
 }
 
 // Mermaid's and Chart.js's bundles: the Preview window's copies.
-use super::preview::{CHART_JS, MERMAID_JS};
+use super::preview::{CHART_JS, DIAGRAM_THEME_JS, MERMAID_JS};
 
 /// The renderer's own script: `conduitRender(id, kind, code, theme,
 /// scale)` draws one diagram and posts `{type:'done', id, ok, png, width,
@@ -832,28 +824,18 @@ const k=Math.min(1,MAX_SIDE/w,MAX_SIDE/h,Math.sqrt(MAX_AREA/(w*h)));
 return [w*k,h*k];}
 const stage=document.getElementById('stage');
 let seq=0;
-function themeVars(t){return {darkMode:!!t.dark,background:t.bg,
-fontFamily:'-apple-system,BlinkMacSystemFont,sans-serif',fontSize:'14px',
-primaryColor:t.fill,primaryTextColor:t.text,primaryBorderColor:t.line,
-secondaryColor:t.fillAlt,secondaryTextColor:t.text,secondaryBorderColor:t.line,
-tertiaryColor:t.fillAlt,tertiaryTextColor:t.text,tertiaryBorderColor:t.line,
-lineColor:t.line,textColor:t.text,mainBkg:t.fill,nodeBorder:t.line,clusterBkg:t.fillAlt,
-clusterBorder:t.line,edgeLabelBackground:t.bg,titleColor:t.text,noteBkgColor:t.fillAlt,
-noteTextColor:t.text,noteBorderColor:t.line,actorBkg:t.fill,actorBorder:t.line,
-actorTextColor:t.text,signalColor:t.text,signalTextColor:t.text,labelBoxBkgColor:t.fill,
-labelBoxBorderColor:t.line,labelTextColor:t.text};}
-async function svgPng(text,w,h,scale){
+async function svgPng(text,w,h,scale,ground){
 const img=new Image();
 img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(text);
 await img.decode();
 const c=document.createElement('canvas');
 c.width=Math.max(1,Math.ceil(w*scale));c.height=Math.max(1,Math.ceil(h*scale));
-const x=c.getContext('2d');x.scale(scale,scale);x.drawImage(img,0,0,w,h);
+const x=c.getContext('2d');x.scale(scale,scale);
+if(ground){x.fillStyle=ground;x.fillRect(0,0,w,h);}
+x.drawImage(img,0,0,w,h);
 return c.toDataURL('image/png');}
 async function mermaidPng(code,t,scale){
-mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',
-suppressErrorRendering:true,htmlLabels:false,flowchart:{htmlLabels:false},
-themeVariables:themeVars(t)});
+const ground=await conduitDiagramTheme(code,t);
 const id='conduit-diagram-'+(++seq);
 let out;
 try{out=await mermaid.render(id,code);}
@@ -870,7 +852,7 @@ if(!(w>0&&h>0))throw new Error('empty picture');
 el.setAttribute('width',String(w));el.setAttribute('height',String(h));
 el.removeAttribute('style');
 const text=new XMLSerializer().serializeToString(el);
-return {png:await svgPng(text,w,h,scale),width:w,height:h};}
+return {png:await svgPng(text,w,h,scale,ground),width:w,height:h};}
 function chartPng(code,t,scale){
 const cfg=JSON.parse(code);
 if(!cfg||typeof cfg!=='object'||!cfg.data)throw new Error('not a chart');
@@ -906,7 +888,7 @@ fn renderer_page() -> String {
          <style>html,body{{margin:0;background:transparent;\
          font-family:-apple-system,BlinkMacSystemFont,sans-serif}}\
          #stage{{position:absolute;left:0;top:0;width:1600px}}</style>\
-         <script>{}</script><script>{}</script></head>\
+         <script>{}</script><script>{}</script><script>{DIAGRAM_THEME_JS}</script></head>\
          <body><div id=\"stage\"></div><script>{RENDERER_JS}</script></body></html>",
         script_safe(MERMAID_JS),
         script_safe(CHART_JS),
@@ -1609,7 +1591,7 @@ mod tests {
         let page = renderer_page();
         assert!(page.contains("connect-src 'none'") && page.contains("default-src 'none'"));
         assert!(!page.contains("unsafe-eval"));
-        assert!(page.contains("window.conduitRender") && page.contains("htmlLabels:false"));
+        assert!(page.contains("window.conduitRender") && page.contains("htmlLabels: false"));
         assert!(page.len() > 1_000_000, "mermaid is inlined");
     }
 }

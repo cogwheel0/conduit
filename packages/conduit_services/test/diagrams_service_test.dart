@@ -17,6 +17,23 @@ Matcher _refused(String code, [String? reason]) => isA<RpcError>()
 
 const _scene = DiagramSceneDto(width: 1, height: 1);
 
+/// How far apart two colours are, as WCAG counts it.
+double _contrast(int one, int other) {
+  double light(int argb) {
+    double part(int shift) {
+      final c = (argb >> shift & 0xff) / 255;
+      return c <= 0.03928
+          ? c / 12.92
+          : pow((c + 0.055) / 1.055, 2.4).toDouble();
+    }
+
+    return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0);
+  }
+
+  final [low, high] = [light(one), light(other)]..sort();
+  return (high + 0.05) / (low + 0.05);
+}
+
 /// `diagrams.render`: a model's Mermaid source laid out by the engine
 /// Flutter's page draws with, bounded in size, things drawn and time.
 void main() {
@@ -227,19 +244,36 @@ erDiagram
     expect(scene.ops.where((op) => op.text == 'one\ntwo'), hasLength(40));
   });
 
-  test('the numbers of a sequence can be read in the dark', () {
-    final scene = DiagramsService.layOut(
-      'sequenceDiagram\n  autonumber\n  Dock->>Ferry: Cast off',
-      dark: true,
-    );
-    final number = scene.ops.singleWhere((op) => op.text == '1');
-    final badge = scene.ops.singleWhere(
-      (op) => op.kind == DiagramOpKind.ellipse,
-    );
-    expect(number.fill! >>> 24, 0xff);
-    expect(number.fill, isNot(badge.fill));
-    // The diagram itself still has the window's background.
-    expect((scene.background ?? 0) >>> 24, 0);
+  test('the numbers of a sequence can be read in the dark, in a theme it names '
+      'itself too', () {
+    const dark = '"theme": "dark"';
+    for (final (own, page, ground) in [
+      ('', true, 0),
+      ('%%{init: {$dark}}%%\n', true, 0),
+      ('---\nconfig:\n  theme: dark\n---\n', true, 0),
+      // Made for the dark: on a light page it brings a dark ground.
+      ('%%{init: {$dark}}%%\n', false, 0xff333333),
+      // Its lines are dark, and the badges with them.
+      ('%%{init: {"themeVariables": {"lineColor": "#223"}}}%%\n', true, 0),
+      // A ground it asks for stays.
+      (
+        '%%{init: {"themeVariables": {"background": "#000000"}}}%%\n',
+        true,
+        0xff000000,
+      ),
+    ]) {
+      final scene = DiagramsService.layOut(
+        '${own}sequenceDiagram\n  autonumber\n  Dock->>Ferry: Cast off',
+        dark: page,
+      );
+      final number = scene.ops.singleWhere((op) => op.text == '1');
+      final badge = scene.ops.singleWhere(
+        (op) => op.kind == DiagramOpKind.ellipse,
+      );
+      expect(number.fill! >>> 24, 0xff, reason: own);
+      expect(_contrast(number.fill!, badge.fill!), greaterThan(4), reason: own);
+      expect(scene.background ?? 0, ground, reason: own);
+    }
   });
 
   test('a band of a Sankey diagram goes over from one colour to the other', () {
@@ -338,17 +372,6 @@ ${settings}gantt
   });
 
   test('the words on a line between entities can be read on their ground', () {
-    double light(int argb) {
-      double part(int shift) {
-        final c = (argb >> shift & 0xff) / 255;
-        return c <= 0.03928
-            ? c / 12.92
-            : pow((c + 0.055) / 1.055, 2.4).toDouble();
-      }
-
-      return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0);
-    }
-
     for (final look in ['classic', 'handDrawn']) {
       final ops = DiagramsService.layOut('''
 %%{init: {"look": "$look"}}%%
@@ -357,8 +380,60 @@ erDiagram
       final said = ops.indexWhere((op) => op.text == 'makes');
       final ground = ops[said - 1].fill ?? ops[said - 1].stroke!;
       expect(ground >>> 24, 0xff, reason: look);
-      final [low, high] = [light(ground), light(ops[said].fill!)]..sort();
-      expect((high + 0.05) / (low + 0.05), greaterThan(4), reason: look);
+      expect(_contrast(ground, ops[said].fill!), greaterThan(4), reason: look);
+    }
+  });
+
+  test('the words of a diagram can be read on the ground it brings', () {
+    for (final (own, page) in [
+      ('"themeVariables": {"background": "#000000"}', false),
+      ('"themeVariables": {"background": "#ffffff"}', true),
+      ('"theme": "dark"', false),
+      ('"theme": "forest"', true),
+    ]) {
+      for (final (code, words) in [
+        ('sequenceDiagram\n  Dock->>Ferry: Cast off', ['Cast off']),
+        ('classDiagram\n  Harbour "1" --> "9" Vessel', ['1', '9']),
+        ('kanban\n  todo[To do]\n    net[Mend the net]', ['To do']),
+      ]) {
+        final scene = DiagramsService.layOut(
+          '%%{init: {$own}}%%\n$code',
+          dark: page,
+        );
+        expect(scene.background! >>> 24, 0xff, reason: own);
+        for (final word in words) {
+          expect(
+            _contrast(
+              scene.ops.singleWhere((op) => op.text == word).fill!,
+              scene.background!,
+            ),
+            greaterThan(4),
+            reason: '$own, $word',
+          );
+        }
+      }
+    }
+  });
+
+  test('a diagram\'s own colours are taken for the words we colour', () {
+    const own =
+        '%%{init: {"themeVariables": {"textColor": "#ffcc00", '
+        '"edgeLabelBackground": "#003366"}}}%%\n';
+    for (final dark in [true, false]) {
+      List<DiagramOpDto> ops(String code) =>
+          DiagramsService.layOut('$own$code', dark: dark).ops;
+      const yellow = 0xffffcc00;
+
+      final lines = ops('erDiagram\n  FERRY ||--o{ CROSSING : makes');
+      final said = lines.indexWhere((op) => op.text == 'makes');
+      expect(lines[said].fill, yellow);
+      expect(lines[said - 1].fill, 0xff003366);
+
+      final ends = ops('classDiagram\n  Harbour "1" --> "9" Vessel');
+      expect(ends.singleWhere((op) => op.text == '9').fill, yellow);
+
+      final board = ops('kanban\n  todo[To do]\n    net[Mend the net]');
+      expect(board.singleWhere((op) => op.text == 'To do').fill, yellow);
     }
   });
 

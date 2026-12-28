@@ -9,64 +9,76 @@ mermaid.RenderScene layOutMermaid(
   required mermaid.TextMeasurer measurer,
   required bool dark,
 }) {
-  final theme = dark
-      ? mermaid.MermaidTheme.darkTheme
-      : mermaid.MermaidTheme.defaultTheme;
+  mermaid.MermaidTheme themeFor({required bool dark}) =>
+      dark ? mermaid.MermaidTheme.darkTheme : mermaid.MermaidTheme.defaultTheme;
+  // What a diagram leaves to us suits the ground it asks for, not the page.
+  final ground = mermaid.resolveTheme(code, themeFor(dark: dark)).background;
+  final theme = themeFor(dark: ground.alpha == 0 ? dark : !_isLight(ground));
+  // With what the diagram says of the theme itself, as the engine draws it.
+  final own = mermaid.resolveTheme(code, theme);
+  // Made for a dark ground, whoever chose it.
+  final forDark = _isLight(own.textColor);
   final type = mermaid.detectDiagramType(code);
-  // The engine writes a sequence's numbers in the theme's background, which is
-  // transparent in the dark one: laid out on black, they can be read on their
-  // light badges.
-  final onBlack = dark && type == mermaid.DiagramType.sequence;
-  final scene =
-      mermaid.Mermaid(
-        measurer: measurer,
-        theme: onBlack ? theme.copyWith(background: _black) : theme,
-      ).render(switch (type) {
-        mermaid.DiagramType.flowchart => _breakLabels(code),
-        mermaid.DiagramType.gantt => _withReadableWords(code),
-        _ => code,
-      });
-  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+  final scene = mermaid.Mermaid(measurer: measurer, theme: theme).render(
+    switch (type) {
+      mermaid.DiagramType.flowchart => _breakLabels(code),
+      mermaid.DiagramType.gantt => _withReadableWords(code),
+      _ => code,
+    },
+  );
+  // The dark theme has no ground of its own: on a light page it needs one.
+  final background = !dark && own.background.alpha == 0
+      ? _darkGround
+      : scene.background;
+  mermaid.RenderScene drawn(List<mermaid.SceneNode> nodes) =>
       mermaid.RenderScene(
         size: scene.size,
-        background: scene.background,
-        nodes: scene.nodes.map(map).toList(),
+        background: background,
+        nodes: nodes,
       );
+  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+      drawn(scene.nodes.map(map).toList());
   return switch (type) {
     // A column's title stands on the page, in a grey of the engine's for a light
-    // one. A theme the diagram names itself brings its own ground.
-    mermaid.DiagramType.kanban when scene.background == theme.background =>
+    // one. A light theme the diagram names itself brings its own ground.
+    mermaid.DiagramType.kanban
+        when forDark || scene.background == theme.background =>
       each(
         (node) => node is mermaid.SceneText && node.color == _titleGrey
-            ? node.copyWith(color: theme.textColor)
+            ? node.copyWith(color: own.textColor)
             : node,
       ),
-    mermaid.DiagramType.sankey => each((node) => _band(node, dark: dark)),
-    mermaid.DiagramType.er when dark && scene.background == theme.background =>
-      each((node) => _readableOnLine(node, theme)),
-    mermaid.DiagramType.classDiagram => mermaid.RenderScene(
-      size: scene.size,
-      background: scene.background,
-      nodes: _endsBesideLabels(
+    mermaid.DiagramType.sankey => each((node) => _band(node, dark: forDark)),
+    mermaid.DiagramType.er
+        when forDark ||
+            own.textColor != theme.textColor ||
+            own.edgeLabelBackground != theme.edgeLabelBackground =>
+      each((node) => _readableOnLine(node, own)),
+    mermaid.DiagramType.classDiagram => drawn(
+      _endsBesideLabels(
         scene.nodes,
-        // They are black in the engine, on a dark page too.
-        color: dark && scene.background == theme.background
-            ? theme.textColor
+        // They are black in the engine, on a dark ground too.
+        color: forDark || own.textColor != theme.textColor
+            ? own.textColor
             : null,
       ),
     ),
-    // A theme the diagram names itself keeps its own background.
-    _ when onBlack && scene.background == _black => mermaid.RenderScene(
-      size: scene.size,
-      nodes: scene.nodes,
-      background: theme.background,
+    // The engine writes a sequence's numbers in the theme's background, which
+    // is transparent in the dark one.
+    mermaid.DiagramType.sequence when own.background.alpha == 0 => each(
+      (node) => _numberOnBadge(node, own),
     ),
-    _ => scene,
+    _ => drawn(scene.nodes),
   };
 }
 
-const _black = mermaid.Color(0xff000000);
 const _titleGrey = mermaid.Color(0xff333333);
+
+/// The ground Mermaid's dark theme is made for.
+const _darkGround = mermaid.Color(0xff333333);
+
+bool _isLight(mermaid.Color color) =>
+    color.red * 299 + color.green * 587 + color.blue * 114 > 128000;
 
 /// [code], a Gantt chart, with its words as large as in the other diagrams:
 /// Mermaid's own size for them is too small for a phone, where the whole chart
@@ -115,6 +127,33 @@ mermaid.SceneNode _band(mermaid.SceneNode node, {required bool dark}) {
     );
   }
   return node is mermaid.SceneShape ? node.copyWith(blendMode: blend) : node;
+}
+
+/// A sequence's number in black or white, whichever can be read on its badge,
+/// which has the colour of the [theme]'s lines.
+mermaid.SceneNode _numberOnBadge(
+  mermaid.SceneNode node,
+  mermaid.MermaidTheme theme,
+) {
+  return switch (node) {
+    mermaid.SceneGroup() => mermaid.SceneGroup(
+      id: node.id,
+      role: node.role,
+      semanticLabel: node.semanticLabel,
+      link: node.link,
+      tooltip: node.tooltip,
+      edge: node.edge,
+      children: [
+        for (final child in node.children) _numberOnBadge(child, theme),
+      ],
+    ),
+    mermaid.SceneText() when node.color.alpha == 0 => node.copyWith(
+      color: _isLight(theme.lineColor)
+          ? mermaid.Color.black
+          : mermaid.Color.white,
+    ),
+    _ => node,
+  };
 }
 
 /// The words on a line between entities as on any other diagram's line: the

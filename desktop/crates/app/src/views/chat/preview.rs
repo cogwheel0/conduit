@@ -30,6 +30,8 @@ use super::held_page::NETWORK_SCRIPT;
 /// Statics, not consts: a const's 5.5 MB literal is copied into each
 /// codegen unit that uses it, and the binary carried it twice.
 pub(crate) static MERMAID_JS: &str = include_str!("../../../assets/preview/mermaid.min.js");
+/// The colours a Mermaid diagram is drawn in, its own among them.
+pub(crate) const DIAGRAM_THEME_JS: &str = include_str!("../../../assets/preview/diagram-theme.js");
 /// Chart.js 4.5.0, the copy the mobile app ships.
 pub(crate) static CHART_JS: &str = include_str!("../../../../../../assets/chartjs.min.js");
 
@@ -120,6 +122,24 @@ impl PreviewTheme {
             fill: hex(mix(r.content, r.text, if t.dark { 0.12 } else { 0.05 })),
             fill_alt: hex(mix(r.content, r.text, if t.dark { 0.2 } else { 0.1 })),
         }
+    }
+
+    /// As [`DIAGRAM_THEME_JS`] reads them, with the other appearance's for a
+    /// diagram that brings such a ground.
+    pub(crate) fn json(&self) -> serde_json::Value {
+        let colours = |t: &Self| {
+            serde_json::json!({
+                "dark": t.dark,
+                "bg": t.background,
+                "text": t.text,
+                "line": t.line,
+                "fill": t.fill,
+                "fillAlt": t.fill_alt,
+            })
+        };
+        let mut all = colours(self);
+        all["other"] = colours(&Self::plain(!self.dark));
+        all
     }
 
     /// Plain black-on-white or white-on-black (tests and fallbacks).
@@ -263,7 +283,6 @@ fn tag_end(html: &str) -> Option<usize> {
 
 /// The page that previews `code` as `kind`.
 pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> String {
-    let dark = theme.dark;
     match kind {
         PreviewKind::Html => {
             // The page's own colours win; one that sets none follows the
@@ -291,37 +310,25 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
                 ),
             )
         }
-        // Monochrome, in the window's own greys: Mermaid's `base` theme
-        // with every colour set, so no default lavender shows through.
+        // Monochrome, in the window's own greys, but for a diagram's own
+        // colours; the ground it was made for fills the window.
         PreviewKind::Mermaid => page(
             theme,
-            &format!("<script>{}</script>", script_safe(MERMAID_JS)),
+            &format!(
+                "<script>{}</script><script>{DIAGRAM_THEME_JS}</script>",
+                script_safe(MERMAID_JS)
+            ),
             &format!(
                 "<div class=\"wrap\"><pre class=\"mermaid\">{code}</pre></div>\
-                 <script>try{{mermaid.initialize({{startOnLoad:true,\
-                 securityLevel:'strict',theme:'base',themeVariables:{{\
-                 darkMode:{dark},background:'{bg}',fontFamily:'-apple-system,\
-                 BlinkMacSystemFont,sans-serif',fontSize:'14px',\
-                 primaryColor:'{fill}',primaryTextColor:'{fg}',\
-                 primaryBorderColor:'{line}',secondaryColor:'{alt}',\
-                 secondaryTextColor:'{fg}',secondaryBorderColor:'{line}',\
-                 tertiaryColor:'{alt}',tertiaryTextColor:'{fg}',\
-                 tertiaryBorderColor:'{line}',lineColor:'{line}',textColor:'{fg}',\
-                 mainBkg:'{fill}',nodeBorder:'{line}',clusterBkg:'{alt}',\
-                 clusterBorder:'{line}',edgeLabelBackground:'{bg}',\
-                 titleColor:'{fg}',noteBkgColor:'{alt}',noteTextColor:'{fg}',\
-                 noteBorderColor:'{line}',actorBkg:'{fill}',actorBorder:'{line}',\
-                 actorTextColor:'{fg}',signalColor:'{fg}',signalTextColor:'{fg}',\
-                 labelBoxBkgColor:'{fill}',labelBoxBorderColor:'{line}',\
-                 labelTextColor:'{fg}'}}}});}}catch(e){{\
+                 <script>(async()=>{{try{{\
+                 const pre=document.querySelector('pre.mermaid');\
+                 const ground=await conduitDiagramTheme(pre.textContent,{colours});\
+                 if(ground)document.body.style.backgroundColor=ground;\
+                 await mermaid.run({{nodes:[pre]}});}}catch(e){{\
                  document.body.innerHTML='<p class=error></p>';\
-                 document.querySelector('.error').textContent=String(e);}}</script>",
+                 document.querySelector('.error').textContent=String(e);}}}})();</script>",
                 code = escape_html(code),
-                bg = theme.background,
-                fg = theme.text,
-                line = theme.line,
-                fill = theme.fill,
-                alt = theme.fill_alt,
+                colours = theme.json(),
             ),
         ),
         PreviewKind::Chart => {
@@ -1379,11 +1386,9 @@ mod tests {
             "graph TD\nA-->B",
             &PreviewTheme::plain(true),
         );
-        assert!(m.contains("securityLevel:'strict'") && m.contains("theme:'base'"));
+        assert!(m.contains("securityLevel: 'strict'") && m.contains("startOnLoad: false"));
         // Monochrome: the window's greys, never Mermaid's lavender.
-        assert!(m.contains("darkMode:true") && m.contains("primaryColor:'#1c1c1c'"));
-        let init = &m[m.find("mermaid.initialize").unwrap()..];
-        assert!(!init.contains("theme:'default'") && !init.contains("theme:'dark'"));
+        assert!(m.contains("\"dark\":true") && m.contains("\"fill\":\"#1c1c1c\""));
         assert!(m.contains("A--&gt;B"));
         assert!(m.len() > 1_000_000, "mermaid is inlined");
         let c = preview_document(
