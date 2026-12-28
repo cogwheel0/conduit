@@ -1054,6 +1054,7 @@ void main() {
       audio.fail('The call audio stopped after an audio route change.');
       await _settle();
       check(engine.state.phase).equals(RealtimeCallPhase.ended);
+      check(engine.state.errorKind).equals(ChatVoiceModeError.callCutOff);
     });
 
     for (final approved in [false, true]) {

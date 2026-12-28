@@ -5,10 +5,11 @@ import 'dart:io';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show AnswerErrorCode, answerErrorCodeOf, answerErrorCodeOfException;
+    show AnswerErrorCode, answerErrorCodeOf, answerErrorCodeOfException, answerServerWords;
 import 'package:conduit_core/voice/voice_session.dart' show ChatVoiceModeError;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
@@ -240,6 +241,7 @@ final class OpenWebUiRealtimeBridge extends _SocketBridge {
     required this.server,
     required this.token,
     required this.modelId,
+    required this.strings,
     this.chatId,
     this.terminalId,
     HttpClient? httpClient,
@@ -250,6 +252,9 @@ final class OpenWebUiRealtimeBridge extends _SocketBridge {
   final ServerConfig server;
   final String token;
   final String modelId;
+
+  /// Says that the server takes no call, in the app's language.
+  final CoreStrings strings;
 
   /// The server's id of the chat, or null for a chat it does not have yet.
   final String? chatId;
@@ -281,17 +286,27 @@ final class OpenWebUiRealtimeBridge extends _SocketBridge {
     'terminal_id': ?terminalId,
   });
 
+  /// Why the server takes no call it says in a sentence of its own: it passes
+  /// on none of the provider's.
+  String _refusal(String? message) {
+    final words = answerServerWords(message, sensitiveValues: [token]);
+    return [
+      strings.voiceCallFailed,
+      if (words != null) strings.answerErrorServerSays(server.name, words),
+    ].join('\n');
+  }
+
   @override
   void onFrame(Map<String, Object?> frame) {
     final type = frame['type'];
     if (type == 'bridge.error') {
+      // It refused one command, and the call goes on.
+      if (frame['fatal'] == false) return;
       final message = frame['message'];
-      return finish(
-        message is String ? message : 'Voice connection failed.',
-        // Why it takes no call, Open WebUI says in a sentence of its own: it
-        // passes on none of the provider's.
-        isReady ? ChatVoiceModeError.callCutOff : ChatVoiceModeError.message,
-      );
+      final words = message is String ? message : null;
+      return isReady
+          ? finish(words ?? 'Voice connection failed.')
+          : finish(_refusal(words), ChatVoiceModeError.message);
     }
     if (isReady) return emit(frame);
     if (type != 'bridge.ready') return;
