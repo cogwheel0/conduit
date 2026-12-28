@@ -42,9 +42,10 @@ class ConduitMarkdownPreprocessor {
   );
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
   static final _linkWithTrailingSpaces = RegExp(r'\[[^\]]+\]\([^\)]+\)\s{2,}$');
-  // Not a footnote, which may be of one word.
   static final _linkReferenceDefinition = RegExp(
-    r'^[ ]{0,3}\[(?!\^[^\] \t]+\])([^\]\r\n]+)\]:[ \t]*(<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+("[^"\r\n]*"|'
+    r'^[ ]{0,3}\['
+    '$notAFootnote'
+    r'([^\]\r\n]+)\]:[ \t]*(<[^>\r\n]*>|[^\s\r\n]+)(?:[ \t]+("[^"\r\n]*"|'
     r"'[^'\r\n]*'|\([^)]+\)))?[ \t]*$",
     multiLine: true,
     caseSensitive: false,
