@@ -28,6 +28,7 @@ extension HermesServiceSessionChanges on HermesService {
       return const HermesSessions();
     }
     final generation = _generationNow;
+    final deletes = _deletes;
     _container.invalidate(hermesHiddenSessionsProvider);
     final hidden = await readSettled(
       _container,
@@ -37,7 +38,8 @@ extension HermesServiceSessionChanges on HermesService {
     return HermesSessions(
       sessions: <HermesSessionDto>[
         for (final session in hidden)
-          if (!_deleted.containsKey(session.id))
+          if (!_deleted.contains(session.id) &&
+              !_deletedSince(session.id, deletes))
             _sessionDto(_known[session.id] = session.copyWith(hidden: true)),
       ],
     );
@@ -155,7 +157,7 @@ extension HermesServiceSessionChanges on HermesService {
     final kept = <String>{};
     for (final (rows, inArchived) in [(sessions, false), (archived, true)]) {
       for (final session in rows) {
-        if (_deletedSince(session.id, began.deletes)) continue;
+        if (!_isBack(session.id, began.deletes)) continue;
         _onPage[session.id] = inArchived;
         // In the gateway's page now: listed as any other.
         _opened.remove(session.id);
@@ -188,7 +190,7 @@ extension HermesServiceSessionChanges on HermesService {
           known.hidden ||
           _onPage.containsKey(id) ||
           _opened.contains(id) ||
-          _deleted.containsKey(id) ||
+          _deleted.contains(id) ||
           (_rowChanges[id] ?? 0) == (began.changes[id] ?? 0)) {
         continue;
       }

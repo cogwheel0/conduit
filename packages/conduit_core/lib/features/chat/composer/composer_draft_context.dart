@@ -1,5 +1,7 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/database/database_provider.dart';
@@ -60,10 +62,7 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore(
-        database,
-        savedHermes: HermesConnectionStore.savedIdentities,
-      ),
+      (ref, database) => ComposerDraftStore(database),
     );
 
 /// The store of the drafts in [database].
@@ -194,14 +193,22 @@ ComposerDraftContext newChatDraftOfAnyModel(
 /// Moves what was kept apart for new chats of Hermes models into [draft]
 /// ([newChatDraftOfAnyModel]), below what is there: what its own database has,
 /// and only while [atWrite] doesn't throw. Another database's stays there, as
-/// its other new chats' drafts do.
+/// its other new chats' drafts do, and so does what a connection that isn't
+/// saved any more left (`hermesGoneDraftsProvider` clears that). While the
+/// saved ones can't all be told, nothing moves: the next time, then.
 Future<void> bringHermesNewChatDrafts(
   ComposerDraftContext draft, {
   required void Function() atWrite,
 }) async {
   final folder = draft.scope.substring('new'.length);
+  final saved = HermesConnectionStore.savedIdentities();
+  if (saved == null) return;
   await draft.store?.bring(
-    where: (scope) => scope.startsWith('new:hermes:') && scope.endsWith(folder),
+    where: (scope) {
+      final identity = ComposerDraftsDao.hermesIdentityOf(scope);
+      return scope == 'new:hermes:$identity$folder' &&
+          saved.contains(identity);
+    },
     to: draft.scope,
     atWrite: atWrite,
   );

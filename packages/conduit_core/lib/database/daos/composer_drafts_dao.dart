@@ -157,7 +157,8 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   /// The identity of the Hermes connection [scope]'s chats are of, new ones
   /// too (`resolveComposerDraftContext`'s scopes); null for any other scope.
   static String? hermesIdentityOf(String scope) => switch (scope.split(':')) {
-    ['hermes', final identity] || ['new', 'hermes', final identity, _] =>
+    // A folder's id can have colons of its own.
+    ['hermes', final identity] || ['new', 'hermes', final identity, _, ...] =>
       identity,
     _ => null,
   };
@@ -204,22 +205,38 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   Future<void> keepHermesOf(Set<String> saved) =>
       _deleteHermes((identity) => !saved.contains(identity));
 
-  Future<void> _deleteHermes(bool Function(String identity) gone) async {
+  /// The Hermes connections whose chats hold something unsent.
+  Future<Set<String>> hermesIdentities() async => {
+    for (final (table, scope) in _unsent)
+      for (final one in await _hermesScopes(table, scope))
+        ?hermesIdentityOf(one),
+  };
+
+  List<(TableInfo<Table, dynamic>, GeneratedColumn<String>)> get _unsent {
     final db = attachedDatabase;
-    final tables = <(TableInfo<Table, dynamic>, GeneratedColumn<String>)>[
+    return [
       (composerDrafts, composerDrafts.scope),
       (db.composerItems, db.composerItems.scope),
       (db.composerRecordings, db.composerRecordings.scope),
     ];
+  }
+
+  Future<List<String>> _hermesScopes(
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<String> scope,
+  ) =>
+      (selectOnly(table, distinct: true)
+            ..addColumns([scope])
+            ..where(scope.like('hermes:%') | scope.like('new:hermes:%')))
+          .map((row) => row.read(scope)!)
+          .get();
+
+  Future<void> _deleteHermes(bool Function(String identity) gone) async {
+    final db = attachedDatabase;
     await db.transaction(() async {
-      for (final (table, scope) in tables) {
-        final held = await (selectOnly(table, distinct: true)
-              ..addColumns([scope])
-              ..where(scope.like('hermes:%') | scope.like('new:hermes:%')))
-            .map((row) => row.read(scope)!)
-            .get();
+      for (final (table, scope) in _unsent) {
         final going = [
-          for (final one in held)
+          for (final one in await _hermesScopes(table, scope))
             if (hermesIdentityOf(one) case final identity? when gone(identity))
               one,
         ];

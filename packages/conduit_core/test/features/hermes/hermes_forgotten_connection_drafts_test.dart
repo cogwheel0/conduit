@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -8,7 +9,9 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -18,9 +21,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/providers/host_ports.dart' show cookieJarProvider;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -69,24 +72,57 @@ void main() {
 
   test('an account opened after a connection was deleted keeps nothing of it, '
       'and takes nothing of it into New Chat', () async {
-    final (:container, :account, device: _) = await start();
-    // Kept while the account was open last.
+    final (:container, :account, device: _) = await start(open: false);
+    // Kept while the account was open last. A folder's id can have a colon.
     const gone = 'new:hermes:0f0f:';
-    for (final scope in [gone, _newChat(_beta)]) {
+    const folder = 'local:atlas';
+    for (final scope in [gone, '$gone$folder', _newChat(_beta)]) {
       await _keep(account, scope, 'Kept for $scope');
     }
-    // A page that opens asks where its draft is, and reads it: neither starts
-    // that, so a clock that stands still here holds up nobody.
-    await container.read(activeServerProvider.future);
-    final draft = fakeAsync(
-      (_) => newChatDraftOfAnyModel(container.read, folderId: null),
-    );
-    check(await draft.store!.read(draft.scope, '')).isNull();
-    check(await _scopes(account)).deepEquals({gone, _newChat(_beta)});
+    await _keep(account, '${_newChat(_beta)}$folder', 'Kept in the folder');
+    container.read(_accountIsOpen.notifier).set(true);
 
+    // Before the host's start clears it, too.
     check(await _newChatOfAnyModel(container))
         .equals('Kept for ${_newChat(_beta)}');
-    check(await _scopes(account)).deepEquals({'new:'});
+    check(await _scopes(account)).deepEquals({
+      'new:',
+      gone,
+      '$gone$folder',
+      '${_newChat(_beta)}$folder',
+    });
+    await _clearGone(container);
+    check(
+      await _scopes(account),
+    ).deepEquals({'new:', '${_newChat(_beta)}$folder'});
+  });
+
+  test('an account opened while a connection is being deleted keeps what is '
+      'unsent for it when that is taken back', () async {
+    final cookies = _GatedCookieJar();
+    final (:container, :account, :device) = await start(
+      open: false,
+      cookies: cookies,
+    );
+    final scope = _newChat(_alpha);
+    final chats = 'hermes:${scope.split(':')[2]}';
+    await _keep(account, scope, 'Half a thought');
+    await _keep(device, chats, 'The other half');
+    final config = container.read(hermesConfigProvider.notifier);
+    final deleting = check(config.deleteConnection(_alpha)).throws<StateError>();
+    await cookies.called.future;
+    check(HermesConnectionStore.readDocument()!.connections).length.equals(1);
+
+    container.read(_accountIsOpen.notifier).set(true);
+    final cleared = _clearGone(container);
+    await pumpEventQueue();
+    // Its dashboard's cookies can't be cleared, so the connection stays.
+    cookies.release.complete(false);
+    await deleting;
+    await cleared;
+    check(HermesConnectionStore.readDocument()!.connections).length.equals(2);
+    check(await _scopes(account)).deepEquals({scope});
+    check(await _scopes(device)).deepEquals({chats});
   });
 
   for (final (how, spoil) in [
@@ -96,18 +132,29 @@ void main() {
       (List rows) => (rows.last as Map)['base_url'] = '',
     ),
   ]) {
-    test('while $how, nothing is taken for gone', () async {
+    test('while $how, nothing is taken for gone, nor into New Chat', () async {
       final (:container, :account, device: _) = await start();
-      final saved =
-          jsonDecode(PreferencesStore.getString(PreferenceKeys.hermesConnections)!)
-              as Map;
+      final stored =
+          PreferencesStore.getString(PreferenceKeys.hermesConnections)!;
+      final saved = jsonDecode(stored) as Map;
       spoil(saved['connections'] as List);
       await PreferencesStore.putChecked(
         PreferenceKeys.hermesConnections,
         jsonEncode(saved),
       );
+      const gone = 'new:hermes:0f0f:';
+      await _keep(account, gone, 'Left behind');
       await _keep(account, _newChat(_beta), 'Half a thought');
+      await _clearGone(container);
+      check(await _newChatOfAnyModel(container)).isNull();
+      check(await _scopes(account)).deepEquals({gone, _newChat(_beta)});
+
+      await PreferencesStore.putChecked(
+        PreferenceKeys.hermesConnections,
+        stored,
+      );
       check(await _newChatOfAnyModel(container)).equals('Half a thought');
+      check(await _scopes(account)).deepEquals({'new:', gone});
     });
   }
 
@@ -205,6 +252,23 @@ void main() {
   }
 }
 
+/// Holds what the host's start holds, until it has gone through the storages
+/// that are open.
+Future<void> _clearGone(ProviderContainer container) async {
+  container.listen<void>(hermesGoneDraftsProvider, (_, _) {});
+  // It looks into each first, and then takes its turn.
+  for (final storage in [
+    container.read(appDatabaseProvider),
+    container.read(directLocalDatabaseProvider),
+  ]) {
+    await storage?.composerDraftsDao.hermesIdentities();
+  }
+  await pumpEventQueue();
+  await container
+      .read(hermesConfigProvider.notifier)
+      .withSavedIdentities((_) async {});
+}
+
 /// What this account's New Chat holds, as the Mac's reads it for any model.
 Future<String?> _newChatOfAnyModel(ProviderContainer container) async {
   await container.read(activeServerProvider.future);
@@ -213,9 +277,40 @@ Future<String?> _newChatOfAnyModel(ProviderContainer container) async {
   return draft.store!.read(draft.scope, '');
 }
 
+final _accountIsOpen = NotifierProvider<_AccountIsOpen, bool>(
+  () => _AccountIsOpen(true),
+);
+
+final class _AccountIsOpen extends Notifier<bool> {
+  _AccountIsOpen(this._first);
+
+  final bool _first;
+
+  @override
+  bool build() => _first;
+
+  void set(bool open) => state = open;
+}
+
+final class _GatedCookieJar extends NullCookieJarPort {
+  final called = Completer<void>();
+
+  /// What [clearForOrigin] reports, once it is completed.
+  final release = Completer<bool>();
+
+  @override
+  Future<bool> clearForOrigin(String origin) {
+    if (!called.isCompleted) called.complete();
+    return release.future;
+  }
+}
+
 /// The app with two connections, the first in use, and an account's chats.
 Future<({ProviderContainer container, AppDatabase account, AppDatabase device})>
-start() async {
+start({
+  bool open = true,
+  CookieJarPort cookies = const NullCookieJarPort(),
+}) async {
   PreferencesStore.debugOverride(
     InMemoryKeyValueStore(<String, Object?>{
       PreferenceKeys.hermesEnabled: true,
@@ -244,7 +339,11 @@ start() async {
         InMemorySecureKeyValueStore({'hermes_api_key_v1:$_alpha': 'key'}),
       ),
       directLocalDatabaseProvider.overrideWithValue(device),
-      appDatabaseProvider.overrideWithValue(account),
+      _accountIsOpen.overrideWith(() => _AccountIsOpen(open)),
+      appDatabaseProvider.overrideWith(
+        (ref) => ref.watch(_accountIsOpen) ? account : null,
+      ),
+      cookieJarProvider.overrideWithValue(cookies),
       activeServerProvider.overrideWith((_) async => null),
       currentUserProvider2.overrideWithValue(null),
       primaryAccountKindProvider.overrideWithValue(

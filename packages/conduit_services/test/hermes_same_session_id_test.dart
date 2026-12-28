@@ -332,6 +332,41 @@ void main() {
     expect(ids(await bench.hermes.sessions()), [_session]);
   });
 
+  test('a list read before a chat was deleted does not have it, also once its '
+      'messages were read since', () async {
+    final bench = await _Bench.start();
+    final deleted = Completer<void>();
+    bench.harbour.fake.rest['DELETE /api/sessions/$_session'] = (_, _) {
+      bench.harbour.listed = false;
+      deleted.complete();
+      return (200, {'ok': true});
+    };
+    // Both the list read before and the delete's own wait for the archive.
+    final release = Completer<void>();
+    Future<void> archiveAsked() {
+      final arrived = Completer<void>();
+      bench.harbour.fake.holds['GET /api/sessions?archived=only'] = (
+        matches: (Object? _) => true,
+        arrived: arrived,
+        release: release,
+      );
+      return arrived.future;
+    }
+
+    final before = archiveAsked();
+    final reading = bench.hermes.sessions();
+    await before;
+    final after = archiveAsked();
+    final deleting = bench.hermes.delete(_session);
+    await deleted.future;
+    await after;
+    // Another Hermes app still had it open, and wrote to it.
+    expect(await bench.hermes.transcript(_session), hasLength(2));
+    release.complete();
+    expect([for (final row in (await reading).sessions) row.id], isEmpty);
+    await deleting;
+  });
+
   test('a chat left behind is shown and read aloud as it was, and the '
       'connection in use hears nothing of it', () async {
     final bench = await _Bench.start();

@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show
         effectiveDirectConnectionProfilesFutureProvider,
         openWebUiDirectCompletionSocketRelayProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -598,6 +599,8 @@ void holdCoreSession(ProviderContainer container) {
   // The same for the account's database, which the same checks compare:
   // read cold, the first answer and the next could differ.
   container.listen<Object?>(appDatabaseProvider, (_, _) {});
+  // Mobile's startup holds the same one.
+  container.listen<void>(hermesGoneDraftsProvider, (_, _) {});
   // The connection coming back sends what the outbox holds: a message sent
   // while the server was out of reach, and the chat's changes before it. On
   // mobile `syncTriggers` does this; this host does not run those triggers

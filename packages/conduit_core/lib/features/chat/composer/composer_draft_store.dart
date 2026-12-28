@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -6,7 +5,6 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' show TableUpdateQuery;
 
 import '../../../database/app_database.dart';
-import '../../../utils/debug_logger.dart';
 import 'composer_recording_store.dart';
 
 /// What a text the app put in lies over, until that is sent or emptied: the
@@ -164,36 +162,11 @@ Map<String, dynamic>? _draftMap(String stored) {
 /// The DAO is captured from the owning account's database, never resolved
 /// again after an asynchronous boundary.
 class ComposerDraftStore {
-  /// Before the first write, what is unsent for a Hermes connection that isn't
-  /// saved any more goes: a connection can be deleted while this account's
-  /// storage isn't open, and deleting can fail. No read finds it meanwhile, so
-  /// none waits for that. [savedHermes] are the identities of the saved ones,
-  /// null while they can't be told.
-  ComposerDraftStore(this._database, {Set<String>? Function()? savedHermes})
-    : _savedHermes = savedHermes;
+  ComposerDraftStore(this._database);
 
   final AppDatabase _database;
-  final Set<String>? Function()? _savedHermes;
   late final recordings = ComposerRecordingStore(_database);
-
-  /// The writes under way; none before the first.
-  Future<void>? _pending;
-  late final Future<void> _goneCleared = _clearGoneHermes();
-
-  Future<void> _clearGoneHermes() async {
-    final saved = _savedHermes?.call();
-    if (saved == null) return;
-    try {
-      await _database.composerDraftsDao.keepHermesOf(saved);
-    } catch (error) {
-      DebugLogger.warning(
-        'gone-hermes-drafts-not-deleted',
-        scope: 'chat/composer-draft',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-    }
-  }
-
+  Future<void> _pending = Future<void>.value();
   int _lastUpdatedAt = 0;
 
   Future<String?> read(String scope, String chatId) async {
@@ -354,19 +327,10 @@ class ComposerDraftStore {
   }
 
   Future<void> _inTurn(Future<void> Function() operation) {
-    final write = _after(_pending, operation);
+    final write = _pending.then((_) => operation());
     // Later edits still run if an earlier disk write failed.
     _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return write;
-  }
-
-  Future<void> _after(
-    Future<void>? earlier,
-    Future<void> Function() operation,
-  ) async {
-    await earlier;
-    await _goneCleared;
-    await operation();
   }
 
   /// A send may finish after its editor is unmounted or a new editor opens.
@@ -398,5 +362,5 @@ class ComposerDraftStore {
         }),
       );
 
-  Future<void> flush() async => _pending;
+  Future<void> flush() => _pending;
 }

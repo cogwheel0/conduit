@@ -15,6 +15,16 @@ extension HermesConnectionSave on HermesConfigController {
     }
   }
 
+  /// Runs [action] with the identities of all saved connections, unless they
+  /// can't all be told. In turn with the changes of connections: one under way
+  /// can still be taken back.
+  Future<void> withSavedIdentities(
+    Future<void> Function(Set<String> saved) action,
+  ) => _serializeMutation(() async {
+    final saved = HermesConnectionStore.savedIdentities();
+    if (saved != null) await action(saved);
+  });
+
   /// Saves the draft [draftOver] makes over connection [connectionId] as it is
   /// saved when the queue reaches this save: none lands in between. What
   /// [draftOver] throws refuses the save.

@@ -146,6 +146,7 @@ final class HermesService {
     _shownAgain.clear();
     _lastShown.clear();
     _deleted.clear();
+    _lastDeleted.clear();
     _archivedFailed = null;
   }
 
@@ -662,18 +663,25 @@ final class HermesService {
 
   /// Sessions deleted here, on the connection in use: a change that
   /// answers after the delete, or a list read begun before it, never lists
-  /// one again. A session merely not cached is not one. Each with the count of
-  /// deletes then: what the server is asked after has it again when something
-  /// else wrote to it ([_deletedSince]).
-  final Map<String, int> _deleted = <String, int>{};
+  /// one again. A session merely not cached is not one. What the server is
+  /// asked after the delete has it again when something else wrote to it
+  /// ([_isBack]).
+  final Set<String> _deleted = <String>{};
+
+  /// The count of deletes as each session was last deleted, kept also once it
+  /// is back: for what was asked before.
+  final Map<String, int> _lastDeleted = <String, int>{};
   var _deletes = 0;
 
-  /// Whether session [id] was deleted since something was asked at [deletes].
-  /// If not, an answer that has it says that it is there again.
-  bool _deletedSince(String id, int deletes) {
-    if ((_deleted[id] ?? 0) > deletes) return true;
+  bool _deletedSince(String id, int deletes) =>
+      (_lastDeleted[id] ?? 0) > deletes;
+
+  /// Whether an answer asked for at [deletes], which has session [id], says
+  /// that it is there now, also if it was deleted before.
+  bool _isBack(String id, int deletes) {
+    if (_deletedSince(id, deletes)) return false;
     _deleted.remove(id);
-    return false;
+    return true;
   }
 
   /// Reads the row of session [sessionId], opened though no list holds it,
@@ -831,6 +839,7 @@ final class HermesService {
     Future<List<DeliveredNotification>>? shown,
   ) async {
     final generation = _serverGeneration;
+    final deletes = _deletes;
     var session = await _summary(request.id);
     _stillServer(generation);
     final controller = _sessions();
@@ -859,7 +868,7 @@ final class HermesService {
       session = await _setUnread(session, unread, shown: shown);
     }
     _stillServer(generation);
-    if (!_deleted.containsKey(session.id)) {
+    if (!_deleted.contains(session.id) && !_deletedSince(session.id, deletes)) {
       _known[session.id] = _keptChange(request, session);
       // Landed: a list read begun before now is older than this row.
       _rowChanged(session.id);
@@ -919,10 +928,12 @@ final class HermesService {
         debugMessage: 'a session needs a title',
       );
     }
+    final deletes = _deletes;
     await _sessions().rename(request.id, title);
     _stillServer(generation);
     // A session opened past the list keeps its row here.
-    if (_known[request.id] case final known?) {
+    if (_known[request.id] case final known?
+        when !_deletedSince(request.id, deletes)) {
       _known[request.id] = known.copyWith(title: title);
       _rowChanged(request.id);
     }
@@ -953,7 +964,8 @@ final class HermesService {
     _onPage.remove(id);
     _shownAgain.remove(id);
     _lastShown.remove(id);
-    _deleted[id] = ++_deletes;
+    _deleted.add(id);
+    _lastDeleted[id] = ++_deletes;
     _running.remove(id);
     _announce();
     return _sessionsAfterChange(generation);
@@ -1447,7 +1459,7 @@ final class HermesService {
     // A read that a forget overtook (a restore took turns off meanwhile)
     // holds what is gone: returned to its caller, never kept for the next.
     if ((_forgets[sessionId] ?? 0) == forgotten &&
-        !_deletedSince(sessionId, deletes) &&
+        _isBack(sessionId, deletes) &&
         hermesSessionOpened(
           _container,
           identity,
