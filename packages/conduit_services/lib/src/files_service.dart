@@ -17,11 +17,13 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/image_compression.dart';
 import 'package:conduit_core/services/attachment_upload_retry.dart';
 import 'package:conduit_core/services/file_refusal.dart' show FileRefusalReason;
+import 'package:conduit_core/services/server_said.dart' show serverSaid;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'server_said_args.dart';
 import 'settled.dart';
 
 /// Implements `POST /upload`: attachments on their way to the server.
@@ -453,7 +455,8 @@ final class FilesService {
 /// the file: only the user retries), `retryable` (try again after
 /// `retryAfterMs`) or `exhausted` (try [attempt] was the last). One that can't
 /// work at the server's http address is `exhausted` at once, with `httpsOnly`
-/// for an [openWebUi] server, whose addresses the user can change.
+/// for an [openWebUi] server, whose addresses the user can change. What the
+/// server said as it refused comes with it ([saidArgs]).
 Map<String, String> uploadRetryArgs(
   Object error,
   int attempt, {
@@ -468,5 +471,6 @@ Map<String, String> uploadRetryArgs(
     'retry': exhausted ? 'exhausted' : kind.name,
     'retryAfterMs': '${uploadRetryDelay(attempt).inMilliseconds}',
     if (needsHttps && openWebUi) 'httpsOnly': 'true',
+    ...saidArgs(serverSaid(error)),
   };
 }
