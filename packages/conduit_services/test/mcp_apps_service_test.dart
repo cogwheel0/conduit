@@ -230,7 +230,10 @@ void main() {
       Future<String> script(String source) async => (await page(
         EmbedDto(kind: EmbedKind.url, source: source),
       )).pageScript;
-      expect(await script('https://quay.example/cam'), webEmbedBlockedNetworkScript);
+      expect(
+        await script('https://quay.example/cam'),
+        endsWith('\n;$webEmbedBlockedNetworkScript'),
+      );
       expect(
         await script('https://example.com/cam'),
         allOf(contains('quay.example'), contains('ancestorOrigins')),

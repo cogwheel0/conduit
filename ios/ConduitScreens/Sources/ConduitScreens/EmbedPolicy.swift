@@ -7,11 +7,10 @@ import Foundation
 /// hold both to the same answers. The page is a tool's or a model's: this is
 /// a trust boundary.
 public enum EmbedPolicy {
-  /// `webEmbedHasUserActivationEvidence`: iOS reports no gesture (nil), so
-  /// a link tap is the evidence.
-  public static func hasUserActivation(hasGesture: Bool?, linkActivated: Bool) -> Bool {
-    hasGesture == true || (hasGesture == nil && linkActivated)
-  }
+  /// `webEmbedHasUserActivationEvidence`: iOS reports no gesture (nil), and says
+  /// the same of a link a script clicked as of a tapped one. A tapped link asks
+  /// for a window (`EmbedDocument.pageScript`).
+  public static func hasUserActivation(hasGesture: Bool?) -> Bool { hasGesture == true }
 
   /// `webEmbedShouldAllowAutomaticNavigation`: web redirects and the inline
   /// document's own schemes load in the frame, and around it only the core's
@@ -53,26 +52,12 @@ public enum EmbedPolicy {
     return remoteEmbedUrls.contains { documentKey($0) == request }
   }
 
-  public enum Navigation: Equatable, Sendable {
-    case allow
-    case cancel
-    /// Cancelled here, and opened outside the app.
-    case openOutside
-  }
-
-  /// What the sheet does with a navigation, as Flutter's page decides it
-  /// (`_handleNavigationAction`). `frameUrl` is the document of the frame
-  /// that navigates: a fragment of it is the same page, which stays.
-  public static func navigation(
-    _ target: String, frameUrl: String?, linkActivated: Bool, isForMainFrame: Bool = false
-  ) -> Navigation {
-    guard !target.isEmpty else { return .cancel }
-    guard hasUserActivation(hasGesture: nil, linkActivated: linkActivated) else {
-      return allowsAutomaticNavigation(target, isForMainFrame: isForMainFrame) ? .allow : .cancel
-    }
-    if allowsInlineFragmentNavigation(target) { return .allow }
-    guard allowedExternalLink(target) != nil else { return .cancel }
-    return opensExternally(targetUrl: target, currentUrl: frameUrl, userActivated: true) ? .openOutside : .allow
+  /// Whether a navigation loads in the page, as Flutter's page decides it
+  /// (`_handleNavigationAction`). None opens outside the app: a tapped link asks
+  /// for a window (`opensWindowOutside`), and WebKit says that a link was
+  /// activated of one a script clicked, too.
+  public static func loads(_ target: String, isForMainFrame: Bool = false) -> Bool {
+    !target.isEmpty && allowsAutomaticNavigation(target, isForMainFrame: isForMainFrame)
   }
 
   /// `parseAllowedExternalLink`: http, https and mailto only.

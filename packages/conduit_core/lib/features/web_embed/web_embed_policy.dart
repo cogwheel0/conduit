@@ -2,11 +2,9 @@
 /// and SVG in a WebView). Pure functions over what the WebView reports; the
 /// WebView and the launching stay in the app.
 ///
-/// Automatic http(s) navigations load in the frame, and a user-activated
-/// link or popup opens outside the app without asking.
-///
-/// Android's web view asks about the page around the frame alone. In the frame a
-/// script turns a tapped link into a popup (`webEmbedLinksScriptForAndroid`).
+/// Automatic http(s) navigations load in the frame. A tapped link becomes a
+/// popup (`webEmbedLinksScript`), which opens outside the app without asking.
+/// Nothing opens there that no person touched.
 library;
 
 import '../../network/external_link.dart';
@@ -19,16 +17,11 @@ import 'web_view_host_rules.dart' show isOwnFrameDocument;
 
 /// Whether a navigation carries evidence of a user tap.
 ///
-/// Android reports [hasGesture], so an explicit false stays authoritative
-/// for scripted anchor clicks. iOS reports null and exposes only the
-/// navigation type ([linkActivated]), which remains the fallback for genuine
-/// link taps there.
-bool webEmbedHasUserActivationEvidence({
-  required bool? hasGesture,
-  required bool linkActivated,
-}) {
-  return hasGesture == true || (hasGesture == null && linkActivated);
-}
+/// Only Android reports [hasGesture]. WebKit says that a link was activated, but
+/// says it of one a script clicked, too: that is no evidence. A tapped link is a
+/// popup there.
+bool webEmbedHasUserActivationEvidence({required bool? hasGesture}) =>
+    hasGesture == true;
 
 // ---------------------------------------------------------------------------
 // Navigation and popups.

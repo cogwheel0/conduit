@@ -144,10 +144,8 @@ class WebContentEmbed extends StatefulWidget {
   @visibleForTesting
   static bool debugHasUserActivationEvidence({
     required bool? hasGesture,
-    required bool linkActivated,
   }) => _WebContentFrameState._hasUserActivationEvidence(
     hasGesture: hasGesture,
-    linkActivated: linkActivated,
   );
 
   @visibleForTesting
@@ -373,6 +371,30 @@ class WebContentFrame extends StatefulWidget {
        initiallyExpanded = true,
        showChrome = false,
        fillAvailableHeight = true,
+       previewTitle = null,
+       previewDescription = null,
+       debugSeedControllerForTesting = false,
+       debugOnControllerReset = null,
+       hosts = const [],
+       anySite = false,
+       address = null,
+       onLink = null,
+       channel = null;
+
+  /// As [WebContentFrame.offline], as high as the page is, for one that is drawn
+  /// among other things.
+  const WebContentFrame.drawn({
+    super.key,
+    required String document,
+    this.debugTreatAsSupported,
+  }) : source = document,
+       offline = true,
+       argsText = '',
+       serverRule = '',
+       deferUntilExpanded = false,
+       initiallyExpanded = true,
+       showChrome = false,
+       fillAvailableHeight = false,
        previewTitle = null,
        previewDescription = null,
        debugSeedControllerForTesting = false,
@@ -1313,18 +1335,11 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       webEmbedAllFrameBootstrapScript;
 
   static bool _isUserActivatedNavigation(NavigationAction action) =>
-      _hasUserActivationEvidence(
-        hasGesture: action.hasGesture,
-        linkActivated: action.navigationType == NavigationType.LINK_ACTIVATED,
-      );
+      _hasUserActivationEvidence(hasGesture: action.hasGesture);
 
   static bool _hasUserActivationEvidence({
     required bool? hasGesture,
-    required bool linkActivated,
-  }) => webEmbedHasUserActivationEvidence(
-    hasGesture: hasGesture,
-    linkActivated: linkActivated,
-  );
+  }) => webEmbedHasUserActivationEvidence(hasGesture: hasGesture);
 
   static bool _shouldAllowAutomaticNavigation(String targetUrl) =>
       webEmbedShouldAllowAutomaticNavigation(targetUrl);
