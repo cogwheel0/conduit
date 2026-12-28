@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show shownAnswerText;
+    show kHermesThoughtsKey, shownAnswerText;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -3682,6 +3682,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (_requestHeld(turn.messageId)) _endHeld(session, turn);
       return;
     }
+    turn.metadata = answer.metadata;
     if (answer.isStreaming) {
       _refreshText(session, turn);
     } else if (_wordsOf(answer, turn.chatId) case final text
@@ -6521,6 +6522,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   static bool _changed(ChatMessage? before, ChatMessage after) =>
       before == null ||
       before.content != after.content ||
+      !const DeepCollectionEquality().equals(
+        before.metadata?[kHermesThoughtsKey],
+        after.metadata?[kHermesThoughtsKey],
+      ) ||
       before.versions.length != after.versions.length ||
       before.timestamp != after.timestamp;
 

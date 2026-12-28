@@ -777,6 +777,7 @@ final class HermesDesktopApiService
   /// Chats whose next transcript may be shorter than the one shown.
   final Set<String> _shortenedTranscripts = {};
   final Map<String, String> _appliedSessionOptions = {};
+  final Map<String, bool> _sessionShowsThinking = {};
 
   /// The model selection last applied to each session (stored id), which a
   /// chat returns to when the user keeps it over a held switch.

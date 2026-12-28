@@ -313,6 +313,7 @@ String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
       answer.content,
       chatId: chatId,
       model: answer.model,
+      metadata: answer.metadata,
       streaming: answer.isStreaming && !over,
     );
 
@@ -321,12 +322,18 @@ String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
 String? _liveWords(String? written, _Turn turn) {
   // Those that came stay the turn's last ([_lastWords]).
   if (written == null) return null;
-  if (written == turn.written) return turn.live;
-  turn.written = written;
+  final thoughts = turn.metadata?[kHermesThoughtsKey];
+  if (written == turn.written && identical(thoughts, turn.liveThoughts)) {
+    return turn.live;
+  }
+  turn
+    ..written = written
+    ..liveThoughts = thoughts;
   return turn.live = shownAnswerText(
     written,
     chatId: turn.chatId,
     model: turn.model,
+    metadata: turn.metadata,
     streaming: true,
   );
 }
@@ -338,6 +345,7 @@ String _lastWords(_Turn turn) => turn.written == null
         turn.written!,
         chatId: turn.chatId,
         model: turn.model,
+        metadata: turn.metadata,
       );
 
 /// The metadata of a message with the name an answer's version was kept under.

@@ -680,4 +680,50 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       throw StateError('Hermes gateway disconnected.');
     }
   }
+
+  /// Has the session of [binding] stream its thinking where the user's Hermes
+  /// shows it (`display.show_reasoning`). A session authority leaves it out
+  /// for any client but its own apps until it is told to, for the session
+  /// alone: nothing is written to the user's settings. Any other gateway goes
+  /// by the setting itself, and there the same request would write it.
+  Future<void> _followThinkingSetting(HermesSessionBinding binding) async {
+    if (!_canonical) return;
+    final session = {
+      'session_id': binding.runtimeId,
+      ..._sessionScope(binding.storedId),
+    };
+    const timeout = Duration(seconds: 5);
+    try {
+      final display = _object(
+        await _rpc.request<Object?>(
+          'config.get',
+          params: {'key': 'reasoning', ...session},
+          timeout: timeout,
+        ),
+      )['display'];
+      if (display != 'show' && display != 'hide') return;
+      final shown = display == 'show';
+      // A gateway that started again knows nothing of it.
+      final told = '${_rpc.readyPayload['replay_epoch']} ${binding.runtimeId}';
+      // Told once: what `/reasoning` says in the session later stays.
+      if (shown == (_sessionShowsThinking[told] ?? false)) return;
+      await _rpc.request<Object?>(
+        'config.set',
+        params: {
+          'key': 'show_reasoning',
+          'value': shown ? 'on' : 'off',
+          ...session,
+        },
+        timeout: timeout,
+      );
+      _sessionShowsThinking[told] = shown;
+    } catch (error) {
+      // The message goes out all the same, its thinking unseen until the end.
+      DebugLogger.warning(
+        'thinking-setting-failed',
+        scope: 'hermes/desktop/ws',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
 }
