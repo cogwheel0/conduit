@@ -275,7 +275,7 @@ class AndroidAssistantHandler {
       if (gaveWay(_ref.read, request)) return;
       await _ref
           .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: true);
+          .launch(startNewConversation: true, asked: request);
 
       DebugLogger.log('Voice call page launched', scope: 'assistant');
     } catch (error, stackTrace) {

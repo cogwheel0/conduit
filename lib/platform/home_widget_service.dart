@@ -119,6 +119,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   /// [open]s [uri] once the router and chat are ready, as the app starts or
   /// its account signs in. The last one asked for opens.
   Future<void> openOnceReady(Uri uri) async {
+    if (_isForTheLinks(uri)) return ref.read(conduitLinksProvider).open('$uri');
     _pending = (uri: uri, asked: askForFront(ref.read));
 
     // Wait for router to be attached first
@@ -209,10 +210,27 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     await open(pending.uri, asked: pending.asked);
   }
 
+  /// Whether [uri] is none of the widget's own: a link that names it as its
+  /// sender, or nothing this app opens, for which a new chat would be wrong.
+  /// Links wait for the app themselves, and take a place once one is taken.
+  static bool _isForTheLinks(Uri uri) {
+    final action = homeWidgetActionOf(uri);
+    return action != null &&
+        action.isNotEmpty &&
+        !const {
+          WidgetActions.newChat,
+          WidgetActions.mic,
+          WidgetActions.camera,
+          WidgetActions.photos,
+          WidgetActions.clipboard,
+        }.contains(action);
+  }
+
   /// Does what [uri], the widget's, asks for. [asked] is the request it comes
   /// with, when it waited.
   Future<void> open(Uri? uri, {FrontRequest? asked}) async {
     if (uri == null) return;
+    if (_isForTheLinks(uri)) return ref.read(conduitLinksProvider).open('$uri');
 
     // If router isn't ready yet, store for later
     if (NavigationService.currentRoute == null) {
@@ -249,10 +267,6 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       case WidgetActions.clipboard:
         await _handleClipboard(request);
         break;
-      default:
-        // A link that names the widget as its sender, or nothing this app
-        // opens, for which a new chat would be wrong.
-        ref.read(conduitLinksProvider).open('$uri');
     }
   }
 
@@ -271,11 +285,10 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
   Future<void> _handleMic(FrontRequest asked) async {
     DebugLogger.log('Widget: Starting voice call', scope: 'widget');
     await _waitForNavigation();
-    if (gaveWay(ref.read, asked)) return;
     try {
       await ref
           .read(appIntentCoordinatorProvider.notifier)
-          .startVoiceCallFromExternal();
+          .startVoiceCallFromExternal(asked: asked);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'home-widget-mic',
@@ -287,7 +300,11 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       // Fall back to opening chat with focus
       await ref
           .read(appIntentCoordinatorProvider.notifier)
-          .openChatFromExternal(focusComposer: true, resetChat: true);
+          .openChatFromExternal(
+            asked: asked,
+            focusComposer: true,
+            resetChat: true,
+          );
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
       sayVoiceCallNotStarted(context, error);

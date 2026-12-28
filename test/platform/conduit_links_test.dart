@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -8,6 +9,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_links.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/home_widget_service.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -15,6 +17,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -60,6 +63,25 @@ class _Ready extends Notifier<bool> {
   void now() => state = true;
 }
 
+/// A call that fails for a reason of its own, once [fails] says so.
+final class _FailingCall extends VoiceCallLauncher {
+  _FailingCall(super.ref) {
+    fails = Completer();
+  }
+
+  static late Completer<void> fails;
+
+  @override
+  Future<void> launch({
+    required bool startNewConversation,
+    Object? agreed,
+    FrontRequest? asked,
+  }) async {
+    await fails.future;
+    throw StateError('No microphone.');
+  }
+}
+
 class _NoModels extends Models {
   @override
   Future<List<Model>> build() async => const [];
@@ -78,7 +100,11 @@ void main() {
   tearDown(PreferencesStore.debugReset);
 
   /// The app with Settings over the chat, its account signed in or not yet.
-  Future<void> start(WidgetTester tester, {required bool signedIn}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    required bool signedIn,
+    VoiceCallLauncher Function(Ref ref)? launcher,
+  }) async {
     ready = NotifierProvider(() => _Ready(signedIn));
     final router = GoRouter(
       navigatorKey: NavigationService.navigatorKey,
@@ -103,6 +129,7 @@ void main() {
         chatEntryReadyProvider.overrideWith((ref) => ref.watch(ready)),
         defaultModelProvider.overrideWith((_) async => _model),
         modelsProvider.overrideWith(_NoModels.new),
+        if (launcher != null) voiceCallLauncherProvider.overrideWith(launcher),
         conversationSelectionProvider.overrideWith(
           () => selection = _Selection(),
         ),
@@ -276,6 +303,38 @@ void main() {
       ).isNull();
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('opens its chat, and not the new one for a call of the widget\'s '
+      'that fails after it came', (tester) async {
+    await start(tester, signedIn: true, launcher: _FailingCall.new);
+    unawaited(
+      container
+          .read(homeWidgetCoordinatorProvider.notifier)
+          .open(Uri.parse('conduit://mic?homeWidget')),
+    );
+    await settle(tester);
+    links.open('conduit://chat/c1');
+    await settle(tester);
+    _FailingCall.fails.complete();
+    await settle(tester);
+    check(selection.asked).deepEquals(['c1']);
+    // A new chat for the widget asks for the keyboard.
+    check(container.read(inputFocusTriggerProvider)).equals(0);
+  });
+
+  testWidgets('an address nobody takes takes nobody\'s place', (tester) async {
+    await start(tester, signedIn: true);
+    final widget = container.read(homeWidgetCoordinatorProvider.notifier);
+    final waiting = askForFront(container.read);
+    final nothing = Uri.parse('conduit://settings?homeWidget');
+    await widget.open(nothing);
+    unawaited(widget.openOnceReady(nothing));
+    await settle(tester);
+    check(waiting.isNewest).isTrue();
+    links.open('conduit://chat/c1');
+    check(waiting.isNewest).isFalse();
+    await settle(tester);
   });
 
   testWidgets('says why its chat does not open, and leaves the page', (

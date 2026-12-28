@@ -237,7 +237,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
         try {
           await ref
               .read(appIntentCoordinatorProvider.notifier)
-              .startVoiceCallFromExternal();
+              .startVoiceCallFromExternal(asked: request);
         } catch (error, stackTrace) {
           DebugLogger.error(
             'quick-actions-voice',
@@ -248,7 +248,11 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
           if (error is VoiceCallStartException && error.chatCovered) return;
           await ref
               .read(appIntentCoordinatorProvider.notifier)
-              .openChatFromExternal(focusComposer: true, resetChat: true);
+              .openChatFromExternal(
+                asked: request,
+                focusComposer: true,
+                resetChat: true,
+              );
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
           sayVoiceCallNotStarted(context, error);

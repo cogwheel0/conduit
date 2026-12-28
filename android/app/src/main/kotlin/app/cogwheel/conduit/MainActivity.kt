@@ -321,8 +321,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val SHARE_STAGING_DIRECTORY_NAME = "conduit-shared-intents"
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
-    private val assistantLaunches = AssistantLaunchQueue()
-    private val conduitLinks = ConduitLinks()
+    internal val waiting = WaitingRequests()
     private val keyboardShortcuts = KeyboardShortcuts()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
@@ -385,16 +384,16 @@ class MainActivity : FlutterFragmentActivity() {
         browserAuthBridge.setup(flutterEngine)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ASSISTANT_CHANNEL)
-        assistantLaunches.reset()
+        waiting.assistant.reset()
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takePendingAction" -> {
-                    result.success(assistantLaunches.startListening()?.toChannelValue())
+                    result.success(waiting.assistant.startListening()?.toChannelValue())
                 }
                 else -> result.notImplemented()
             }
         }
-        conduitLinks.attach(flutterEngine.dartExecutor.binaryMessenger)
+        waiting.links.attach(flutterEngine.dartExecutor.binaryMessenger)
         shareChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHARE_TEXT_CHANNEL
@@ -545,8 +544,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sanitizeLaunchIntent(intent: Intent?, isRecreated: Boolean): Intent? {
-        if (!isRecreated) dropWaitingRequests(this, intent, assistantLaunches, conduitLinks)
-        val launch = conduitLinks.keep(intent, isRecreated)
+        if (!isRecreated) waiting.opened(intent)
+        val launch = waiting.links.keep(intent, isRecreated)
         return sanitizeShareIntent(sanitizeHistoryHomeWidgetIntent(launch))
     }
 
@@ -1547,7 +1546,7 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
         Log.d("MainActivity", "Assistant asked for ${action.method}")
-        assistantLaunches.offer(action)?.let {
+        waiting.assistant.offer(action)?.let {
             methodChannel?.invokeMethod(it.method, it.arguments)
         }
     }

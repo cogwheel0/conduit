@@ -19,6 +19,7 @@ import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/services.dart';
@@ -198,6 +199,23 @@ void main() {
       check(asked).deepEquals([_line]);
     });
   }
+
+  testWidgets('a call gives way to what is asked for while it gets ready', (
+    tester,
+  ) async {
+    final app = await _pumpApp(tester);
+    for (final overtaken in [true, false]) {
+      final asked = askForFront(app.container.read);
+      unawaited(
+        app.container
+            .read(voiceCallLauncherProvider)
+            .launch(startNewConversation: true, asked: asked),
+      );
+      if (overtaken) app.container.read(frontRequestsProvider).ask();
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      check(app.calls.started).equals(overtaken ? 0 : 1);
+    }
+  });
 
   testWidgets('a call that something covers while it starts does not go on', (
     tester,

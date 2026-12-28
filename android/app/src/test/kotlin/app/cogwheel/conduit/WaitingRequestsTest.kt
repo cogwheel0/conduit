@@ -17,21 +17,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], manifest = Config.NONE)
 class WaitingRequestsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
-    private val assistant = AssistantLaunchQueue()
-    private val links = ConduitLinks()
+    private val waiting = WaitingRequests()
 
-    /** What still waits for Dart once [intent] came after all three ways in. */
-    private fun waitingAfter(intent: Intent?): List<String> {
-        assistant.reset()
-        assistant.offer(AssistantLaunchAction("startNewChat", null))
-        links.keep(link("conduit://chat/c1"), isRecreated = false)
-        PushTaps.stash(PlatformPushTap(scope = "owui:acct-1", payloadJson = "{}"))
-        dropWaitingRequests(context, intent, assistant, links)
-        return listOfNotNull(
-            assistant.startListening()?.let { "assistant" },
-            links.take()?.let { "link" },
-            PushTaps.takeLaunchTap()?.let { "tap" }
-        )
+    /** Each of the three that can wait, as it comes in. */
+    private val before = mapOf(
+        "assistant" to
+            { waiting.assistant.offer(AssistantLaunchAction("startVoiceCall", null)) },
+        "link" to { waiting.links.keep(link("conduit://chat/c1"), isRecreated = false) },
+        "tap" to { PushTaps.stash(PlatformPushTap(scope = "owui:acct-1", payloadJson = "{}")) }
+    )
+
+    /** Which of [before] still wait once [intent] came after each, as the activity reads it. */
+    private fun waitingAfter(intent: Intent?): List<String> = before.mapNotNull { (what, comes) ->
+        waiting.assistant.reset()
+        waiting.drop()
+        comes()
+        val copy = intent?.let(::Intent)
+        waiting.opened(copy)
+        val left = waiting.links.keep(copy, isRecreated = false)
+        PushTaps.take(context, left, waiting::drop)?.let { PushTaps.stash(it.copy(scope = "new")) }
+        left?.let { AssistantLaunchAction.take(it, context.cacheDir) }
+            ?.let(waiting.assistant::offer)
+        val stays = when (what) {
+            "assistant" -> waiting.assistant.startListening()?.method == "startVoiceCall"
+            "link" -> waiting.links.take() == "conduit://chat/c1"
+            else -> PushTaps.takeLaunchTap()?.scope == "owui:acct-1"
+        }
+        what.takeIf { stays }
     }
 
     private fun link(address: String) = Intent(Intent.ACTION_VIEW, Uri.parse(address))
@@ -52,9 +64,7 @@ class WaitingRequestsTest {
             "a local notification" to Intent("SELECT_NOTIFICATION"),
             "the widget" to Intent("es.antonborri.home_widget.action.LAUNCH"),
             "a quick action" to
-                Intent(Intent.ACTION_RUN).putExtra("some unique action key", "new_chat"),
-            "a share" to
-                Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Tide list")
+                Intent(Intent.ACTION_RUN).putExtra("some unique action key", "new_chat")
         )) {
             assertEquals(what, emptyList<String>(), waitingAfter(intent))
         }
@@ -75,7 +85,9 @@ class WaitingRequestsTest {
                 Intent().putExtra(AssistantLaunchAction.EXTRA_START_NEW_CHAT, false),
             "an empty quick action" to
                 Intent(Intent.ACTION_RUN).putExtra("some unique action key", ""),
-            "a share of nothing" to Intent(Intent.ACTION_SEND)
+            // Dart asks for what is shared after all of these.
+            "a share" to
+                Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Tide list")
         )) {
             assertEquals(what, all, waitingAfter(intent))
         }
