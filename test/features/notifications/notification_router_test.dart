@@ -120,9 +120,14 @@ void main() {
     bool Function()? isForeground,
     ScopeNotificationsEnabled? scopeEnabled,
     Set<String> pushOn = const {},
+    bool Function()? bannerWaits,
+    Object? Function()? inUse,
+    ActiveView Function()? viewNow,
   }) => NotificationRouter(
     readSettings: () => settings,
-    readActiveView: () => view,
+    readActiveView: viewNow ?? () => view,
+    bannerWaits: bannerWaits ?? () => false,
+    inUse: inUse ?? () => null,
     isAppForeground: isForeground ?? () => foreground,
     localNotifications: local,
     sound: sound,
@@ -658,6 +663,97 @@ void main() {
       );
       check(await router.route(reply('a'))).equals(NotificationSurface.banner);
       check(await router.route(reply('b'))).equals(NotificationSurface.banner);
+    });
+  });
+
+  group('a banner while a native sheet lies over the page', () {
+    late bool sheet;
+    late bool foreground;
+    late ActiveView view;
+    late Object account;
+    late NotificationRouter router;
+    setUp(() {
+      (sheet, foreground, view, account) = (true, true, home, 'a');
+      router = build(
+        bannerWaits: () => sheet,
+        isForeground: () => foreground,
+        viewNow: () => view,
+        inUse: () => account,
+      );
+    });
+    void close() {
+      sheet = false;
+      router.appInFront();
+    }
+
+    test('waits, sounds at once, and shows once the sheet is gone', () async {
+      check(await router.route(_chat())).equals(NotificationSurface.banner);
+      router.appInFront();
+      check(banners).isEmpty();
+      verify(() => sound.play()).called(1);
+
+      close();
+      check(banners).length.equals(1);
+      router.appInFront();
+      check(banners).length.equals(1);
+      verifyNeverShown();
+    });
+
+    test('shows the newest of several', () async {
+      await router.route(_chat(id: 'chat-1', key: 'a'));
+      await router.route(_chat(id: 'chat-2', key: 'b'));
+      close();
+      check(banners.map((n) => n.sourceId)).deepEquals(['chat-2']);
+    });
+
+    final waiting = _chat(kind: NotificationKind.chatWaiting)
+        .copyWith(group: 'chat:chat-1');
+    for (final (what, notification, meanwhile) in <(
+      String,
+      AppNotification,
+      void Function(),
+    )>[
+      (
+        'its chat was opened',
+        _chat(),
+        () => view = const ActiveView(
+          chatId: 'chat-1',
+          openWebUiAccountId: 'acct-1',
+        ),
+      ),
+      ('another account is in use', _chat(), () => account = 'b'),
+      (
+        'its account was signed out',
+        _chat(),
+        () => router.signedOut('owui:acct-1'),
+      ),
+      (
+        'its question was answered',
+        waiting,
+        () => router.withdrawWaiting(waiting.dedupKey).ignore(),
+      ),
+    ]) {
+      test('says nothing once $what, and an older one goes', () async {
+        await router.route(
+          _chat(id: 'chat-0', key: 'older', scope: 'owui:acct-2'),
+        );
+        await router.route(notification);
+        meanwhile();
+        close();
+        check(banners.map((n) => n.sourceId)).deepEquals([
+          if (what != 'another account is in use') 'chat-0',
+        ]);
+      });
+    }
+
+    test('waits on while the app is in the background', () async {
+      await router.route(_chat());
+      foreground = false;
+      close();
+      check(banners).isEmpty();
+      foreground = true;
+      router.appInFront();
+      check(banners).length.equals(1);
     });
   });
 

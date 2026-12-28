@@ -80,6 +80,38 @@ void main() {
     expect(bridge.settingsLeaving, isFalse);
   });
 
+  test('a sheet covers the window until it has gone, one over Settings '
+      'too', () async {
+    final picker = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final picked = Completer<List<Object?>>();
+    messenger.setMockDecodedMessageHandler<Object?>(
+      picker,
+      (_) => picked.future,
+    );
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(picker, null),
+    );
+    final seen = <bool>[];
+    void note() => seen.add(bridge.covering.value);
+    bridge.covering.addListener(note);
+    addTearDown(() => bridge.covering.removeListener(note));
+    expect(bridge.covering.value, isTrue);
+
+    final picking = bridge.presentOptionsSelector(
+      title: 'Voice',
+      options: const [NativeSheetOptionConfig(id: 'a', label: 'A')],
+    );
+    bridge.onDismissed();
+    expect(bridge.covering.value, isTrue);
+    picked.complete(<Object?>['a']);
+    expect(await picking, 'a');
+
+    expect(seen, [false]);
+  });
+
   test('a sheet that does not close says so', () async {
     messenger.setMockDecodedMessageHandler<Object?>(
       _dismissChannel,
