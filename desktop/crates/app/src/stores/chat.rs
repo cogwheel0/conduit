@@ -79,7 +79,7 @@ mod names;
 mod queue_read;
 mod queued_state;
 mod sending;
-pub use answer_group::{AnswerGroup, hover_moves};
+pub use answer_group::{AnswerGroup, hover_moves, words_without_text};
 pub use earlier::EarlierMessages;
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
@@ -3292,28 +3292,28 @@ impl ChatStore {
         self.newest_answer().map(|(id, _)| id)
     }
 
-    /// The newest answer's text (the live one while it streams).
-    pub fn last_reply(&self) -> Option<String> {
-        if let Some(live) = &self.live
-            && !live.text.is_empty()
-        {
-            // The live words, or the answer they go on in, whole.
-            return Some(match self.answer_group(Row::Live) {
-                AnswerGroup::Owner { text, .. } => text,
-                _ => live.text.clone(),
-            });
+    /// The row of the newest answer with something in it (the live one while
+    /// it streams): of an answer of several messages, the one that acts on
+    /// them all.
+    pub fn last_answer(&self) -> Option<RowItem> {
+        if self.live.as_ref().is_some_and(|l| !l.text.is_empty()) {
+            return self.item(Row::Live);
         }
-        // An answer of several messages, whole.
-        if let Some((_, AnswerGroup::Owner { text, .. })) = self.newest_answer()
-            && !text.is_empty()
-        {
-            return Some(text);
-        }
-        self.messages()
+        let messages = self.messages();
+        let i = messages
             .iter()
-            .rev()
-            .find(|m| m.role == "assistant" && !m.content.trim().is_empty())
-            .map(|m| m.content.clone())
+            .rposition(|m| m.role == "assistant" && !m.content.trim().is_empty())?;
+        let i = match self.answer_group(Row::Stored(i)) {
+            AnswerGroup::Part { owner } => messages.iter().position(|m| m.id == owner)?,
+            _ => i,
+        };
+        self.item(Row::Stored(i))
+    }
+
+    /// The newest answer's words as drawn.
+    pub fn last_reply(&self) -> Option<String> {
+        let item = self.last_answer()?;
+        Some(crate::views::chat::rows::whole_markdown(&item))
     }
 
     /// What the chat offers, as the daemon says (nothing until it is
