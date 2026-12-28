@@ -1,6 +1,7 @@
 //! The message box while its chat's draft is read, and when it can't be.
 
 use super::*;
+use crate::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 
 /// While its draft is read the composer takes no input: typing
@@ -106,6 +107,48 @@ fn a_restarted_daemon_leaves_the_box_to_its_account(cx: &mut TestAppContext) {
         assert_eq!(text_of(&pane, vcx), left, "{next}");
         assert_eq!(kept.lock().unwrap().1, left, "{next}");
     }
+}
+
+/// The service that started again hears which chat is on screen: refused while it
+/// does not know whose it is, once it does. One left meanwhile is read up to then.
+#[gpui_kit::test]
+fn a_restarted_daemon_hears_which_chat_is_on_screen(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let told = |vcx: &mut VisualTestContext| {
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        vcx.run_until_parked();
+    };
+    told(vcx);
+    daemon.returns::<methods::ChatsSetShown>(conduit_protocol::OkResult { ok: true });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let shown = || daemon.calls::<methods::ChatsSetShown>();
+    let c1 = serde_json::json!({"view": "main", "chatId": "c1"});
+    assert_eq!(shown(), std::slice::from_ref(&c1));
+
+    stores.accounts.update(vcx, |a, cx| a.reset(cx));
+    daemon.once::<methods::ChatsSetShown>(Err(conduit_daemon::RpcError::new(
+        conduit_protocol::ErrorCode::SessionExpired,
+    )));
+    let request = stores
+        .connection
+        .read_with(vcx, |c, _| c.handshake_request());
+    let session = ConnectionEvent::Connected {
+        handshake: Box::new(crate::stores::session::tests::handshake(None)),
+        request,
+    };
+    pane.update(vcx, |p, cx| p.on_connection(&session, cx));
+    vcx.run_until_parked();
+    assert_eq!(shown(), [c1.clone(), c1.clone()]);
+    told(vcx);
+    assert_eq!(shown(), [c1.clone(), c1.clone(), c1.clone()]);
+
+    stores.accounts.update(vcx, |a, cx| a.reset(cx));
+    let left = pane.update(vcx, |p, cx| p.chat_left(cx));
+    assert_eq!(left.as_deref(), Some("c1"));
 }
 
 /// A prefill that arrives while the chat's saved draft is read waits

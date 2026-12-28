@@ -135,6 +135,8 @@ pub struct RatingSheet {
     message_id: String,
     /// The account the sheet opened under.
     account: Option<String>,
+    /// Nobody is known to be in charge: the service started again.
+    account_unread: bool,
     stores: Stores,
     /// The thumb: 1 good, -1 bad; none yet (Save needs one).
     pub rating: Option<i64>,
@@ -198,11 +200,21 @@ impl RatingSheet {
                 },
             ),
             // Another account: the answer is not its own.
-            cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                if accounts.read(cx).is_another(&this.account) {
-                    super::sheets::close(cx);
-                }
-            }),
+            cx.observe_in(
+                &stores.accounts,
+                window,
+                |this: &mut Self, accounts, window, cx| {
+                    let accounts = accounts.read(cx);
+                    if accounts.is_another(&this.account) {
+                        super::sheets::close(cx);
+                    } else if accounts.known_scope().is_none() {
+                        this.account_unread = true;
+                    } else if std::mem::take(&mut this.account_unread) && !this.loaded {
+                        // Asked of the service that ended.
+                        this.read_again(window, cx);
+                    }
+                },
+            ),
         ];
         // Focus starts in the sheet, so Tab, the arrows and Esc reach it at
         // once.
@@ -212,6 +224,7 @@ impl RatingSheet {
             store,
             message_id,
             account,
+            account_unread: false,
             stores,
             rating,
             rated: false,
@@ -268,7 +281,7 @@ impl RatingSheet {
     }
 
     fn same_account(&self, cx: &App) -> bool {
-        self.stores.accounts.read(cx).scope_key() == self.account
+        !self.stores.accounts.read(cx).is_another(&self.account)
     }
 
     /// What the server holds, read after any save of this answer's thumb
@@ -818,6 +831,39 @@ mod tests {
                 reason: Some(reason.into()),
                 comment: Some(comment.into()),
             },
+        }
+    }
+
+    /// The service starts again while the saved rating is read: what it still says
+    /// is taken, and what it can't say is asked for once the account is known.
+    #[gpui_kit::test]
+    fn a_restarted_service_is_asked_for_the_rating_again(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        for lost in [false, true] {
+            let mut held = None;
+            let (daemon, stores, _store, sheet, vcx) = bench(cx, Some(1), |d| {
+                d.returns::<methods::TurnsFeedback>(saved(1, 8, "positive_attitude", "Kind"));
+                if lost {
+                    d.once::<methods::TurnsFeedback>(Err(conduit_daemon::RpcError::new(
+                        conduit_protocol::ErrorCode::ConnectionFailed,
+                    )));
+                }
+                held = Some(d.hold::<methods::TurnsFeedback>());
+            });
+            stores.accounts.update(vcx, |a, cx| a.reset(cx));
+            held.take().unwrap().release();
+            vcx.run_until_parked();
+            sheet.read_with(vcx, |s, _| assert_eq!(s.loaded, !lost));
+            stores.accounts.update(vcx, |a, cx| {
+                a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+            });
+            vcx.run_until_parked();
+            sheet.read_with(vcx, |s, _| {
+                assert!(s.loaded && !s.load_failed, "lost: {lost}");
+                assert_eq!(s.score, Some(8), "lost: {lost}");
+            });
+            let asked = daemon.calls::<methods::TurnsFeedback>().len();
+            assert_eq!(asked, 1 + usize::from(lost));
         }
     }
 

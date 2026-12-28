@@ -353,7 +353,7 @@ impl ChatPane {
     /// The chat on screen, in the account it was shown for.
     pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
         self.open_chat_id(cx).filter(|_| {
-            self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
+            self.chat_on_screen && !self.stores.accounts.read(cx).is_another(&self.account)
         })
     }
 
@@ -455,6 +455,7 @@ impl ChatPane {
                 if active == this.account && read_again {
                     // Refused until the daemon knew whose they are.
                     this.composer_store.update(cx, |c, cx| c.save_owed(cx));
+                    this.report_shown(cx);
                 }
                 if active != this.account {
                     // The chat shown is the last account's: it is not read,
@@ -1748,7 +1749,7 @@ impl ChatPane {
     /// one, which can reach here before the account observer does.
     fn chat_left(&mut self, cx: &mut Context<Self>) -> Option<String> {
         if !std::mem::take(&mut self.chat_on_screen)
-            || self.stores.accounts.read(cx).scope_key() != self.account
+            || self.stores.accounts.read(cx).is_another(&self.account)
         {
             return None;
         }
@@ -2823,7 +2824,7 @@ impl ChatPane {
         cx.spawn(async move |this, cx| {
             let text = crate::views::chat::actions::stored_or_shown(read.await, shown);
             let _ = this.update(cx, |p, cx| {
-                if p.stores.accounts.read(cx).scope_key() == asked {
+                if !p.stores.accounts.read(cx).is_another(&asked) {
                     p.save_answer_as_note(text, cx);
                 }
             });
@@ -3424,7 +3425,7 @@ impl ChatPane {
     /// owner: whoever is in charge).
     fn read_here(&self, owner: Option<&crate::shell::deep_link::ReadUnder>, cx: &App) -> bool {
         owner.is_none_or(|crate::shell::deep_link::ReadUnder(scope)| {
-            *scope == self.stores.accounts.read(cx).scope_key()
+            !self.stores.accounts.read(cx).is_another(scope)
         })
     }
 

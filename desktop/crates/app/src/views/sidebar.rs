@@ -5912,7 +5912,7 @@ impl SidebarView {
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
-                Ok(_) if accounts.read(cx).scope_key() != scope => {}
+                Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
                     list.update(cx, |l, cx| l.refresh(cx));
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
