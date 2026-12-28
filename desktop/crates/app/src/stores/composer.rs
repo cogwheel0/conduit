@@ -877,6 +877,19 @@ pub enum LibreChatTool {
 /// is temporary.
 type OptionsKey = (Option<String>, Option<String>, Option<String>, Option<bool>);
 
+/// What the core answered for a model named with `@`, for one message.
+struct MentionAnswer {
+    /// The chat, model and folder it was asked for.
+    key: OptionsKey,
+    /// Where its files go ([`ComposerStore::route`]).
+    route: Option<AttachmentRouteDto>,
+    limits: Option<DirectAttachmentLimitsDto>,
+    /// Whether it takes `#` context ([`ComposerStore::takes_context`]).
+    context: bool,
+    /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
+    account_auto_send: Option<bool>,
+}
+
 pub struct ComposerStore {
     rpc: Rpc,
     uploader: Option<Uploader>,
@@ -907,16 +920,9 @@ pub struct ComposerStore {
     /// follow the options of the chat and model on screen, and a folder's
     /// fixed machine its own new chat, never another's.
     options_for: Option<OptionsKey>,
-    /// The core's verdict on an `@` model's files ([`Self::route`]), and for
-    /// which chat, model and folder: the options are the shown model's, so
-    /// a model named for one message is asked of its own.
-    /// Whether that model takes `#` context ([`Self::takes_context`]).
-    mention_route: Option<(
-        OptionsKey,
-        Option<AttachmentRouteDto>,
-        Option<DirectAttachmentLimitsDto>,
-        bool,
-    )>,
+    /// The core's answer for an `@` model: the options are the shown model's,
+    /// so a model named for one message is asked of its own.
+    mention_route: Option<MentionAnswer>,
     /// The `@` model's question out now, and for which chat, model and
     /// folder: asked once while it is out.
     _mention_route: Option<(OptionsKey, Task<()>)>,
@@ -2484,10 +2490,7 @@ impl ComposerStore {
             self._mention_route = None;
             return;
         };
-        if self
-            .mention_route
-            .as_ref()
-            .is_some_and(|(k, _, _, _)| *k == key)
+        if self.mention_route.as_ref().is_some_and(|m| m.key == key)
             || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
         {
             return;
@@ -2534,8 +2537,13 @@ impl ComposerStore {
                     match options {
                         Ok(o) => {
                             let placed = o.attachment_route.is_some();
-                            s.mention_route =
-                                Some((key, o.attachment_route, o.direct_limits, o.context));
+                            s.mention_route = Some(MentionAnswer {
+                                key,
+                                route: o.attachment_route,
+                                limits: o.direct_limits,
+                                context: o.context,
+                                account_auto_send: o.account_auto_send,
+                            });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
                         }
@@ -2557,7 +2565,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, route, _, _)) if *k == key => route.as_ref(),
+                Some(m) if m.key == key => m.route.as_ref(),
                 _ => None,
             };
         }
@@ -2596,7 +2604,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, _, limits, _)) if *k == key => limits.as_ref(),
+                Some(m) if m.key == key => m.limits.as_ref(),
                 _ => None,
             };
         }
@@ -2613,7 +2621,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, _, _, takes)) if *k == key => Some(*takes),
+                Some(m) if m.key == key => Some(m.context),
                 _ => None,
             };
         }
@@ -2621,6 +2629,25 @@ impl ComposerStore {
             return None;
         }
         Some(self.answered_options()?.context)
+    }
+
+    /// Whether a finished dictation is sent (Auto-Send): by the `account`'s
+    /// switch or by `here`, this computer's, as the core says for the next
+    /// message's model. Off until it has said. A channel is the account's.
+    pub fn auto_send(&self, account: bool, here: bool) -> bool {
+        let by_account = if self.channel.is_some() {
+            Some(true)
+        } else if self.mention.is_some() {
+            match (&self.mention_route, self.mention_key()) {
+                (Some(m), Some(key)) if m.key == key => m.account_auto_send,
+                _ => None,
+            }
+        } else if self.models_settled() && !self.route_pending {
+            self.answered_options().and_then(|o| o.account_auto_send)
+        } else {
+            None
+        };
+        by_account.is_some_and(|by_account| if by_account { account } else { here })
     }
 
     /// Whether `#` lists context for the next message.

@@ -748,6 +748,25 @@ impl AudioPane {
             )
             .into_any_element(),
         );
+        let auto_send = s.voice_auto_send_final;
+        rows.push(
+            settings_row(
+                Some(IconName::Mic),
+                l10n.voice_auto_send(),
+                Some(l10n.desktop_auto_send_elsewhere_description().into()),
+                Switch::new("voice-auto-send", l10n.voice_auto_send(), auto_send).on_click(
+                    Rc::new(cx.listener(move |pane, _, _, cx| {
+                        let patch = AppSettingsPatch {
+                            voice_auto_send_final: Some(!auto_send),
+                            ..Default::default()
+                        };
+                        pane.set(patch, cx);
+                    })),
+                ),
+                cx,
+            )
+            .into_any_element(),
+        );
         settings_section(l10n.stt_settings(), None, rows, cx).into_any_element()
     }
 

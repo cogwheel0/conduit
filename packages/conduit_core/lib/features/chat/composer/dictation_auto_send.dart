@@ -7,6 +7,7 @@ import 'package:conduit_core/database/account_storage_isolation.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show UsesModel, chatModelNow;
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -95,15 +96,27 @@ Model? _nextModel(FeatureAvailabilityReader read) {
   };
 }
 
-/// Whether the next message goes to an Open WebUI account, signed in yet or
-/// not: by [_nextModel]. While that is not known, an open chat's saved model
-/// says it, and with no chat the Chats tab's account, if there is one or may
-/// be.
+/// Whether the next message goes to an Open WebUI account, by [_nextModel]
+/// ([accountAutoSendCounts]).
 bool goesToOpenWebUi(FeatureAvailabilityReader read) {
-  if (_nextModel(read) case final model?) {
-    return answeredByOpenWebUi(read, model);
-  }
-  final chat = read(activeConversationProvider);
+  final model = _nextModel(read);
+  return accountAutoSendCounts(
+    read,
+    chat: model == null ? read(activeConversationProvider) : null,
+    model: model,
+  );
+}
+
+/// Whether the next message in [chat] (null for a new one) goes to an Open
+/// WebUI account, signed in yet or not, so that its Auto-Send counts: by
+/// [model]. While that is not known, an open chat's saved model says it, and
+/// with no chat the Chats tab's account, if there is one or may be.
+bool accountAutoSendCounts(
+  FeatureAvailabilityReader read, {
+  required Conversation? chat,
+  required Model? model,
+}) {
+  if (model != null) return answeredByOpenWebUi(read, model);
   if (chat != null) {
     return conversationUsesOpenWebUiStorage(chat) &&
         ModelService.saved(chat.model?.trim() ?? '', chat).isOpenWebUi;

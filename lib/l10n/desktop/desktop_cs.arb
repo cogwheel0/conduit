@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "Automaticky přehrát odpověď",
   "desktopAutoPlaybackResponseDescription": "Každou odpověď po dokončení přečte nahlas.",
   "desktopSpeechAutoSendDescription": "Odešle zprávu hned po skončení diktování.",
+  "desktopAutoSendElsewhereDescription": "Odešle zprávu hned po skončení diktování v chatech, které nepoužívají účet Open WebUI.",
   "desktopFolderAutomationBy": "Vytvořil(a) {name}",
   "desktopContinueResponse": "Pokračovat v odpovědi",
   "desktopCloneChat": "Klonovat konverzaci",

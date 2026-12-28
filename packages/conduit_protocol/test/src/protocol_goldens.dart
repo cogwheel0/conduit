@@ -6975,6 +6975,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "voiceCall": true,
   "voiceCallAllowed": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -9133,6 +9134,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "sttLanguageCode": "de",
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
+  "voiceAutoSendFinal": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",

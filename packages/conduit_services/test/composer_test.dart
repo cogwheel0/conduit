@@ -1200,6 +1200,30 @@ void main() {
       expect(plain.ownEffortControl, isFalse);
     });
 
+    test("the account's Auto-Send counts for its own models, this device's for "
+        'the rest, and neither for one nobody finds', () async {
+      final composer = ComposerService(runtime.container);
+      for (final (id, account) in [
+        ('agent:bench:codex:gpt-5.1', true),
+        (modelId, false),
+        ('gone', null),
+      ]) {
+        final options = await composer.options(
+          ComposerOptionsQuery(modelId: id),
+        );
+        expect(options.accountAutoSend, account, reason: id);
+      }
+
+      final settings = CoreSettingsService(runtime.container);
+      expect(settings.get().voiceAutoSendFinal, isFalse);
+      // The next tests share this container.
+      addTearDown(
+        () => settings.set(const AppSettingsPatch(voiceAutoSendFinal: false)),
+      );
+      await settings.set(const AppSettingsPatch(voiceAutoSendFinal: true));
+      expect(settings.get().voiceAutoSendFinal, isTrue);
+    });
+
     test('a draft is kept per chat, and a new chat\'s per folder', () async {
       // A chat kept on this computer, to keep a draft under.
       final turns = TurnsService(runtime.container, EventBus());
