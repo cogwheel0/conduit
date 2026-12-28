@@ -4859,6 +4859,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Accedi al tuo server LibreChat per chat sincronizzate, agenti e altro.",
+  "libreChatAccountUnread": "Impossibile leggere questo account",
   "libreChatAddAccount": "Aggiungi account LibreChat",
   "libreChatFileSearch": "Ricerca nei file",
   "libreChatFileSearchDescription": "Cerca risposte nei file caricati.",

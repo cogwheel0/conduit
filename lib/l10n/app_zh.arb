@@ -4859,6 +4859,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "测试版",
   "libreChatChooserSubtitle": "登录你的 LibreChat 服务器，同步聊天、智能体等。",
+  "libreChatAccountUnread": "无法读取此账户",
   "libreChatAddAccount": "添加 LibreChat 账户",
   "libreChatFileSearch": "文件搜索",
   "libreChatFileSearchDescription": "在已上传的文件中查找答案。",

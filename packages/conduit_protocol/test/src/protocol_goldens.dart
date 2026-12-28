@@ -856,6 +856,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "activeAccountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
   "addingAccount": true,
   "libreChatAccounts": [],
+  "unreadLibreChatAccounts": [],
   "primary": "openWebUi",
   "libreChatSession": "none",
   "inCharge": ""
@@ -911,6 +912,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "accounts": [],
     "addingAccount": false,
     "libreChatAccounts": [],
+    "unreadLibreChatAccounts": [],
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
@@ -6163,6 +6165,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "tailscaleRouting": "auto"
     }
   ],
+  "unreadLibreChatAccounts": [],
   "primary": "libreChat",
   "activeLibreChatAccountId": "librechat:0f9d1c2e4b6a4d8f9a1b2c3d4e5f6071",
   "libreChatSession": "signedIn",
@@ -6177,6 +6180,27 @@ const Map<String, String> protocolGoldens = <String, String>{
   "isActive": false,
   "hasSession": false,
   "tailscaleRouting": "auto"
+}''',
+
+  'libreChatUnreadAccountSummary': r'''
+{
+  "id": "librechat-unread:5b0f3a7c91de2468",
+  "host": "tide.example.org"
+}''',
+
+  'unreadLibreChatAccountList': r'''
+{
+  "accounts": [],
+  "addingAccount": false,
+  "libreChatAccounts": [],
+  "unreadLibreChatAccounts": [
+    {
+      "id": "librechat-unread:5b0f3a7c91de2468"
+    }
+  ],
+  "primary": "openWebUi",
+  "libreChatSession": "none",
+  "inCharge": ""
 }''',
 
   'libreChatFeatures': r'''
@@ -6297,6 +6321,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "accounts": [],
     "addingAccount": false,
     "libreChatAccounts": [],
+    "unreadLibreChatAccounts": [],
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""

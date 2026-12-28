@@ -4631,6 +4631,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "베타",
   "libreChatChooserSubtitle": "LibreChat 서버에 로그인해 채팅, 에이전트 등을 동기화하세요.",
+  "libreChatAccountUnread": "이 계정을 읽을 수 없습니다",
   "libreChatAddAccount": "LibreChat 계정 추가",
   "libreChatFileSearch": "파일 검색",
   "libreChatFileSearchDescription": "업로드한 파일에서 답을 찾습니다.",

@@ -4858,6 +4858,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Bèta",
   "libreChatChooserSubtitle": "Log in op je LibreChat-server voor gesynchroniseerde chats, agents en meer.",
+  "libreChatAccountUnread": "Dit account kan niet worden gelezen",
   "libreChatAddAccount": "LibreChat-account toevoegen",
   "libreChatFileSearch": "Bestanden zoeken",
   "libreChatFileSearchDescription": "Zoekt antwoorden in geüploade bestanden.",

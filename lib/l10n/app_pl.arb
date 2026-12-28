@@ -9157,6 +9157,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Zaloguj się na swój serwer LibreChat, aby synchronizować czaty, agentów i nie tylko.",
+  "libreChatAccountUnread": "Nie można odczytać tego konta",
   "libreChatAddAccount": "Dodaj konto LibreChat",
   "libreChatFileSearch": "Wyszukiwanie w plikach",
   "libreChatFileSearchDescription": "Szuka odpowiedzi w przesłanych plikach.",

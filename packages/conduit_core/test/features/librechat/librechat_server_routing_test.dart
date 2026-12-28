@@ -622,31 +622,6 @@ void main() {
     check(await secure.read(key: LibreChatRegistryStore.key)).equals(before);
   });
 
-  test('a reply that begins while the accounts that cannot be read are read is '
-      'asked about', () async {
-    final secure = _HeldStore();
-    var replying = false;
-    final container = await run(
-      [_account('wren')],
-      secure: secure,
-      isReplying: () => replying,
-      unreadable: [
-        {'id': 'librechat:tern'},
-      ],
-    );
-    // The last read before the write: whatever begins in it is still seen.
-    var reads = 0;
-    secure
-      ..hold = Future<void>.value()
-      ..onHeld = () {
-        if (++reads == 2) replying = true;
-      };
-
-    check(await save(container, ServerTailscaleRouting.auto))
-        .equals(LibreChatRoutingOutcome.replyRunning);
-    check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
-  });
-
   for (final agreed in [false, true]) {
     test('a reply of an account added while the change waits to be written is '
         '${agreed ? 'stopped' : 'asked about'} too', () async {

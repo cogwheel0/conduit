@@ -175,17 +175,81 @@ final class LibreChatAccount {
   int get hashCode => jsonEncode(toJson()).hashCode;
 }
 
+/// A saved entry of the accounts that this build cannot read, kept as it is
+/// stored: its server may be set to Always, and routing goes on counting it.
+@immutable
+final class LibreChatUnreadAccount {
+  LibreChatUnreadAccount(this.stored)
+    : id = '$_prefix${sha256.convert(utf8.encode(jsonEncode(stored)))}';
+
+  static const String _prefix = 'librechat-unread:';
+
+  /// Whether [id] names an account that could not be read.
+  static bool isUnreadId(String id) => id.startsWith(_prefix);
+
+  /// The entry, decoded from JSON.
+  final Object? stored;
+
+  /// Names the entry here, whatever it holds: a digest of it.
+  final String id;
+
+  /// The account it was, when it still says so.
+  String? get accountId => switch (stored) {
+    {'id': final String id} when LibreChatAccount.isLibreChatAccountId(id) =>
+      id,
+    _ => null,
+  };
+
+  /// Its server, when that can still be read.
+  LibreChatServer? get server => switch (stored) {
+    {'server': final server} => LibreChatServer.fromJson(server),
+    _ => null,
+  };
+
+  /// This entry, reaching its server by [routing] when that is the one at
+  /// [baseUrl].
+  LibreChatUnreadAccount withRouting(
+    String baseUrl,
+    ServerTailscaleRouting routing,
+  ) => switch (stored) {
+    final Map<Object?, Object?> entry when entry['server'] is Map =>
+      (entry['server'] as Map)['baseUrl'] == baseUrl
+          ? LibreChatUnreadAccount({
+              ...entry,
+              'server': {
+                ...entry['server'] as Map,
+                'tailscaleRouting': routing.storageValue,
+              },
+            })
+          : this,
+    _ => this,
+  };
+
+  /// Its server's host, when it still says so.
+  String? get host {
+    final host = switch (stored) {
+      {'server': {'baseUrl': final String url}} => Uri.tryParse(url)?.host,
+      _ => null,
+    };
+    return host == null || host.isEmpty ? null : host;
+  }
+}
+
 /// Every LibreChat account saved on this device, and which is in use.
 @immutable
 final class LibreChatRegistry {
   const LibreChatRegistry({
     this.accounts = const <LibreChatAccount>[],
+    this.unread = const <LibreChatUnreadAccount>[],
     this.activeId,
   });
 
   static const int version = 1;
 
   final List<LibreChatAccount> accounts;
+
+  /// Entries that could not be read, stored again with every change.
+  final List<LibreChatUnreadAccount> unread;
 
   /// The account LibreChat chats use when LibreChat is the primary backend.
   /// It stays set while another backend is primary, so switching back
@@ -199,11 +263,11 @@ final class LibreChatRegistry {
       accounts.where((account) => account.id == id).firstOrNull;
 
   /// The server at [baseUrl] with the settings its saved accounts reach it
-  /// by; null when no account is on it.
-  LibreChatServer? savedServerAt(String baseUrl) => accounts
-      .where((account) => account.server.baseUrl == baseUrl)
-      .firstOrNull
-      ?.server;
+  /// by, those that cannot be read last; null when no account is on it.
+  LibreChatServer? savedServerAt(String baseUrl) => [
+    for (final account in accounts) account.server,
+    for (final entry in unread) ?entry.server,
+  ].where((server) => server.baseUrl == baseUrl).firstOrNull;
 
   /// The routing saved for the server a sign-in at [baseUrl] goes to: the one
   /// at that address, else, for an http address on the default port, the one at
@@ -219,7 +283,7 @@ final class LibreChatRegistry {
     return server?.tailscaleRouting;
   }
 
-  /// [account] added, or replacing the saved one with its id.
+  /// [account] added, or replacing the saved one with its id, read or not.
   LibreChatRegistry upsert(LibreChatAccount account, {bool activate = false}) {
     final index = accounts.indexWhere((saved) => saved.id == account.id);
     final next = [...accounts];
@@ -230,6 +294,9 @@ final class LibreChatRegistry {
     }
     return LibreChatRegistry(
       accounts: List.unmodifiable(next),
+      unread: List.unmodifiable(
+        unread.where((entry) => entry.accountId != account.id),
+      ),
       activeId: activate ? account.id : activeId,
     );
   }
@@ -246,7 +313,8 @@ final class LibreChatRegistry {
         null => asked,
       };
 
-  /// With every account on the server at [baseUrl] reaching it by [routing].
+  /// With every account on the server at [baseUrl], read or not, reaching it
+  /// by [routing].
   /// The accounts of one server share it: one left at Always would keep the
   /// others from leaving Tailscale.
   LibreChatRegistry withRouting(
@@ -259,23 +327,38 @@ final class LibreChatRegistry {
             ? account.copyWith(server: account.server.withRouting(routing))
             : account,
     ]),
+    unread: List.unmodifiable([
+      for (final entry in unread) entry.withRouting(baseUrl, routing),
+    ]),
     activeId: activeId,
   );
 
   /// Without account [id]. Its being active passes to no account.
   LibreChatRegistry remove(String id) => LibreChatRegistry(
     accounts: List.unmodifiable(accounts.where((account) => account.id != id)),
+    unread: unread,
     activeId: activeId == id ? null : activeId,
+  );
+
+  /// Without the unread entry [id] ([LibreChatUnreadAccount.id]).
+  LibreChatRegistry removeUnread(String id) => LibreChatRegistry(
+    accounts: accounts,
+    unread: List.unmodifiable(unread.where((entry) => entry.id != id)),
+    activeId: activeId,
   );
 
   LibreChatRegistry withActive(String? id) => LibreChatRegistry(
     accounts: accounts,
+    unread: unread,
     activeId: id != null && byId(id) == null ? activeId : id,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'version': version,
-    'accounts': [for (final account in accounts) account.toJson()],
+    'accounts': [
+      for (final account in accounts) account.toJson(),
+      for (final entry in unread) entry.stored,
+    ],
     'activeId': ?activeId,
   };
 
@@ -286,13 +369,18 @@ final class LibreChatRegistry {
       return const LibreChatRegistry();
     }
     final list = json['accounts'];
-    final accounts = <LibreChatAccount>[
-      if (list is List)
-        for (final item in list) ?LibreChatAccount.fromJson(item),
-    ];
+    final accounts = <LibreChatAccount>[];
+    final unread = <LibreChatUnreadAccount>[];
+    for (final item in list is List ? list : const <Object?>[]) {
+      final account = LibreChatAccount.fromJson(item);
+      account == null
+          ? unread.add(LibreChatUnreadAccount(item))
+          : accounts.add(account);
+    }
     final activeId = json['activeId'];
     return LibreChatRegistry(
       accounts: List.unmodifiable(accounts),
+      unread: List.unmodifiable(unread),
       activeId:
           activeId is String && accounts.any((account) => account.id == activeId)
           ? activeId

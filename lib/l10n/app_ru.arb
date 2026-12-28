@@ -4896,6 +4896,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Бета",
   "libreChatChooserSubtitle": "Войдите на свой сервер LibreChat, чтобы синхронизировать чаты, агентов и многое другое.",
+  "libreChatAccountUnread": "Не удаётся прочитать этот аккаунт",
   "libreChatAddAccount": "Добавить аккаунт LibreChat",
   "libreChatFileSearch": "Поиск по файлам",
   "libreChatFileSearchDescription": "Ищет ответы в загруженных файлах.",

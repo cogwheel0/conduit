@@ -7005,6 +7005,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Prihláste sa na svoj server LibreChat a synchronizujte chaty, agentov a ďalšie.",
+  "libreChatAccountUnread": "Tento účet sa nedá prečítať",
   "libreChatAddAccount": "Pridať účet LibreChat",
   "libreChatFileSearch": "Vyhľadávanie v súboroch",
   "libreChatFileSearchDescription": "Hľadá odpovede v nahraných súboroch.",

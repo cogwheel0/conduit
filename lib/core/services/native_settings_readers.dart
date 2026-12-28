@@ -139,9 +139,10 @@ int? readNativeOtherAccountCount(NativeSheetProviderReader read) {
   // Saved LibreChat accounts are others too: signing out of every account
   // would forget them, and their chats, with this one. Not read yet, there
   // may be some.
-  final libreChatAccounts = read(libreChatRegistryProvider).value?.accounts;
-  if (libreChatAccounts == null) return null;
-  return others + libreChatAccounts.length;
+  // One that can't be read is kept until it is removed itself.
+  final libreChat = read(libreChatRegistryProvider).value;
+  if (libreChat == null) return null;
+  return others + libreChat.accounts.length + libreChat.unread.length;
 }
 
 /// The page that signs out of one saved account, read now.
@@ -178,6 +179,7 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     libreChatEnabled: read(libreChatBackendEnabledProvider),
     libreChatAccounts:
         read(libreChatRegistryProvider).value?.accounts ?? const [],
+    libreChatUnread: read(libreChatRegistryProvider).value?.unread ?? const [],
     libreChatInChargeId:
         read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
         ? read(activeLibreChatAccountProvider)?.id
