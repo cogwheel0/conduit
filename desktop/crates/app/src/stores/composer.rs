@@ -2642,7 +2642,7 @@ impl ComposerStore {
                 (Some(m), Some(key)) if m.key == key => m.account_auto_send,
                 _ => None,
             }
-        } else if self.models_settled() {
+        } else if self.models_settled() && !self.route_pending {
             self.answered_options().and_then(|o| o.account_auto_send)
         } else {
             None

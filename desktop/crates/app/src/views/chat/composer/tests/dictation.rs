@@ -4,26 +4,36 @@ use super::*;
 
 /// The Open WebUI account's switch counts only where the core says so for the
 /// model the message goes to (an `@` one's own), this computer's everywhere
-/// else, and neither while the core has not said.
+/// else, and neither while the core has not said, nor while it is asked again
+/// and gives no answer.
 #[gpui_kit::test]
 fn a_dictation_is_sent_by_the_switch_of_its_own_chat(cx: &mut TestAppContext) {
     use conduit_protocol::methods;
 
     // What the core says for the model shown, and for the one named with `@`.
     let (account, here, unknown) = (Some(true), Some(false), None);
-    for (shown, named, account_on, here_on, sent) in [
-        (account, None, true, false, 1),
-        (account, None, false, true, 0),
-        (here, None, true, false, 0),
-        (here, None, false, true, 1),
-        (unknown, None, true, true, 0),
-        (account, Some(here), true, false, 0),
-        (account, Some(here), false, true, 1),
-        (here, Some(account), true, false, 1),
-        (account, Some(unknown), true, true, 0),
+    for (shown, named, account_on, here_on, asked_again, sent) in [
+        (account, None, true, false, false, 1),
+        (account, None, false, true, false, 0),
+        (here, None, true, false, false, 0),
+        (here, None, false, true, false, 1),
+        (unknown, None, true, true, false, 0),
+        (account, Some(here), true, false, false, 0),
+        (account, Some(here), false, true, false, 1),
+        (here, Some(account), true, false, false, 1),
+        (account, Some(unknown), true, true, false, 0),
+        (account, None, true, true, true, 0),
+        (here, None, true, true, true, 0),
     ] {
         let daemon = FakeDaemon::new();
+        let away = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let gone = away.clone();
         daemon.on::<methods::ComposerOptions>(move |p| {
+            if gone.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(conduit_daemon::RpcError::new(
+                    conduit_protocol::ErrorCode::ConnectionFailed,
+                ));
+            }
             let by_account = if p["modelId"] == "named" {
                 named.flatten()
             } else {
@@ -62,6 +72,13 @@ fn a_dictation_is_sent_by_the_switch_of_its_own_chat(cx: &mut TestAppContext) {
             });
         }
         cx.run_until_parked();
+        if asked_again {
+            away.store(true, std::sync::atomic::Ordering::SeqCst);
+            view.update(cx, |c, cx| {
+                c.composer.update(cx, |s, cx| s.refresh_options(cx))
+            });
+            cx.run_until_parked();
+        }
         let dictation = cx.new(|_| DictationStore::new(rpc.clone(), None));
         cx.update(|window, cx| {
             view.update(cx, |c, cx| {
@@ -86,7 +103,8 @@ fn a_dictation_is_sent_by_the_switch_of_its_own_chat(cx: &mut TestAppContext) {
             .count();
         assert_eq!(
             submitted, sent,
-            "shown {shown:?}, named {named:?}, account {account_on}, here {here_on}"
+            "shown {shown:?}, named {named:?}, account {account_on}, here {here_on}, \
+             asked again {asked_again}"
         );
         let left = if sent == 1 { "" } else { "water the beans" };
         assert_eq!(value(&view, cx), left);

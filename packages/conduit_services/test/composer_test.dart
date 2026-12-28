@@ -1216,6 +1216,10 @@ void main() {
 
       final settings = CoreSettingsService(runtime.container);
       expect(settings.get().voiceAutoSendFinal, isFalse);
+      // The next tests share this container.
+      addTearDown(
+        () => settings.set(const AppSettingsPatch(voiceAutoSendFinal: false)),
+      );
       await settings.set(const AppSettingsPatch(voiceAutoSendFinal: true));
       expect(settings.get().voiceAutoSendFinal, isTrue);
     });
