@@ -99,6 +99,7 @@ class VoiceCallLauncher {
           agreed: agreed,
         );
     if (covered && result == ChatVoiceModeStartResult.cancelled) {
+      sayWhatIsOpen();
       throw VoiceCallStartException.refused(VoiceCallRefusal.chatCovered);
     }
     // Ended while it started: by the user, or with its account.

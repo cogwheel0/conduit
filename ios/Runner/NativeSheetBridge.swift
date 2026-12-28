@@ -1505,6 +1505,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     private var pendingTextEditorResult: PendingActionResult?
     private var pendingResultSheetResult: PendingActionResult?
     private var resultSheetValues: [String: Any] = [:]
+    /// Whether one of them was changed: they go only with the sheet's action.
+    private var resultSheetEdited = false
     /// True while the result sheet is itself a confirmation (ThemedDialogs.confirm),
     /// so its destructive action must not ask a second time.
     private var resultSheetIsConfirmation = false
@@ -1649,7 +1651,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
            }) == true {
             return
         }
-        guard !sheetHoldsUnsaved else {
+        guard !sheetHoldsUnsaved, !NativeImageViewerBridge.shared.isCovered else {
             self.tell(tell)
             completion(.success(false))
             return
@@ -1672,11 +1674,14 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     /// Whether the open sheet, or what one of its rows opened over it, holds
     /// something [dismissActive] would drop.
     private var sheetHoldsUnsaved: Bool {
+        if activeSheetMode == .resultSheet, resultSheetEdited { return true }
         var next = activeController
         while let sheet = next {
-            if (sheet as? NativeSheetCloseGuarding)?.guardingClosePage != nil { return true }
-            if let pages = (sheet as? UINavigationController)?.viewControllers,
-               pages.contains(where: { $0 is NativeSheetEditor }) { return true }
+            let pages = (sheet as? NativeSheetCloseGuarding)?.openPages
+                ?? (sheet as? UINavigationController)?.viewControllers ?? []
+            if pages.contains(where: {
+                $0 is NativeSheetEditor || ($0 as? NativeSheetLeaveGuarding)?.holdsChanges == true
+            }) { return true }
             // A question, or a field of its own.
             if sheet is UIAlertController { return true }
             next = sheet.presentedViewController
@@ -2181,6 +2186,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         self.configuration = nil
         detailPayloads = configuration.details
         resultSheetValues = configuration.initialValues
+        resultSheetEdited = false
         resultSheetIsConfirmation = configuration.root.id == "confirmation-dialog"
         pendingResultSheetResult = result
 
@@ -2292,6 +2298,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         case .profileMenu:
             sendControlChanged(id: item.id, value: value)
         case .resultSheet:
+            resultSheetEdited = true
             if let value {
                 resultSheetValues[item.id] = value
             } else {
@@ -4577,6 +4584,8 @@ final class NativeSettingsColumnsController: UIViewController, NativeSheetCloseG
         (isExpanded ? pages.guardingClosePage : nil) ?? sidebar.guardingClosePage
     }
 
+    var openPages: [UIViewController] { sidebar.openPages + pages.openPages }
+
     func dropUnsavedChanges() {
         sidebar.dropUnsavedChanges()
         pages.dropUnsavedChanges()
@@ -6714,7 +6723,10 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// Done, anything changed since it appeared. Only a page with a discard
     /// question holds them back.
     var blocksLeaving: Bool {
-        guard detail.discardPrompt != nil else { return false }
+        detail.discardPrompt != nil && changed
+    }
+
+    private var changed: Bool {
         let confirms = detail.confirmActionId.map { !$0.isEmpty } ?? false
         return detail.edited
             || !pendingTextValues.isEmpty
@@ -6724,6 +6736,8 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     var asksBeforeDiscarding: Bool { detail.discardPrompt != nil }
 
     var holdsUnfinishedText: Bool { !pendingTextValues.isEmpty }
+
+    var holdsChanges: Bool { changed }
 
     /// Asks the page's discard question, then runs [leave] once the user
     /// chooses to discard; leaves at once when nothing would be lost. With

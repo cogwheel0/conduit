@@ -17,24 +17,31 @@ VoidCallback? _takeBack;
 /// opens there next is seen. Returns false, with nothing lost, when something
 /// has to stay; with [tell] the app says so.
 Future<bool> clearWayToChat({bool tell = true}) async {
-  final message = currentAppLocalizations().closeWhatIsOpenFirst;
-  if (!await uncoverApp(tell: tell ? message : null)) return false;
+  if (!await uncoverApp(
+    tell: tell ? currentAppLocalizations().closeWhatIsOpenFirst : null,
+  )) {
+    return false;
+  }
   if (NavigationService.closeOverChat()) {
     // It is not true any more.
     _takeBack?.call();
     _takeBack = null;
     return true;
   }
-  final context = NavigationService.contextOnTop;
-  if (tell && context != null && context.mounted) {
-    _takeBack?.call();
-    _takeBack = AdaptiveSnackBar.show(
-      context,
-      message: message,
-      type: AdaptiveSnackBarType.warning,
-    );
-  }
+  if (tell) sayWhatIsOpen();
   return false;
+}
+
+/// Says over the app's own pages that something has to be closed first.
+void sayWhatIsOpen() {
+  final context = NavigationService.contextOnTop;
+  if (context == null || !context.mounted) return;
+  _takeBack?.call();
+  _takeBack = AdaptiveSnackBar.show(
+    context,
+    message: currentAppLocalizations().closeWhatIsOpenFirst,
+    type: AdaptiveSnackBarType.warning,
+  );
 }
 
 /// Completes once [clearWayToChat] finds the way clear, saying once that
@@ -93,7 +100,9 @@ Future<void>? untilFrontIsFree(FrontRequests requests) {
 
 Future<void> _until(Future<void>? way, FrontRequests requests) async {
   await way;
-  // A share that has to be tried again and again does not hold it for ever.
+  // A share that has to be tried again and again, or that copies a large file,
+  // does not hold it for ever: a tap that seems to do nothing is worse than a
+  // share that comes up over what was tapped.
   for (var moments = 0; requests.sharesComing && moments < 10; moments++) {
     await _aMoment();
     await untilWayToChat();

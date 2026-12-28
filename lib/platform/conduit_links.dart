@@ -152,6 +152,7 @@ class ConduitLinks {
         await _ref
             .read(appIntentCoordinatorProvider.notifier)
             .openChatFromExternal(
+              asked: _request,
               prompt: text,
               focusComposer: true,
               resetChat: true,

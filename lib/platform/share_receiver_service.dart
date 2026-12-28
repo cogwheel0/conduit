@@ -796,6 +796,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
   ref.onDispose(() {
     retryTimer?.cancel();
+    arrived?.call();
     stagedSharePollTimer?.cancel();
     if (_onAndroid || _onIOS) {
       _androidShareTextChannel.setMethodCallHandler(null);

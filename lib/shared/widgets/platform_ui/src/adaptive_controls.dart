@@ -1076,6 +1076,7 @@ class AdaptivePopupMenuButton<T> {
     final flat = _flatEntries<T>(items);
     final selected = await showCupertinoModalPopup<int>(
       context: context,
+      routeSettings: const ClosesForChat(),
       anchorPoint: popupAnchorOf(context),
       builder: (sheetContext) => CupertinoActionSheet(
         title: title == null ? null : Text(title),
@@ -1270,6 +1271,7 @@ class _MaterialMenuButtonState<T> extends State<_MaterialMenuButton<T>> {
   @override
   Widget build(BuildContext context) => PopupMenuButton<int>(
     tooltip: widget.tooltip,
+    routeSettings: const ClosesForChat(),
     onSelected: (position) => AdaptivePopupMenuButton._dispatch<T>(
       _shown,
       position,

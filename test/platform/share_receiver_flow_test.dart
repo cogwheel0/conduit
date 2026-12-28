@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/share_receiver_service.dart';
 import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -31,6 +34,9 @@ void main() {
   late ProviderContainer container;
   late List<String> box;
 
+  /// How often a share was put into a chat, or tried to be.
+  late int tries;
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
@@ -42,7 +48,7 @@ void main() {
   });
 
   /// The app in an open chat, listening for shares.
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {bool attachments = true}) async {
     android = StreamController();
     addTearDown(android.close);
     // Nothing is staged there: shared words come by the plugin alone.
@@ -70,10 +76,16 @@ void main() {
         selectedModelProvider.overrideWithValue(_model),
         defaultModelProvider.overrideWith((_) async => _model),
         activeConversationProvider.overrideWith(_OpenChat.new),
+        if (!attachments)
+          fileAttachmentServiceProvider.overrideWith((_) => null),
+        conversationSelectionProvider.overrideWith(
+          () => _Selection(() => tries++),
+        ),
       ],
     );
     addTearDown(container.dispose);
     box = [];
+    tries = 0;
     container
       ..listen(prefilledInputTextProvider, (_, words) {
         if (words != null) box.add(words);
@@ -121,6 +133,23 @@ void main() {
     check(box.last).equals('Third, the net list.');
   });
 
+  testWidgets('a share that has to be tried again keeps its place meanwhile', (
+    tester,
+  ) async {
+    await start(tester, attachments: false);
+    final requests = container.read(frontRequestsProvider);
+    android.add([
+      SharedMediaFile(path: '/shared/tides.pdf', type: SharedMediaType.file),
+    ]);
+    // Tried every 300 ms, and never taken: nothing can take a file here.
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      check(because: 'after ${i * 50} ms', requests.sharesComing).isTrue();
+    }
+    check(tries).isGreaterThan(3);
+  });
+
   testWidgets('a notification tapped after two shares comes up after them, and '
       'not over another chat the user chose first', (tester) async {
     for (final chosen in [false, true]) {
@@ -161,6 +190,19 @@ Conversation _chat(String id) => Conversation(
   createdAt: DateTime.utc(2026, 12, 1),
   updatedAt: DateTime.utc(2026, 12, 1),
 );
+
+/// Each share puts away a chat that is still loading before it goes on.
+final class _Selection extends ConversationSelection {
+  _Selection(this.onCancel);
+
+  final void Function() onCancel;
+
+  @override
+  void cancel() {
+    onCancel();
+    super.cancel();
+  }
+}
 
 final class _OpenChat extends ActiveConversationNotifier {
   @override

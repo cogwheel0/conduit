@@ -1059,12 +1059,16 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
 
   /// Returns what came up, to ask again before doing more in its chat. Null
   /// when something asked for later, or chosen by the user, takes its place.
+  ///
+  /// [asked] is the request it comes with, when that was made before: as a link
+  /// or a quick action came, and not once it could open.
   Future<FrontRequest?> openChatFromExternal({
+    FrontRequest? asked,
     String? prompt,
     bool focusComposer = false,
     bool resetChat = false,
   }) async {
-    final request = askForFront(ref.read);
+    final request = asked ?? askForFront(ref.read);
     if (!await comesUp(ref.read, request)) return null;
     try {
       await _prepareChatWithOptions(
@@ -1073,8 +1077,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         resetChat: resetChat,
         request: request,
       );
-    } on StateError {
-      if (request.isNewest) rethrow;
+    } on _GaveWay {
       return null;
     }
     return request;
@@ -1092,7 +1095,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     final mine = request ?? askForFront(ref.read);
     if (!await clearWayToChat()) throw StateError('Something is open');
     if (!ref.mounted) throw StateError('App not ready');
-    if (!mine.isNewest) throw StateError('Something newer came');
+    if (!mine.isNewest) throw const _GaveWay();
 
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
@@ -1100,11 +1103,17 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     // A cold launch can arrive before Direct profiles or auth finish loading;
     // resetting only once chat is reachable keeps the prompt out of the
     // previous conversation.
+    final picks = ref.read(conversationSelectionProvider).generation;
     final chatReady = resetChat
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
-    if (!mine.isNewest) throw StateError('Something newer came');
+    // A sign-in it waited for puts chats away, and opens none.
+    final chats = ref.read(conversationSelectionProvider);
+    final picked =
+        chats.generation != picks &&
+        (chats.isLoading || ref.read(activeConversationProvider) != null);
+    if (!mine.isNewest || picked) throw const _GaveWay();
     if (chatReady && resetChat) {
       final moved = ref.read(frontRequestsProvider).moving();
       // One still loading would open over it.
@@ -1190,4 +1199,9 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     // return immediately while network upload continues asynchronously.
     onOwnershipTransferred?.call();
   }
+}
+
+/// Something asked for later, or a chat the user opened, is there instead.
+final class _GaveWay implements Exception {
+  const _GaveWay();
 }

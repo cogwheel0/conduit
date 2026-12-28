@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/core/utils/current_localizations.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
@@ -78,8 +79,8 @@ final class QuickActionsBootstrap {
 
 @Riverpod(keepAlive: true)
 class QuickActionsCoordinator extends _$QuickActionsCoordinator {
-  final ListQueue<_QuickActionEvent> _pendingEvents =
-      ListQueue<_QuickActionEvent>();
+  final ListQueue<({_QuickActionEvent event, FrontRequest request})>
+  _pendingEvents = ListQueue();
   final Set<int> _seenEventIds = <int>{};
 
   StreamSubscription<_QuickActionEvent>? _eventsSubscription;
@@ -172,9 +173,8 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
 
   void _enqueueEvent(_QuickActionEvent event) {
     if (!_seenEventIds.add(event.id)) return;
-    _pendingEvents.addLast(event);
-    // One before it that still waits gives way.
-    ref.read(frontRequestsProvider).ask();
+    // One before it that still waits gives way, and so does it to a later one.
+    _pendingEvents.addLast((event: event, request: askForFront(ref.read)));
     unawaited(_maybeProcessPendingActions());
   }
 
@@ -192,7 +192,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
         final authState = ref.read(authNavigationStateProvider);
         final dispatchIndex = quickActionDispatchIndex(
           queuedTypes: _pendingEvents
-              .map((event) => event.type)
+              .map((pending) => pending.event.type)
               .toList(growable: false),
           chatReady: ref.read(chatEntryReadyProvider),
           voiceCanBypassAuthLoading: voiceCallCanResolveWithoutOpenWebUiAuth(
@@ -206,9 +206,10 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
           return;
         }
 
-        final event = _pendingEvents.elementAt(dispatchIndex);
-        _pendingEvents.remove(event);
-        await _dispatch(event.type);
+        final pending = _pendingEvents.elementAt(dispatchIndex);
+        _pendingEvents.remove(pending);
+        if (!pending.request.isNewest) continue;
+        await _dispatch(pending.event.type, pending.request);
       }
     } finally {
       _isProcessing = false;
@@ -223,12 +224,16 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
     });
   }
 
-  Future<void> _dispatch(String type) async {
+  Future<void> _dispatch(String type, FrontRequest request) async {
     switch (type) {
       case _quickActionNewChat:
         await ref
             .read(appIntentCoordinatorProvider.notifier)
-            .openChatFromExternal(focusComposer: true, resetChat: true);
+            .openChatFromExternal(
+              asked: request,
+              focusComposer: true,
+              resetChat: true,
+            );
         return;
       case _quickActionVoiceCall:
         try {

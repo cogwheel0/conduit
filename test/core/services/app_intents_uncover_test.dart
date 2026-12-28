@@ -8,6 +8,9 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/platform/way_to_chat.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:flutter_riverpod/legacy.dart' show StateProvider;
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -16,6 +19,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -149,6 +153,59 @@ void main() {
     });
   }
 
+  fakeTimeTest('a chat the user opens while a new one waits for the account '
+      'stays, and one put away by the sign-in does not hold it up', () async {
+    for (final opens in [true, false]) {
+      final ready = StateProvider((_) => false);
+      final shown = <String>[];
+      final container = _app(
+        (words) => shown.add(words),
+        ready: (ref) => ref.watch(ready),
+      );
+      final conversations = container.read(activeConversationProvider.notifier);
+      final chat = withChatStorageProvenance(
+        Conversation(
+          id: 'direct-local:1',
+          title: 'Harbour',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+        ChatStorageKind.directLocal,
+      );
+      if (!opens) conversations.set(chat);
+      unawaited(
+        container
+            .read(appIntentCoordinatorProvider.notifier)
+            .openChatFromExternal(prompt: 'Any owls?', resetChat: true),
+      );
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(shown).isEmpty();
+      if (opens) {
+        container.read(conversationSelectionProvider.notifier).cancel();
+        conversations.set(chat);
+      } else {
+        conversations.clear();
+      }
+      container.read(ready.notifier).state = true;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(because: '$opens', shown).deepEquals([if (!opens) 'Any owls?']);
+      check(because: '$opens', container.read(activeConversationProvider)?.id)
+          .equals(opens ? 'direct-local:1' : null);
+    }
+  });
+
+  fakeTimeTest('what was asked for first and waited longer does not come over '
+      'what came after it', () async {
+    final shown = <String>[];
+    final container = _app((words) => shown.add(words));
+    final link = askForFront(container.read);
+    final app = container.read(appIntentCoordinatorProvider.notifier);
+    await app.openChatFromExternal(prompt: 'Any owls?');
+    check(await app.openChatFromExternal(asked: link, prompt: 'Any herons?'))
+        .isNull();
+    check(shown).deepEquals(['Any owls?']);
+  });
+
   fakeTimeTest('a chat put away before the wait, as by a sign-in, is no choice '
       "of the user's", () async {
     final container = _app((_) {});
@@ -177,14 +234,23 @@ void main() {
   );
 }
 
-ProviderContainer _app(void Function(String words) onShown) {
+ProviderContainer _app(
+  void Function(String words) onShown, {
+  bool Function(Ref ref)? ready,
+}) {
   final container = ProviderContainer(
     overrides: [
       apiServiceProvider.overrideWithValue(null),
       appDatabaseProvider.overrideWithValue(null),
       reviewerModeProvider.overrideWithValue(false),
       currentUserProvider2.overrideWithValue(null),
-      chatEntryReadyProvider.overrideWithValue(true),
+      chatEntryReadyProvider.overrideWith(ready ?? (_) => true),
+      if (ready != null)
+        primaryAuthNavigationStateProvider.overrideWith(
+          (ref) => ready(ref)
+              ? AuthNavigationState.authenticated
+              : AuthNavigationState.loading,
+        ),
       defaultModelProvider.overrideWith((_) async => _model),
       modelsProvider.overrideWith(_NoModels.new),
     ],

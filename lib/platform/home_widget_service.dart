@@ -10,7 +10,7 @@ import 'package:path/path.dart' as path;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/services/share_staging_cleanup.dart'
-    show takePickedFile;
+    show cleanupTerminalAttachmentFile, takePickedFile;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -316,7 +316,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       if (image != null) {
         final picked = await compressPickedImage(await _pickedAttachment(image));
         // The chat it is for may have given way to another.
-        if (!request.stands) return;
+        if (!request.stands) return await _drop([picked]);
         _attach(picked);
         _focusComposer();
       }
@@ -361,7 +361,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
             (image) async => compressPickedImage(await _pickedAttachment(image)),
           ),
         );
-        if (!request.stands) return;
+        if (!request.stands) return await _drop(attachments);
         attachments.forEach(_attach);
         _focusComposer();
       }
@@ -418,6 +418,13 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     // Wait for bindings to be initialized
     WidgetsBinding.instance.addPostFrameCallback((_) {});
     await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
+  /// The app's copies of what was picked: nothing else takes them away.
+  Future<void> _drop(List<LocalAttachment> picked) async {
+    for (final attachment in picked) {
+      await cleanupTerminalAttachmentFile(attachment.file.path);
+    }
   }
 
   Future<LocalAttachment> _pickedAttachment(XFile image) async =>

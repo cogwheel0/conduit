@@ -222,6 +222,7 @@ void main() {
         .isA<VoiceCallStartException>()
         .has((e) => e.refusal, 'refusal')
         .equals(VoiceCallRefusal.chatCovered);
+    check(find.text(_line).evaluate()).length.equals(1);
   });
 
   test('a share that comes while one waits is kept behind it, and one handed '
