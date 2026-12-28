@@ -24,6 +24,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::chat_list::ChatsDeleted;
 use crate::views::forms;
 
 use super::controls;
@@ -669,6 +670,12 @@ impl DataControlsPane {
                 };
                 let _ = this.update_in(cx, |s, window, cx| {
                     let l10n = cx.l10n().clone();
+                    if let Ok(r) = &result
+                        && !r.deleted_ids.is_empty()
+                    {
+                        let gone = ChatsDeleted(r.deleted_ids.clone());
+                        s.stores.chat_list.update(cx, |_, cx| cx.emit(gone));
+                    }
                     let outcome = match result {
                         Ok(r) if r.failure.is_none() => Outcome {
                             ok: true,
@@ -1173,6 +1180,12 @@ mod tests {
         stores.accounts.update(cx, |a, cx| {
             a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
         });
+        daemon.returns::<methods::DataDeleteAll>(DataActionResult {
+            count: 2,
+            deleted_ids: vec!["c1".into(), "c2".into()],
+            ..Default::default()
+        });
+        let gone = crate::stores::chat_list::gone_for_test(&stores.chat_list, cx);
         let s = stores.clone();
         let (view, vcx) =
             cx.add_window_view(move |window, cx| DataControlsPane::new(s, window, cx));
@@ -1199,6 +1212,7 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["confirmationId"], "summary-1");
         assert_eq!(sent[0]["discardUnsent"], true);
+        assert_eq!(*gone.borrow(), ["c1", "c2"]);
     }
 
     #[gpui_kit::test]

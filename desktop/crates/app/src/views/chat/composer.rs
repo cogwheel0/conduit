@@ -2970,7 +2970,6 @@ impl ChatComposer {
                 scope: cx
                     .try_global::<crate::AppState>()
                     .and_then(|s| s.stores.accounts.read(cx).scope_key()),
-                draft: composer.draft_key().cloned(),
                 round: composer.draft_round(),
             };
             crate::desktop::install_continuity_camera(&ns_window, target, cx);

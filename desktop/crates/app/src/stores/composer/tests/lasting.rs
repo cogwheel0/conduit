@@ -1,0 +1,644 @@
+//! What an unsent message holds is there again after a restart.
+
+use std::collections::HashMap;
+
+use conduit_protocol::{DraftItemDto, KnowledgeSummary};
+
+use super::super::lasting::Copies;
+use super::*;
+
+type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadError>>;
+
+/// What the daemon has on the disk: the items of each chat's draft (`new` for
+/// New Chat's), and the copies.
+#[derive(Clone, Default)]
+struct Disk {
+    drafts: Arc<Mutex<HashMap<String, serde_json::Value>>>,
+    kept: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    /// Takes no copy, as a full disk.
+    full: Arc<std::sync::atomic::AtomicBool>,
+    uploads: Arc<Mutex<Vec<String>>>,
+}
+
+fn at(p: &serde_json::Value) -> String {
+    p["chatId"].as_str().unwrap_or("new").to_string()
+}
+
+impl Disk {
+    fn items(&self, chat: &str) -> Vec<DraftItemDto> {
+        let drafts = self.drafts.lock().unwrap();
+        let items = drafts.get(chat).cloned().unwrap_or_default();
+        serde_json::from_value(items).unwrap_or_default()
+    }
+
+    /// The files of `chat`'s draft: each one's name, whether a copy is kept, the
+    /// server's id, and whether it failed.
+    fn files(&self, chat: &str) -> Vec<(String, bool, Option<String>, bool)> {
+        let files = self.items(chat).into_iter().filter_map(|item| item.file);
+        files
+            .map(|f| (f.name, f.kept.is_some(), f.file_id, f.failed))
+            .collect()
+    }
+
+    fn answer_drafts(&self, daemon: &FakeDaemon) {
+        daemon.on::<methods::DraftsGet>({
+            let drafts = self.drafts.clone();
+            move |p| {
+                let items = drafts.lock().unwrap().get(&at(p)).cloned();
+                Ok(serde_json::json!({"text": "", "items": items.unwrap_or(serde_json::json!([]))}))
+            }
+        });
+        daemon.on::<methods::DraftsSave>({
+            let drafts = self.drafts.clone();
+            move |p| {
+                if !p["items"].is_null() {
+                    drafts.lock().unwrap().insert(at(p), p["items"].clone());
+                }
+                Ok(serde_json::json!({"text": ""}))
+            }
+        });
+    }
+
+    fn copies(&self) -> Copies {
+        let (copies, full, read) = (self.kept.clone(), self.full.clone(), self.kept.clone());
+        Copies {
+            keep: Box::new(move |_, name, bytes| {
+                let mut copies = copies.lock().unwrap();
+                let kept = format!("{}-{name}", copies.len());
+                let full = full.load(std::sync::atomic::Ordering::SeqCst);
+                if !full {
+                    copies.insert(kept.clone(), bytes.to_vec());
+                }
+                Box::pin(async move { (!full).then_some(kept) })
+            }),
+            read: Box::new(move |_, name| {
+                let bytes = read.lock().unwrap().get(&name).cloned();
+                Box::pin(async move { bytes })
+            }),
+        }
+    }
+
+    /// A run of the app over it, on `chat`. A file whose name starts with "Slow"
+    /// is uploaded once the sender answers.
+    fn run(
+        &self,
+        key: Option<DraftKey>,
+        cx: &mut TestAppContext,
+    ) -> (
+        FakeDaemon,
+        Entity<ComposerStore>,
+        futures::channel::oneshot::Sender<Result<UploadedFile, UploadError>>,
+    ) {
+        let daemon = FakeDaemon::new();
+        self.answer_drafts(&daemon);
+        let (tx, rx) = futures::channel::oneshot::channel();
+        let slow: Mutex<Option<Reply>> = Mutex::new(Some(rx));
+        let asked = self.uploads.clone();
+        let upload: Uploader = Arc::new(move |req: UploadRequest| {
+            asked.lock().unwrap().push(req.name.clone());
+            if req.name.starts_with("Slow") {
+                let rx = slow.lock().unwrap().take().unwrap();
+                return Box::pin(async move {
+                    let ended = |_| Err(UploadError::manual("the run ended"));
+                    rx.await.unwrap_or_else(ended)
+                });
+            }
+            let id = format!("id of {}", req.name);
+            Box::pin(async move { uploaded(&id) })
+        });
+        let copies = self.copies();
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| {
+            let mut s = ComposerStore::new(rpc, Some(upload)).with_converter(None);
+            s.keep_items(copies, cx);
+            s
+        });
+        models_by_chat(
+            &daemon,
+            &[("", &["kestrel"]), ("a", &["kestrel"]), ("b", &["kestrel"])],
+        );
+        show(&store, key, cx);
+        (daemon, store, tx)
+    }
+}
+
+fn chat(id: &str) -> Option<DraftKey> {
+    Some(DraftKey {
+        chat_id: Some(id.into()),
+        folder_id: None,
+    })
+}
+
+fn new_chat() -> Option<DraftKey> {
+    Some(DraftKey {
+        chat_id: None,
+        folder_id: None,
+    })
+}
+
+fn show(store: &Entity<ComposerStore>, key: Option<DraftKey>, cx: &mut TestAppContext) {
+    store.update(cx, |s, cx| s.switch_draft(key, "", cx));
+    cx.run_until_parked();
+}
+
+fn add(store: &Entity<ComposerStore>, name: &str, cx: &mut TestAppContext) {
+    let path = a_file(name);
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&path), cx));
+    cx.run_until_parked();
+}
+
+/// Each file's name, and its state: its id, or whether it can be tried again.
+fn files(
+    store: &Entity<ComposerStore>,
+    cx: &mut TestAppContext,
+) -> Vec<(String, Result<String, bool>)> {
+    let state = |a: &Attachment| match &a.state {
+        UploadState::Done { file_id } => Ok(file_id.clone()),
+        UploadState::Failed { retry, .. } => Err(*retry),
+        other => panic!("{other:?}"),
+    };
+    store.read_with(cx, |s, _| {
+        s.attachments
+            .iter()
+            .map(|a| (a.name.clone(), state(a)))
+            .collect()
+    })
+}
+
+fn done(name: &str) -> (String, Result<String, bool>) {
+    (name.into(), Ok(format!("id of {name}")))
+}
+
+#[gpui_kit::test]
+fn what_each_draft_holds_is_back(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    let page =
+        serde_json::json!({"id": "page", "kind": "web", "name": "Tides", "content": "High."});
+    let page: ContextAttachmentDto = serde_json::from_value(page).unwrap();
+    let base = KnowledgeSummary {
+        id: "base".into(),
+        name: "Harbour".into(),
+        description: None,
+    };
+    add(&store, "a.txt", cx);
+    store.update(cx, |s, cx| {
+        s.add_context(page.clone(), cx);
+        s.add_knowledge(base.clone(), cx);
+    });
+    show(&store, chat("b"), cx);
+    add(&store, "b.txt", cx);
+
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    assert_eq!(files(&store, cx), [done("a.txt")]);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.context, [page]);
+        assert_eq!(s.knowledge, [base]);
+    });
+    show(&store, chat("b"), cx);
+    assert_eq!(files(&store, cx), [done("b.txt")]);
+    // Shown again in the same run, it is there once.
+    show(&store, chat("a"), cx);
+    assert_eq!(files(&store, cx), [done("a.txt")]);
+    assert_eq!(
+        *disk.uploads.lock().unwrap(),
+        ["a.txt", "b.txt"],
+        "sent once each"
+    );
+}
+
+/// A file whose upload the app's end cut short may be on the server: only Try
+/// Again sends it. One that had not started goes up by itself.
+#[gpui_kit::test]
+fn a_file_goes_on_from_where_it_was(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "Slow.txt", cx);
+    assert_eq!(disk.files("a"), [("Slow.txt".into(), true, None, true)]);
+
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    assert_eq!(files(&store, cx), [("Slow.txt".into(), Err(true))]);
+    let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+    assert_eq!(disk.uploads.lock().unwrap().len(), 1);
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    assert_eq!(disk.uploads.lock().unwrap().len(), 2);
+
+    let mut waiting = disk.items("a");
+    let file = waiting[0].file.as_mut().unwrap();
+    (file.name, file.failed) = ("Waiting.txt".into(), false);
+    let waiting = serde_json::to_value(waiting).unwrap();
+    disk.drafts.lock().unwrap().insert("b".into(), waiting);
+    show(&store, chat("b"), cx);
+    assert_eq!(files(&store, cx), [done("Waiting.txt")]);
+}
+
+#[gpui_kit::test]
+fn what_is_sent_or_taken_out_is_not_back(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "a.txt", cx);
+    add(&store, "b.txt", cx);
+    store.update(cx, |s, cx| {
+        s.remove_attachment(s.attachments[0].local_id, cx)
+    });
+    cx.run_until_parked();
+    let b = ("b.txt".into(), true, Some("id of b.txt".into()), false);
+    assert_eq!(disk.files("a"), std::slice::from_ref(&b));
+
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        s.take_turn(vec![], cx).unwrap();
+        used
+    });
+    cx.run_until_parked();
+    assert!(disk.items("a").is_empty());
+    // It was not sent after all.
+    store.update(cx, |s, cx| s.give_back(used, cx));
+    cx.run_until_parked();
+    let (name, _, id, failed) = b;
+    assert_eq!(disk.files("a"), [(name, false, id, failed)]);
+}
+
+#[gpui_kit::test]
+fn nothing_of_a_temporary_chat_is_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "before.txt", cx);
+    assert_eq!(disk.files("new").len(), 1);
+    store.update(cx, |s, _| s.temporary = true);
+    add(&store, "secret.txt", cx);
+    assert_eq!(disk.files("new").len(), 1);
+    assert_eq!(disk.kept.lock().unwrap().len(), 1);
+    store.update(cx, |s, cx| s.clear_message(cx));
+    cx.run_until_parked();
+    assert!(disk.items("new").is_empty(), "sent with the temporary chat");
+}
+
+/// The user turns Temporary Chat on: what the box holds stays there, and goes
+/// from the disk. Off again, it is stored again.
+#[gpui_kit::test]
+fn what_goes_to_a_temporary_chat_is_stored_no_more(cx: &mut TestAppContext) {
+    // One is on the server; the other still goes there, so that only the copy
+    // can bring it back.
+    for (name, uploaded) in [("map.txt", true), ("Slow.txt", false)] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+        add(&store, name, cx);
+        let turn = |on: bool, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.ask_temporary(on);
+                s.set_temporary(on, cx);
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| assert_eq!(s.attachments.len(), 1));
+            disk.files("new")
+        };
+        assert_eq!(disk.files("new").len(), 1);
+        assert_eq!(turn(true, cx), []);
+        let back = turn(false, cx);
+        assert_eq!(back.len(), 1);
+        let (_, copied, on_server, _) = &back[0];
+        assert_eq!(on_server.is_some(), uploaded);
+        assert!(*copied || uploaded, "nothing brings {name} back");
+    }
+}
+
+/// Save Chat stores what the box holds with the chat it makes, open or left.
+#[gpui_kit::test]
+fn what_a_temporary_chat_holds_is_stored_once_it_is_saved(cx: &mut TestAppContext) {
+    for left in [false, true] {
+        let disk = Disk::default();
+        let (_daemon, store, _slow) = disk.run(None, cx);
+        store.update(cx, |s, cx| {
+            s.temporary = true;
+            s.follow_chat(Some("local:t".into()), cx);
+        });
+        add(&store, "t.txt", cx);
+        assert!(disk.kept.lock().unwrap().is_empty());
+        store.update(cx, |s, _| s.saving("local:t", ""));
+        if left {
+            show(&store, chat("b"), cx);
+            store.update(cx, |s, cx| s.rekey_chat("local:t", "a", cx));
+        } else {
+            store.update(cx, |s, cx| s.saved_as("local:t", "a", "", cx));
+        }
+        cx.run_until_parked();
+        assert!(disk.items("local:t").is_empty());
+        // It waited for its chat's model: left, it goes up once that is shown.
+        let id = (!left).then(|| "id of t.txt".into());
+        let file = ("t.txt".into(), true, id, false);
+        assert_eq!(disk.files("a"), [file], "left: {left}");
+    }
+}
+
+/// Without a copy a file is used as ever, and only doesn't outlast the app.
+#[gpui_kit::test]
+fn a_full_disk_takes_no_file_away(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    disk.full.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (_daemon, store, slow) = disk.run(chat("a"), cx);
+    add(&store, "Slow.txt", cx);
+    assert!(disk.items("a").is_empty());
+    slow.send(uploaded("f1")).unwrap();
+    cx.run_until_parked();
+    assert_eq!(files(&store, cx), [("Slow.txt".into(), Ok("f1".into()))]);
+    assert_eq!(
+        disk.files("a"),
+        [("Slow.txt".into(), false, Some("f1".into()), false)]
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_whose_copy_is_gone_says_so(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "Slow.txt", cx);
+    disk.kept.lock().unwrap().clear();
+    // For every start, until it is taken out.
+    for _ in 0..3 {
+        let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+        assert_eq!(files(&store, cx), [("Slow.txt".into(), Err(false))]);
+    }
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    store.update(cx, |s, cx| {
+        s.remove_attachment(s.attachments[0].local_id, cx)
+    });
+    cx.run_until_parked();
+    assert!(disk.items("a").is_empty());
+}
+
+/// A finished file comes back so that its message can be sent, wherever the
+/// model takes its files. LibreChat's server may have deleted it by then: only
+/// Try Again sends it there again, from the copy.
+#[gpui_kit::test]
+fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[
+        ("c-owui", &["kestrel"]),
+        ("c-direct", &[DIRECT]),
+        ("c-apple", &[APPLE]),
+        ("c-librechat", &[LIBRECHAT]),
+        ("local:hermes_tides", &["hermes:agent:default"]),
+    ];
+    for (id, _) in LISTS {
+        let disk = Disk::default();
+        let run = |cx: &mut TestAppContext| {
+            let (daemon, store, asked) = routed_store(LISTS, true, cx);
+            disk.answer_drafts(&daemon);
+            store.update(cx, |s, cx| s.keep_items(disk.copies(), cx));
+            show(&store, chat(id), cx);
+            (daemon, store, asked)
+        };
+        let (_daemon, store, asked) = run(cx);
+        add(&store, "tides.txt", cx);
+        assert_eq!(asked.lock().unwrap().len(), 1, "{id}");
+        assert!(files(&store, cx)[0].1.is_ok(), "{id}");
+
+        for restart in 1..=2 {
+            let (_daemon, store, asked) = run(cx);
+            let state = files(&store, cx)[0].1.clone();
+            let sent = asked.lock().unwrap().len();
+            match *id {
+                "c-owui" => assert_eq!((state, sent), (Ok("owui-tides.txt".into()), 0)),
+                "c-librechat" => {
+                    assert_eq!((state, sent), (Err(true), 0), "{restart}");
+                    let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+                    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+                    cx.run_until_parked();
+                }
+                // Held on this computer again.
+                _ => assert!(state.is_ok() && sent == 1, "{id} {restart}: {state:?}"),
+            }
+            store.update(cx, |s, cx| {
+                assert!(!s.send_blocked() && !s.uploading(), "{id} {restart}");
+                if restart == 2 {
+                    assert!(s.take_turn(vec![], cx).is_some(), "{id}");
+                }
+            });
+        }
+    }
+}
+
+/// Taken out before its copy was made: the copy is let go of.
+#[gpui_kit::test]
+fn a_copy_that_comes_too_late_goes(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    let path = a_file("a.txt");
+    let (tx, rx) = futures::channel::oneshot::channel::<Option<String>>();
+    let copy = Mutex::new(Some(rx));
+    store.update(cx, |s, cx| {
+        s.keep_items(
+            Copies {
+                keep: Box::new(move |_, _, _| {
+                    let rx = copy.lock().unwrap().take().unwrap();
+                    Box::pin(async move { rx.await.unwrap() })
+                }),
+                read: Box::new(|_, _| Box::pin(async { None })),
+            },
+            cx,
+        );
+        s.add_paths(std::slice::from_ref(&path), cx);
+    });
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.remove_attachment(s.attachments[0].local_id, cx)
+    });
+    cx.run_until_parked();
+    tx.send(Some("late-a.txt".into())).unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        daemon.calls::<methods::FilesReleaseHeld>(),
+        [serde_json::json!({"ids": ["late-a.txt"]})]
+    );
+    assert!(disk.items("a").is_empty());
+}
+
+/// The chat that New Chat becomes names what was added meanwhile before New
+/// Chat's draft lets go of it: a copy that no draft names is deleted.
+#[gpui_kit::test]
+fn a_file_moves_with_new_chat_to_its_chat(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "a.txt", cx);
+    let before = daemon.calls::<methods::DraftsSave>().len();
+    store.update(cx, |s, cx| s.adopt_draft(chat("a").unwrap(), "", cx));
+    cx.run_until_parked();
+    let saves = daemon.calls::<methods::DraftsSave>();
+    let saved: Vec<_> = saves[before..].iter().map(at).collect();
+    assert_eq!(saved, ["a", "new"]);
+    assert_eq!(disk.files("a").len(), 1);
+    assert!(disk.items("new").is_empty());
+}
+
+#[gpui_kit::test]
+fn nothing_is_stored_for_another_account(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "a.txt", cx);
+    let saves = daemon.calls::<methods::DraftsSave>().len();
+    store.update(cx, |s, cx| s.reset(cx));
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsSave>().len(), saves);
+    assert_eq!(disk.files("a").len(), 1, "it waits for its account");
+}
+
+/// The kept copies' names, without their numbers.
+fn kept(disk: &Disk) -> Vec<String> {
+    let mut names: Vec<String> = (disk.kept.lock().unwrap().keys())
+        .map(|name| name.split_once('-').unwrap().1.to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+fn names(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> Vec<String> {
+    let names = |s: &ComposerStore, _: &gpui_kit::App| {
+        s.attachments.iter().map(|a| a.name.clone()).collect()
+    };
+    store.read_with(cx, names)
+}
+
+fn show_new_chat(
+    store: &Entity<ComposerStore>,
+    (asked, temporary): (bool, bool),
+    text: &str,
+    cx: &mut TestAppContext,
+) {
+    store.update(cx, |s, cx| {
+        s.switch_new_chat(None, asked, temporary, text, cx)
+    });
+    cx.run_until_parked();
+}
+
+/// A new chat that the account's rule makes temporary keeps, once left, what was
+/// stored before, as its words are; nothing put into it since.
+#[gpui_kit::test]
+fn a_new_chat_temporary_by_rule_keeps_only_what_was_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    show_new_chat(&store, (false, false), "", cx);
+    add(&store, "before.txt", cx);
+    store.update(cx, |s, cx| s.set_temporary(true, cx));
+    add(&store, "secret.txt", cx);
+    assert_eq!(names(&store, cx), ["before.txt", "secret.txt"]);
+
+    show(&store, chat("b"), cx);
+    show_new_chat(&store, (false, true), "", cx);
+    assert_eq!(names(&store, cx), ["before.txt"]);
+    show(&store, chat("b"), cx);
+    show_new_chat(&store, (false, false), "", cx);
+    assert_eq!(names(&store, cx), ["before.txt"]);
+    assert_eq!(disk.files("new").len(), 1);
+    assert_eq!(kept(&disk), ["before.txt"]);
+}
+
+/// What came from outside into a new chat opened as temporary waits for New
+/// Chat with its words, and is never stored.
+#[gpui_kit::test]
+fn files_from_outside_wait_unstored_when_a_temporary_chat_is_left(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(chat("a"), cx);
+    show_new_chat(&store, (true, true), "", cx);
+    store.update(cx, |s, cx| assert!(s.begin_outside("", vec![], cx)));
+    add(&store, "shared.txt", cx);
+    store.update(cx, |s, cx| s.switch_draft(chat("b"), "From outside", cx));
+    cx.run_until_parked();
+    assert!(names(&store, cx).is_empty());
+    assert!(disk.items("new").is_empty() && kept(&disk).is_empty());
+
+    show_new_chat(&store, (true, true), "", cx);
+    assert_eq!(names(&store, cx), ["shared.txt"]);
+    assert!(disk.items("new").is_empty() && kept(&disk).is_empty());
+}
+
+/// The draft of such a chat, put aside for what came from outside, isn't stored
+/// either: not while that is shown, nor while another chat is.
+#[gpui_kit::test]
+fn a_temporary_chats_draft_put_aside_is_not_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+    show(&store, chat("a"), cx);
+    show_new_chat(&store, (false, true), "", cx);
+    add(&store, "secret.txt", cx);
+    store.update(cx, |s, cx| {
+        assert!(s.begin_outside("Typed", vec![], cx));
+    });
+    add(&store, "shared.txt", cx);
+    store.update(cx, |s, cx| s.switch_draft(chat("b"), "From outside", cx));
+    cx.run_until_parked();
+    add(&store, "b.txt", cx);
+    assert!(disk.items("new").is_empty());
+    assert_eq!(kept(&disk), ["b.txt"]);
+}
+
+/// Temporary Chat is turned on for what came from outside: its words and files
+/// go from the disk, and the draft put aside stays there.
+#[gpui_kit::test]
+fn what_came_from_outside_is_stored_no_more_in_a_temporary_chat(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    show_new_chat(&store, (false, false), "", cx);
+    add(&store, "mine.txt", cx);
+    store.update(cx, |s, cx| assert!(s.begin_outside("Mine", vec![], cx)));
+    add(&store, "shared.txt", cx);
+    store.update(cx, |s, cx| s.save_typed("Changed", cx));
+    cx.run_until_parked();
+    let words = |daemon: &FakeDaemon| {
+        let saves = daemon.calls::<methods::DraftsSave>();
+        let mut words = saves.iter().filter_map(|c| c["text"].as_str());
+        words.next_back().map(str::to_string)
+    };
+    let stored =
+        |disk: &Disk| -> Vec<String> { disk.files("new").into_iter().map(|file| file.0).collect() };
+    assert_eq!(words(&daemon).as_deref(), Some("Changed\n\nMine"));
+    assert_eq!(stored(&disk), ["shared.txt", "mine.txt"]);
+
+    store.update(cx, |s, cx| {
+        s.ask_temporary(true);
+        s.set_temporary(true, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(names(&store, cx), ["shared.txt"]);
+    assert_eq!(words(&daemon).as_deref(), Some("Mine"));
+    assert_eq!(stored(&disk), ["mine.txt"]);
+}
+
+/// The words and files of a deleted chat are stored no more: not those typed
+/// last, nor what comes back unsent. One a refused delete brings back stores
+/// them again.
+#[gpui_kit::test]
+fn nothing_of_a_deleted_chat_is_stored(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store, _slow) = disk.run(chat("a"), cx);
+    add(&store, "a.txt", cx);
+    store.update(cx, |s, cx| s.draft_changed("Half a th", cx));
+    let saves = |daemon: &FakeDaemon| {
+        let saves = daemon.calls::<methods::DraftsSave>();
+        saves.iter().filter(|c| c["chatId"] == "a").count()
+    };
+    let before = saves(&daemon);
+    // The daemon deletes what it stored with the chat.
+    disk.drafts.lock().unwrap().remove("a");
+    store.update(cx, |s, cx| s.chat_deleted("a", cx));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.switch_draft(chat("b"), "Half a thought", cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        let used = OneShot {
+            scope: s.scope,
+            attachments: vec![Attachment::uploaded_for_test(99, "sent.txt", "f99")],
+            ..OneShot::default()
+        };
+        s.keep_unsent(chat("a").unwrap(), "Unsent", used, cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(30));
+    cx.run_until_parked();
+    assert_eq!(saves(&daemon), before);
+
+    show(&store, chat("a"), cx);
+    assert!(names(&store, cx).is_empty());
+    store.update(cx, |s, cx| s.save_typed("Back", cx));
+    cx.run_until_parked();
+    assert!(saves(&daemon) > before);
+}

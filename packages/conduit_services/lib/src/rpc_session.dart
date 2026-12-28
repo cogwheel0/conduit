@@ -10,6 +10,7 @@ import 'auth_service.dart';
 import 'chat_prompts_service.dart';
 import 'chats_service.dart';
 import 'composer_service.dart';
+import 'draft_items_service.dart';
 import 'drafts_service.dart';
 import 'files_service.dart';
 import 'librechat_files_service.dart';
@@ -851,10 +852,18 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.dataDeleteAll,
-      (r) => data().deleteAll(r, caller: this),
+      (r) => _thenSweep(data().deleteAll(r, caller: this)),
     );
     _on(ConduitMethodSpecs.dataConnection, (_) => data().connection());
     _on(ConduitMethodSpecs.dataReconnect, (_) => data().reconnect());
+  }
+
+  /// [change], which can delete chats: the copies of the files they held unsent
+  /// go with them.
+  Future<T> _thenSweep<T>(Future<T> change) async {
+    final done = await change;
+    unawaited(_services().draftItems?.sweep());
+    return done;
   }
 
   /// [service], or `rpc.daemonUnavailable` while the core is coming up.
@@ -906,7 +915,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.chatsDelete,
-      (ref) => _requireChats().delete(ref.id),
+      (ref) => _thenSweep(_requireChats().delete(ref.id)),
     );
     _on(ConduitMethodSpecs.syncGet, (_) => _requireChats().syncState());
     _on(
@@ -963,7 +972,10 @@ class RpcSession {
       (ref) => _requireChats().unshare(ref.id),
     );
     _on(ConduitMethodSpecs.chatsShared, (_) => _requireChats().sharedChats());
-    _on(ConduitMethodSpecs.chatsBulk, (r) => _requireChats().bulk(r));
+    _on(
+      ConduitMethodSpecs.chatsBulk,
+      (r) => _thenSweep(_requireChats().bulk(r)),
+    );
     _on(
       ConduitMethodSpecs.chatsSetSystemPrompt,
       (r) async => ChatResult(chat: await _requireChats().setSystemPrompt(r)),
@@ -1322,6 +1334,7 @@ class RpcSession {
       }
       return Future.wait(<Future<Object?>>[
         ?_services().libreChatFiles?.release(r.ids),
+        ?_services().draftItems?.letGo(r.ids),
         turns.releaseHeld(r),
       ]).then((results) => results.last! as OkResult);
     });

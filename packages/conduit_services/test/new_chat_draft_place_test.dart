@@ -361,6 +361,14 @@ void main() {
       final row = (await second.select(second.composerDrafts).get()).single;
       check(row.content).equals('Not for the first account');
       check(await words(drafts)).equals('Not for the first account');
+
+      // Written for the first one, and sent once the other is in use.
+      await check(
+        drafts.save(const DraftSave(text: 'x', account: 'librechat:ada')),
+      ).throws<RpcError>();
+      check(await words(drafts)).equals('Not for the first account');
+      await drafts.save(const DraftSave(text: 'x', account: 'librechat:bo'));
+      check(await words(drafts)).equals('x');
     });
   }
 

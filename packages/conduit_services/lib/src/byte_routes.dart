@@ -165,6 +165,10 @@ final class ProtocolByteRoutes {
     if (path == ConduitHttpRoutes.upload) return _upload(request);
     if (path == ConduitHttpRoutes.hermesFiles) return _hermesFile(request);
     if (path == ConduitHttpRoutes.directFiles) return _directFile(request);
+    if (path == ConduitHttpRoutes.draftFiles ||
+        path.startsWith('${ConduitHttpRoutes.draftFiles}/')) {
+      return _draftFile(request, path);
+    }
     if (path == ConduitHttpRoutes.libreChatFiles) {
       return _libreChatFile(request);
     }
@@ -493,6 +497,101 @@ final class ProtocolByteRoutes {
     } finally {
       store.endRead(reading);
       store.uploadEnded(chatId);
+    }
+  }
+
+  /// `/draft-files` ([DraftItemsService]). A file is written as it arrives:
+  /// none is held whole in memory.
+  Future<ByteResponse> _draftFile(ByteRequest request, String path) async {
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    final items = services.draftItems;
+    if (items == null) {
+      return _problem(
+        501,
+        ConduitErrorCodes.unsupported,
+        'this host keeps its own files',
+      );
+    }
+    final keeps = path == ConduitHttpRoutes.draftFiles;
+    if (request.method != (keeps ? 'POST' : 'GET')) {
+      return ByteResponse(405, body: keeps ? 'POST only' : 'GET only');
+    }
+    String? named(String header) {
+      final value = request.headers[header];
+      return value == null || value.isEmpty ? null : Uri.decodeComponent(value);
+    }
+
+    final String? name;
+    final String? chatId;
+    final String? folderId;
+    try {
+      name = keeps
+          ? named('x-conduit-filename')
+          : Uri.decodeComponent(
+              path.substring(ConduitHttpRoutes.draftFiles.length + 1),
+            );
+      chatId = named('x-conduit-chat');
+      folderId = named('x-conduit-folder');
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'a name is malformed',
+      );
+    }
+    if (name == null || name.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'needs the file\'s name',
+      );
+    }
+    try {
+      final draft = await services.drafts.contextFor(chatId, folderId);
+      if (!keeps) {
+        return ByteResponse(
+          200,
+          body: await items.bytes(draft, name),
+          headers: const <String, String>{
+            'content-type': 'application/octet-stream',
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'no-store',
+            ...byteRouteCorsHeaders,
+          },
+        );
+      }
+      if (draft.store == null) {
+        return _problem(
+          409,
+          ConduitErrorCodes.conflict,
+          'this chat keeps no draft',
+        );
+      }
+      final kept = await items.keep(name, request.read());
+      return ByteResponse(
+        200,
+        body: jsonEncode(KeptDraftFile(name: kept).toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(_statusFor(error), error.code, error.debugMessage);
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'the file could not be kept or read',
+        failure: ByteFailure('draft file failed', error, stack),
+      );
     }
   }
 

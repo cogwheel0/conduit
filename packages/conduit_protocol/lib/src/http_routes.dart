@@ -101,6 +101,21 @@ abstract final class ConduitHttpRoutes {
   /// phone's own host refuses it (501): its tray holds its files.
   static const String directFiles = '/direct-files';
 
+  /// `POST`, the file's bytes as the raw body: the host keeps a copy of a file
+  /// attached to an unsent message, so that it is there again after a restart.
+  /// Answers a `KeptDraftFile`, whose name `drafts.save` then gives the draft.
+  /// The host deletes the copy once no draft names it; `files.releaseHeld`
+  /// lets one go that none ever did. Refused (409) for a chat that keeps no
+  /// draft, a temporary one. Headers: `authorization`; `x-conduit-filename`
+  /// (percent-encoded, required); `x-conduit-chat`, the open chat, or
+  /// `x-conduit-folder`, a new chat's (percent-encoded, optional).
+  ///
+  /// `GET /draft-files/{name}`, with the same chat or folder: the bytes again,
+  /// for a name that this chat's draft holds (404 otherwise).
+  ///
+  /// The phone's own host refuses both (501): its tray keeps its files.
+  static const String draftFiles = '/draft-files';
+
   /// `POST`, the file's bytes as the raw body: a file for a message to a
   /// LibreChat model, sent at once to the LibreChat server of the account in
   /// use, which keeps it for the turn that names its `id`. Taken only for a

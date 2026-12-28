@@ -20,6 +20,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'draft_items_service.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
@@ -30,8 +31,9 @@ import 'temporary_chats.dart';
 /// only.
 typedef _Account = ({PrimaryAccountKind kind, String? id, Object? session});
 
-/// Implements `drafts.*`: the composer's text, kept per chat in the
-/// account's database as mobile keeps it.
+/// Implements `drafts.*`: the composer's text, and what it holds beside it
+/// ([DraftItemsService]), kept per chat in the account's database as mobile
+/// keeps it.
 ///
 /// Where a draft lives is the core's [resolveComposerDraftContext]: a stored
 /// chat's under its id, a new chat's under its folder, a Hermes session's
@@ -42,11 +44,16 @@ final class DraftsService {
     this._container, {
     required TemporaryChats temporary,
     bool windowsPickModels = false,
+    DraftItemsService? items,
   }) : _temporary = temporary,
+       _items = items,
        _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
+
+  /// None where the app's own composer stores what it holds.
+  final DraftItemsService? _items;
 
   /// Whether each window shows a model of its own. The app's selected one is
   /// then no window's, and a new chat has one draft, whatever model it is for;
@@ -57,15 +64,26 @@ final class DraftsService {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
-    return Draft(text: await store.read(context.scope, context.chatId) ?? '');
+    return Draft(
+      text: await store.read(context.scope, context.chatId) ?? '',
+      items: await _items?.read(context),
+    );
   }
 
   Future<Draft> save(DraftSave request) async {
+    final DraftSave(:text, :items, :account) = request;
+    if (account != null && !_mayBe(account)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the draft is of another account',
+      );
+    }
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
-    if (store == null) return Draft(text: request.text, stored: false);
+    if (store == null) return Draft(text: text ?? '', stored: false);
     try {
-      await store.save(context.scope, context.chatId, request.text);
+      if (text != null) await store.save(context.scope, context.chatId, text);
+      if (items != null) await _items?.save(context, items);
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -73,9 +91,9 @@ final class DraftsService {
         data: {'errorType': error.runtimeType.toString()},
       );
       // The chat was deleted, here or elsewhere: nothing to keep it under.
-      return Draft(text: request.text, stored: false);
+      return Draft(text: text ?? '', stored: false);
     }
-    return Draft(text: request.text);
+    return Draft(text: text ?? '');
   }
 
   /// Where [chatId]'s draft (a new chat's in [folderId]) lives, for what
@@ -233,6 +251,16 @@ final class DraftsService {
       id: server.isLoading ? null : server.value?.id,
       session: _container.read(openWebUiAuthSessionEpochProvider),
     );
+  }
+
+  /// Whether [id] has the chats, or it isn't known yet who does.
+  bool _mayBe(String id) {
+    final now = _account();
+    if (now.id != null || now.kind == PrimaryAccountKind.libreChat) {
+      return now.id == null || now.id == id;
+    }
+    final server = _container.read(activeServerProvider);
+    return server.isLoading || !server.hasValue;
   }
 
   /// The account that has the chats now. Throws once that is another than

@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::aside::NEW_CHAT;
+use super::lasting::Held;
 use super::*;
 
 /// Whose message something is. In New Chat what came from outside has the box
@@ -34,12 +36,15 @@ pub(super) struct Owed {
     /// below them once they can be.
     below: HashMap<DraftKey, String>,
     /// What went with the words of unsent messages, for chats that are not
-    /// open: a message left there, or one that was not sent. As long as the app
-    /// runs: a file held on this computer has no lasting copy.
+    /// open: a message left there, or one that was not sent. What of it outlasts
+    /// the app is stored apart ([`lasting`]).
     unsent: HashMap<Home, OneShot>,
     /// The ids chats had before: what was asked under one goes on under the
     /// chat's own.
     moved: HashMap<String, String>,
+    /// The chats deleted in this run: nothing is stored or held for one any
+    /// more, whatever was typed in it last or comes back unsent.
+    gone: HashSet<String>,
     /// The temporary chat Save Chat is on its way for, and the words of its box.
     pub(super) saving: Option<(String, String)>,
 }
@@ -69,6 +74,7 @@ impl Owed {
         self.emptied.clear();
         self.below.clear();
         self.moved.clear();
+        self.gone.clear();
         self.saving = None;
     }
 
@@ -103,8 +109,19 @@ impl Owed {
         }
     }
 
+    fn is_gone(&self, key: &DraftKey) -> bool {
+        (key.chat_id.as_ref()).is_some_and(|id| self.gone.contains(id))
+    }
+
+    /// `key`'s chat is opened: a delete the server refused brings one back.
+    pub(super) fn is_back(&mut self, key: &DraftKey) {
+        if let Some(id) = &key.chat_id {
+            self.gone.remove(id);
+        }
+    }
+
     /// `key` under the id its chat has by now.
-    fn now(&self, key: &DraftKey) -> DraftKey {
+    pub(super) fn now(&self, key: &DraftKey) -> DraftKey {
         let mut key = key.clone();
         while let Some(to) = key.chat_id.as_ref().and_then(|id| self.moved.get(id)) {
             key.chat_id = Some(to.clone());
@@ -151,6 +168,9 @@ impl OneShot {
 impl ComposerStore {
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
+        if self.owed.is_gone(key) {
+            return;
+        }
         if text.is_empty() {
             self.owed.emptied.insert(key.clone());
         } else {
@@ -164,7 +184,9 @@ impl ComposerStore {
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
-            text: text.to_string(),
+            text: Some(text.to_string()),
+            items: None,
+            account: None,
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -209,7 +231,9 @@ impl ComposerStore {
             let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
                 chat_id: key.chat_id.clone(),
                 folder_id: key.folder_id.clone(),
-                text: text.clone(),
+                text: Some(text.clone()),
+                items: None,
+                account: None,
             });
             async move { call.await.map(|_| ()) }.boxed()
         })
@@ -293,7 +317,7 @@ impl ComposerStore {
     /// `typed` was left in `key`'s chat, whose draft could not be read: it is
     /// stored below that draft once it can be.
     pub(super) fn save_below(&mut self, key: DraftKey, typed: &str, cx: &mut Context<Self>) {
-        if typed.trim().is_empty() {
+        if typed.trim().is_empty() || self.owed.is_gone(&key) {
             return;
         }
         let above = self.owed.below.remove(&key).unwrap_or_default();
@@ -327,11 +351,14 @@ impl ComposerStore {
     ) {
         // A stored draft is words alone.
         let used = used.with_mentions(vec![]).with_along(Along::default());
-        self.hold_unsent(key.clone().into(), used);
+        self.hold_unsent(key.clone().into(), used, cx);
         self.save_below(key, text, cx);
     }
 
-    fn hold_unsent(&mut self, home: Home, used: OneShot) {
+    fn hold_unsent(&mut self, home: Home, used: OneShot, cx: &mut Context<Self>) {
+        if self.owed.is_gone(&home.draft) {
+            return self.let_go_left(used, cx);
+        }
         let used = match self.owed.unsent.remove(&home) {
             Some(held) => OneShot::merge("", held, "", used).1,
             None => used,
@@ -339,9 +366,36 @@ impl ComposerStore {
         self.owed.unsent.insert(home, used);
     }
 
+    /// What waits for the chats that are not open: from `outside`, or theirs.
+    pub(super) fn unsent_held(&self, outside: bool) -> impl Iterator<Item = (&DraftKey, Held<'_>)> {
+        let of_it = move |(home, _): &(&Home, &OneShot)| home.outside == outside;
+        let unsent = self.owed.unsent.iter().filter(of_it);
+        unsent.map(|(home, used)| (&home.draft, used.into()))
+    }
+
+    /// `used` came back with the stored draft `key`.
+    pub(super) fn hold_stored(&mut self, key: &DraftKey, used: OneShot, cx: &mut Context<Self>) {
+        match self.aside_of(key) {
+            Some(aside) => {
+                let later = std::mem::take(aside);
+                let draft = later.draft;
+                *aside = OneShot::merge("", used, "", later).1;
+                aside.draft = draft;
+            }
+            None => self.hold_unsent(key.clone().into(), used, cx),
+        }
+    }
+
     /// None for a chat opened as temporary, whose words are kept nowhere either,
-    /// unless Save Chat is on its way for it.
+    /// unless Save Chat is on its way for it. What came from outside waits for
+    /// New Chat, wherever it was shown, as its words do.
     fn home(&self) -> Option<Home> {
+        if self.from_outside() {
+            return Some(Home {
+                draft: NEW_CHAT.clone(),
+                outside: true,
+            });
+        }
         let saved_soon = || {
             let chat = self.chat_id().filter(|chat| self.is_saving(chat));
             chat.map(|id| DraftKey {
@@ -349,20 +403,24 @@ impl ComposerStore {
                 folder_id: None,
             })
         };
-        Some(Home {
-            draft: self.draft.clone().or_else(saved_soon)?,
-            outside: self.from_outside(),
-        })
+        self.draft.clone().or_else(saved_soon).map(Home::from)
     }
 
     /// Another chat is about to be shown: what the box holds beside its words is
     /// held for the one it shows. Every file goes along, those still on their
-    /// way too ([`ComposerStore::take_draft`]).
+    /// way too ([`ComposerStore::take_draft`]). A new chat that is temporary by
+    /// the account's rule keeps no more than what is stored of it.
     pub(super) fn leave_message(&mut self, cx: &mut Context<Self>) {
         let home = self.home();
-        let used = self.take_draft(cx);
+        let mut used = self.take_draft(cx);
+        if let Some(home) = home.as_ref().filter(|home| self.temporary && !home.outside)
+            && self.draft.is_some()
+        {
+            let gone = self.part_unstored(&home.draft, &mut used);
+            self.let_go_left(gone, cx);
+        }
         match home {
-            Some(home) if !used.holds_nothing() => self.hold_unsent(home, used),
+            Some(home) if !used.holds_nothing() => self.hold_unsent(home, used, cx),
             _ => self.let_go_left(used, cx),
         }
     }
@@ -390,6 +448,9 @@ impl ComposerStore {
     /// The chat `id` is deleted: what is held for it, or shown, goes unsent.
     pub fn chat_deleted(&mut self, id: &str, cx: &mut Context<Self>) {
         let of_it = |key: &DraftKey| key.chat_id.as_deref() == Some(id);
+        self.owed.gone.insert(id.to_string());
+        self.owed.drafts.retain(|key, _| !of_it(key));
+        self.owed.below.retain(|key, _| !of_it(key));
         if self.draft.as_ref().is_some_and(of_it) {
             self.discard_message(cx);
         }
@@ -399,6 +460,7 @@ impl ComposerStore {
         for (_, used) in held {
             self.let_go_left(used, cx);
         }
+        self.lasting.deleted(of_it);
     }
 
     /// [`Self::let_go`] for a message whose files may be on their way: those are
@@ -458,6 +520,7 @@ impl ComposerStore {
             self.let_go(used, cx);
         }
         self.owed.forget();
+        self.lasting.forget();
     }
 
     /// `key`'s draft: what is owed for it, else the stored one.
@@ -474,13 +537,18 @@ impl ComposerStore {
         let key = key.clone();
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut stored = call.await.map(|draft| draft.text);
+            let read = call.await;
+            let (mut stored, items) = match read {
+                Ok(draft) => (Ok(draft.text), draft.items),
+                Err(e) => (Err(e), None),
+            };
             let _ = this.update(cx, |s, cx| {
                 // Another account's by now.
                 if s.scope != scope {
                     return;
                 }
                 let key = s.owed.now(&key);
+                s.items_read(&key, items, cx);
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
                     stored = Ok(text.clone());
                 }
