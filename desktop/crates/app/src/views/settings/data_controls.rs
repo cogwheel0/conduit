@@ -676,7 +676,7 @@ impl DataControlsPane {
                 {
                     let gone = ChatsDeleted(r.deleted_ids.clone());
                     let _ = cx.update(|_, cx| {
-                        if stores.accounts.read(cx).scope_key() == scope {
+                        if !stores.accounts.read(cx).is_another(&scope) {
                             stores.chat_list.update(cx, |_, cx| cx.emit(gone));
                         }
                     });

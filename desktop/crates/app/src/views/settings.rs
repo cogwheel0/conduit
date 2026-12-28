@@ -684,9 +684,8 @@ impl SettingsView {
             // The account in charge of the chats: an Open WebUI account, or
             // a LibreChat one while the Open WebUI account stays parked.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                let active = accounts.read(cx).scope_key();
-                if active != this.account {
-                    this.account = active;
+                if accounts.read(cx).is_another(&this.account) {
+                    this.account = accounts.read(cx).scope_key();
                     this.forget_account(cx);
                 }
                 cx.notify()

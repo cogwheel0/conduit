@@ -129,7 +129,7 @@ pub fn resolve(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
-            if stores.accounts.read(cx).scope_key() != asked || !click.is_last(cx) {
+            if stores.accounts.read(cx).is_another(&asked) || !click.is_last(cx) {
                 return;
             }
             let plan = match result {

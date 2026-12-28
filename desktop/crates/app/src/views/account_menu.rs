@@ -458,7 +458,7 @@ pub fn show(stores: &Stores, position: Point<Pixels>, window: &mut Window, cx: &
 /// Carries out `pick`, unless the account it was drawn for is no longer
 /// the one in charge.
 pub fn run(stores: &Stores, pick: &AccountMenuPick, window: &mut Window, cx: &mut App) {
-    if stores.accounts.read(cx).scope_key() != pick.drawn_for {
+    if stores.accounts.read(cx).is_another(&pick.drawn_for) {
         log::info!("account menu: the account changed since it opened; pick dropped");
         return;
     }

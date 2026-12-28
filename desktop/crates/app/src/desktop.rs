@@ -1397,7 +1397,7 @@ fn still_in_charge(
     asked: &Option<String>,
     cx: &App,
 ) -> bool {
-    let same = accounts.read(cx).scope_key() == *asked;
+    let same = !accounts.read(cx).is_another(asked);
     if !same {
         log::info!("notification: dropped, another account is in charge now");
     }

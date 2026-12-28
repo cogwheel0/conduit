@@ -1228,7 +1228,8 @@ fn switch_while_in_charge(
     account_id: String,
     cx: &mut App,
 ) -> Option<Task<Result<AccountChangeResult, RpcError>>> {
-    // No account recorded (the list was not there): nothing is sent.
+    // No account recorded (the list was not there): nothing is sent. Nor while it is
+    // read again: what this stops doesn't come back.
     asked_over.as_ref()?;
     stores.accounts.update(cx, |a, cx| {
         (a.scope_key() == *asked_under).then(|| {
