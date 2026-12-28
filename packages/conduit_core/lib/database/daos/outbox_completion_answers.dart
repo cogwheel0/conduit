@@ -33,10 +33,13 @@ Set<String> requestCompletionAnswerIds(String rawPayload) {
 const String kDeleteOnlyEmptyKey = 'onlyEmpty';
 
 /// The kinds of op that, parked, hold up no op of [kind] behind them: a held
-/// answer's delete, and for a change of the chat an answer given up on.
+/// answer's delete, for a change of the chat an answer given up on, and for one
+/// of a note a refused edit of it: each edit sends the note as it is then.
 List<String> kindsLetPast(String kind) => [
   OutboxKind.deleteMessages.name,
   if (kind == OutboxKind.updateChat.name) OutboxKind.requestCompletion.name,
+  if (kind == OutboxKind.noteUpdate.name || kind == OutboxKind.notePin.name)
+    OutboxKind.noteUpdate.name,
 ];
 
 /// The kinds of op that, still waiting, hold up no op of [kind] behind them. A
