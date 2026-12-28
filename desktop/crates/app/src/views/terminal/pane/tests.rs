@@ -340,6 +340,166 @@ fn ports_that_could_not_be_read_say_so(cx: &mut TestAppContext) {
     }
 }
 
+/// What the list of ports said before, that there are none or that they could
+/// not be read, is not said while the terminal is attached again and they are
+/// read anew.
+#[gpui_kit::test]
+fn no_ports_is_said_only_while_it_is_known(cx: &mut TestAppContext) {
+    for failed_before in [false, true] {
+        ports_while_attached_again(failed_before, cx);
+    }
+}
+
+fn ports_while_attached_again(failed_before: bool, cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    daemon.once::<methods::TerminalAttach>(Ok(attached("1.h")));
+    daemon.once::<methods::TerminalAttach>(Err(conduit_daemon::protocol::error(
+        conduit_daemon::protocol::codes::DISCONNECTED,
+        "unreachable",
+    )));
+    daemon.returns::<methods::TerminalAttach>(attached("2.h"));
+    daemon.returns::<methods::TerminalPorts>(conduit_protocol::TerminalPorts { ports: vec![] });
+    let accounts = list(vec![account("a", "Avery", true, true)]);
+    let (pane, _, vcx) = pane_of(&daemon, accounts, cx);
+    let read = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, _| p.ports_read())
+    };
+    pane.update(vcx, |p, cx| p.toggle_ports(cx));
+    assert_eq!(read(vcx), PortsRead::Done);
+    if failed_before {
+        daemon.once::<methods::TerminalPorts>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        pane.update(vcx, |p, cx| p.load_ports(cx));
+        assert_eq!(read(vcx), PortsRead::Failed);
+    }
+    pane.update(vcx, |p, cx| p.attach(cx));
+    assert_eq!(read(vcx), PortsRead::Failed);
+
+    let attaching = daemon.hold_one::<methods::TerminalAttach>(0);
+    let reading = daemon.hold_one::<methods::TerminalPorts>(0);
+    let button = vcx.debug_bounds("terminal-ports-retry").unwrap().center();
+    vcx.simulate_click(button, gpui_kit::Modifiers::none());
+    assert_eq!(read(vcx), PortsRead::Pending, "attaching");
+    attaching.release();
+    assert_eq!(read(vcx), PortsRead::Pending, "reading");
+    reading.release();
+    assert_eq!(read(vcx), PortsRead::Done);
+}
+
+/// A handle the daemon no longer has is replaced when somebody asks again, for
+/// the ports and for the files, but never by itself. A terminal's server that
+/// finds nothing is asked again with the same one.
+#[gpui_kit::test]
+fn a_handle_that_is_gone_is_replaced_on_try_again(cx: &mut TestAppContext) {
+    let missing = || conduit_daemon::protocol::error("resource.notFound", "no such handle");
+    let not_there = || conduit_daemon::RpcError {
+        args: [("status".to_string(), "404".to_string())].into(),
+        ..missing()
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+    daemon.returns::<methods::TerminalPorts>(conduit_protocol::TerminalPorts { ports: vec![] });
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/".into(),
+        entries: vec![],
+    });
+    let accounts = list(vec![account("a", "Avery", true, true)]);
+    let (pane, _, vcx) = pane_of(&daemon, accounts, cx);
+    pane.update(vcx, |p, cx| p.toggle_ports(cx));
+    let attaches = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.run_until_parked();
+        daemon.calls::<methods::TerminalAttach>().len()
+    };
+    assert_eq!(attaches(vcx), 1);
+
+    daemon.once::<methods::TerminalPorts>(Err(missing()));
+    pane.update(vcx, |p, cx| p.load_ports(cx));
+    assert_eq!(attaches(vcx), 1, "by itself");
+    // The next answers, and how many attaches there are after Try Again.
+    for (answer, expected) in [(Some(missing()), 2), (Some(not_there()), 3), (None, 3)] {
+        if let Some(refused) = answer {
+            daemon.once::<methods::TerminalPorts>(Err(refused));
+        }
+        let button = vcx.debug_bounds("terminal-ports-retry").unwrap().center();
+        vcx.simulate_click(button, gpui_kit::Modifiers::none());
+        assert_eq!(attaches(vcx), expected);
+    }
+    assert_eq!(pane.read_with(vcx, |p, _| p.ports_read()), PortsRead::Done);
+
+    let refresh = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.update(vcx, |p, cx| p.files.update(cx, |f, cx| f.refresh(cx)));
+        attaches(vcx)
+    };
+    daemon.once::<methods::TerminalList>(Err(missing()));
+    assert_eq!(refresh(vcx), 3, "by itself");
+    daemon.once::<methods::TerminalList>(Err(not_there()));
+    assert_eq!(refresh(vcx), 4);
+    assert_eq!(refresh(vcx), 4);
+}
+
+/// That the files could not be read stays on the screen while a new folder is
+/// being named, below its row.
+#[gpui_kit::test]
+fn a_folder_that_could_not_be_read_says_so_beside_a_new_one(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+    daemon.once::<methods::TerminalList>(Err(conduit_daemon::protocol::error(
+        "server.error",
+        "refused",
+    )));
+    let accounts = list(vec![account("a", "Avery", true, true)]);
+    let (pane, stores, vcx) = pane_of(&daemon, accounts, cx);
+    pane.update_in(vcx, |p, window, cx| p.set_mode(Mode::Files, window, cx));
+    vcx.run_until_parked();
+    let before = vcx.debug_bounds("terminal-files-empty").unwrap();
+    pane.update_in(vcx, |p, window, cx| {
+        p.files.update(cx, |f, cx| f.start_new_folder(window, cx))
+    });
+    vcx.run_until_parked();
+    let beside = vcx.debug_bounds("terminal-files-empty").unwrap();
+    assert_eq!(f32::from(beside.top() - before.top()), 30.);
+    assert_eq!(beside.bottom(), before.bottom());
+    let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+    assert_eq!(said, 0);
+}
+
+/// While another account is in use the ports can't be read, and asking again
+/// would be refused: no Try Again. They are read once the account is back.
+#[gpui_kit::test]
+fn ports_of_another_account_offer_no_try_again(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::views::terminal::viewer::SESSION_ENDED;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalDetach>(OkResult { ok: true });
+    for _ in 0..2 {
+        daemon.once::<methods::TerminalAttach>(Err(conduit_daemon::protocol::error(
+            SESSION_ENDED,
+            "the account changed",
+        )));
+    }
+    daemon.returns::<methods::TerminalAttach>(attached("1.h"));
+    daemon.returns::<methods::TerminalPorts>(conduit_protocol::TerminalPorts { ports: vec![] });
+    let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+    let read = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.run_until_parked();
+        let offered = vcx.debug_bounds("terminal-ports-retry").is_some();
+        (pane.read_with(vcx, |p, _| p.ports_read()), offered)
+    };
+    pane.update(vcx, |p, cx| p.toggle_ports(cx));
+    assert_eq!(read(vcx), (PortsRead::Failed, false));
+    stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+    assert_eq!(read(vcx), (PortsRead::Failed, false));
+    assert_eq!(daemon.calls::<methods::TerminalAttach>().len(), 2);
+    stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+    assert_eq!(read(vcx), (PortsRead::Done, false));
+}
+
 fn attached(handle: &str) -> TerminalAttached {
     TerminalAttached {
         handle: handle.into(),

@@ -33,7 +33,7 @@ use gpui_kit::{
 
 use super::console::{self, Console, ConsoleEvent, LinkStatus};
 use super::files::{FilesView, NeedsTerminal};
-use super::viewer::SESSION_ENDED;
+use super::viewer::{SESSION_ENDED, handle_is_missing};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
@@ -351,19 +351,25 @@ impl TerminalPane {
         self.ports_open
     }
 
-    /// How reading the ports went. Without the terminal they can't be read.
+    /// How reading the ports went. Without the terminal they can't be read,
+    /// and that there were none before says nothing of now.
     pub fn ports_read(&self) -> PortsRead {
-        match self.attach.failed() && self.ports.is_empty() {
-            true => PortsRead::Failed,
-            false => self.ports_read,
+        match &self.attach {
+            _ if !self.ports.is_empty() => self.ports_read,
+            Attach::Ready(_) => self.ports_read,
+            Attach::Pending => PortsRead::Pending,
+            Attach::Failed | Attach::Away => PortsRead::Failed,
         }
     }
 
-    /// Try Again: for the terminal, where it is that which is missing.
+    /// Try Again: for the terminal, where it is that which is missing. Another
+    /// account's is refused until its own is back, which attaches by itself.
     pub fn read_ports_again(&mut self, cx: &mut Context<Self>) {
-        match self.attach.failed() {
-            true => self.reconnect(cx),
-            false => self.load_ports(cx),
+        match self.attach {
+            Attach::Away => {}
+            Attach::Failed => self.reconnect(cx),
+            _ if self.files.read(cx).is_handle_gone() => self.attach(cx),
+            _ => self.load_ports(cx),
         }
     }
 
@@ -617,7 +623,7 @@ impl TerminalPane {
         let Some(handle) = self.handle().map(str::to_string) else {
             return;
         };
-        if self.ports_read == PortsRead::Failed {
+        if self.ports.is_empty() {
             self.ports_read = PortsRead::Pending;
             cx.notify();
         }
@@ -633,6 +639,9 @@ impl TerminalPane {
                     }
                     Err(e) => {
                         log::warn!("terminal.ports: {e}");
+                        if handle_is_missing(&e) || e.code.as_str() == SESSION_ENDED {
+                            p.files.update(cx, |f, _| f.handle_went());
+                        }
                         if p.ports.is_empty() {
                             p.ports_read = PortsRead::Failed;
                         }
@@ -1138,7 +1147,16 @@ impl TerminalPane {
         if open {
             let mut list = div().flex().flex_col().max_h(px(180.)).pb(px(6.));
             let read = self.ports_read();
-            if read == PortsRead::Failed {
+            if read == PortsRead::Failed && self.attach == Attach::Away {
+                list = list.child(
+                    div()
+                        .px(px(28.))
+                        .py(px(6.))
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(l.terminal_failed_to_load_ports())),
+                );
+            } else if read == PortsRead::Failed {
                 let again = cx.listener(|p, _, _, cx| p.read_ports_again(cx));
                 list = list.child(div().px(px(28.)).py(px(6.)).child(not_loaded::line(
                     "terminal-ports-retry",

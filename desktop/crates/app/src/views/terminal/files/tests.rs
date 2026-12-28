@@ -260,6 +260,9 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
             // Without files the list says itself that it could not be read.
             let by_the_list = asked == Asked::List && !shown;
             assert_eq!(said, usize::from(lasts && !by_the_list), "{what}");
+            if by_the_list {
+                files.read_with(vcx, |f, _| assert!(f.says_failed(), "{what}"));
+            }
             files.read_with(vcx, |f, _| assert!(!f.busy && !f.loading, "{what}"));
             if switched && asked != Asked::List {
                 let now = daemon.calls::<methods::TerminalList>().len();

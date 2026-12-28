@@ -122,6 +122,9 @@ struct Editing {
 pub struct FilesView {
     stores: Stores,
     handle: Option<String>,
+    /// The daemon has no such [`Self::handle`] any more: who asks next has the
+    /// terminal attached first.
+    handle_gone: bool,
     /// Where the shell started: Home.
     home: String,
     path: String,
@@ -158,6 +161,7 @@ impl FilesView {
         Self {
             stores,
             handle: None,
+            handle_gone: false,
             home: "/".into(),
             path: "/".into(),
             entries: vec![],
@@ -197,8 +201,18 @@ impl FilesView {
     /// Starts on `cwd` of the terminal `handle` names.
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
         self.handle = Some(handle);
+        self.handle_gone = false;
         self.home = as_dir(&cwd);
         self.go(self.home.clone(), false, cx);
+    }
+
+    pub fn is_handle_gone(&self) -> bool {
+        self.handle_gone
+    }
+
+    /// Somebody asked with the handle and heard that it is gone.
+    pub fn handle_went(&mut self) {
+        self.handle_gone = true;
     }
 
     /// There is no terminal to show the files of.
@@ -256,6 +270,9 @@ impl FilesView {
             }
             return;
         };
+        if self.handle_gone && asked {
+            return cx.emit(NeedsTerminal { asked });
+        }
         self.generation += 1;
         let generation = self.generation;
         let began = InSession::now(&self.stores.accounts, cx);
@@ -290,7 +307,8 @@ impl FilesView {
                         if e.code.as_str() == super::viewer::SESSION_ENDED {
                             cx.emit(NeedsTerminal { asked });
                         }
-                        if !f.shows_no_files() && !over(&began, &e, cx) {
+                        f.handle_gone |= super::viewer::handle_is_missing(&e);
+                        if !f.says_failed() && !over(&began, &e, cx) {
                             let text = cx.l10n().terminal_failed_to_load_files();
                             f.toast(text, cx);
                         }
@@ -302,10 +320,10 @@ impl FilesView {
         }));
     }
 
-    /// Whether the list has a line in place of files, which also says that
-    /// they could not be read.
-    fn shows_no_files(&self) -> bool {
-        self.entries.is_empty() && self.editing.is_none()
+    /// Whether the list itself says that the files could not be read, in their
+    /// place.
+    fn says_failed(&self) -> bool {
+        self.failed && self.entries.is_empty()
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {
@@ -1033,7 +1051,9 @@ impl Render for FilesView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
-        let empty = if self.shows_no_files() {
+        // A new folder being named is the first row, and the failure below it.
+        let naming = self.editing.is_some();
+        let empty = if self.entries.is_empty() && (!naming || self.failed) {
             let text = if (!ready && !self.failed) || self.loading {
                 Some(l.desktop_loading())
             } else if self.failed {
@@ -1044,10 +1064,12 @@ impl Render for FilesView {
             text.map(|text| {
                 div()
                     .id("terminal-files-empty")
+                    .debug_selector(|| "terminal-files-empty".into())
                     .role(Role::Status)
                     .aria_label(SharedString::from(text.clone()))
                     .absolute()
                     .inset_0()
+                    .when(naming, |d| d.top(px(ROW_HEIGHT)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1099,6 +1121,8 @@ impl Render for FilesView {
             )
     }
 }
+
+const ROW_HEIGHT: f32 = 30.;
 
 enum RowData {
     New(Entity<InputState>),
@@ -1159,7 +1183,7 @@ fn file_row(
         .role(Role::ListBoxOption)
         .aria_label(SharedString::from(label))
         .aria_selected(is_selected)
-        .h(px(30.))
+        .h(px(ROW_HEIGHT))
         .mx(px(6.))
         .px(px(10.))
         .flex()

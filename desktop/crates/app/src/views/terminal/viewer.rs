@@ -157,6 +157,12 @@ pub fn opens(turn: Turn, opening: Task<()>, cx: &mut App) {
 /// The daemon's word for an account that changed: nothing is shown or said.
 pub const SESSION_ENDED: &str = "auth.sessionExpired";
 
+/// Whether the daemon has no terminal by the handle asked with any more. A
+/// "not found" of the terminal's own server, as for a folder, has its status.
+pub fn handle_is_missing(e: &conduit_daemon::RpcError) -> bool {
+    e.code.as_str() == "resource.notFound" && !e.args.contains_key("status")
+}
+
 /// A file to show.
 pub struct Asked {
     pub path: String,
