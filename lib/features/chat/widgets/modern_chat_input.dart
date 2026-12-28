@@ -3287,7 +3287,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final model = read(selectedModelProvider);
     // The kinds are conduit_core's (composer_availability.dart); this
     // composer offers those it has a picker for.
-    final kinds = composerAttachmentKinds(read, model);
+    final kinds = model == null
+        ? composerAttachmentKindsBeforeModel(read)
+        : composerAttachmentKinds(read, model);
     if (model != null && isLibreChatModel(model)) {
       return ComposerOverflowAttachmentAvailability(
         file: widget.onFileAttachment != null,

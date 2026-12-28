@@ -936,12 +936,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   });
 
   Future<void> _handleFileAttachment() async {
-    final fileUploadCapableModels = ref.read(
-      chat.fileUploadCapableModelsProvider,
-    );
-    if (fileUploadCapableModels.isEmpty) {
-      return;
-    }
+    if (!composerTakesPickedFiles(ref.read)) return;
 
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {
@@ -1067,10 +1062,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   }
 
   Future<void> _handleImageAttachment({bool fromCamera = false}) async {
-    final visionCapableModels = ref.read(chat.visionCapableModelsProvider);
-    if (visionCapableModels.isEmpty) {
-      return;
-    }
+    if (!composerTakesPickedImages(ref.read)) return;
 
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {
