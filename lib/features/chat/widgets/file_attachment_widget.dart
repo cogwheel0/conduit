@@ -241,7 +241,7 @@ class _FileAttachmentCard extends ConsumerWidget {
         return Icon(
           Platform.isIOS ? CupertinoIcons.clock : Icons.schedule,
           size: IconSize.sm,
-          color: context.conduitTheme.iconDisabled,
+          color: context.conduitTheme.iconSecondary,
         );
       case FileUploadStatus.uploading:
         return ConduitLoading.inline(

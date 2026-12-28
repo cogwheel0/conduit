@@ -589,7 +589,7 @@ void main() {
     final context = tester.element(
       find.byType(ConduitAdaptiveAppBarTextButton),
     );
-    expect(text.style?.color, context.conduitTheme.buttonDisabledText);
+    expect(text.style?.color, context.conduitTheme.iconDisabled);
     expect(
       tester.widget<CupertinoButton>(find.byType(CupertinoButton)).onPressed,
       isNull,
