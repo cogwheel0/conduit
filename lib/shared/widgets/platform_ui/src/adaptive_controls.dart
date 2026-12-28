@@ -1089,17 +1089,26 @@ class AdaptivePopupMenuButton<T> {
     void Function(int index, AdaptivePopupMenuItem<T> entry) onSelected,
   ) async {
     final flat = _flatEntries<T>(items);
+    // The sheet's own title takes no touch, as each of its actions does.
+    final heading = title == null && flat.firstOrNull?.item is _MenuTitle<T>
+        ? flat.first.item!.label
+        : null;
     final selected = await showCupertinoModalPopup<int>(
       context: context,
       anchorPoint: popupAnchorOf(context),
       builder: (sheetContext) => CupertinoActionSheet(
-        title: title == null ? null : Text(title),
+        title: heading != null
+            ? Semantics(header: true, child: Text(heading))
+            : title == null
+            ? null
+            : Text(title),
         actions: [
           for (final (position, (index: _, :item)) in flat.indexed)
-            if (item == null)
-              const SizedBox(height: 8)
-            else
-              _cupertinoActionSheetItem<T>(sheetContext, position, item),
+            if (heading == null || position > 0)
+              if (item == null)
+                const SizedBox(height: 8)
+              else
+                _cupertinoActionSheetItem<T>(sheetContext, position, item),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.of(sheetContext).pop(),
