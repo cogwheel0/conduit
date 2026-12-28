@@ -110,6 +110,36 @@ void main() {
           '$long It is in [1].',
         ),
         ('$long It is in [1].', '$long It is in [1].'),
+        // An address further in, in a list, and one over several lines.
+        (
+          '- $long\n\n    [docs]: https://a.example "Docs? Yes"\n\nBye now.',
+          '$long Bye now.',
+        ),
+        ('- $long\n\n  - So.\n\n    [t]: /t\n\nBye now.', '$long So. Bye now.'),
+        ('$long\n\n[a\nb]: /url\n\nBye now.', '$long Bye now.'),
+        ('$long\n\n[t]: /my\\ file\n\nBye now.', '$long Bye now.'),
+        // A line of a list that begins with a link is none.
+        (
+          '- $long\n- [The list](https://a.example) of it.\n\n'
+              '    [docs]: https://a.example\n\n[^1]: Except on Sunday.',
+          '$long The list of it.',
+        ),
+        // Footnotes: only what something refers to is shown.
+        ('$long\n\n[^1]: Except on Sunday.', long),
+        ('$long\n\n[^1]: Except on Sunday.\n\nBye now.', '$long Bye now.'),
+        (
+          '$long\n\n  [^a]: Except it.\n    On Sunday. So.\n\nBye now.',
+          '$long Bye now.',
+        ),
+        ('$long[^1]\n\n   [^1]: Except on Sunday.', '$long Except on Sunday.'),
+        (
+          '$long\n\n[^1]: Except on Sunday.\n\nSo it is.[^1]',
+          '$long Except on Sunday. So it is.',
+        ),
+        (
+          '$long[^1]\n\n[^1]: On Sunday.\n[^2]: Never said.',
+          '$long On Sunday.',
+        ),
       ]) {
         for (final splitOn in [
           speechSplitOnPunctuation,
