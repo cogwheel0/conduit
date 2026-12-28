@@ -4411,6 +4411,9 @@ pub enum CallListenFailure {
     WhisperNeedsModel,
     #[serde(rename = "transcriptionFailed")]
     TranscriptionFailed,
+    /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+    #[serde(rename = "voiceProviderNotSetUp")]
+    VoiceProviderNotSetUp,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -7776,6 +7779,13 @@ pub struct ComposerOptions {
     /// microphone then, though this device could listen itself.
     #[serde(default = "default_composer_options_dictation")]
     pub dictation: bool,
+    /// Whose Auto-Send sends a finished dictation here (the core's
+    /// `accountAutoSendCounts`): the Open WebUI account's
+    /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+    /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+    /// sent then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_auto_send: Option<bool>,
     /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
     /// selected model is one, or the chat was started with one or has a
     /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -7824,6 +7834,7 @@ impl Default for ComposerOptions {
             voice_call: Default::default(),
             voice_call_allowed: default_composer_options_voice_call_allowed(),
             dictation: default_composer_options_dictation(),
+            account_auto_send: None,
             agent_chat: Default::default(),
             own_effort_control: Default::default(),
             folder_terminal: None,
@@ -8777,7 +8788,8 @@ pub struct DictationStatus {
     #[serde(default)]
     pub server_available: bool,
     /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-    /// `libreChat`; null when there is none.
+    /// `libreChat`; null when there is none. A Direct or Apple chat's is
+    /// `direct` also while no Voice Provider is set up to transcribe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_source: Option<String>,
     /// Whether this build transcribes on the device at all: whisper's
@@ -15381,6 +15393,10 @@ pub struct NoteRecordingDto {
     /// The page it was made on, which it is attached to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    /// It failed for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub needs_https: bool,
 }
 
 fn default_note_recording_dto_state() -> NoteRecordingState {
@@ -16580,6 +16596,10 @@ pub struct RecordingDto {
     /// recordings, the one with the largest is the failure to show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_noted: Option<i64>,
+    /// `failure` is for the server's address: it takes files at its https one
+    /// only.
+    #[serde(default)]
+    pub failure_needs_https: bool,
 }
 
 /// Reply to `recordings.list`, `recordings.discard` and
@@ -17674,6 +17694,10 @@ pub struct AppSettingsDto {
     pub voice_silence_duration: i64,
     #[serde(default)]
     pub voice_barge_in_enabled: bool,
+    /// Auto-Send in the chats that are not an Open WebUI account's
+    /// (`ComposerOptions.accountAutoSend`).
+    #[serde(default)]
+    pub voice_auto_send_final: bool,
     #[serde(default = "default_app_settings_dto_tts_engine")]
     pub tts_engine: String,
     /// The device voice, by identifier and name.
@@ -17726,6 +17750,7 @@ impl Default for AppSettingsDto {
             stt_language_code: None,
             voice_silence_duration: default_app_settings_dto_voice_silence_duration(),
             voice_barge_in_enabled: Default::default(),
+            voice_auto_send_final: Default::default(),
             tts_engine: default_app_settings_dto_tts_engine(),
             tts_voice: None,
             tts_voice_name: None,
@@ -17826,6 +17851,8 @@ pub struct AppSettingsPatch {
     pub voice_silence_duration: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_barge_in_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_auto_send_final: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tts_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34537,8 +34564,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0x1a65073bd89d, // dto AppSettingsDto
-    0xf730bcef2f24, // dto AppSettingsPatch
+    0xce39f7e59429, // dto AppSettingsDto
+    0x699436733881, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -34702,7 +34729,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0xfa0307b2f64c, // dto ComposerOptions
+    0x212a8a0759c4, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0x2e0edad6f705, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -35046,7 +35073,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery
     0xd1571339a730, // dto NoteRecordingAdd
-    0x0b2fe114b316, // dto NoteRecordingDto
+    0xab5feb33137d, // dto NoteRecordingDto
     0xedcd14d1a8c2, // dto NoteRecordingRef
     0x2f4b4a29dbae, // dto NoteRecordings
     0xf1df1ce7f5b0, // dto NoteRef
@@ -35102,7 +35129,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa839fcf58e35, // dto RatingDetailsDto
     0x8bffa8fe804a, // dto ReasoningOptions
     0x975d1bff6d8c, // dto RecordingChunk
-    0xa4c5bada9a38, // dto RecordingDto
+    0x3280ef462137, // dto RecordingDto
     0xb3f5aad2aa32, // dto RecordingFailureRef
     0x12a02a15c0b1, // dto RecordingList
     0x70d2289f92b8, // dto RecordingRef
@@ -35362,7 +35389,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xce3a0128714d, // enum BulkChatAction
     0x6a4daabd1943, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
-    0x062555aec0f6, // enum CallListenFailure
+    0x508852bfe8db, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
     0xa863fa3520e9, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase

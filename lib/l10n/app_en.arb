@@ -197,9 +197,17 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
+  "signOutOptionsDescription": "Signing out clears app preferences, accounts, and Direct and Hermes connections from this device. Chats and data on your servers aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
+  },
+  "signOutDeletesChatsHere": "Chats kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsHere": {
+    "description": "First sentences of the question before signing out, of one account or of all: chats that no server has are deleted with it. Shown only when there are such chats."
+  },
+  "signOutDeletesChatsAndNotesHere": "Chats and notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsAndNotesHere": {
+    "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
@@ -2176,6 +2184,10 @@
   "@voiceProviderModelsHint": {
     "description": "Hint under the Voice provider's model fields."
   },
+  "voiceProviderNotSetUp": "To transcribe on a server, Direct and Apple chats need a Voice Provider with a transcription model. Set it up in Settings › Voice.",
+  "@voiceProviderNotSetUp": {
+    "description": "Why dictation or a call could not listen in a Direct or Apple chat: Speech to Text is set to Server, no Voice Provider (voiceProviderTitle) is chosen or it has no Transcription Model (voiceProviderTranscriptionModel), and this device could not listen instead. Voice is the page of Settings (voice)."
+  },
   "voiceProviderRealtimeModel": "Realtime Model",
   "@voiceProviderRealtimeModel": {
     "description": "Label of the field for the Voice provider's realtime call model."
@@ -2223,6 +2235,10 @@
   "voiceCallNoticeTranscriptNotSaved": "Part of the call could not be saved to the chat.",
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
+  },
+  "voiceCallNoticeWordsWait": "What you said last waits in the chat. It isn't sent until you send it.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
   },
   "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
   "@voiceCallAnsweredByVoice": {
@@ -14607,6 +14623,10 @@
   "tailscaleSignOutConfirmMessage": "This disconnects this device from your tailnet and removes its saved Tailscale keys.",
   "@tailscaleSignOutConfirmMessage": {
     "description": "Confirmation dialog body before signing out of Tailscale."
+  },
+  "tailscaleSignOutUnfinished": "Signing out didn't finish: your tailnet may still list this device.",
+  "@tailscaleSignOutUnfinished": {
+    "description": "On the Tailscale settings page, after a sign-out that could not tell the tailnet or could not remove the saved keys. A tailnet is a person's own Tailscale network; keep the word."
   },
   "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
   "@tailscaleRoutingDescription": {

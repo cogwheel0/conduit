@@ -328,7 +328,8 @@ void main() {
     ).isNotNull().contains('"profile":"YWJj"');
   });
 
-  test('a start that cannot get ready says so and can be tried again', () async {
+  test('a start that cannot get ready says so, can be tried again, and is not '
+      'said while Tailscale is turned off', () async {
     await prefsStore.setBool('tailscale_enabled_v1', true);
     var cacheDirFails = true;
     final flakyDir = ProviderContainer(
@@ -353,6 +354,17 @@ void main() {
     cacheDirFails = false;
     await controller.refreshStatus();
     check(runtime.starts.length).equals(1);
+
+    cacheDirFails = true;
+    await controller.updateConfig(hostname: 'east-pier');
+    final said = <(bool, String?)>[];
+    flakyDir.listen(tailscaleControllerProvider, (_, now) {
+      said.add((now.config.enabled, now.status.errorMessage));
+    }, fireImmediately: true);
+    check(said.single.$2).isNotNull();
+    await controller.disconnect();
+    check(said.skip(1)).isNotEmpty();
+    check(said.skip(1).toSet()).deepEquals({(false, null)});
   });
 
   for (final (what, prefs) in <(String, InMemoryKeyValueStore Function())>[

@@ -9778,6 +9778,8 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
   case serverUnavailable
   case whisperNeedsModel
   case transcriptionFailed
+  /// A Direct or Apple chat, with no Voice Provider set up to transcribe.
+  case voiceProviderNotSetUp
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9789,6 +9791,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case "serverUnavailable": self = .serverUnavailable
     case "whisperNeedsModel": self = .whisperNeedsModel
     case "transcriptionFailed": self = .transcriptionFailed
+    case "voiceProviderNotSetUp": self = .voiceProviderNotSetUp
     default: self = .unknown(rawValue)
     }
   }
@@ -9802,6 +9805,7 @@ public enum CallListenFailure: Codable, Hashable, Sendable {
     case .serverUnavailable: return "serverUnavailable"
     case .whisperNeedsModel: return "whisperNeedsModel"
     case .transcriptionFailed: return "transcriptionFailed"
+    case .voiceProviderNotSetUp: return "voiceProviderNotSetUp"
     case .unknown(let raw): return raw
     }
   }
@@ -17665,6 +17669,12 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// False where the Open WebUI account may not dictate to its models: no
   /// microphone then, though this device could listen itself.
   public var dictation: Bool
+  /// Whose Auto-Send sends a finished dictation here (the core's
+  /// `accountAutoSendCounts`): the Open WebUI account's
+  /// (`InterfaceSettingsDto.speechAutoSend`), or with false this device's
+  /// (`AppSettingsDto.voiceAutoSendFinal`). Null while not known: nothing is
+  /// sent then.
+  public var accountAutoSend: Bool?
   /// The chat talks to a coding agent (Open WebUI 0.13.1 and later): the
   /// selected model is one, or the chat was started with one or has a
   /// reply from one (core's `chatUsesTerminalAgent`). Open WebUI answers an
@@ -17707,6 +17717,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     voiceCall: Bool = false,
     voiceCallAllowed: Bool = true,
     dictation: Bool = true,
+    accountAutoSend: Bool? = nil,
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
     folderTerminal: FolderTerminal? = nil
@@ -17737,6 +17748,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.voiceCall = voiceCall
     self.voiceCallAllowed = voiceCallAllowed
     self.dictation = dictation
+    self.accountAutoSend = accountAutoSend
     self.agentChat = agentChat
     self.ownEffortControl = ownEffortControl
     self.folderTerminal = folderTerminal
@@ -17769,6 +17781,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case voiceCall
     case voiceCallAllowed
     case dictation
+    case accountAutoSend
     case agentChat
     case ownEffortControl
     case folderTerminal
@@ -17802,6 +17815,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.voiceCall = try container.decodeIfPresent(Bool.self, forKey: .voiceCall) ?? false
     self.voiceCallAllowed = try container.decodeIfPresent(Bool.self, forKey: .voiceCallAllowed) ?? true
     self.dictation = try container.decodeIfPresent(Bool.self, forKey: .dictation) ?? true
+    self.accountAutoSend = try container.decodeIfPresent(Bool.self, forKey: .accountAutoSend)
     self.agentChat = try container.decodeIfPresent(Bool.self, forKey: .agentChat) ?? false
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
@@ -17835,6 +17849,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.voiceCall, forKey: .voiceCall)
     try container.encode(self.voiceCallAllowed, forKey: .voiceCallAllowed)
     try container.encode(self.dictation, forKey: .dictation)
+    try container.encodeIfPresent(self.accountAutoSend, forKey: .accountAutoSend)
     try container.encode(self.agentChat, forKey: .agentChat)
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
@@ -20177,7 +20192,8 @@ public struct DictationStatus: Codable, Equatable, Sendable {
   /// Whether the target's backend transcribes speech.
   public var serverAvailable: Bool
   /// Which backend that is: `openWebUi`, `hermes`, `direct` or
-  /// `libreChat`; null when there is none.
+  /// `libreChat`; null when there is none. A Direct or Apple chat's is
+  /// `direct` also while no Voice Provider is set up to transcribe.
   public var serverSource: String?
   /// Whether this build transcribes on the device at all: whisper's
   /// library on a computer, the system's recognizer on a phone.
@@ -36558,6 +36574,9 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
   public var createdAtMs: Int
   /// The page it was made on, which it is attached to.
   public var pageId: String?
+  /// It failed for the server's address: it takes files at its https one
+  /// only.
+  public var needsHttps: Bool
 
   public init(
     id: String,
@@ -36565,7 +36584,8 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     state: NoteRecordingState = .waiting,
     size: Int = 0,
     createdAtMs: Int = 0,
-    pageId: String? = nil
+    pageId: String? = nil,
+    needsHttps: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -36573,6 +36593,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = size
     self.createdAtMs = createdAtMs
     self.pageId = pageId
+    self.needsHttps = needsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36582,6 +36603,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     case size
     case createdAtMs
     case pageId
+    case needsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -36592,6 +36614,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     self.size = try container.decodeIfPresent(Int.self, forKey: .size) ?? 0
     self.createdAtMs = try container.decodeIfPresent(Int.self, forKey: .createdAtMs) ?? 0
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.needsHttps = try container.decodeIfPresent(Bool.self, forKey: .needsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36602,6 +36625,7 @@ public struct NoteRecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.size, forKey: .size)
     try container.encode(self.createdAtMs, forKey: .createdAtMs)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.needsHttps, forKey: .needsHttps)
   }
 }
 
@@ -39373,6 +39397,9 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   /// When [failure] was noted, as a count that only grows: of a draft's
   /// recordings, the one with the largest is the failure to show.
   public var failureNoted: Int?
+  /// [failure] is for the server's address: it takes files at its https one
+  /// only.
+  public var failureNeedsHttps: Bool
 
   public init(
     id: String,
@@ -39380,7 +39407,8 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     byteCount: Int = 0,
     durationMs: Int = 0,
     failure: RecordingFailure? = nil,
-    failureNoted: Int? = nil
+    failureNoted: Int? = nil,
+    failureNeedsHttps: Bool = false
   ) {
     self.id = id
     self.createdAt = createdAt
@@ -39388,6 +39416,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = durationMs
     self.failure = failure
     self.failureNoted = failureNoted
+    self.failureNeedsHttps = failureNeedsHttps
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39397,6 +39426,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     case durationMs
     case failure
     case failureNoted
+    case failureNeedsHttps
   }
 
   public init(from decoder: Decoder) throws {
@@ -39407,6 +39437,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
     self.failure = try container.decodeIfPresent(RecordingFailure.self, forKey: .failure)
     self.failureNoted = try container.decodeIfPresent(Int.self, forKey: .failureNoted)
+    self.failureNeedsHttps = try container.decodeIfPresent(Bool.self, forKey: .failureNeedsHttps) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39417,6 +39448,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.durationMs, forKey: .durationMs)
     try container.encodeIfPresent(self.failure, forKey: .failure)
     try container.encodeIfPresent(self.failureNoted, forKey: .failureNoted)
+    try container.encode(self.failureNeedsHttps, forKey: .failureNeedsHttps)
   }
 }
 
@@ -41721,6 +41753,9 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// How long a pause ends dictation, in milliseconds.
   public var voiceSilenceDuration: Int
   public var voiceBargeInEnabled: Bool
+  /// Auto-Send in the chats that are not an Open WebUI account's
+  /// (`ComposerOptions.accountAutoSend`).
+  public var voiceAutoSendFinal: Bool
   public var ttsEngine: String
   /// The device voice, by identifier and name.
   public var ttsVoice: String?
@@ -41760,6 +41795,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     sttLanguageCode: String? = nil,
     voiceSilenceDuration: Int = 2000,
     voiceBargeInEnabled: Bool = false,
+    voiceAutoSendFinal: Bool = false,
     ttsEngine: String = "device",
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -41790,6 +41826,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.sttLanguageCode = sttLanguageCode
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
+    self.voiceAutoSendFinal = voiceAutoSendFinal
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -41822,6 +41859,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case sttLanguageCode
     case voiceSilenceDuration
     case voiceBargeInEnabled
+    case voiceAutoSendFinal
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -41855,6 +41893,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.sttLanguageCode = try container.decodeIfPresent(String.self, forKey: .sttLanguageCode)
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration) ?? 2000
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled) ?? false
+    self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal) ?? false
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine) ?? "device"
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -41888,6 +41927,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.sttLanguageCode, forKey: .sttLanguageCode)
     try container.encode(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encode(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
+    try container.encode(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
     try container.encode(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -41925,6 +41965,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var sttLanguageCode: String?
   public var voiceSilenceDuration: Int?
   public var voiceBargeInEnabled: Bool?
+  public var voiceAutoSendFinal: Bool?
   public var ttsEngine: String?
   public var ttsVoice: String?
   public var ttsVoiceName: String?
@@ -41956,6 +41997,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     sttLanguageCode: String? = nil,
     voiceSilenceDuration: Int? = nil,
     voiceBargeInEnabled: Bool? = nil,
+    voiceAutoSendFinal: Bool? = nil,
     ttsEngine: String? = nil,
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -41985,6 +42027,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.sttLanguageCode = sttLanguageCode
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
+    self.voiceAutoSendFinal = voiceAutoSendFinal
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -42016,6 +42059,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case sttLanguageCode
     case voiceSilenceDuration
     case voiceBargeInEnabled
+    case voiceAutoSendFinal
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -42048,6 +42092,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.sttLanguageCode = try container.decodeIfPresent(String.self, forKey: .sttLanguageCode)
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration)
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled)
+    self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal)
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine)
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -42080,6 +42125,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.sttLanguageCode, forKey: .sttLanguageCode)
     try container.encodeIfPresent(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encodeIfPresent(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
+    try container.encodeIfPresent(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
     try container.encodeIfPresent(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -60377,8 +60423,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0x1a65073bd89d, // dto AppSettingsDto
-  0xf730bcef2f24, // dto AppSettingsPatch
+  0xce39f7e59429, // dto AppSettingsDto
+  0x699436733881, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -60542,7 +60588,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0xfa0307b2f64c, // dto ComposerOptions
+  0x212a8a0759c4, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0x2e0edad6f705, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -60886,7 +60932,7 @@ let wireEntries: [UInt64] = [
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
   0xd1571339a730, // dto NoteRecordingAdd
-  0x0b2fe114b316, // dto NoteRecordingDto
+  0xab5feb33137d, // dto NoteRecordingDto
   0xedcd14d1a8c2, // dto NoteRecordingRef
   0x2f4b4a29dbae, // dto NoteRecordings
   0xf1df1ce7f5b0, // dto NoteRef
@@ -60942,7 +60988,7 @@ let wireEntries: [UInt64] = [
   0xa839fcf58e35, // dto RatingDetailsDto
   0x8bffa8fe804a, // dto ReasoningOptions
   0x975d1bff6d8c, // dto RecordingChunk
-  0xa4c5bada9a38, // dto RecordingDto
+  0x3280ef462137, // dto RecordingDto
   0xb3f5aad2aa32, // dto RecordingFailureRef
   0x12a02a15c0b1, // dto RecordingList
   0x70d2289f92b8, // dto RecordingRef
@@ -61202,7 +61248,7 @@ let wireEntries: [UInt64] = [
   0xce3a0128714d, // enum BulkChatAction
   0x6a4daabd1943, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
-  0x062555aec0f6, // enum CallListenFailure
+  0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
   0xa863fa3520e9, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase

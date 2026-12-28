@@ -7,6 +7,7 @@ import 'package:conduit/features/notifications/services/notification_tap_router.
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show AuthNavigationState, authNavigationStateProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show SettledActiveAccountId, settledActiveAccountIdProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,6 +54,7 @@ final class _SettledAccount extends SettledActiveAccountId {
 
 void main() {
   late List<NotificationTap> opened;
+  late ProviderContainer container;
 
   NotificationTapListener listenerFor(
     NotificationTap launch, {
@@ -60,7 +62,7 @@ void main() {
     String activeAccountId = 'acct-1',
   }) {
     opened = [];
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         localNotificationServiceProvider.overrideWithValue(
           _LocalNotifications(launch),
@@ -116,6 +118,15 @@ void main() {
     check(opened).isEmpty();
     await listener.handleLaunchTap(openWebUiReady: true);
     check(opened).length.equals(1);
+  });
+
+  test('a tap that waited gives way to what was asked for since', () async {
+    final listener = listenerFor(chat(scope: 'owui:acct-1'));
+
+    await listener.handleLaunchTap(openWebUiReady: false);
+    container.read(frontRequestsProvider).ask();
+    await listener.handleLaunchTap(openWebUiReady: true);
+    check(opened).isEmpty();
   });
 
   test('a tap from before scopes waits for the active session', () async {

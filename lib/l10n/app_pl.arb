@@ -167,10 +167,12 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Wylogowanie czyści preferencje aplikacji oraz połączenia Direct i Hermes z tego urządzenia. Zapisane rozmowy i dane na serwerze pozostają nietknięte.",
+  "signOutOptionsDescription": "Wylogowanie usuwa z tego urządzenia preferencje aplikacji, konta oraz połączenia Direct i Hermes. Czaty i dane na Twoich serwerach pozostają nietknięte.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
   },
+  "signOutDeletesChatsHere": "Czaty zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
+  "signOutDeletesChatsAndNotesHere": "Czaty i notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "keepServerDetails": "Zachowaj dane serwera",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."
@@ -8857,6 +8859,7 @@
   "voiceProviderTranscriptionModel": "Model transkrypcji",
   "voiceProviderSpeechModel": "Model mowy",
   "voiceProviderModelsHint": "Użyj nazw modeli podanych przez dostawcę. Kierunek pozostawiony pusty korzysta z tego urządzenia.",
+  "voiceProviderNotSetUp": "Do transkrypcji na serwerze czaty Direct i Apple potrzebują dostawcy głosu z modelem transkrypcji. Skonfiguruj go w Ustawienia › Głos.",
   "voiceProviderRealtimeModel": "Model na żywo",
   "voiceProviderRealtimeInstructions": "Instrukcje",
   "voiceProviderRealtimeInstructionsHint": "Pozostaw puste, aby użyć instrukcji Conduit.",
@@ -8869,6 +8872,10 @@
   "voiceCallNoticeTranscriptionFailed": "Nie udało się tego zrozumieć. Powtórz, proszę.",
   "voiceCallNoticeReplyIncomplete": "Odpowiedź głosu została przerwana.",
   "voiceCallNoticeTranscriptNotSaved": "Części rozmowy nie udało się zapisać w czacie.",
+  "voiceCallNoticeWordsWait": "Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
+  },
   "voiceCallAnsweredByVoice": "Odpowiedź głosu. Pytanie nie trafiło do {model}.",
   "@voiceCallAnsweredByVoice": {
     "placeholders": {
@@ -11240,6 +11247,7 @@
   "tailscaleSignInUrlCopied": "Skopiowano link logowania",
   "tailscaleSignOutButton": "Wyloguj i zresetuj węzeł",
   "tailscaleSignOutConfirmMessage": "Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.",
+  "tailscaleSignOutUnfinished": "Wylogowywanie nie zostało ukończone: to urządzenie może nadal figurować w Twoim tailnecie.",
   "tailscaleRoutingDescription": "Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.",
   "tailscaleAuthSectionTitle": "Węzeł i uwierzytelnianie",
   "tailscaleAuthKeyLabel": "Klucz uwierzytelniania (opcjonalny)",

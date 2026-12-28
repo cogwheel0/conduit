@@ -187,3 +187,23 @@ void _fillerSoundTests() {
     await _stopsAtOnce(call.controller);
   }));
 }
+
+void _answerErrorTests() {
+  test('a reply that fails is told without what the server said', () => onFakeTime(() async {
+    final call = await _startBargeInCall();
+    await call.input.hearOnDevice('Is the kettle on?', 'en-US');
+    await _until(() => call.userMessages.length == 2);
+    call.container
+        .read(chatMessagesProvider.notifier)
+        .updateLastMessageWithFunction(
+          (message) => message.copyWith(
+            error: const ChatMessageError(content: 'No model for that key.'),
+          ),
+        );
+    await _until(() => call.state.errorKind != null);
+    check(call.state.errorKind).equals(ChatVoiceModeError.message);
+    check(call.state.errorMessage)
+        .equals(call.container.read(coreStringsProvider).answerErrorUnknown);
+    await _stopsAtOnce(call.controller);
+  }));
+}

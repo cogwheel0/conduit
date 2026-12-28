@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -317,7 +318,8 @@ class NativeProfileRootAccount {
 /// [otherAccountCount] counts the saved Open WebUI accounts besides the
 /// active one, and is null when they could not be read in time. There may
 /// be several then, and signing out signs out of every one, so the sign-out
-/// row says so. With [messagesWait], it says that those are lost.
+/// row says so. It says that what is [onlyHere] is deleted and, with
+/// [messagesWait], that those are lost.
 List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   AppLocalizations l10n, {
   required NativeProfileRootAccount? account,
@@ -325,6 +327,7 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
   required ({String title, String? subtitle}) card,
   required String appLanguageTag,
   int? otherAccountCount = 0,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
   bool messagesWait = false,
 }) {
   final hasAccount = account != null;
@@ -513,6 +516,7 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
               title: otherAccountCount == null
                   ? l10n.accountsSignOutAll
                   : l10n.signOut,
+              onlyHere: onlyHere,
               messagesWait: messagesWait,
             ),
         ],
@@ -537,8 +541,8 @@ const nativeLibreChatPersonalizationActionId = 'librechat-personalization';
 /// [accounts] and [directProfiles] are null when they could not be read in
 /// time; [hermesInUseId] is null while Hermes is off. An account or
 /// connection whose push scope is in [pushAttention] says its push setup
-/// needs the user. With [messagesWait], signing out of all says that those are
-/// lost.
+/// needs the user. Signing out of all says that what is [onlyHere] is deleted
+/// and, with [messagesWait], that those are lost.
 NativeSheetDetailConfig buildNativeAccountsDetail(
   AppLocalizations l10n, {
   required List<OpenWebUiAccountEntry>? accounts,
@@ -553,6 +557,7 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
   String? libreChatInChargeId,
   bool libreChatInChargeSignedIn = true,
   Set<String> pushAttention = const {},
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
   bool messagesWait = false,
 }) {
   String? withAttention(String scope, String? subtitle) =>
@@ -796,6 +801,7 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
             _nativeSignOutItem(
               l10n,
               title: l10n.accountsSignOutAll,
+              onlyHere: onlyHere,
               messagesWait: messagesWait,
             ),
           ],
@@ -1037,11 +1043,16 @@ NativeSheetItemConfig _nativeAddItem(
 NativeSheetItemConfig _nativeSignOutItem(
   AppLocalizations l10n, {
   required String title,
+  required KeptOnlyHere onlyHere,
   required bool messagesWait,
 }) => NativeSheetItemConfig(
   id: nativeSignOutActionId,
   title: title,
-  placeholder: signOutOptionsMessage(l10n, messagesWait: messagesWait),
+  placeholder: signOutOptionsMessage(
+    l10n,
+    onlyHere: onlyHere,
+    messagesWait: messagesWait,
+  ),
   options: [
     NativeSheetOptionConfig(
       id: 'keep-server-details',
@@ -1296,6 +1307,7 @@ class NativeVoiceEngineAvailability {
   const NativeVoiceEngineAvailability({
     this.deviceRecognition = true,
     this.serverRecognition = true,
+    this.lacksVoiceProvider = false,
     this.deviceSpeech = true,
     this.serverSpeech = true,
     this.voiceSamples = true,
@@ -1303,6 +1315,9 @@ class NativeVoiceEngineAvailability {
 
   final bool deviceRecognition;
   final bool serverRecognition;
+
+  /// Whether that is for want of a Voice provider that transcribes.
+  final bool lacksVoiceProvider;
   final bool deviceSpeech;
   final bool serverSpeech;
 
@@ -1720,7 +1735,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
           SttPreference.deviceOnly when !availability.deviceRecognition =>
             l10n.sttDeviceUnavailableWarning,
           SttPreference.serverOnly when !availability.serverRecognition =>
-            l10n.sttServerUnavailableWarning,
+            availability.lacksVoiceProvider
+                ? l10n.voiceProviderNotSetUp
+                : l10n.sttServerUnavailableWarning,
           _ => null,
         },
         items: sttItems,

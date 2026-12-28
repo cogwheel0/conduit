@@ -50,9 +50,31 @@ extension _NativeRecognition on VoiceCapture {
   /// opened yet, and they are closed: the caller gets [error] from what it is
   /// handed.
   Future<Stream<String>> _failStart(Object error) async {
+    final reported = _orNoVoiceProvider(error);
     await _stopListening();
-    _startFailure = error;
-    return Stream<String>.error(error);
+    _startFailure = reported;
+    return Stream<String>.error(reported);
+  }
+
+  /// [error] of this device's recognizer, unless it only stood in for a Voice
+  /// Provider that is not set up: that is what there is to put right. One that
+  /// heard words did its part.
+  Object _orNoVoiceProvider(Object error) {
+    final speech = _serverSpeech();
+    return switch (error) {
+      VoiceInputUnavailableException() ||
+      VoiceInputSpeechRefusedException() ||
+      VoiceInputDeviceFailedException() ||
+      VoiceInputLanguageMissingException() ||
+      // ERROR_LANGUAGE_NOT_SUPPORTED.
+      NativeSttException(code: 'ANDROID_SPEECH_12')
+          when !_heardWords &&
+              _preference == SttPreference.serverOnly &&
+              speech?.source == ServerSpeechSource.direct &&
+              !speech!.canTranscribe =>
+        VoiceProviderNotSetUpException(error.toString()),
+      _ => error,
+    };
   }
 
   void _handleLocalRecognizerError(Object? error) {
@@ -70,7 +92,7 @@ extension _NativeRecognition on VoiceCapture {
     final reported = error is NativeSttException
         ? _nameNativeFailure(error)
         : exception;
-    _reportRecognitionError(reported);
+    _reportRecognitionError(_orNoVoiceProvider(reported));
     unawaited(_stopListening());
   }
 

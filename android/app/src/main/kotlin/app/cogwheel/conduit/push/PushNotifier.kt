@@ -205,9 +205,20 @@ internal object PushTaps {
         return PlatformPushTap(scope = scope, payloadJson = payload)
     }
 
+    /** How often something was asked for after a tap ([drop]). */
+    @Volatile
+    var drops = 0
+        private set
+
     /** Keeps the tap that launched the app until Dart asks for it. */
     fun stash(tap: PlatformPushTap) = synchronized(this) {
         pendingLaunchTap = tap
+    }
+
+    /** Something was asked for after the tap that is kept. */
+    fun drop() = synchronized(this) {
+        drops++
+        pendingLaunchTap = null
     }
 
     fun takeLaunchTap(): PlatformPushTap? = synchronized(this) {

@@ -25,6 +25,7 @@ String? voiceModeErrorText(
     ChatVoiceModeError.speechRecognitionDenied =>
       l10n.speechRecognitionPermissionDenied,
     ChatVoiceModeError.inputUnavailable => l10n.voiceInputUnavailable,
+    ChatVoiceModeError.voiceProviderNotSetUp => l10n.voiceProviderNotSetUp,
     ChatVoiceModeError.timeout => l10n.voiceCallStartTimeout,
     ChatVoiceModeError.noSpeech => l10n.voiceCallNoSpeech,
     ChatVoiceModeError.onDeviceSttPowerSave =>

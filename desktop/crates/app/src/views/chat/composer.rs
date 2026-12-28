@@ -873,10 +873,15 @@ impl ChatComposer {
                 self.input
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
                 self.focus_input(window, cx);
-                // Auto-Send (the account's Interface setting): what was
-                // just said goes out as the dictation ends.
-                let auto_send =
+                // Auto-Send: what was just said goes out as the dictation
+                // ends.
+                let account =
                     crate::stores::interface::InterfaceStore::applied(cx).speech_auto_send;
+                let here = cx.try_global::<crate::AppState>().is_some_and(|s| {
+                    let settings = s.stores.app_settings.read(cx).settings();
+                    settings.voice_auto_send_final
+                });
+                let auto_send = self.composer.read(cx).auto_send(account, here);
                 if finished && sends_dictation(base.as_deref(), &self.text(cx), *restore, auto_send)
                 {
                     self.submit(window, cx);
@@ -5263,6 +5268,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 mod tests {
     mod code_interpreter;
     mod comparison;
+    mod dictation;
     mod keyboard;
     mod menu_keys;
     mod placeholder;
@@ -5287,6 +5293,10 @@ mod tests {
     #[gpui_kit::test]
     fn a_dictation_sends_itself_only_when_it_finished_with_new_words(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
+        daemon.returns::<conduit_protocol::methods::ComposerOptions>(ComposerOptions {
+            account_auto_send: Some(true),
+            ..Default::default()
+        });
         daemon.returns::<conduit_protocol::methods::SettingsInterface>(
             conduit_protocol::InterfaceSettingsDto {
                 available: true,

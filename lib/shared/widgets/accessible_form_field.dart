@@ -3,6 +3,10 @@ part of 'conduit_components.dart';
 /// Enhanced form field with better accessibility and validation
 class AccessibleFormField extends StatelessWidget {
   final String? label;
+
+  /// Off where a heading right above the field says [label] already: the field
+  /// takes the whole width, and [label] stays its name for a screen reader.
+  final bool showLabel;
   final String? hint;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
@@ -36,6 +40,7 @@ class AccessibleFormField extends StatelessWidget {
   const AccessibleFormField({
     super.key,
     this.label,
+    this.showLabel = true,
     this.hint,
     this.controller,
     this.onChanged,
@@ -84,7 +89,7 @@ class AccessibleFormField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (label != null) ...[
+        if (label != null && showLabel) ...[
           _labelSemantics(
             context,
             child: Wrap(
@@ -222,26 +227,28 @@ class AccessibleFormField extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, constraints) => Row(
                 children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: _iosSettingsRowLabelMaxWidth(
-                        constraints.maxWidth,
-                        iosLabelFlex: iosLabelFlex,
+                  if (showLabel) ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: _iosSettingsRowLabelMaxWidth(
+                          constraints.maxWidth,
+                          iosLabelFlex: iosLabelFlex,
+                        ),
+                      ),
+                      // In an iOS settings list, required fields are conveyed
+                      // by validation and Save availability. Red asterisks make
+                      // the row read like a web form and add visual noise.
+                      child: ExcludeSemantics(
+                        child: Text(
+                          label!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle,
+                        ),
                       ),
                     ),
-                    // In an iOS settings list, required fields are conveyed by
-                    // validation and Save availability. Red asterisks make the
-                    // row read like a web form and add visual noise.
-                    child: ExcludeSemantics(
-                      child: Text(
-                        label!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelStyle,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: Spacing.md),
+                    const SizedBox(width: Spacing.md),
+                  ],
                   Expanded(
                     child: Row(
                       children: [
@@ -253,7 +260,9 @@ class AccessibleFormField extends StatelessWidget {
                             isRequired: isRequired ? true : null,
                             child: _buildInput(
                               context,
-                              textAlign: TextAlign.end,
+                              textAlign: showLabel
+                                  ? TextAlign.end
+                                  : TextAlign.start,
                               inputStyle:
                                   style ??
                                   AppTypography.bodyMediumStyle.copyWith(

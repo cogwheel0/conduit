@@ -963,6 +963,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     size: 64044,
     createdAtMs: 1790000000000,
     pageId: 'p2',
+    needsHttps: true,
   ),
   'noteRecordings': const NoteRecordings(
     noteId: 'n2',
@@ -2435,6 +2436,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     createdAt: 1767225600000,
     byteCount: 96000,
     durationMs: 3000,
+    failure: RecordingFailure.transcription,
+    failureNoted: 1,
+    failureNeedsHttps: true,
   ),
   'recordingList': const RecordingList(
     recordings: <RecordingDto>[RecordingDto(id: 'rec-1', byteCount: 32000)],
@@ -2664,6 +2668,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     inputs: <PromptInput>[PromptInput(name: 'team', label: 'Team')],
   ),
   'composerOptions': const ComposerOptions(
+    accountAutoSend: true,
     placeholderName: 'Tide',
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
@@ -3394,6 +3399,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sttLanguageCode: 'de',
     voiceSilenceDuration: 1500,
     voiceBargeInEnabled: true,
+    voiceAutoSendFinal: true,
     ttsEngine: 'server',
     ttsVoice: 'com.apple.voice.compact.en-US.Samantha',
     ttsVoiceName: 'Samantha',

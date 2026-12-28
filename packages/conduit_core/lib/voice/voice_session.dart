@@ -46,6 +46,10 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// A server should listen, but no Voice Provider is set up to transcribe
+  /// ([VoiceProviderNotSetUpException]).
+  voiceProviderNotSetUp,
+
   /// The device's recognizer does not work.
   onDeviceSttFailed,
 
@@ -103,6 +107,7 @@ ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
   VoiceInputLanguageMissingException() =>
     ChatVoiceModeError.onDeviceSttLanguageMissing,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceProviderNotSetUpException() => ChatVoiceModeError.voiceProviderNotSetUp,
   VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
   VoiceInputSpeechRefusedException() =>
     ChatVoiceModeError.speechRecognitionDenied,

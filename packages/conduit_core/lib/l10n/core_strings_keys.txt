@@ -113,6 +113,7 @@ tailscaleSettingsSaved
 tailscaleSignInButton
 tailscaleSignOutButton
 tailscaleSignOutConfirmMessage
+tailscaleSignOutUnfinished
 tailscaleStatusConnected
 tailscaleStatusConnecting
 tailscaleStatusDisabled
@@ -268,7 +269,19 @@ answerErrorHermesUnsure
 answerErrorHermesTooOld
 answerErrorHermesSavedMessage
 answerErrorUnknown
+directToolLoopNoAnswer
+heldReplyStillRunning
+channelSendError
+settingsUnread
+tetherRelayInterrupted
+tetherRelayUnavailable
+tetherRelayBusy
+tailscaleAlwaysNotConnected
+tailscaleAlwaysNotInBuild
+tailscaleAlwaysNoRoute
+savedServersUnread
 answerErrorServerSays
+answerErrorProvider
 directModelToolsUnsupported
 directModelTooManyImages
 
@@ -306,3 +319,5 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+voiceCallNoticeTranscriptNotSaved
+voiceCallNoticeWordsWait

@@ -7387,6 +7387,10 @@
   "@desktopSpeechAutoSendDescription": {
     "description": "Description under the Auto-Send switch in Settings › Voice (Open WebUI's Instant Auto-Send After Voice Transcription)."
   },
+  "desktopAutoSendElsewhereDescription": "Send your message as soon as dictation ends, in chats that don't use an Open WebUI account.",
+  "@desktopAutoSendElsewhereDescription": {
+    "description": "Description under the second Auto-Send switch in Settings › Voice, kept on this computer: for chats with LibreChat, Hermes, a direct connection or an Apple model. The Open WebUI account has an Auto-Send switch of its own on the same page."
+  },
   "desktopFolderAutomationBy": "By {name}",
   "@desktopFolderAutomationBy": {
     "description": "Under a scheduled task in a folder's settings (Open WebUI's folder page): who made it.",

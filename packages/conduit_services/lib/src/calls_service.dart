@@ -157,7 +157,7 @@ final class CallsService {
       // Its scope can stay a while, for an answer to stop: the call itself is
       // over at once. Its microphone closes before the call lets go of it, or
       // nothing tells the window to.
-      unawaited(controller.stop().catchError((Object _) {}));
+      unawaited(controller.chatCloses().catchError((Object _) {}));
       unawaited(_ports.input.stopListening());
       _ended(call);
     };
@@ -525,7 +525,9 @@ final class CallsService {
       switch (kind) {
         null => null,
         ChatVoiceModeError.microphoneDenied => CallErrorKind.microphoneDenied,
-        ChatVoiceModeError.inputUnavailable => CallErrorKind.inputUnavailable,
+        ChatVoiceModeError.inputUnavailable ||
+        ChatVoiceModeError.voiceProviderNotSetUp =>
+          CallErrorKind.inputUnavailable,
         ChatVoiceModeError.timeout => CallErrorKind.timeout,
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||

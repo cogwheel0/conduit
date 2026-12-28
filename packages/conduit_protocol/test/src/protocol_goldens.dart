@@ -2675,7 +2675,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "state": "failed",
   "size": 64044,
   "createdAtMs": 1790000000000,
-  "pageId": "p2"
+  "pageId": "p2",
+  "needsHttps": true
 }''',
 
   'noteRecordings': r'''
@@ -2687,7 +2688,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "recording_2.wav",
       "state": "waiting",
       "size": 0,
-      "createdAtMs": 0
+      "createdAtMs": 0,
+      "needsHttps": false
     }
   ]
 }''',
@@ -6091,7 +6093,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "rec-1",
   "createdAt": 1767225600000,
   "byteCount": 96000,
-  "durationMs": 3000
+  "durationMs": 3000,
+  "failure": "transcription",
+  "failureNoted": 1,
+  "failureNeedsHttps": true
 }''',
 
   'recordingList': r'''
@@ -6102,7 +6107,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "rec-1",
       "createdAt": 0,
       "byteCount": 32000,
-      "durationMs": 0
+      "durationMs": 0,
+      "failureNeedsHttps": false
     }
   ]
 }''',
@@ -6975,6 +6981,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "voiceCall": true,
   "voiceCallAllowed": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -9133,6 +9140,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "sttLanguageCode": "de",
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
+  "voiceAutoSendFinal": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",

@@ -27,6 +27,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'https_only_args.dart';
 import 'settled.dart';
 import 'valves_service.dart';
 import 'workspace_access.dart';
@@ -1155,7 +1156,7 @@ final class WorkspaceService {
     return _knowledgeFiles(
       request.knowledgeId,
       request.directoryId,
-      (n) => n.addTextFile(name, request.content),
+      (n) => sendingFile(() => n.addTextFile(name, request.content)),
     );
   }
 
