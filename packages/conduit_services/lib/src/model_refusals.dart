@@ -10,7 +10,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show libreChatModelsUnread;
+    show libreChatModelsUnread, openWebUiModelsUnread;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show ChatCompletionHttpException, tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/media_upload.dart'
@@ -72,10 +72,11 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
   };
 }
 
-/// Refuses a turn there is no model for, while LibreChat has not said what it
-/// offers; [debugMessage] says it otherwise.
+/// Refuses a turn there is no model for, while the account's server has not
+/// said what it offers; [debugMessage] says it otherwise.
 RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
-    libreChatModelsUnread(container.read)
+    libreChatModelsUnread(container.read) ||
+        openWebUiModelsUnread(container.read)
     ? backendRefusal(ChatBackendNotReady.modelsUnread, model: '')
     : RpcError(
         code: ConduitErrorCodes.unsupported,

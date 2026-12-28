@@ -13635,6 +13635,10 @@
   "@voiceCallDirectUnavailable": {
     "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
   },
+  "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
+  "@voiceCallModelsUnread": {
+    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+  },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {
     "description": "Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short."
