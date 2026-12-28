@@ -208,6 +208,7 @@ void hermesFileTests() {
         if (result is Future) await result;
       });
       await tester.pumpAndSettle();
+      await pumpComposerIdle(tester, container);
 
       expect(path(), '/folder/work');
       expect(find.byType(ModernChatInput), findsOneWidget);

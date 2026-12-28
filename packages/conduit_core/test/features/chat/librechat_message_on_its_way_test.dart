@@ -11,6 +11,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -517,6 +518,27 @@ void main() {
     check(
       'rope'.allMatches((await box.store!.read(box.scope, box.chatId))!),
     ).length.equals(1);
+  });
+
+  test('one refused before it stood in its chat is in the draft again',
+      () async {
+    await device.onTheServer('kites', ['Shall we fly?', 'Yes.']);
+    await device.open('kites');
+    // As a host does that keeps the message itself.
+    final sent = device.app
+        .read(sentMessagesProvider)
+        .keep(device.box, 'Who brings the long rope?', plain: true, takes: true)!;
+    await check(
+      durableSend(device.app, 'Who brings the long rope?', [
+        'a-file-of-before',
+      ], sent: sent),
+    ).throws<Object>();
+    check(device.asked).equals(0);
+
+    standsFailed(sent, device.app);
+    await sent.putBack();
+
+    check(await device.draft()).equals('Who brings the long rope?');
   });
 
   test('one sent once more from its chat is kept, too', () async {

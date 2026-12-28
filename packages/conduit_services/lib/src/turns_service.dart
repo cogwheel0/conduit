@@ -1370,10 +1370,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     try {
       return await _sendKept(request, account, appAsked, keeping);
     } on Object {
-      // Told as not sent: the window has the words again, or takes them from the
-      // draft.
+      // Told as not sent: who sent it has the words again, or takes them from the
+      // draft they were written in.
       final sent = await keeping;
-      sent == null || sent.boxHasIt ? sent?.refused() : await sent.putBack();
+      request.fromDraft ? await sent?.putBack() : sent?.refused();
       rethrow;
     }
   }

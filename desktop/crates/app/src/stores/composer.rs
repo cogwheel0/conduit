@@ -4550,6 +4550,7 @@ impl ComposerStore {
             file_ids: self.file_ids(),
             // Never beside a coding agent, which answers alone.
             compare_models: self.compare_models(),
+            from_draft: self.draft.is_some(),
         }
     }
 
@@ -4563,6 +4564,7 @@ impl ComposerStore {
             context: vec![],
             file_ids: vec![],
             compare_models: vec![],
+            from_draft: false,
             ..self.turn_options(vec![])
         }
     }

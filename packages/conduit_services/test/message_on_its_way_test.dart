@@ -124,7 +124,11 @@ void main() {
     );
   });
 
-  const send = SendTurn(model: FakeLibreChatChat.model, text: words);
+  const send = SendTurn(
+    model: FakeLibreChatChat.model,
+    text: words,
+    fromDraft: true,
+  );
 
   test('a message that no server took is in the windows\' draft again after a '
       'quit', () async {
@@ -162,6 +166,30 @@ void main() {
       (await app.drafts.get(const DraftRef())).text,
     ).equals('And the tail?\n\n$words');
   });
+
+  // Its words begin what is sent, and so do none.
+  for (final typed in ['Which knot', '']) {
+    for (final refused in [false, true]) {
+      test('what Quick Ask or a suggestion sends leaves a draft of '
+          '"$typed" and a file as it is, ${refused ? 'refused' : 'on its way'}',
+          () async {
+        await app.drafts.save(DraftSave(text: typed));
+        final sent = app.turns.send(send.copyWith(fromDraft: false));
+        sent.ignore();
+        await asked.future;
+        if (refused) {
+          answer.complete(
+            FakeLibreChatResponse.json({'message': 'No.'}, statusCode: 403),
+          );
+          await check(sent).throws<RpcError>();
+        }
+
+        final draft = await app.drafts.get(const DraftRef());
+        check(draft.text).equals(typed);
+        check(draft.items!.single.context!.url).equals(page.url);
+      });
+    }
+  }
 
   test('a temporary chat keeps nothing', () async {
     await app.drafts.save(const DraftSave(text: '', items: []));

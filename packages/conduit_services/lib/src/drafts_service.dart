@@ -111,10 +111,10 @@ final class DraftsService {
   }
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
-  /// the windows' draft in the same write. Null where nothing is kept of it, as of
-  /// a temporary chat's, and for all but LibreChat: Open WebUI and Direct messages
-  /// are stored in their chat before they are sent. A draft that can't be reached
-  /// holds up no message.
+  /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same
+  /// write. Null where nothing is kept of it, as of a temporary chat's, and for
+  /// all but LibreChat: Open WebUI and Direct messages are stored in their chat
+  /// before they are sent. A draft that can't be reached holds up no message.
   Future<SentMessage?> keepSent(SendTurn request) async {
     final model = request.model;
     if (model == null
@@ -127,17 +127,17 @@ final class DraftsService {
       return null;
     }
     try {
-      // A follow-up is not from the message box.
-      final fromBox = !request.followUp;
+      // The app's own composer sends all but a follow-up.
+      final fromBox = !_windowsPickModels && !request.followUp;
       final sent = _container
           .read(sentMessagesProvider)
           .keep(
             await contextFor(request.chatId, request.folderId),
             request.text,
             plain: _windowsPickModels,
-            withItems: fromBox,
-            takes: fromBox && _windowsPickModels,
-            boxHasIt: !_windowsPickModels,
+            withItems: fromBox || request.fromDraft,
+            takes: request.fromDraft,
+            boxHasIt: fromBox,
           );
       await sent?.stored;
       return sent;

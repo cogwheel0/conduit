@@ -151,9 +151,11 @@ final class SentMessage {
     return _logged(() => _store.safe(_id));
   }
 
-  /// It was refused, and the message box it was sent from has its words.
+  /// It was refused, and who sent it has its words, also where it is [notSent].
   void refused() {
-    if (!_messages._closing) safe().ignore();
+    if (_messages._closing) return;
+    _end();
+    _logged(() => _store.safe(_id)).ignore();
   }
 
   /// It failed, and is seen so in the chat that [container] shows. Its words are

@@ -20110,6 +20110,12 @@ pub struct SendTurn {
     /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
+    /// The windows' message box sends what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, goes with the message. False for
+    /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+    /// draft stays as it is.
+    #[serde(default)]
+    pub from_draft: bool,
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -35269,7 +35275,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0xe9abcb9d7124, // dto SendTurn
+    0xe6a38485dc61, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult

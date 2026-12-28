@@ -86,13 +86,16 @@ ProviderContainer _shownIn(dynamic ref) => ref is ProviderContainer
 
 /// [sent] failed, and is seen so in the chat that [shownIn] has on show: it is kept
 /// until that chat is left or closed ([SentMessages.chatClosed]), which puts its
-/// words back into the draft. Taken out of the chat by the user, it is gone.
+/// words back into the draft. Taken out of the chat by the user, it is gone; one
+/// that failed before it stood there is not sent.
 void standsFailed(SentMessage sent, ProviderContainer shownIn) {
   if (!sent.stands(shownIn)) return;
   late final String? chatId;
   late final ProviderSubscription<List<ChatMessage>> watch;
+  bool isIn(List<ChatMessage> shown) =>
+      shown.any((message) => message.id == sent.messageId);
   void look(List<ChatMessage> shown) {
-    if (shown.any((message) => message.id == sent.messageId)) return;
+    if (isIn(shown)) return;
     watch.close();
     if (!sent.standsIn(shownIn)) return;
     final stays =
@@ -101,11 +104,11 @@ void standsFailed(SentMessage sent, ProviderContainer shownIn) {
   }
 
   try {
+    if (!isIn(shownIn.read(chatMessagesProvider))) return sent.notSent();
     chatId = shownIn.read(activeConversationProvider)?.id;
     watch = shownIn.listen(chatMessagesProvider, (_, shown) => look(shown));
   } on StateError {
     // Closed as it failed.
     return sent.notSent();
   }
-  look(shownIn.read(chatMessagesProvider));
 }

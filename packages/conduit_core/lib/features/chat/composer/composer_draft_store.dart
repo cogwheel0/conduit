@@ -241,11 +241,21 @@ class ComposerDraftStore {
   /// Message [id] is no longer on its way, and nobody has it.
   void notSent(String id) => _going.remove(id);
 
-  /// Puts what was sent from the draft [scope]/[chatId] and never became safe
-  /// back into it: behind the words it has by now, and once only.
-  Future<void> _takeBack(String scope, String chatId) async {
+  /// What [read] finds of the draft [scope]/[chatId] once what was sent from it
+  /// and never became safe is back in it: behind the words it has by now, and once
+  /// only. One transaction, so that nothing asked of the database comes between.
+  Future<T> _withTakenBack<T>(
+    String scope,
+    String chatId,
+    Future<T> Function() read,
+  ) async {
     try {
-      await _queue(() => _putBack(scope, chatId));
+      return await _queue(
+        () => _database.transaction(() async {
+          await _putBack(scope, chatId);
+          return read();
+        }),
+      );
     } catch (error) {
       // The draft is read all the same. They stay where they are, and are looked
       // for again next time.
@@ -254,6 +264,7 @@ class ComposerDraftStore {
         scope: 'chat/drafts',
         data: {'errorType': error.runtimeType.toString()},
       );
+      return read();
     }
   }
 
@@ -287,13 +298,12 @@ class ComposerDraftStore {
       }
     });
 
-  Future<String?> read(String scope, String chatId) async {
-    await _takeBack(scope, chatId);
-    return (await _database.composerDraftsDao.readDraft(
-      scope,
-      chatId,
-    ))?.content;
-  }
+  Future<String?> read(String scope, String chatId) => _withTakenBack(
+    scope,
+    chatId,
+    () async =>
+        (await _database.composerDraftsDao.readDraft(scope, chatId))?.content,
+  );
 
   Future<String> resolveChatId(String scope, String chatId) =>
       _database.composerDraftsDao.resolveChatId(scope, chatId);
@@ -325,10 +335,11 @@ class ComposerDraftStore {
 
   /// What the draft holds beside its words, each as `StoredComposerItem.encode`
   /// gave it.
-  Future<List<String>> readItems(String scope, String chatId) async {
-    await _takeBack(scope, chatId);
-    return _database.composerItemsDao.read(scope, chatId);
-  }
+  Future<List<String>> readItems(String scope, String chatId) => _withTakenBack(
+    scope,
+    chatId,
+    () => _database.composerItemsDao.read(scope, chatId),
+  );
 
   /// False for a deleted chat, whose draft holds nothing.
   Future<bool> saveItems(String scope, String chatId, List<String> items) =>
