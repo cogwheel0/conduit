@@ -154,17 +154,6 @@ Object? chatDraftQueueAccount(dynamic read, ChatDraftQueueChat kind) =>
       ChatDraftQueueChat.device => null,
     };
 
-/// Who is signed in where, for a [kind] chat whose account is another one with
-/// each sign-in; null for the others, and while it is not known.
-Object? _personOf(dynamic read, ChatDraftQueueChat kind) {
-  if (kind != ChatDraftQueueChat.openWebUi) return null;
-  final server = read(apiServiceProvider);
-  final user = read(currentUserProvider2)?.id;
-  return server is ApiService && user != null
-      ? (server.serverConfig.id, user)
-      : null;
-}
-
 /// Whether the conversation on screen takes queued turns: any chat, on every
 /// backend, but one whose answers come from a Hermes Desktop Gateway, which
 /// takes a busy turn's messages itself (`turns.steer`).
@@ -254,32 +243,6 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
-
-/// Whether what waits in a queue outlives its chat's account being left: not
-/// in a chat scope, which goes with the account, and its queue with it.
-final queueOutlivesAccountProvider = Provider<bool>((_) => true);
-
-/// A chat that something may wait in later, with whose it is now.
-typedef QueuedChat = ({
-  String chatId,
-  ChatDraftQueueChat kind,
-  Object? account,
-  Object? person,
-  ChatMutationOwnerToken owner,
-  bool temporary,
-});
-
-QueuedChat queuedChatOf(dynamic ref, Conversation chat) {
-  final kind = _chatOf(chat);
-  return (
-    chatId: chat.id,
-    kind: kind,
-    account: chatDraftQueueAccount(ref.read, kind),
-    person: _personOf(ref.read, kind),
-    owner: captureChatMutationOwner(ref, chat),
-    temporary: _temporary(ref.read, chat, kind),
-  );
-}
 
 /// What the user was asked before a batch goes, and answered.
 typedef _BatchAnswers = ({

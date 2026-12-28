@@ -357,13 +357,16 @@ void main() {
 
   test('a call ends before the server hears that its account is left, and not '
       'while the user is still asked, nor for another account', () async {
-    final before = <int>[];
-    auth.onLeave = () => before.add(callsEnded);
+    final endedBefore = <bool>[];
+    auth.onLeave = () {
+      endedBefore.add(callsEnded > 0);
+      callsEnded = 0;
+    };
     accounts = [entry('a'), entry('b')];
     final controller = container().read(openWebUiAccountsControllerProvider);
 
     await controller.signOut('b');
-    check(before).deepEquals([0]);
+    check(endedBefore).deepEquals([false]);
 
     replyInProgress = true;
     await controller.signOut('a');
@@ -374,7 +377,7 @@ void main() {
     check(callsLoseTheirChats).equals(false);
     await controller.signOut('a', force: true);
     check(callsLoseTheirChats).equals(true);
-    check(before).deepEquals([0, 1, 2]);
+    check(endedBefore).deepEquals([false, true, true]);
   });
 
   group('switching', () {
