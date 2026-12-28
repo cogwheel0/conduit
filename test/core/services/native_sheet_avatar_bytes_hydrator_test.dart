@@ -225,7 +225,7 @@ void main() {
               ],
             );
 
-        check(clock.now().difference(began)).isLessThan(const Duration(seconds: 1));
+        check(clock.now().difference(began)).equals(const Duration(milliseconds: 10));
         check(hydrated.single.avatarBytes).isNull();
         check(adapter.requestedUris).deepEquals([
           'https://chat.example.test/api/v1/models/model/profile/image?id=server-model',
