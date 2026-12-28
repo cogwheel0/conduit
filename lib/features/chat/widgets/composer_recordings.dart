@@ -403,8 +403,8 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                         buttonStyle: PopupButtonStyle.glass,
                         shrinkWrap: true,
                         items: [
-                          AdaptivePopupMenuItem<String>(
-                            label: switch (shown.kind) {
+                          AdaptivePopupMenuSection<String>(
+                            title: switch (shown.kind) {
                               _RecordingError.export =>
                                 l10n.recordingExportFailed,
                               _RecordingError.transcription =>
@@ -416,21 +416,22 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                               _RecordingError.capture =>
                                 l10n.recordingCaptureInterrupted,
                             },
-                            enabled: false,
+                            items: [
+                              if (shown.kind == _RecordingError.export)
+                                AdaptivePopupMenuItem<String>(
+                                  value: 'export',
+                                  label: l10n.exportRecording,
+                                )
+                              else if (shown.kind == _RecordingError.discard)
+                                AdaptivePopupMenuItem<String>(
+                                  value: 'discard',
+                                  label: l10n.recordingDiscard,
+                                  isDestructive: true,
+                                )
+                              else
+                                ...transcribe,
+                            ],
                           ),
-                          if (shown.kind == _RecordingError.export)
-                            AdaptivePopupMenuItem<String>(
-                              value: 'export',
-                              label: l10n.exportRecording,
-                            )
-                          else if (shown.kind == _RecordingError.discard)
-                            AdaptivePopupMenuItem<String>(
-                              value: 'discard',
-                              label: l10n.recordingDiscard,
-                              isDestructive: true,
-                            )
-                          else
-                            ...transcribe,
                         ],
                         onSelected: (_, entry) =>
                             unawaited(switch (entry.value) {
