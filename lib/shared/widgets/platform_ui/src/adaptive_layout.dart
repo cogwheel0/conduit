@@ -843,6 +843,7 @@ class AdaptiveContextMenuAction {
     this.iosSymbol,
     this.isDestructive = false,
     this.isDisabled = false,
+    this.checked = false,
   });
 
   final String title;
@@ -851,6 +852,10 @@ class AdaptiveContextMenuAction {
   final String? iosSymbol;
   final bool isDestructive;
   final bool isDisabled;
+
+  /// Drawn as a check mark by the Material menu, which draws no [icon]; the
+  /// iOS menus say it with theirs.
+  final bool checked;
 }
 
 Future<void> showAdaptiveContextMenu({
@@ -874,21 +879,38 @@ Future<void> showAdaptiveContextMenu({
         PopupMenuItem<int>(
           value: index,
           enabled: !actions[index].isDisabled,
-          child: Text(
-            actions[index].title,
-            style: actions[index].isDestructive
-                ? TextStyle(
-                    color: actions[index].isDisabled
-                        ? Colors.red.withValues(alpha: Alpha.disabled)
-                        : Colors.red,
-                  )
-                : null,
+          child: _checkable(
+            actions[index].checked,
+            Text(
+              actions[index].title,
+              style: actions[index].isDestructive
+                  ? TextStyle(
+                      color: actions[index].isDisabled
+                          ? Colors.red.withValues(alpha: Alpha.disabled)
+                          : Colors.red,
+                    )
+                  : null,
+            ),
           ),
         ),
     ],
   );
   if (selected != null) actions[selected].onPressed();
 }
+
+/// [title], with the check mark the Material menus of the seam have.
+Widget _checkable(bool checked, Widget title) => checked
+    ? Semantics(
+        checked: true,
+        child: Row(
+          children: [
+            const Icon(Icons.check, size: 18),
+            const SizedBox(width: 8),
+            Flexible(child: title),
+          ],
+        ),
+      )
+    : title;
 
 class AdaptiveContextMenu extends StatelessWidget {
   const AdaptiveContextMenu({

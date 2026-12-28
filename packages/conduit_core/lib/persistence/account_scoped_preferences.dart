@@ -71,6 +71,7 @@ const Set<String> accountScopedPreferenceKeys = <String>{
   PreferenceKeys.notificationCalendarEnabled,
   PreferenceKeys.sidebarActiveTab,
   PreferenceKeys.temporaryChatByDefault,
+  PreferenceKeys.newChatFolder,
   PreferenceKeys.notificationOpenWebUiScheduledEnabled,
 };
 

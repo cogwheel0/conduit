@@ -2670,6 +2670,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'composerOptions': const ComposerOptions(
     accountAutoSend: true,
     placeholderName: 'Tide',
+    chatInFolder: true,
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],
@@ -3391,6 +3392,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     citationBackground: false,
     advancedFeaturesEnabled: true,
     defaultModel: 'fake-model',
+    newChatFolder: 'folder-1',
     openRouterImageGenerationModel: 'openai/gpt-5.4-image-2',
     socketTransportMode: 'polling',
     voiceCallMode: 'standard',

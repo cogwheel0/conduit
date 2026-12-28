@@ -196,9 +196,9 @@ void main() {
     },
   );
 
-  testWidgets(
-    'prefill survives default-model settlement from Hermes to Open WebUI on a new chat',
-    (tester) async {
+  for (final folder in [null, 'folder-1']) {
+    testWidgets('prefill survives default-model settlement from Hermes to Open WebUI on a '
+        'new chat${folder == null ? '' : ' that goes to a folder'}', (tester) async {
       final database = AppDatabase(NativeDatabase.memory());
       try {
         await tester.runAsync(
@@ -228,6 +228,9 @@ void main() {
         // still Hermes, then default resolution switches to Open WebUI before
         // the frame's post-frame callback runs.
         container.read(activeConversationProvider.notifier).clear();
+        if (folder != null) {
+          container.read(pendingFolderIdProvider.notifier).fileIn(folder);
+        }
         container
             .read(prefilledInputTextProvider.notifier)
             .set('Shared prompt');
@@ -241,8 +244,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.runAsync(database.close);
       }
-    },
-  );
+    });
+  }
 
   for (final picked in [false, true]) {
     testWidgets(

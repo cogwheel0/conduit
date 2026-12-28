@@ -78,7 +78,11 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
             title: title,
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),
-            folderId: pendingFolderId,
+            // Chats kept on this device have no folder, unless this one was
+            // begun on a folder's own page.
+            folderId: ref.read(newChatDraftFolderProvider) == null
+                ? null
+                : pendingFolderId,
           );
       ref.read(activeConversationProvider.notifier).set(withTurn(open));
       ref.read(pendingFolderIdProvider.notifier).clear();
