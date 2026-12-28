@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -446,16 +447,25 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     }
     if (newErrors.isEmpty) return;
 
-    final message = newErrors.length == 1
-        ? newErrors.first
-        : newErrors.take(3).join('\n');
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    AdaptiveSnackBar.show(
-      context,
-      message: message,
-      duration: const Duration(seconds: 5),
-      maxLines: AdaptiveSnackBar.foreignWordLines,
-    );
+    final l10n = currentAppLocalizations();
+    // The app's own sentence is shown whole, in a notice of its own.
+    final own = {l10n.shareImportInterrupted, l10n.shareImportTimedOut};
+    final foreign = newErrors.whereNot(own.contains).take(3);
+    for (final (message, maxLines) in [
+      if (foreign.isNotEmpty)
+        (foreign.join('\n'), AdaptiveSnackBar.foreignWordLines),
+      for (final error in newErrors.where(own.contains)) (error, null),
+    ]) {
+      AdaptiveSnackBar.show(
+        context,
+        message: message,
+        duration: const Duration(seconds: 5),
+        maxLines: maxLines,
+        // One after the other.
+        whileMeant: () => context.mounted,
+      );
+    }
   }
 
   Future<void> prepareShareImportUi(SharedAttachmentImportStatus status) async {

@@ -130,6 +130,35 @@ void main() {
     });
   }
 
+  testWidgets('on Android, a notice that means nothing any more as its turn '
+      'comes is not shown, and the next one is', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+    );
+    final page = tester.element(find.byType(SizedBox).first);
+    var meant = true;
+    AdaptiveSnackBar.show(page, message: 'Copied');
+    AdaptiveSnackBar.show(page, message: 'Not sent', whileMeant: () => meant);
+    AdaptiveSnackBar.show(page, message: 'Lost', whileMeant: () => true);
+    await tester.pump();
+    meant = false;
+    var seen = 0.0;
+    for (var frame = 0; frame < 70; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.text('Lost').evaluate().isNotEmpty) break;
+      if (find.byType(SnackBar).evaluate().isNotEmpty &&
+          find.text('Not sent').evaluate().isNotEmpty) {
+        final box = tester.getRect(find.byType(SnackBar));
+        seen = box.height > seen ? box.height : seen;
+      }
+    }
+    check(find.text('Lost').evaluate()).isNotEmpty();
+    check(seen).equals(0);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   group('on the iPhone, a notice not to be missed', () {
     final cover = NativeSheetCover.instance;
     late BuildContext page;
@@ -194,6 +223,29 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pump();
       check(shown(tester)).isEmpty();
+    });
+
+    testWidgets('once it is over, or its page gone, holds nothing back', (
+      tester,
+    ) async {
+      for (final page in ['over', 'gone', 'taken away']) {
+        await open(tester);
+        final takeAway = say('Lost');
+        await tester.pump();
+        check(shown(tester)).deepEquals(['Lost']);
+        switch (page) {
+          case 'over':
+            await tester.pump(const Duration(seconds: 4));
+          case 'gone':
+            await tester.pumpWidget(const SizedBox());
+          case _:
+            takeAway();
+        }
+        await tester.pump();
+        // Nobody waits for the sheet to have left: no time is counted.
+        await cover.over(() async {});
+        check(because: page, cover.value).isFalse();
+      }
     });
 
     testWidgets('is not taken away by another that may be', (tester) async {

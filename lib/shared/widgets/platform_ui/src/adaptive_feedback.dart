@@ -122,16 +122,24 @@ class AdaptiveSnackBar {
             AdaptiveSnackBarType.warning => Colors.orange.shade700,
             AdaptiveSnackBarType.error => Colors.red.shade700,
           };
-      SnackBar snackBar({VoidCallback? dismiss}) => SnackBar(
+      SnackBar snackBar({
+        VoidCallback? dismiss,
+        bool Function()? meant,
+        VoidCallback? unmeant,
+      }) => SnackBar(
         onVisible: () {
           notice.seen = true;
           visible = true;
           if (unwanted) close();
         },
-        content: _NoticeText(
-          message,
-          style: status == null ? null : TextStyle(color: status.onBase),
-          maxLines: maxLines,
+        content: _WhileMeant(
+          meant: meant,
+          unmeant: unmeant,
+          child: _NoticeText(
+            message,
+            style: status == null ? null : TextStyle(color: status.onBase),
+            maxLines: maxLines,
+          ),
         ),
         duration: duration,
         persist: persist,
@@ -180,7 +188,9 @@ class AdaptiveSnackBar {
         return notice.takeAway;
       }
       _onPage.add(notice..messenger = messenger);
-      bar = messenger!.showSnackBar(snackBar());
+      bar = messenger!.showSnackBar(
+        snackBar(meant: whileMeant, unmeant: messenger.removeCurrentSnackBar),
+      );
       bar.closed.then((_) {
         gone = true;
         _onPage.remove(notice);
@@ -205,10 +215,6 @@ class AdaptiveSnackBar {
         (NativeSheetCover.instance.value || _activeNotice == null)) {
       return _insert(overlay, banner);
     }
-    if (!_watchesCover) {
-      _watchesCover = true;
-      NativeSheetCover.instance.addListener(_coverChanged);
-    }
     final notice = _QueuedNotice(
       // The page may be gone by the time it shows.
       Navigator.maybeOf(context, rootNavigator: true)?.overlay ?? overlay,
@@ -216,13 +222,36 @@ class AdaptiveSnackBar {
       whileMeant,
     );
     _queued.add(notice);
-    if (_activeNotice == null || !(_activeNotice!.overlay?.mounted ?? false)) {
-      _showQueued();
-    }
+    _forgetGonePages();
+    if (_activeNotice == null) _showQueued();
     return notice.takeAway;
   }
 
+  /// Follows the sheets only while a notice of iOS's waits for one or may be
+  /// covered: what nobody follows holds nothing back.
   static bool _watchesCover = false;
+  static void _watchCover() {
+    final watches =
+        PlatformUiCapabilities.isIOS &&
+        (_queued.isNotEmpty || _activeNotice?.whileMeant != null);
+    if (watches == _watchesCover) return;
+    _watchesCover = watches;
+    final cover = NativeSheetCover.instance;
+    watches
+        ? cover.addListener(_coverChanged)
+        : cover.removeListener(_coverChanged);
+  }
+
+  /// Drops what stood or waited on an overlay that is gone.
+  static void _forgetGonePages() {
+    if (_activeOverlay?.mounted == false) {
+      _activeEntry = null;
+      _activeOverlay = null;
+      _activeNotice = null;
+    }
+    _queued.removeWhere((notice) => notice.overlay?.mounted != true);
+    _watchCover();
+  }
 
   static void _coverChanged() {
     if (!NativeSheetCover.instance.value) {
@@ -260,7 +289,11 @@ class AdaptiveSnackBar {
   }
 
   static void _showQueued() {
-    if (NativeSheetCover.instance.value) return;
+    if (!NativeSheetCover.instance.value) _showNext();
+    _watchCover();
+  }
+
+  static void _showNext() {
     while (_queued.isNotEmpty) {
       final next = _queued.removeAt(0);
       final overlay = next.overlay;
@@ -279,6 +312,7 @@ class AdaptiveSnackBar {
     _activeEntry = null;
     _activeNotice = null;
     entry?.remove();
+    _watchCover();
   }
 
   /// Where a message shows above the sheet, dialog or menu that lies over the
@@ -355,11 +389,40 @@ class _QueuedNotice {
   bool seen = false;
 
   void takeAway() {
-    if (!AdaptiveSnackBar._queued.remove(this)) dismiss?.call();
+    if (!AdaptiveSnackBar._queued.remove(this)) return dismiss?.call();
+    AdaptiveSnackBar._watchCover();
   }
 
   /// Takes it away, once shown.
   VoidCallback? dismiss;
+}
+
+/// Asks whether a message still means something as its turn comes. Material
+/// builds one that waits behind others only then, before any of it is seen.
+class _WhileMeant extends StatefulWidget {
+  const _WhileMeant({this.meant, this.unmeant, required this.child});
+
+  final bool Function()? meant;
+  final VoidCallback? unmeant;
+  final Widget child;
+
+  @override
+  State<_WhileMeant> createState() => _WhileMeantState();
+}
+
+class _WhileMeantState extends State<_WhileMeant> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.meant?.call() ?? true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Another scaffold may show it too: it goes once.
+      if (mounted) widget.unmeant?.call();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// [message], cut where [maxLines] end. An ellipsis of the text's own would
@@ -524,6 +587,8 @@ class _IOSBannerState extends State<_IOSBanner> {
   @override
   void dispose() {
     _timer?.cancel();
+    // With the whole page, say: it is unmounted only after this.
+    scheduleMicrotask(AdaptiveSnackBar._forgetGonePages);
     super.dispose();
   }
 

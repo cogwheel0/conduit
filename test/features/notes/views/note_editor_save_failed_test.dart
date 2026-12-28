@@ -272,30 +272,37 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('that a note was deleted elsewhere is said on the iPhone once '
-      'Settings has closed', (tester) async {
-    final l10n = await open(tester);
-    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-    PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
-    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-    final bridge = NativeSheetBridge.instance..debugSettingsSheetOpen = true;
-    addTearDown(() => bridge.debugSettingsSheetOpen = false);
-    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
-    tester
-        .widget<FleatherEditor>(find.byType(FleatherEditor))
-        .controller
-        .replaceText(0, 0, 'Low at noon. ');
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-    expect(shown(tester), 'Low at noon. High at six');
-    expect(find.text(l10n.noteRecovered), findsNothing);
+  for (final left in [false, true])
+    testWidgets('that a note was deleted elsewhere is said on the iPhone once '
+        'Settings has closed${left ? ', but not to the next account' : ''}', (
+      tester,
+    ) async {
+      final l10n = await open(tester);
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final bridge = NativeSheetBridge.instance..debugSettingsSheetOpen = true;
+      addTearDown(() => bridge.debugSettingsSheetOpen = false);
+      await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+      tester
+          .widget<FleatherEditor>(find.byType(FleatherEditor))
+          .controller
+          .replaceText(0, 0, 'Low at noon. ');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(shown(tester), 'Low at noon. High at six');
+      expect(find.text(l10n.noteRecovered), findsNothing);
 
-    bridge.onDismissed();
-    await tester.pump();
-    expect(find.text(l10n.noteRecovered), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 10));
-  });
+      if (left) container.invalidate(openWebUiAuthSessionEpochProvider);
+      bridge.onDismissed();
+      await tester.pump();
+      expect(
+        find.text(l10n.noteRecovered),
+        left ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 10));
+    });
 
   testWidgets('a new title alone brings no note back that was deleted '
       'elsewhere, and goes with what is written in it after', (tester) async {

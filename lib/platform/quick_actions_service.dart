@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:conduit/core/utils/current_localizations.dart';
-import 'package:conduit/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
@@ -18,13 +17,11 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'app_intents_service.dart';
 import '../shared/services/navigation_service.dart';
-import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
-import '../features/chat/voice_mode/voice_mode_error_text.dart';
+import '../features/chat/voice_call/presentation/voice_call_not_started.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
-import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../shared/theme/theme_providers.dart';
 
@@ -244,13 +241,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
               .openChatFromExternal(focusComposer: true, resetChat: true);
           final context = NavigationService.context;
           if (context == null || !context.mounted) return;
-          final l10n = AppLocalizations.of(context);
-          final message = error is VoiceCallStartException && l10n != null
-              ? voiceCallStartErrorText(l10n, error)
-              : error is StateError
-              ? error.message.toString()
-              : l10n?.errorMessage ?? 'Unable to start a voice call.';
-          AdaptiveSnackBar.show(context, message: message);
+          sayVoiceCallNotStarted(context, error);
         }
         return;
       default:

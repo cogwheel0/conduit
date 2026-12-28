@@ -171,6 +171,7 @@ import '../voice_mode/chat_voice_mode_controller.dart';
 import '../voice_mode/chat_voice_mode_overlay.dart';
 import '../voice_mode/voice_mode_error_text.dart';
 import '../voice_call/presentation/voice_call_launcher.dart';
+import '../voice_call/presentation/voice_call_not_started.dart';
 import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -2862,16 +2863,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      final (:text, :foreign) = voiceCallFailure(l10n, error);
+      final text = voiceCallFailure(AppLocalizations.of(context)!, error).text;
       // Started from the native page, which stays: said there.
       if (_nativePage?.composerNotice(text) ?? false) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: text,
-        maxLines: foreign ? AdaptiveSnackBar.foreignWordLines : null,
-        type: AdaptiveSnackBarType.error,
-      );
+      sayVoiceCallNotStarted(context, error);
     }
   }
 

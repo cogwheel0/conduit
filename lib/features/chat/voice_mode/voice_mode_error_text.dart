@@ -63,9 +63,12 @@ String voiceCallStartErrorText(
   AppLocalizations l10n,
   Object error,
 ) => switch (error) {
-  VoiceCallStartException(:final kind) => (
+  VoiceCallStartException(:final kind, :final message, :final refusal) => (
     text: voiceCallStartErrorText(l10n, error),
-    foreign: kind == ChatVoiceModeError.message,
+    foreign:
+        kind == ChatVoiceModeError.message &&
+        refusal == null &&
+        message.isNotEmpty,
   ),
   StateError(:final message) => (text: message, foreign: true),
   _ => (text: l10n.errorMessage, foreign: false),
