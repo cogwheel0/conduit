@@ -6086,7 +6086,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               unawaited(recording.close().catchError((Object _) {}));
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              if (!_hold.down) _autoSend(run);
+              if (!_hold.holds(run)) _autoSend(run);
             },
             onError: (Object error) async {
               run.noteFailure();
@@ -6155,7 +6155,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Whether what [run] wrote goes out by itself now. Not while Send is off,
   /// nor in a channel, where others read it, as on the web, nor under the
   /// expanded editor, which does not show the words. Nor with a file that is
-  /// not uploaded: Return would queue the two.
+  /// not uploaded: Return would queue the two. Words cut off by the time limit
+  /// go only when the button was held until then and let go of.
   bool _autoSends(ComposerDictation run) =>
       mounted &&
       !_isDeactivated &&
@@ -6170,7 +6171,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       run.sends(
         dictationTarget(ref.read),
         text: _controller.text,
-        complete: _voiceInputService.heardToTheEnd,
+        complete:
+            _voiceInputService.heardToTheEnd ||
+            _hold.letGo == run && _voiceInputService.endedAtLimit,
         autoSend: ref.read(dictationAutoSendProvider),
       );
 
@@ -6249,6 +6252,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         });
       }
     }
+  }
+
+  void _showNotRecording() {
+    if (mounted) setState(() => _isRecording = false);
   }
 
   Future<void> _stopVoice() async {

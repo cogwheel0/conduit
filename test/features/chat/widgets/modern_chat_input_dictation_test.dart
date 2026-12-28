@@ -4,6 +4,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart'
+    show RecorderBusy;
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -305,6 +307,13 @@ void main() {
       false,
       'A small garden. Add a blue pot.',
     ),
+    (
+      'taken from the finger at once',
+      (TestGesture finger) =>
+          finger.cancel(timeStamp: const Duration(milliseconds: 100)),
+      false,
+      'A small garden. Add a blue pot.',
+    ),
   ]) {
     testWidgets('the microphone held to dictate, $what, '
         '${sent ? 'sends' : 'does not send'} the words with Auto-Send, and '
@@ -333,11 +342,26 @@ void main() {
     });
   }
 
-  for (final (what, move, sent, box) in [
-    ('let go of', Offset.zero, true, ''),
-    ('let go of beside it', const Offset(0, -200), false, 'A small garden.'),
+  for (final (what, move, limit, sent, box) in [
+    ('let go of', Offset.zero, false, true, ''),
+    ('let go of', Offset.zero, true, true, ''),
+    (
+      'let go of beside it',
+      const Offset(0, -200),
+      false,
+      false,
+      'A small garden.',
+    ),
+    (
+      'let go of beside it',
+      const Offset(0, -200),
+      true,
+      false,
+      'A small garden.',
+    ),
   ]) {
-    testWidgets('a held dictation that ended by itself waits for the finger; '
+    testWidgets('a held dictation that ended '
+        '${limit ? 'at its time limit' : 'by itself'} waits for the finger; '
         '$what, it ${sent ? 'sends' : 'takes back'} the words', (tester) async {
       await pump(tester, autoSend: true, holds: true);
       await tester.enterText(find.byType(TextField), 'A small garden.');
@@ -347,7 +371,7 @@ void main() {
       await tester.pumpAndSettle();
       voice
         ..say('Add a blue pot.')
-        ..end();
+        ..end(complete: !limit, atLimit: limit);
       await tester.pumpAndSettle();
       expect(sends, isEmpty);
       expect(composerText(tester), 'A small garden. Add a blue pot.');
@@ -397,6 +421,129 @@ void main() {
     await tester.pumpAndSettle();
     expect(voice.listening, isFalse);
     expect(composerText(tester), 'Add a blue pot.');
+  });
+
+  for (final beside in [false, true]) {
+    testWidgets('a held dictation at its time limit, let go of '
+        '${beside ? 'beside' : 'on'} the button before the server has its '
+        'audio, ${beside ? 'is thrown away' : 'is sent'}', (tester) async {
+      await pump(tester, autoSend: true, holds: true);
+      await tester.enterText(find.byType(TextField), 'A small garden.');
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic)),
+      );
+      await tester.pumpAndSettle();
+      final stop = find.byKey(const ValueKey('composer-dictation-stop-button'));
+      expect(stop, findsOneWidget);
+      voice.onHeldAtLimit!();
+      await tester.pumpAndSettle();
+      expect(stop, findsNothing);
+      expect(voice.listensThroughPauses, isTrue);
+
+      if (beside) await finger.moveBy(const Offset(0, -200));
+      await finger.up(timeStamp: _held);
+      await tester.pumpAndSettle();
+      expect(voice.listensThroughPauses, isFalse);
+      expect(voice.cancelCalls, beside ? 1 : 0);
+      expect(sends, isEmpty);
+      voice
+        ..say('Add a blue pot.')
+        ..end(complete: false, atLimit: true);
+      await tester.pumpAndSettle();
+      expect(sends, [if (!beside) 'A small garden. Add a blue pot.']);
+      expect(composerText(tester), beside ? 'A small garden.' : '');
+    });
+  }
+
+  testWidgets('a held dictation at its time limit is thrown away by sliding '
+      'off, also when another could not begin meanwhile', (tester) async {
+    await pump(tester, holds: true);
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await tester.pumpAndSettle();
+    voice.onHeldAtLimit!();
+    await tester.pumpAndSettle();
+    voice.busy = true;
+    container.read(composerKeysProvider).shown!.dictate();
+    await tester.pumpAndSettle();
+
+    await finger.moveBy(const Offset(0, -200));
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(voice.cancelCalls, 1);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a held dictation broken off by an error is not sent as the '
+      'button is let go of', (tester) async {
+    await pump(tester, autoSend: true, holds: true);
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await tester.pumpAndSettle();
+    voice
+      ..say('Add a blue pot.')
+      ..fail(StateError('noise'));
+    await tester.pumpAndSettle();
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(sends, isEmpty);
+    expect(composerText(tester), 'Add a blue pot.');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  for (final beside in [true, false]) {
+    testWidgets('a press lets go of the dictation it began, not of one that '
+        'took its place, ${beside ? 'beside' : 'on'} the button', (
+      tester,
+    ) async {
+      await pump(tester, autoSend: true, holds: true);
+      final dictate = container.read(composerKeysProvider).shown!.dictate;
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.mic)),
+      );
+      await tester.pumpAndSettle();
+      dictate();
+      await tester.pumpAndSettle();
+      expect(voice.listening, isFalse);
+      dictate();
+      await tester.pumpAndSettle();
+      expect(voice.listening, isTrue);
+
+      if (beside) await finger.moveBy(const Offset(0, -200));
+      await finger.up(timeStamp: _held);
+      await tester.pumpAndSettle();
+      expect(voice.listening, isTrue);
+      expect(voice.cancelCalls, 0);
+      voice
+        ..say('Add a blue pot.')
+        ..end();
+      await tester.pumpAndSettle();
+      expect(sends, ['Add a blue pot.']);
+    });
+  }
+
+  testWidgets('a dictation that took the place of a held one goes by itself, '
+      'the finger still down', (tester) async {
+    await pump(tester, autoSend: true, holds: true);
+    final dictate = container.read(composerKeysProvider).shown!.dictate;
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.mic)),
+    );
+    await tester.pumpAndSettle();
+    dictate();
+    await tester.pumpAndSettle();
+    dictate();
+    await tester.pumpAndSettle();
+    voice
+      ..say('Add a blue pot.')
+      ..end();
+    await tester.pumpAndSettle();
+    expect(sends, ['Add a blue pot.']);
+    await finger.up(timeStamp: _held);
+    await tester.pumpAndSettle();
+    expect(sends, hasLength(1));
   });
 
   testWidgets('a message box that goes while its microphone is held lets the '

@@ -4,11 +4,13 @@ part of 'modern_chat_input.dart';
 final class _DictationHold {
   final touch = ValueNotifier(HoldToTalkTouch.none);
 
-  /// Whether the finger is still on the dictation it began.
+  /// The dictation the press is about, and whether the press began it: else it
+  /// was under way as the finger came down.
+  ComposerDictation? pressed;
   bool down = false;
 
-  /// The one under way as the finger came down, which the press didn't begin.
-  ComposerDictation? found;
+  /// Whether the finger is still on [run], which it began.
+  bool holds(ComposerDictation run) => down && identical(run, pressed);
   OverlayEntry? hint;
   final _top = LayerLink();
 
@@ -22,6 +24,14 @@ final class _DictationHold {
   /// One the system took the finger from, as for a phone call: its words stay
   /// in the box.
   ComposerDictation? takenAway;
+
+  /// The one let go of on the button: also what its time limit cut off goes.
+  ComposerDictation? letGo;
+
+  /// The button is no longer held.
+  static void lift(VoiceInputService voice) => voice
+    ..onHeldAtLimit = null
+    ..listensThroughPauses = false;
 
   void showHint(BuildContext context) {
     final overlay = Overlay.maybeOf(context);
@@ -41,7 +51,7 @@ final class _DictationHold {
 
   void dispose(VoiceInputService? voice) {
     // The service outlives the message box.
-    if (down) voice?.listensThroughPauses = false;
+    if (down && voice != null) lift(voice);
     hideHint();
     touch.dispose();
   }
@@ -138,47 +148,75 @@ extension _HoldToDictate on _ModernChatInputState {
 
   void _beginHeldDictation() {
     if (_isRecording || _startingVoice) {
-      _hold.found = _dictation;
+      _hold.pressed = _dictation;
       return;
     }
     ConduitHaptics.selectionClick();
     _hold.down = true;
-    _voiceInputService.listensThroughPauses = true;
+    _voiceInputService
+      ..listensThroughPauses = true
+      ..onHeldAtLimit = _showNotRecording;
     // The keyboard would move the button from under the finger.
     unawaited(_startVoice(focus: false));
-    _hold.showHint(context);
+    _hold
+      ..pressed = _dictation
+      ..showHint(context);
   }
 
   void _endHeldDictation(HoldToTalkEnd end, {required bool takenAway}) {
     if (!mounted) return;
-    if (!_hold.down) {
-      // Another dictation was under way: the press is the button's own, and
-      // stops that one, unless it has ended by itself.
-      final found = _hold.found;
-      _hold.found = null;
-      if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send
-          when _isRecording && identical(found, _dictation)) {
+    final run = _hold.pressed;
+    final began = _hold.down;
+    _hold
+      ..pressed = null
+      ..down = false;
+    _endPress(run, end, began: began, takenAway: takenAway);
+    if (!began) return;
+    // Only now: a recording at its time limit waits for what becomes of it.
+    _DictationHold.lift(_voiceInputService);
+    _hold.hideHint();
+  }
+
+  void _endPress(
+    ComposerDictation? run,
+    HoldToTalkEnd end, {
+    required bool began,
+    required bool takenAway,
+  }) {
+    // Another took its place, as by the keyboard: that one is not the press's.
+    // Its own may still wait at its time limit, to be sent to be transcribed.
+    if (run == null || !identical(run, _dictation)) {
+      if (end case HoldToTalkEnd.discard || HoldToTalkEnd.undo
+          when began && !takenAway) {
+        if (run?.recording case final own?) {
+          unawaited(_voiceInputService.endComposer(own.sink, cancel: true));
+        }
+      }
+      return;
+    }
+    if (!began) {
+      // The press is the button's own, and stops the one it found, unless that
+      // has ended by itself.
+      if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send when _isRecording) {
         unawaited(_stopVoice());
       }
       return;
     }
-    _hold.down = false;
-    _voiceInputService.listensThroughPauses = false;
-    _hold.hideHint();
     // The listen may have ended by itself under the finger, at its time limit:
     // only now is it known what becomes of its words.
-    final run = !_isRecording && !_startingVoice ? _dictation : null;
+    final over = !_isRecording && !_startingVoice;
+    if (end case HoldToTalkEnd.tap || HoldToTalkEnd.send) _hold.letGo = run;
     switch (end) {
-      case HoldToTalkEnd.tap || HoldToTalkEnd.send when run != null:
+      case HoldToTalkEnd.discard || HoldToTalkEnd.undo when takenAway:
+        _hold.takenAway = run;
+        _stopDictationForNativePage();
+      case HoldToTalkEnd.tap || HoldToTalkEnd.send when over:
         _autoSend(run);
       case HoldToTalkEnd.tap:
         _ensureFocusedIfEnabled();
-      case HoldToTalkEnd.discard when takenAway:
-        _hold.takenAway = _dictation;
-        _stopDictationForNativePage();
       case HoldToTalkEnd.send:
         _stopDictationForNativePage();
-      case HoldToTalkEnd.discard || HoldToTalkEnd.undo when run != null:
+      case HoldToTalkEnd.discard || HoldToTalkEnd.undo when over:
         unawaited(run.cancel(_voiceInputService));
       case HoldToTalkEnd.discard || HoldToTalkEnd.undo:
         unawaited(_cancelVoice());

@@ -153,6 +153,13 @@ class _DictatingVoiceInput extends VoiceInputService {
     return true;
   }
 
+  /// Another listen still has the microphone.
+  bool busy = false;
+
+  @override
+  Future<Stream<String>> beginComposer(VoiceInputRecording sink) async =>
+      busy ? throw const RecorderBusy() : await super.beginComposer(sink);
+
   String? transcriptOnStop;
   int stopCalls = 0;
   VoiceInputRecording? recording;
@@ -168,9 +175,10 @@ class _DictatingVoiceInput extends VoiceInputService {
   /// A partial result while listening.
   void say(String text) => _run?.add(text);
 
-  /// The listen ends by itself, after a pause.
-  void end({bool complete = true}) {
+  /// The listen ends by itself, after a pause or at its time limit.
+  void end({bool complete = true, bool atLimit = false}) {
     _complete = complete;
+    _atLimit = atLimit;
     unawaited(_run?.close());
     _run = null;
   }
@@ -181,9 +189,13 @@ class _DictatingVoiceInput extends VoiceInputService {
   }
 
   bool _complete = true;
+  bool _atLimit = false;
 
   @override
   bool get heardToTheEnd => _complete;
+
+  @override
+  bool get endedAtLimit => _atLimit;
 
   int cancelCalls = 0;
 

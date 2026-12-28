@@ -122,17 +122,30 @@ extension _LastWords on ChatVoiceModeController {
     return _sendOnce(held.firstOrNull ?? _addUnsent(null), coming, token);
   }
 
+  /// Whether a pause has thrown [it] away, or anything said or asked for
+  /// since, also once its reply is over.
+  bool _isStale(_Unsent it) =>
+      it.pauses != _facts.pauses || it.turn != _facts.turn || _replying;
+
+  /// What was said before, once all of it is recognized: none of it is left to
+  /// go by itself. Empty while some is not, which then goes with the last.
+  String _takeUnsent() {
+    _unsent.removeWhere(_isStale);
+    if (_unsent.any((it) => it.words == null)) return '';
+    final words = [
+      for (final it in _unsent)
+        if (it.words case final text? when text.isNotEmpty) text,
+    ].join(' ');
+    _unsent.clear();
+    return words;
+  }
+
   /// Sends what was said before a mute, once it is recognized. The call stays
   /// muted. What was said before it and is recognized only later goes first, in
   /// the same message.
   Future<void> _sendOnce(_Unsent said, Future<String> coming, int token) async {
     said.coming = true;
     final language = _transcriptLanguage;
-    // A pause throws it away, and so does anything said or asked for since,
-    // also once its reply is over.
-    bool stale(_Unsent it) =>
-        it.pauses != _facts.pauses || it.turn != _facts.turn || _replying;
-
     var words = '';
     try {
       words = await coming;
@@ -140,24 +153,17 @@ extension _LastWords on ChatVoiceModeController {
       said.failure = (error, stackTrace);
     }
     if (!_isCurrent(token)) return;
-    _unsent.removeWhere(stale);
+    _unsent.removeWhere(_isStale);
     if (!_unsent.contains(said)) return;
     if (isOnlyFillerSounds(words, language: language)) words = '';
     said.words = [?said.held?.words, words].join(' ').trim();
     if (_unsent.any((it) => it.words == null)) return;
 
     final all = List.of(_unsent);
-    _unsent.clear();
     final failure = all.map((it) => it.failure).nonNulls.firstOrNull;
-    words = [
-      for (final it in all)
-        if (it.words case final text? when text.isNotEmpty) text,
-    ].join(' ');
-    if (_talk case final talk? when failure == null) {
-      // The button is held again: it goes with that.
-      if (words.isNotEmpty) talk.before.add(words);
-      return;
-    }
+    // The button is held again: they wait for what becomes of that.
+    if (_talk != null && failure == null) return;
+    words = _takeUnsent();
     if (words.isNotEmpty) {
       await _handleFinalTranscript((
         text: words,

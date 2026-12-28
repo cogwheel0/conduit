@@ -155,8 +155,21 @@ abstract class VoiceCapture implements VoiceModeInput {
   Timer? _intensityDecayTimer;
   List<double>? _vadPendingSamples;
 
+  /// Kept while the microphone button is held.
+  bool get listensThroughPauses => _listensThroughPauses;
+  bool _listensThroughPauses = false;
   @override
-  bool listensThroughPauses = false;
+  set listensThroughPauses(bool value) {
+    _listensThroughPauses = value;
+    if (value) return;
+    _decided?.complete();
+    _decided = null;
+  }
+
+  /// A held dictation has run into its time limit: the microphone is closed,
+  /// and what was said goes nowhere before the button is let go of.
+  void Function()? onHeldAtLimit;
+  Completer<void>? _decided;
 
   Stream<String> get textStream =>
       _textStreamController?.stream ?? const Stream<String>.empty();
@@ -327,6 +340,10 @@ abstract class VoiceCapture implements VoiceModeInput {
       !_cutOff &&
       (_stopAsked && !_discardOnStop && _currentText.trim().isNotEmpty ||
           _completedTranscriptIsSendable && _endsFinal);
+
+  /// Whether its time limit ended the last listen: what it had heard by then is
+  /// all there is.
+  bool get endedAtLimit => _cutOff;
   bool get localeMetadataIncomplete => _usingFallbackLocales;
 
   /// Checks if on-device STT is properly supported.
@@ -991,6 +1008,12 @@ abstract class VoiceCapture implements VoiceModeInput {
       await _closeRecording();
       final samples = _vadPendingSamples;
       _vadPendingSamples = null;
+      if (_cutOff &&
+          _listensThroughPauses &&
+          _ownership.use != RecorderUse.call) {
+        onHeldAtLimit?.call();
+        await (_decided ??= Completer<void>()).future;
+      }
       final last = _lastWords;
       if (last != null && !last.isCompleted) {
         if (samples != null && samples.isNotEmpty && !_discardOnStop) {
@@ -1417,6 +1440,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   }
 
   Future<void> dispose() async {
+    listensThroughPauses = false;
     await stopListening();
     _cancelNativeDictationSettle();
     _cancelNoSpeechTimer();

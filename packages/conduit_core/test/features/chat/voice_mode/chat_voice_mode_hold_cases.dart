@@ -16,6 +16,8 @@ Future<_MuteCall> _startHeldCall({
 /// Long enough on fake time for a message, its reply and the listen after it.
 Future<void> _settled() => Future<void>.delayed(const Duration(seconds: 6));
 
+typedef _Act = Future<void> Function(_MuteCall call);
+
 void _holdToTalkTests() {
   for (final (held, onButton, takenAway, end) in const [
     (0, true, false, HoldToTalkEnd.tap),
@@ -287,10 +289,40 @@ void _holdToTalkTests() {
     }),
   );
 
-  for (final keeps in [true, false]) {
+  for (final (what, end, sent) in <(String, _Act, List<String>)>[
+    (
+      'is sent',
+      (call) => call.controller.endTalking(HoldToTalkEnd.send),
+      ['Is the pier open on Sunday'],
+    ),
+    (
+      'turns out to be a tap',
+      (call) => call.controller.endTalking(HoldToTalkEnd.tap),
+      ['Is the pier open on Sunday'],
+    ),
+    (
+      'is thrown away',
+      (call) => call.controller.endTalking(HoldToTalkEnd.discard),
+      ['Is the pier open'],
+    ),
+    (
+      'is taken back',
+      (call) => call.controller.endTalking(HoldToTalkEnd.undo),
+      ['Is the pier open'],
+    ),
+    (
+      'is cut off by a pause',
+      (call) => call.controller.pause(),
+      ['Is the pier open'],
+    ),
+    (
+      'is cut off by a phone call',
+      (call) async => call.audio.interruptionEvents.add(true),
+      ['Is the pier open'],
+    ),
+  ]) {
     test(
-      'words of one hold recognized only during the next go '
-      '${keeps ? 'with it' : 'alone when that is thrown away'}',
+      'words of one hold recognized only during the next go when that $what',
       () => onFakeTime(() async {
         final call = await _startHeldCall();
         final recognized = Completer<String>();
@@ -302,12 +334,15 @@ void _holdToTalkTests() {
         await Future<void>.delayed(const Duration(seconds: 1));
         check(call.sent).isEmpty();
         await call.input.completeCurrent('on Sunday', close: false);
-        await call.controller.endTalking(
-          keeps ? HoldToTalkEnd.send : HoldToTalkEnd.discard,
-        );
+        await end(call);
         await _settled();
-        check(call.sent)
-            .deepEquals(['Is the pier open${keeps ? ' on Sunday' : ''}']);
+        check(call.sent).deepEquals(sent);
+        if (what.startsWith('is cut off')) {
+          await call.controller.resume();
+          await _settled();
+          check(call.sent).deepEquals(sent);
+          check(call.state.phase).equals(ChatVoiceModePhase.muted);
+        }
         await _stopsAtOnce(call.controller);
       }),
     );

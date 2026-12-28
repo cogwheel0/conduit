@@ -1151,6 +1151,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   /// Pauses the call for the person.
   void _hold() {
+    _sendBeforePause();
     _facts.pause();
     _takeHold();
   }
@@ -1172,6 +1173,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     final wasPaused = _paused;
     if (began) {
+      if (!wasPaused) _sendBeforePause();
       _facts.hold(hold);
       if (!wasPaused) _takeHold();
       return;

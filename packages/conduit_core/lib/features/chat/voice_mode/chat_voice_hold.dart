@@ -6,16 +6,13 @@ final class _Talk {
   /// Whether the microphone was open before the touch.
   late final bool wasOpen;
 
-  /// Words of the hold before, recognized only now. They go first, and are
-  /// not thrown away with this one.
-  final before = <String>[];
   final pieces = <String>[];
   Timer? timer;
 
   /// Whether the touch was a tap, which need not have heard anything.
   bool tapped = false;
 
-  String get words => [...before, ...pieces].join(' ');
+  String get words => pieces.join(' ');
 }
 
 /// Hold to Talk in a Standard call. A Realtime call has none: a mute there
@@ -73,14 +70,15 @@ extension _HoldToTalk on ChatVoiceModeController {
           case HoldToTalkEnd.undo when talk.wasOpen:
             _leaveTalk();
             if (!talk.wasOpen) _setMuted(false);
-            _sendWords(talk.words, beforeMute: false);
+            final words = [_takeUnsent(), talk.words];
+            _sendWords(words.join(' ').trim(), beforeMute: false);
           case HoldToTalkEnd.undo:
           case HoldToTalkEnd.discard:
             _leaveTalk();
             _dropsLastWords = true;
             _forgetWords();
             _setMuted(true);
-            _sendWords(talk.before.join(' '), beforeMute: true);
+            _sendWords(_takeUnsent(), beforeMute: true);
         }
       });
 
@@ -121,6 +119,13 @@ extension _HoldToTalk on ChatVoiceModeController {
       }),
       'held-words',
     );
+  }
+
+  /// A pause is about to begin. What holds let go of before have said goes
+  /// first, and its reply waits; what is still being recognized does not.
+  void _sendBeforePause() {
+    _unsent.removeWhere((it) => it.words == null);
+    _sendWords(_takeUnsent(), beforeMute: true);
   }
 
   /// A pause throws the hold away. The call rests muted once it is over.
