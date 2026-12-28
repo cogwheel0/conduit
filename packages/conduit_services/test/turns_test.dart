@@ -21,7 +21,11 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeConversationProvider, modelsProvider, selectedModelProvider;
+    show
+        activeConversationProvider,
+        modelsProvider,
+        selectedModelProvider,
+        shownChatsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -1007,7 +1011,14 @@ void main() {
     };
     // As they come after a relaunch: both chats are kept, neither has a scope.
     final kept = runtime.container.read(openWebUiWaitingFormsProvider.notifier);
-    for (final chat in ['chat-a', 'chat-b']) {
+    addTearDown(() {
+      kept
+        ..forget('chat-a')
+        ..forget('chat-b');
+      live.cancel();
+      runtime.container.read(shownChatsProvider.notifier).show('w/main', null);
+    });
+    void arrives(String chat) {
       kept.remember(chat, DateTime.now().add(const Duration(minutes: 2)));
       live.handleSocketRequest(
         conversationId: chat,
@@ -1016,12 +1027,39 @@ void main() {
         acknowledge: (answer) => answers.add((chat, answer)),
       );
     }
+
+    arrives('chat-a');
+    arrives('chat-b');
     expect(prompts.current('chat-a')?.message, 'Which berth?');
     expect(prompts.current('chat-b'), isNull);
 
+    // A window that only looks again takes nothing from the form in front.
+    final looked = await prompts.get(const ChatPromptRef(chatId: 'chat-b'));
+    expect(looked.prompt, isNull);
+    expect(prompts.current('chat-a')?.message, 'Which berth?');
+
+    Future<void> changed(String chat) {
+      final told = Completer<void>();
+      late final void Function() stop;
+      stop = events.tap((event, _, payload) {
+        if (event != ConduitEvents.chatPromptsChanged) return;
+        if (payload['chatId'] != chat || told.isCompleted) return;
+        if (prompts.current(chat) == null) return;
+        told.complete();
+        stop();
+      });
+      return told.future;
+    }
+
+    final shown = changed('chat-b');
+    runtime.container
+        .read(shownChatsProvider.notifier)
+        .show('w/main', 'chat-b');
+    await shown;
     final b = (await prompts.get(const ChatPromptRef(chatId: 'chat-b'))).prompt!;
     expect(b.kind, ChatPromptKind.elicitation);
     expect(answers, isEmpty);
+    final back = changed('chat-a');
     final accepted = prompts.elicit(
       ChatPromptElicitation(
         chatId: 'chat-b',
@@ -1032,9 +1070,13 @@ void main() {
     expect(accepted.accepted, isTrue);
     expect(answers.single.$1, 'chat-b');
     expect(answers.single.$2, {'action': 'decline'});
-    await until(() => prompts.current('chat-a') != null);
-    kept.forget('chat-a');
-    live.cancel();
+    await back;
+    expect(prompts.current('chat-a')?.message, 'Which berth?');
+
+    // One that comes for the chat on show needn't wait for one nobody sees.
+    arrives('chat-b');
+    expect(prompts.current('chat-b')?.message, 'Which berth?');
+    expect(prompts.current('chat-a'), isNull);
   });
 
   test('a finished chat lets its scope go', () async {

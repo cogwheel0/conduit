@@ -7,7 +7,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSessionScope, chatSessionRegistryProvider, openChatAwaitsAnswer;
+    show chatSessionRegistryProvider, openChatAwaitsAnswer;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -68,6 +68,13 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   /// holds the one live place ([park]), by chat.
   final Map<String, _Parked> _parked = <String, _Parked>{};
 
+  /// Who holds each kept form, answerable or to be sent again: the app's own
+  /// live prompt, or that of one window's chat. With none it waits here. Only
+  /// the holder's time, answer and end count, and a new one takes the form
+  /// over whole ([hold]).
+  final Map<String, OpenWebUiLivePromptNotifier> _holders =
+      <String, OpenWebUiLivePromptNotifier>{};
+
   @override
   Map<String, DateTime> build() {
     ref.onDispose(() {
@@ -113,7 +120,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// When Open WebUI stops waiting on the form in [chatId], if one is kept.
   DateTime? deadlineFor(String chatId) {
-    final deadline = state[chatId];
+    final deadline = _kept[chatId];
     return deadline != null && deadline.isAfter(clock.now()) ? deadline : null;
   }
 
@@ -127,6 +134,29 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (!deadline.isAfter(clock.now())) return;
     _write({...state, chatId: deadline});
     _socket?.joinChat(chatId);
+  }
+
+  /// [by] holds the form that waits in [chatId] until [deadline]. Whoever held
+  /// it before, a live prompt or this, has no part in it any more.
+  void hold(String chatId, DateTime deadline, OpenWebUiLivePromptNotifier by) {
+    final before = _holders[chatId];
+    _holders[chatId] = by;
+    if (before != null && !identical(before, by)) before.handedOver(chatId);
+    // An earlier delivery that waited here: the form keeps the newer.
+    _letParkedGo(chatId, answer: true);
+    remember(chatId, deadline);
+    formArrived(chatId);
+  }
+
+  /// [by] holds the form in [chatId] no more, and it hasn't ended.
+  void letGo(String chatId, OpenWebUiLivePromptNotifier by) {
+    if (identical(_holders[chatId], by)) _holders.remove(chatId);
+  }
+
+  /// The form [by] held in [chatId] ended. Said by another than its holder, it
+  /// means nothing.
+  void ended(String chatId, OpenWebUiLivePromptNotifier by) {
+    if (identical(_holders[chatId], by)) forget(chatId);
   }
 
   /// The form for [chatId] Open WebUI waits on (sent with [data], answered
@@ -164,11 +194,15 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
           data,
           'parked:$chatId:${clock.now().microsecondsSinceEpoch}',
         ),
-        (why) => scheduleMicrotask(() {
-          if (!ref.mounted || !identical(_parked[chatId], parked)) return;
-          _letParkedGo(chatId, answer: false);
-          if (why == SocketInteractionEnd.server) forget(chatId);
-        }),
+        (why) {
+          parked.over = true;
+          scheduleMicrotask(() {
+            if (!ref.mounted || !identical(_parked[chatId], parked)) return;
+            _letParkedGo(chatId, answer: false);
+            if (why == SocketInteractionEnd.server) return forget(chatId);
+            _startRecoveryLimit(chatId);
+          });
+        },
       );
     }
     _parked[chatId] = parked;
@@ -202,11 +236,16 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     for (final chat in _parked.keys.toList()) {
       if (deadlineFor(chat) == null) forget(chat);
     }
-    if (_parked.isEmpty) return;
+    // One whose connection went a moment ago has nothing to be answered by.
+    final waiting = [
+      for (final MapEntry(key: chat, value: parked) in _parked.entries)
+        if (!parked.over) chat,
+    ];
+    if (waiting.isEmpty) return;
     final far = DateTime.utc(9999);
-    final chat = _parked.containsKey(opened)
+    final chat = waiting.contains(opened)
         ? opened!
-        : _parked.keys.reduce(
+        : waiting.reduce(
             (a, b) => (state[b] ?? far).isBefore(state[a] ?? far) ? b : a,
           );
     final parked = _parked.remove(chat)!;
@@ -222,6 +261,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
 
   /// The form in [chatId] ended: forgotten, and the chat left.
   void forget(String chatId) {
+    _holders.remove(chatId);
     _letParkedGo(chatId, answer: true);
     _resendWaits.remove(chatId)?.cancel();
     _recoveryLimits.remove(chatId)?.cancel();
@@ -230,26 +270,26 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     _write({..._kept}..remove(chatId));
   }
 
-  /// The window's chat that held the form [data] for [chatId] closed: it waits
-  /// on in the app's own live prompt, or behind what that holds.
-  void takeOver(
+  /// The window's chat whose live prompt [by] held the form [data] for [chatId]
+  /// closed: it waits here from now on, its connection followed, for the app's
+  /// own live prompt ([OpenWebUiLivePromptNotifier.placeWantedFor]). Called as [by] goes, when no
+  /// provider may change yet.
+  void leftBy(
+    OpenWebUiLivePromptNotifier by,
     String chatId,
     Map<String, dynamic> data,
     void Function(dynamic response)? acknowledge,
     SocketService? socket,
   ) {
-    if (!ref.mounted || !_kept.containsKey(chatId)) return;
+    if (!ref.mounted || !identical(_holders[chatId], by)) return;
+    _holders.remove(chatId);
+    if (!_kept.containsKey(chatId)) return;
     // Its connection had gone: the chat's join brings it back.
     if (acknowledge == null) return _startRecoveryLimit(chatId);
-    ref
-        .read(openWebUiLivePromptProvider.notifier)
-        .handleSocketRequest(
-          conversationId: chatId,
-          type: 'request:elicitation',
-          data: data,
-          acknowledge: acknowledge,
-          socket: socket,
-        );
+    park(chatId, data, acknowledge, socket);
+    scheduleMicrotask(() {
+      if (ref.mounted) _live()?.placeWantedFor(chatId);
+    });
   }
 
   /// A form for [chatId] arrived (or arrived again): nothing waits for it
@@ -405,24 +445,16 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     forget(chatId);
   }
 
-  /// The live prompt [chatId]'s form goes to: of the window's chat that holds
-  /// one already, or has that chat open, else the app's own.
+  /// The live prompt [chatId]'s form goes to: its holder. One nobody holds goes
+  /// to the window's chat that has that chat open, unless it waits here for the
+  /// app's own; else to the app's own.
   OpenWebUiLivePromptNotifier? _live([String? chatId]) {
+    if (_holders[chatId] case final holder?) return holder;
     try {
-      if (chatId != null) {
-        ChatSessionScope? open;
+      if (chatId != null && !_parked.containsKey(chatId)) {
         for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
-          if (scope.container
-                  .read(openWebUiLivePromptProvider)
-                  ?.conversationId ==
-              chatId) {
-            open = scope;
-            break;
-          }
-          if (scope.conversation?.id == chatId) open ??= scope;
-        }
-        if (open != null) {
-          return open.container.read(openWebUiLivePromptProvider.notifier);
+          if (scope.conversation?.id != chatId) continue;
+          return scope.container.read(openWebUiLivePromptProvider.notifier);
         }
       }
       return ref.read(openWebUiLivePromptProvider.notifier);
@@ -502,4 +534,7 @@ class _Parked {
   final void Function(dynamic response) acknowledge;
   final SocketService? socket;
   void Function()? stopWatching;
+
+  /// Its connection went, or Open WebUI stopped waiting: nothing answers it.
+  bool over = false;
 }

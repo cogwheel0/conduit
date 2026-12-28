@@ -277,10 +277,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     chatPrompts
       ?..onWaiting = _promptsWait
       ..storedPrompt = storedPrompt
-      ..resolveStored = resolveStoredPrompt
-      ..opened = followsAppChat
-          ? null
-          : _container.read(openWebUiLivePromptProvider.notifier).windowOpened;
+      ..resolveStored = resolveStoredPrompt;
     // What the service before this one said, on the same container, is over.
     if (chatPrompts != null) _promptsWait(chatPrompts.waitingChatIds);
     // A chat belongs to the account it is stored in: a change of that
@@ -332,7 +329,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           _onAppChat,
         )
       else
-        _followKeptForms(),
+        ..._followKeptForms(),
     ];
     _remaps = _container
         .read(syncEngineProvider.notifier)

@@ -33,6 +33,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
 
+part 'openwebui_form_holder_cases.dart';
+
 const _ada = User(
   id: 'user-ada',
   username: 'ada',
@@ -292,6 +294,8 @@ void main() {
       ).keys.deepEquals(['chat-1']);
     });
   });
+
+  _holderCases(container);
 
   test('a form not sent again within a minute of its connection going is '
       'let go', () {

@@ -73,8 +73,9 @@ extension OpenChatPrompts on TurnsService {
 
   /// Follows the forms of MCP servers that the root holds, in a host of
   /// windows: one whose chat has no scope, as after a relaunch or once its
-  /// scope closed. Each is offered in its own chat.
-  ProviderSubscription<Object?> _followKeptForms() {
+  /// scope closed. Each is offered in its own chat, and comes to the front as a
+  /// window comes to show that chat.
+  List<ProviderSubscription<Object?>> _followKeptForms() {
     void host(OpenWebUiLivePromptState? previous, OpenWebUiLivePromptState? next) {
       final prompts = _chatPrompts;
       if (prompts == null) return;
@@ -104,10 +105,20 @@ extension OpenChatPrompts on TurnsService {
     }
 
     host(null, _container.read(openWebUiLivePromptProvider));
-    return _container.listen<OpenWebUiLivePromptState?>(
-      openWebUiLivePromptProvider,
-      host,
-    );
+    return [
+      _container.listen<OpenWebUiLivePromptState?>(
+        openWebUiLivePromptProvider,
+        host,
+      ),
+      _container.listen<Map<String, String>>(shownChatsProvider, (was, now) {
+        for (final MapEntry(key: view, value: chatId) in now.entries) {
+          if (was?[view] == chatId) continue;
+          _container
+              .read(openWebUiLivePromptProvider.notifier)
+              .windowOpened(chatId);
+        }
+      }),
+    ];
   }
 
   /// [session] has closed: what it offered is nobody's. The app's open chat,
