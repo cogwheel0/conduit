@@ -13,8 +13,10 @@ import '../../../shared/widgets/adaptive_dropdown_field.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
+import 'terminal_section_components.dart';
 
 const _nativeServerActionPrefix = 'server:';
+const _nativeRetryServersAction = 'retry-servers';
 
 /// Max height of the Material fallback sheet (server picker + Terminal / Files).
 const _kTerminalSidebarControlsSheetMaxHeightFraction = 0.46;
@@ -69,12 +71,14 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
       ? folderMachine
       : null;
 
-  if (serversAsync.isLoading) {
-    return false;
-  }
+  final serversState = terminalServersState(
+    serversAsync,
+    container.read(terminalSelectedServerProvider),
+  );
+  if (serversState == TerminalListState.loading) return false;
 
-  if (serversAsync.hasError) {
-    await NativeSheetBridge.instance.presentSheet(
+  if (serversState == TerminalListState.failed) {
+    final result = await NativeSheetBridge.instance.presentSheet(
       root: NativeSheetDetailConfig(
         id: 'terminal-sidebar-controls',
         title: l10n.sidebarTerminalTab,
@@ -86,10 +90,16 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
             sfSymbol: 'exclamationmark.triangle',
             kind: NativeSheetItemKind.info,
           ),
+          NativeSheetItemConfig(
+            id: _nativeRetryServersAction,
+            title: l10n.retry,
+            sfSymbol: 'arrow.clockwise',
+          ),
         ],
       ),
       rethrowErrors: true,
     );
+    _applyNativeTerminalControlsResult(container, result?.actionId);
     return true;
   }
 
@@ -174,6 +184,12 @@ void _applyNativeTerminalControlsResult(
   if (actionId == null || actionId.isEmpty) {
     return;
   }
+  if (actionId == _nativeRetryServersAction) {
+    container
+        .read(terminalSelectionControllerProvider)
+        .refreshAvailableServers();
+    return;
+  }
   if (actionId.startsWith(_nativeServerActionPrefix)) {
     final servers = container
         .read(terminalAvailableServersProvider)
@@ -255,7 +271,11 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                 child: _ServerDropdownBlock(
                   l10n: l10n,
                   theme: theme,
-                  serversAsync: serversAsync,
+                  serversState: terminalServersState(
+                    serversAsync,
+                    selectedAsync,
+                  ),
+                  onRetry: controller.refreshAvailableServers,
                   servers: servers,
                   selectedServer: selectedServer,
                   fixedNote: fixed == null
@@ -309,7 +329,8 @@ class _ServerDropdownBlock extends StatelessWidget {
   const _ServerDropdownBlock({
     required this.l10n,
     required this.theme,
-    required this.serversAsync,
+    required this.serversState,
+    required this.onRetry,
     required this.servers,
     required this.selectedServer,
     required this.onChanged,
@@ -318,7 +339,8 @@ class _ServerDropdownBlock extends StatelessWidget {
 
   final AppLocalizations l10n;
   final ConduitThemeExtension theme;
-  final AsyncValue<List<TerminalServerInfo>> serversAsync;
+  final TerminalListState serversState;
+  final VoidCallback onRetry;
   final List<TerminalServerInfo> servers;
   final TerminalServerInfo? selectedServer;
   final ValueChanged<String> onChanged;
@@ -328,7 +350,7 @@ class _ServerDropdownBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (serversAsync.isLoading) {
+    if (serversState == TerminalListState.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: Spacing.md),
         child: Center(
@@ -341,14 +363,8 @@ class _ServerDropdownBlock extends StatelessWidget {
       );
     }
 
-    if (serversAsync.hasError) {
-      return Text(
-        l10n.errorMessage,
-        textAlign: TextAlign.center,
-        style: AppTypography.bodySmallStyle.copyWith(
-          color: theme.textSecondary,
-        ),
-      );
+    if (serversState == TerminalListState.failed) {
+      return TerminalInfoCard(l10n.errorMessage, onRetry: onRetry);
     }
 
     if (servers.isEmpty) {

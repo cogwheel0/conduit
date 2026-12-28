@@ -35,6 +35,8 @@ class TerminalFilesSection extends StatelessWidget {
     required this.currentPath,
     required this.entries,
     required this.noServersConfigured,
+    required this.serversState,
+    required this.onRetryServers,
     required this.state,
     this.searching = false,
     super.key,
@@ -46,6 +48,10 @@ class TerminalFilesSection extends StatelessWidget {
   final String currentPath;
   final List<TerminalFileEntry> entries;
   final bool noServersConfigured;
+
+  /// Whether no [selectedServer] means that none is selected.
+  final TerminalListState serversState;
+  final VoidCallback onRetryServers;
   final TerminalListState state;
 
   /// Whether [entries] are only those a search left.
@@ -73,7 +79,8 @@ class TerminalFilesSection extends StatelessWidget {
         const SliverToBoxAdapter(child: SizedBox(height: Spacing.md)),
         SliverToBoxAdapter(child: Text(l10n.files, style: filesLabelStyle)),
         const SliverToBoxAdapter(child: SizedBox(height: Spacing.xs)),
-        if (state == TerminalListState.loading)
+        if (state == TerminalListState.loading ||
+            selectedServer == null && serversState == TerminalListState.loading)
           const SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: Spacing.sm),
@@ -85,6 +92,11 @@ class TerminalFilesSection extends StatelessWidget {
                 ),
               ),
             ),
+          )
+        else if (selectedServer == null &&
+            serversState == TerminalListState.failed)
+          SliverToBoxAdapter(
+            child: TerminalInfoCard(l10n.errorMessage, onRetry: onRetryServers),
           )
         else if (selectedServer == null)
           SliverToBoxAdapter(

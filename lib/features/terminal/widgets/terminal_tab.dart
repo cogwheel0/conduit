@@ -341,6 +341,12 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
         ref.watch(sidebarSearchFieldControllerProvider);
 
     final selectedServer = selectedServerAsync.asData?.value;
+    final serversState = terminalServersState(
+      serversAsync,
+      selectedServerAsync,
+    );
+    void retryServers() =>
+        ref.read(terminalSelectionControllerProvider).refreshAvailableServers();
     final noServersConfigured =
         !serversAsync.isLoading &&
         !serversAsync.hasError &&
@@ -373,6 +379,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   connectionState: connectionState,
                   ports: ports,
                   noServersConfigured: noServersConfigured,
+                  serversState: serversState,
+                  onRetryServers: retryServers,
                   portsState: _coordinator.portsState,
                   onRetryPorts: () => unawaited(_coordinator.reloadBrowser()),
                   terminalSupported: _coordinator.terminalSupported,
@@ -399,6 +407,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
                   currentPath: currentPath,
                   entries: filteredEntries,
                   noServersConfigured: noServersConfigured,
+                  serversState: serversState,
+                  onRetryServers: retryServers,
                   state: _coordinator.filesState,
                   searching: query.isNotEmpty,
                 ),

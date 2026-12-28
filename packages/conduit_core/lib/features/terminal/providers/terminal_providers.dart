@@ -210,6 +210,23 @@ final terminalTabVisibleProvider = Provider<bool>((ref) {
   );
 });
 
+/// Whether it is known which terminal is [selected], out of [servers]. Only
+/// where it is does no terminal mean that none is.
+TerminalListState terminalServersState(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  AsyncValue<TerminalServerInfo?> selected,
+) {
+  if (servers.asData == null) {
+    // Tried again by itself for a while, which nobody should have to wait for.
+    return servers.isLoading && !servers.retrying
+        ? TerminalListState.loading
+        : TerminalListState.failed;
+  }
+  return selected.asData == null
+      ? TerminalListState.loading
+      : TerminalListState.read;
+}
+
 final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
   _terminalSelectedServer,
 );

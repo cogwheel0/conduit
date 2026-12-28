@@ -7,6 +7,7 @@ import 'package:conduit/features/terminal/services/terminal_service.dart';
 import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,8 +21,9 @@ const _portsFailed = 'Unable to load listening ports.';
 void main() {
   Future<ProviderContainer> open(
     WidgetTester tester,
-    _Terminal terminal,
-  ) async {
+    _Terminal terminal, {
+    bool settle = true,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -35,7 +37,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    settle ? await tester.pumpAndSettle() : await tester.pump();
     return ProviderScope.containerOf(tester.element(find.byType(TerminalTab)));
   }
 
@@ -73,6 +75,47 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a terminal is to be selected only out of a list that was read', (
+    tester,
+  ) async {
+    const select = 'Select a Terminal Server';
+    const failed = 'Something went wrong. Please try again.';
+    var list = Completer<List<TerminalServerInfo>>();
+    final terminal = _Terminal()
+      ..reachable = true
+      ..servers = () => list.future;
+    final container = await open(tester, terminal, settle: false);
+    Future<void> onBoth(Finder shown, {bool toSelect = false}) async {
+      for (final panel in TerminalSidebarPanel.values) {
+        container.read(terminalSidebarPanelProvider.notifier).setPanel(panel);
+        await tester.pump();
+        await tester.pump();
+        check(because: panel.name, shown.evaluate()).length.equals(1);
+        check(
+          because: panel.name,
+          find.text(select).evaluate(),
+        ).length.equals(toSelect ? 1 : 0);
+      }
+    }
+
+    await onBoth(find.byType(AdaptiveProgressIndicator));
+
+    // Said at once, though it is tried again by itself for a while.
+    list.completeError(Exception('unreachable'));
+    await onBoth(find.text(failed));
+    await tester.pump(const Duration(minutes: 2));
+    await onBoth(find.text(failed));
+
+    list = Completer();
+    await tester.tap(find.text('Retry'));
+    await onBoth(find.byType(AdaptiveProgressIndicator));
+    list.complete([_server, _otherServer]);
+    await tester.pump();
+    await container.read(terminalSelectionControllerProvider).select(null);
+    await onBoth(find.text(select), toSelect: true);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a folder that did not open is told of while the one shown is '
       'read again', (tester) async {
     final terminal = _Terminal()
@@ -102,6 +145,19 @@ void main() {
   });
 }
 
+final _server = TerminalServerInfo(
+  kind: TerminalServerKind.direct,
+  selectionId: 'https://terminal.example',
+  baseUrl: Uri.parse('https://terminal.example'),
+  name: 'Workspace',
+);
+final _otherServer = TerminalServerInfo(
+  kind: TerminalServerKind.direct,
+  selectionId: 'https://other.example',
+  baseUrl: Uri.parse('https://other.example'),
+  name: 'Other',
+);
+
 class _Api extends Mock implements ApiService {}
 
 class _Terminal extends TerminalService {
@@ -110,6 +166,8 @@ class _Terminal extends TerminalService {
   bool reachable = false;
   List<TerminalFileEntry> files = const [];
 
+  Future<List<TerminalServerInfo>> Function() servers = () async => [_server];
+
   /// The answer to the folder shown, once it is asked for again.
   Completer<List<TerminalFileEntry>>? again;
 
@@ -117,14 +175,7 @@ class _Terminal extends TerminalService {
       reachable ? value : throw StateError('unreachable');
 
   @override
-  Future<List<TerminalServerInfo>> getAvailableServers() async => [
-    TerminalServerInfo(
-      kind: TerminalServerKind.direct,
-      selectionId: 'https://terminal.example',
-      baseUrl: Uri.parse('https://terminal.example'),
-      name: 'Workspace',
-    ),
-  ];
+  Future<List<TerminalServerInfo>> getAvailableServers() => servers();
 
   @override
   Future<Map<String, dynamic>> updateDirectTerminalSelection(
