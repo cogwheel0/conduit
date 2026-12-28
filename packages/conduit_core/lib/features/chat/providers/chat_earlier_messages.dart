@@ -39,7 +39,7 @@ final class EarlierMessages {
   final bool _handsOver;
 
   /// What the account's server or the connection is called, and its address
-  /// where another one here is called the same.
+  /// where another one here, or the model asked, is called the same.
   final String server;
   final String? serverHost;
 
