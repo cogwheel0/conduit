@@ -560,7 +560,11 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
   Future<void> sendRestingNotes() => _sendRestingNotes(ref);
 
-  Future<bool> askForHeldNotes() => _askForHeldNotes(ref);
+  /// One round at a time: a call meanwhile joins it.
+  Future<void> askForHeldNotes() => _heldNotesAsked ??= _askForHeldNotes(
+    ref,
+  ).whenComplete(() => _heldNotesAsked = null);
+  Future<void>? _heldNotesAsked;
 
   Future<void> _drainOutbox({
     bool retries = true,

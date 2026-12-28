@@ -65,6 +65,7 @@ final class NotesService {
           ? null
           : NoteAudioUploadStore.withPaths(paths) {
     if (events != null) _announceChanges(events);
+    _followHeldNotes();
   }
 
   final ProviderContainer _container;
@@ -89,7 +90,7 @@ final class NotesService {
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
 
-  /// The next time the held notes are asked for ([_askForHeld]).
+  /// Asks for the held notes ([_followHeldNotes]).
   Timer? _heldAsked;
   static const Duration _heldAskedEvery = Duration(minutes: 1);
 
@@ -200,7 +201,7 @@ final class NotesService {
         sendOpenedCopy(_container, row);
         if (noteRowWriteAccess(row, accountId: access.accountId) ==
             NoteWriteAccess.denied) {
-          unawaited(_askForHeld());
+          _askForHeld();
         }
         return _naming(
           copy,
@@ -1231,22 +1232,21 @@ final class NotesService {
     );
   }
 
-  /// Asks whether the right to edit is back for the notes whose words were
-  /// refused, and again each [_heldAskedEvery] while there are any: no event
-  /// tells, and this host pulls on no timer.
-  Future<void> _askForHeld() async {
-    var held = true;
-    try {
-      held = await _container
-          .read(syncEngineProvider.notifier)
-          .askForHeldNotes();
-    } on Object {
-      // Asked again.
-    }
-    _heldAsked?.cancel();
-    if (_closing || !held) return;
-    _heldAsked = Timer(_heldAskedEvery, () => unawaited(_askForHeld()));
-  }
+  /// While notes hold words that the server refused, asks each [_heldAskedEvery]
+  /// whether the right to edit them is back: no event tells, and this host
+  /// pulls on no timer.
+  void _followHeldNotes() =>
+      _container.listen(heldNotesProvider, fireImmediately: true, (_, next) {
+        if (next.value?.isNotEmpty ?? false) {
+          _heldAsked ??= Timer.periodic(_heldAskedEvery, (_) => _askForHeld());
+        } else {
+          _heldAsked?.cancel();
+          _heldAsked = null;
+        }
+      });
+
+  void _askForHeld() =>
+      _container.read(syncEngineProvider.notifier).askForHeldNotes().ignore();
 
   static NoteSummary _summarize(Note note, _Access access) {
     final writeAccess = noteWriteAccess(note, accountId: access.accountId);

@@ -98,14 +98,23 @@ class NotePullSync {
     });
   }
 
-  /// Reads each note again that holds words its server doesn't take
-  /// ([NotesDao.refusedNoteIds]): the right to edit it coming back moves no
-  /// date, so the list doesn't tell. Merged, the words are queued anew.
+  /// Reads each held note again ([NotesDao.heldNotes]): the right to edit it
+  /// coming back moves no date, so the list doesn't tell. Merged, the words are
+  /// queued anew. An answer counts only while the note is still held here, for
+  /// the account that asked: it may have gone meanwhile, or been taken away.
   Future<void> readHeld() async {
-    for (final id in await _db.notesDao.refusedNoteIds()) {
+    final reader = _readerAccountId?.call();
+    if (reader == null || reader.isEmpty) return;
+    final held = _db.notesDao.heldNotes(reader);
+    for (final id in await held.get()) {
       try {
         final raw = await fetchRaw(id);
-        if (raw != null) await mergeNoteResponse(raw);
+        if (raw == null) continue;
+        await _locks.runExclusive(id, () async {
+          if (_readerAccountId?.call() != reader) return;
+          if (!(await held.get()).contains(id)) return;
+          await _db.notesDao.mergeServerNote(serverRaw: raw, readerId: reader);
+        });
       } on Exception catch (error) {
         DebugLogger.warning(
           'held-note-not-read',
@@ -492,14 +501,24 @@ class NotePushSync {
       if (saves.isEmpty) {
         // It leaves the text there as it is here.
         final page = noteSinglePageId(data);
-        resp = await _save(client, noteId, {
-          'title': title,
-        }, text: page == null ? null : noteSentText(data, page));
+        resp = await _save(
+          client,
+          noteId,
+          {'title': title},
+          text: page == null ? null : noteSentText(data, page),
+          accountId: accountId,
+        );
       }
       for (final save in saves) {
         // A retry after a later page failed sends the earlier ones again,
         // which leaves them as they are.
-        resp = await _sendContentSave(client, noteId, title, save.on(there));
+        resp = await _sendContentSave(
+          client,
+          noteId,
+          title,
+          save.on(there),
+          accountId,
+        );
         if (resp == null) break;
       }
       if (resp == null) return _gone(noteId);
@@ -550,32 +569,44 @@ class NotePushSync {
     String noteId,
     Map<String, dynamic> body, {
     required String? text,
+    required String? accountId,
   }) async {
-    if (text == null) return client.updateNote(noteId, body);
-    final before = await _setSentTexts(noteId, (sent) => {...sent, text});
+    final before = text == null
+        ? null
+        : await _setSentTexts(noteId, (sent) => {...sent, text});
     try {
       return await client.updateNote(noteId, body);
     } on Exception catch (error) {
-      if (error is SyncRejectedException || error is SyncTerminalException) {
+      if (before != null &&
+          (error is SyncRejectedException || error is SyncTerminalException)) {
         await _setSentTexts(noteId, (_) => before);
       }
       if (error is SyncTerminalException && error.statusCode == 403) {
-        await _noteWhetherRightWent(client, noteId);
+        await _lookAfterRefusal(client, noteId, accountId);
       }
       rethrow;
     }
   }
 
-  /// The server refused a save although it allowed one just before: stores
-  /// whether the right to edit went in between, so that the words are held
-  /// ([NotesDao.refusedNoteIds]).
-  Future<void> _noteWhetherRightWent(SyncApiClient client, String id) async {
+  /// The server refused a save of a shared note although it allowed one just
+  /// before: looks whether the right to edit went in between. Not known until
+  /// an answer says so ([NotesDao.heldNotes]).
+  Future<void> _lookAfterRefusal(
+    SyncApiClient client,
+    String id,
+    String? accountId,
+  ) async {
     final note = await _db.notesDao.getNote(id);
-    if (note == null) return;
+    if (note == null || noteRowIsOwnedBy(note, accountId: accountId)) return;
+    await _db.notesDao.forgetWriteAccess(id);
     try {
-      await _lookBeforeEdit(client, note, _currentAccountId?.call());
-    } on Exception {
-      // Not known then.
+      await _lookBeforeEdit(client, note, accountId);
+    } on Exception catch (error) {
+      DebugLogger.warning(
+        'refused-note-not-read',
+        scope: 'sync/notes',
+        data: {'noteId': id, 'errorType': error.runtimeType.toString()},
+      );
     }
   }
 
@@ -683,12 +714,14 @@ class NotePushSync {
     String noteId,
     String title,
     _NoteContentSave save,
+    String? accountId,
   ) async {
     Future<Map<String, dynamic>?> send(Map<String, dynamic> body) => _save(
       client,
       noteId,
       {'title': title, ...body},
       text: noteSentText(body['data'] as Map<String, dynamic>, save.pageId),
+      accountId: accountId,
     );
     try {
       return await send(save.body);

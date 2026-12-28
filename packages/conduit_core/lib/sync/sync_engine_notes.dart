@@ -36,24 +36,19 @@ extension _NoteSync on SyncEngine {
     if (waited) await _drainOutbox();
   });
 
-  /// Asks for each note whose words the server refused whether the right to
-  /// edit it is back, and sends them where it is. Whether some are still held.
-  /// Beside the sync cycle: nothing waits for these reads.
-  Future<bool> _askForHeldNotes(Ref ref) async {
-    await _whileOpen(() async {
-      if (!_refreshBoundDependencies() ||
-          _inert ||
-          !ref.read(isOnlineProvider)) {
-        return;
-      }
-      if ((await _boundDb?.notesDao.refusedNoteIds() ?? const []).isEmpty) {
-        return;
-      }
-      await _buildNotePullSync()?.readHeld();
-      await _drainOutbox();
-    });
-    return (await _boundDb?.notesDao.refusedNoteIds() ?? const []).isNotEmpty;
-  }
+  /// Asks for each held note whether the right to edit it is back, and sends
+  /// its words where it is. Beside the sync cycle: nothing waits for the reads.
+  Future<void> _askForHeldNotes(Ref ref) => _whileOpen(() async {
+    if (!_refreshBoundDependencies() || _inert || !ref.read(isOnlineProvider)) {
+      return;
+    }
+    final account = ref.read(currentUserProvider2)?.id;
+    final db = _boundDb;
+    if (db == null || account == null) return;
+    if ((await db.notesDao.heldNotes(account).get()).isEmpty) return;
+    await _buildNotePullSync()?.readHeld();
+    await _drainOutbox();
+  });
 
   /// Engine-internal: a [NoteAdapter] for the generic note PULL driver
   /// (`runPullFor`). A fresh instance per cycle is fine — the adapter is

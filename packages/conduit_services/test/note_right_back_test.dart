@@ -47,9 +47,11 @@ class _Client extends FakeSyncApiClient {
   _Client(super.server);
 
   Completer<void>? hold;
+  int asked = 0;
 
   @override
   Future<Map<String, dynamic>?> getNoteRaw(String id) async {
+    asked++;
     await hold?.future;
     return super.getNoteRaw(id);
   }
@@ -149,7 +151,8 @@ void main() {
                 );
               }
               await Future<void>.delayed(const Duration(seconds: 1));
-              check(await db.notesDao.refusedNoteIds()).length.equals(2);
+              check(await db.notesDao.heldNotes(_ren.id).get()).length
+                  .equals(2);
               await body((
                 notes: notes,
                 server: server,
@@ -182,10 +185,8 @@ void main() {
     check((await it.notes.get('ropes'))!.summary.canEdit).isTrue();
   });
 
-  onRefused('left open, they go within a minute, also of the note opened '
-      'before, and after reads that failed', (it) async {
-    await it.notes.get('ropes');
-    await it.notes.get('lamps');
+  onRefused('with nothing opened since, they go within a minute, each once '
+      'its right is back, and after reads that failed', (it) async {
     it.client.forbiddenNoteReadIds.addAll(['ropes', 'lamps']);
     await Future<void>.delayed(_minute * 3);
     it.client.forbiddenNoteReadIds.clear();
@@ -201,6 +202,19 @@ void main() {
     final reads = it.client.noteFetchStarts.length;
     await Future<void>.delayed(_minute * 5);
     check(it.client.noteFetchStarts.length).equals(reads);
+  });
+
+  onRefused('opening notes while the right is asked for asks no more', (
+    it,
+  ) async {
+    it.client.hold = Completer();
+    final reads = it.client.asked;
+    for (final id in ['ropes', 'lamps', 'ropes', 'lamps']) {
+      await it.notes.get(id);
+    }
+    it.client.hold!.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(it.client.asked - reads).equals(2);
   });
 
   onRefused('a sync does not wait for the reads that ask for the right', (

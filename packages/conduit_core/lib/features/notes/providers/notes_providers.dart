@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:riverpod/riverpod.dart' show StreamProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
@@ -872,6 +873,15 @@ Duration? _retryDroppedNoteLoad(int retryCount, Object error) =>
         tailscaleRefusalIn(error) == null
     ? Duration(milliseconds: 200 * (retryCount + 1))
     : null;
+
+/// The notes that hold words the server refused ([NotesDao.heldNotes]).
+final heldNotesProvider = StreamProvider<List<String>>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final account = ref.watch(currentUserProvider2)?.id;
+  return db == null || account == null
+      ? Stream.value(const [])
+      : db.notesDao.heldNotes(account).watch();
+});
 
 /// Provider for a single note by ID.
 @Riverpod(keepAlive: true, retry: _retryDroppedNoteLoad)

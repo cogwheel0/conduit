@@ -221,20 +221,36 @@ LIMIT 1
     };
   }
 
-  /// The notes with words written here that the server doesn't take, as the
-  /// right to edit them is gone.
-  Future<List<String>> refusedNoteIds() async {
-    final rows = await customSelect(
-      '''
+  /// The notes [userId] may see with words written here that the server
+  /// refused, unless it is known to let them be edited: then it refused them
+  /// for another reason.
+  Selectable<String> heldNotes(String userId) => customSelect(
+    '''
 SELECT id FROM notes
 WHERE deleted = 0
   AND (dirty_title OR dirty_data)
-  AND json_extract(raw_extra, '\$.write_access') = 0
+  AND $_ownerPredicate
+  AND json_extract(raw_extra, '\$.write_access') IS NOT 1
+  AND id IN (
+    SELECT chat_id FROM outbox_ops
+    WHERE kind = '${OutboxKind.noteUpdate.name}'
+      AND status = '${OutboxStatus.failed}'
+  )
 ''',
-      readsFrom: {notes},
-    ).get();
-    return [for (final row in rows) row.read<String>('id')];
-  }
+    variables: _ownerVariables(userId),
+    readsFrom: {notes, attachedDatabase.outboxOps},
+  ).map((row) => row.read<String>('id'));
+
+  /// The server refused an edit of note [id]: whether it may be edited is not
+  /// known until the next answer that says so.
+  Future<void> forgetWriteAccess(String id) => transaction(() async {
+    final row = await getNote(id);
+    if (row == null) return;
+    final extra = decodeJsonMap(row.rawExtra)..remove('write_access');
+    await (update(notes)..where((t) => t.id.equals(id))).write(
+      NotesCompanion(rawExtra: Value(jsonEncode(extra))),
+    );
+  });
 
   /// Forgets the refused edits of note [id]: the next one sends their words.
   Future<void> forgetRefusedUpdates(String id) =>
@@ -383,7 +399,7 @@ WHERE deleted = 0
         final restored =
             serverRaw['write_access'] == true &&
             existing != null &&
-            decodeJsonMap(existing.rawExtra)['write_access'] == false;
+            decodeJsonMap(existing.rawExtra)['write_access'] != true;
         await _enqueueUpdateIfMissing(serverId, restored: restored);
       }
       return NoteMergeWriteResult(
@@ -395,9 +411,10 @@ WHERE deleted = 0
 
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
   /// noteUpdate atomically with dirty-flag writes when title/data still owe a
-  /// push, unless a noteUpdate/noteCreate already covers this note. With the
-  /// right to edit just [restored], a noteUpdate under way does not: it may be
-  /// refused yet, for what the server said before.
+  /// push, unless a noteUpdate/noteCreate already covers this note. A refused
+  /// noteUpdate does too, or each read would send it again; and so does one
+  /// under way. With the right to edit just [restored] neither does: that is
+  /// what the one was refused for, and the other may be yet.
   Future<void> _enqueueUpdateIfMissing(
     String noteId, {
     bool restored = false,
@@ -406,17 +423,18 @@ WHERE deleted = 0
     if (row == null) return;
     if (!row.dirtyTitle && !row.dirtyData) return;
 
-    final active = await _outboxDao.activeForChat(
-      noteId,
-      domainKind: OutboxKind.noteUpdate,
-    );
-    final hasUpdateOrCreate = active.any((op) {
-      final kind = OutboxKind.fromName(op.kind);
-      return kind == OutboxKind.noteCreate ||
-          kind == OutboxKind.noteUpdate &&
-              !(restored && op.status == OutboxStatus.inFlight);
-    });
-    if (hasUpdateOrCreate) return;
+    final ops =
+        await (attachedDatabase.select(attachedDatabase.outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(noteId) &
+                  (t.kind.equals(OutboxKind.noteCreate.name) &
+                          t.status.equals(OutboxStatus.failed).not() |
+                      t.kind.equals(OutboxKind.noteUpdate.name) &
+                          (t.status.equals(OutboxStatus.pending) |
+                              Constant(!restored))),
+            ))
+            .get();
+    if (ops.isNotEmpty) return;
 
     await _outboxDao.enqueue(
       kind: OutboxKind.noteUpdate,
