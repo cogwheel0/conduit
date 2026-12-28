@@ -217,6 +217,8 @@ pub struct ChatPane {
     /// (Open WebUI chats with something to show or edit) and Tool Settings
     /// (the tools, filters and pipe with personal valves).
     pub settings_offer: SettingsOffer,
+    /// Whether the menu has Start Dictation, as the composer last said.
+    dictation_offered: bool,
     /// Chat › Context & Usage… or Compact Chat was last offered (the menus
     /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
@@ -627,6 +629,7 @@ impl ChatPane {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
                 this.sync_call_offer(cx);
+                this.sync_dictation_offer(cx);
                 this.sync_first(cx);
                 this.load_hermes_commands(cx);
                 cx.notify()
@@ -717,6 +720,7 @@ impl ChatPane {
             temporary_by_setting: false,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
+            dictation_offered: true,
             context_offered: std::cell::Cell::new(false),
             export_offered: std::cell::Cell::new(false),
             held_command: None,
@@ -3089,6 +3093,14 @@ impl ChatPane {
         });
     }
 
+    /// The Chat menu has Start Dictation while the account may dictate.
+    fn sync_dictation_offer(&mut self, cx: &mut Context<Self>) {
+        let offered = self.composer_store.read(cx).options.dictation;
+        if std::mem::replace(&mut self.dictation_offered, offered) != offered {
+            cx.defer(crate::menus::refresh_menus);
+        }
+    }
+
     /// Whether a new chat's first message, sent from the composition shown
     /// now, is still on its way.
     fn first_send_pending(&self, cx: &App) -> bool {
@@ -3958,11 +3970,12 @@ impl ChatPane {
     /// stored copy holds all of that answer (`AnswerReadiness::Ready`). An
     /// answer that is gone from the open chat, or whose stored copy can't
     /// be known to hold all of it, is dropped rather than read in part, and
-    /// with the switch off, or no chat open, nothing waits.
+    /// with the switch off, no chat open, or nothing the account may have read
+    /// aloud by now, nothing waits.
     fn play_next(&mut self, cx: &mut Context<Self>) {
         let on = crate::stores::interface::InterfaceStore::applied(cx).response_auto_playback;
         let store = self.chat.as_ref().map(|c| c.store.clone());
-        let Some(store) = store.filter(|_| on) else {
+        let Some(store) = store.filter(|_| on && self.reads_aloud(cx)) else {
             self.playback.waiting.clear();
             return;
         };
@@ -5971,7 +5984,8 @@ mod tests {
             // Open WebUI.
             daemon.on::<methods::ComposerOptions>(|_| {
                 Ok(serde_json::json!({
-                    "attachmentRoute": {"destination": "openWebUi"}, "compareModels": true
+                    "attachmentRoute": {"destination": "openWebUi"},
+                    "compareModels": true, "comparedAnswer": true
                 }))
             });
             // Each chat's list answers with a model to name.

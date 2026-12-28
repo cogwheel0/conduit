@@ -19,7 +19,22 @@ use crate::stores::connection::ConnectionEvent;
 #[derive(Default)]
 struct Calls {
     off: bool,
+    /// The account that was said for.
+    account: Option<String>,
     _read: Option<Task<()>>,
+}
+
+impl Calls {
+    /// The answer for `account` is in: calls are `off`, or None where the read
+    /// failed. Another account's answer doesn't stand then: what this one may
+    /// do is not known, and a call it may not make is refused with the reason.
+    /// Whether the menu changes.
+    fn said(&mut self, account: Option<String>, off: Option<bool>) -> bool {
+        let same = self.account == account;
+        let off = off.unwrap_or(same && self.off);
+        self.account = account;
+        std::mem::replace(&mut self.off, off) != off
+    }
 }
 
 impl Global for Calls {}
@@ -74,15 +89,15 @@ fn read_calls(cx: &mut App) {
     let Some(connection) = cx.try_global::<AppState>().map(|s| s.connection.clone()) else {
         return;
     };
+    let account = (cx.global::<AppState>().stores.accounts.read(cx))
+        .active()
+        .map(|a| a.id.clone());
     let rpc = connection.read(cx).rpc();
     let call = rpc.call::<methods::ComposerOptions>(&ComposerOptionsQuery::default());
     let read = cx.spawn(async move |cx| {
-        let Ok(options) = call.await else {
-            return;
-        };
+        let off = call.await.ok().map(|o| !o.voice_call_allowed);
         cx.update(|cx| {
-            let off = !options.voice_call_allowed;
-            if std::mem::replace(&mut cx.default_global::<Calls>().off, off) != off {
+            if cx.default_global::<Calls>().said(account, off) {
                 set_menu(cx);
             }
         });
@@ -121,6 +136,18 @@ mod tests {
                 _ => String::new(),
             })
             .collect()
+    }
+
+    /// Voice Call left out for one account is not left out for the next one
+    /// when what that one may do can't be read.
+    #[test]
+    fn a_failed_read_keeps_only_the_same_accounts_answer() {
+        let mut calls = Calls::default();
+        assert!(calls.said(Some("harbour".into()), Some(true)));
+        assert!(!calls.said(Some("harbour".into()), None));
+        assert!(calls.off);
+        assert!(calls.said(Some("orchard".into()), None));
+        assert!(!calls.off);
     }
 
     #[test]

@@ -1978,6 +1978,7 @@ mod tests {
             assert_eq!(
                 s.results.as_ref().unwrap().hits,
                 vec![ChatSearchHit {
+                    deletable: false,
                     chat_id: "c1".into(),
                     title: "sta".into(),
                     snippet: None,
@@ -2968,6 +2969,7 @@ mod tests {
         store.update(cx, |s, _| {
             s.search_account = Some(Ok(ChatSearchResults {
                 hits: vec![ChatSearchHit {
+                    deletable: false,
                     chat_id: "old".into(),
                     title: archived.title.clone(),
                     snippet: None,

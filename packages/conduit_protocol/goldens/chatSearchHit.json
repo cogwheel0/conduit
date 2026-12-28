@@ -26,5 +26,6 @@
       "tags": true,
       "delete": false
     }
-  }
+  },
+  "deletable": false
 }

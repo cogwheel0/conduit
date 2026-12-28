@@ -7,9 +7,14 @@ use super::ComposerStore;
 
 impl ComposerStore {
     /// Whether one message may go to several models, as far as the core has
-    /// said for the chat and model shown (`ComposerOptions.compareModels`).
+    /// said for the chat and the model that answers, an `@` one too
+    /// (`ComposerOptions.comparedAnswer`). Until it has, the daemon decides,
+    /// which refuses such a message where it may not.
     fn may_compare(&self) -> bool {
-        self.answered_options().is_none_or(|o| o.compare_models)
+        match self.mention {
+            Some(_) => self.mention_answer().is_none_or(|m| m.compared),
+            None => self.answered_options().is_none_or(|o| o.compared_answer),
+        }
     }
 
     /// Several models are chosen, but only one may answer now: the name of

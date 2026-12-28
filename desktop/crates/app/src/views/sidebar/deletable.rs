@@ -5,20 +5,37 @@ use conduit_protocol::BulkChatAction;
 use gpui_kit::App;
 use gpui_kit::component::native_menu::NativeMenu;
 
-use super::{ActOnSelected, SidebarView};
+use super::{ActOnSelected, KeyRow, SidebarView};
 use crate::l10n::ActiveL10n as _;
 
 impl SidebarView {
     /// Whether the account may delete `chat_id`, a listed chat or a search
-    /// hit. One neither holds is not known to be kept: its server decides.
+    /// hit. Of one neither holds nothing is known, so it is not offered: not
+    /// every server refuses what the account may not do.
     pub(super) fn deletes(&self, chat_id: &str, cx: &App) -> bool {
+        // A Hermes session's Delete… is its connection's, not the account's.
+        if crate::stores::navigation::hermes_session_of(chat_id).is_some() {
+            return true;
+        }
         let list = self.stores.chat_list.read(cx);
-        let hit = || {
-            (list.results.iter().flat_map(|r| r.hits.iter()))
-                .filter_map(|h| h.summary.as_ref())
-                .find(|c| c.id == chat_id)
-        };
-        (list.find(chat_id).or_else(hit)).is_none_or(|c| c.menu.delete)
+        if let Some(chat) = list.find(chat_id) {
+            return chat.menu.delete;
+        }
+        (list.results.iter().flat_map(|r| r.hits.iter()))
+            .any(|hit| hit.chat_id == chat_id && hit.deletable)
+    }
+
+    /// Whether Delete… has something to delete with the keyboard in the list:
+    /// the chosen chats, or the row it is on, a chat or a folder.
+    pub(super) fn deletes_from_list(&self, cx: &App) -> bool {
+        if let Some(chosen) = &self.selecting {
+            return !chosen.is_empty() && self.deletes_selected(cx);
+        }
+        match &self.cursor {
+            Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => self.deletes(id, cx),
+            Some(KeyRow::Folder(_)) => true,
+            _ => false,
+        }
     }
 
     /// Whether every chosen chat may be deleted.

@@ -227,7 +227,11 @@ pub fn register_actions(cx: &mut App) {
     super::composer::register_actions(cx);
     cx.on_action(|a: &RateAnswer, cx| {
         let (key, rating) = (a.key.clone(), a.rating);
-        let _ = a.store.update(cx, |s, cx| s.rate(&key, rating, None, cx));
+        let _ = a.store.update(cx, |s, cx| {
+            if s.abilities().rate {
+                s.rate(&key, rating, None, cx)
+            }
+        });
     });
     cx.on_action(|a: &OpenRatingSheet, cx| {
         super::rating_sheet::open(a.store.clone(), a.key.clone(), cx);
@@ -365,7 +369,12 @@ impl AnswerActions {
         let stored = item.stored && !item.streaming;
         let again = super::actions::runs_again(flags, item);
         let mut available = vec![];
-        available.extend(super::column_read::offered(item, pane, ab.read_aloud));
+        let reading = flags.reading.as_deref() == Some(shown_answer_id(item).as_str());
+        available.extend(super::column_read::offered(
+            item,
+            pane,
+            ab.read_aloud || reading,
+        ));
         if error.is_none() && again {
             available.push(A::Regenerate);
         }
@@ -3566,6 +3575,7 @@ impl ColumnOffer {
             rates: !of.current
                 && item.stored
                 && flags.can_branch
+                && flags.abilities.rate
                 && !flags.hermes
                 && !item
                     .blocks
@@ -3945,6 +3955,7 @@ mod activity_tests {
             can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
+                rate: true,
                 stop_answer: true,
                 ..Default::default()
             },

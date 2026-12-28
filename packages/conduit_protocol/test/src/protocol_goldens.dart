@@ -6964,6 +6964,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     ".bmp"
   ],
   "compareModels": true,
+  "comparedAnswer": false,
   "quickPills": [
     {
       "id": "web",
@@ -7791,6 +7792,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -7830,6 +7832,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -8641,7 +8644,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "tags": true,
       "delete": false
     }
-  }
+  },
+  "deletable": false
 }''',
 
   'chatSearchResults': r'''
@@ -8650,7 +8654,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "chatId": "chat-7c1f0b2a",
       "title": "Rewriting the sync engine",
-      "updatedAtMs": 1758412800000
+      "updatedAtMs": 1758412800000,
+      "deletable": false
     }
   ],
   "complete": false
@@ -14514,6 +14519,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14550,6 +14556,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesFiles": true,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14590,6 +14597,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
@@ -14629,6 +14637,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,

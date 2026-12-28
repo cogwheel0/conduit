@@ -19,6 +19,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:dio/dio.dart' show CancelToken;
+import 'package:fake_async/fake_async.dart';
 import 'package:image/image.dart' as img;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -160,20 +161,36 @@ void main() {
   });
 
   test('a file for a message waits until the server has said what the account '
-      'may do, and goes to no account that came meanwhile', () async {
+      'may do, and goes to no account that came meanwhile', () {
     for (final another in [false, true]) {
-      final said = Completer<Map<String, dynamic>>();
-      final c = container(permissions: said.future);
-      await c.read(authStateManagerProvider.future);
-      final files = FilesService(c);
-      final refused = expectLater(
-        files.upload(
-          name: 'trail-map.pdf',
-          bytes: Uint8List.fromList([1, 2, 3]),
-          session: files.session(),
-          forMessage: true,
-        ),
-        throwsA(
+      fakeAsync((clock) {
+        final said = Completer<Map<String, dynamic>>();
+        final c = container(permissions: said.future);
+        unawaited(c.read(authStateManagerProvider.future));
+        clock.flushMicrotasks();
+        final files = FilesService(c);
+        Object? refused;
+        files
+            .upload(
+              name: 'trail-map.pdf',
+              bytes: Uint8List.fromList([1, 2, 3]),
+              session: files.session(),
+              forMessage: true,
+            )
+            .then<void>((_) {}, onError: (Object error) => refused = error);
+        clock.elapse(const Duration(seconds: 2));
+        expect(refused, isNull);
+        expect(api.uploaded, isEmpty);
+        if (another) {
+          epoch = Object();
+          c.invalidate(openWebUiAuthSessionEpochProvider);
+        }
+        said.complete({
+          'chat': {'file_upload': another},
+        });
+        clock.flushMicrotasks();
+        expect(
+          refused,
           isA<RpcError>().having(
             (e) => e.code,
             'code',
@@ -181,18 +198,9 @@ void main() {
                 ? ConduitErrorCodes.sessionExpired
                 : ConduitErrorCodes.unsupported,
           ),
-        ),
-      );
-      await pumpEventQueue();
-      if (another) {
-        epoch = Object();
-        c.invalidate(openWebUiAuthSessionEpochProvider);
-      }
-      said.complete({
-        'chat': {'file_upload': another},
+        );
+        expect(api.uploaded, isEmpty);
       });
-      await refused;
-      expect(api.uploaded, isEmpty);
     }
   });
 

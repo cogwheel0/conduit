@@ -6757,18 +6757,21 @@ impl Render for SidebarView {
             )
             // ⌘⌫ (Chat › Delete…) on the row the keyboard is on: a chat, or
             // the account's own folder (Delete Folder…, which asks first).
-            .on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
-                if this.run_on_selection(&ChatCommand::Delete, window, cx) {
-                    return;
-                }
-                match this.cursor.clone() {
-                    Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
-                        this.run(&id, ChatCommand::Delete, window, cx)
+            // Without one no handler, so that Chat › Delete… greys out.
+            .when(self.deletes_from_list(cx), |d| {
+                d.on_action(cx.listener(|this, _: &DeleteChat, window, cx| {
+                    if this.run_on_selection(&ChatCommand::Delete, window, cx) {
+                        return;
                     }
-                    Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
-                    _ => {}
-                }
-            }))
+                    match this.cursor.clone() {
+                        Some(KeyRow::Chat(id) | KeyRow::PinnedInFolder(id)) => {
+                            this.run(&id, ChatCommand::Delete, window, cx)
+                        }
+                        Some(KeyRow::Folder(id)) => this.confirm_delete_folder(&id, window, cx),
+                        _ => {}
+                    }
+                }))
+            })
             // A right click between rows: the list's own menu (New Folder).
             .on_mouse_down(
                 MouseButton::Right,

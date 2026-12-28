@@ -922,6 +922,8 @@ struct MentionAnswer {
     context: ContextAnswer,
     /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
     account_auto_send: Option<bool>,
+    /// Whether models chosen beside it may answer too.
+    compared: bool,
 }
 
 /// Whether the model takes `#` context, and whether the account may add some.
@@ -2086,7 +2088,11 @@ impl ComposerStore {
         if self.channel.is_some() {
             return;
         }
-        // The options are the shown model's: the next turn goes to it.
+        // The options are the shown model's: the next turn goes to it, or to
+        // an `@` one, whose own are asked again with them.
+        if self.mention_answer().is_some() {
+            self.read_mention_route(cx);
+        }
         let answers = self.options_key();
         self.route_pending = true;
         let (chat, model_id, folder, temporary) = answers.clone();
@@ -2519,19 +2525,33 @@ impl ComposerStore {
         Some((chat, Some(model.id.clone()), folder, temporary))
     }
 
+    /// The core's answer for the `@` model, once it has one.
+    fn mention_answer(&self) -> Option<&MentionAnswer> {
+        let key = self.mention_key()?;
+        self.mention_route.as_ref().filter(|m| m.key == key)
+    }
+
     /// Asks the core where an `@` model's files go (`composer.options` for
     /// that model): until it answers, they wait.
     fn ask_mention_route(&mut self, cx: &mut Context<Self>) {
+        let key = self.mention_key();
+        if key.is_some()
+            && (self.mention_answer().is_some()
+                || self._mention_route.as_ref().map(|(k, _)| k) == key.as_ref())
+        {
+            return;
+        }
+        self.read_mention_route(cx);
+    }
+
+    /// Asks also where there is an answer, which can have changed: that one
+    /// stands until the new one is there.
+    fn read_mention_route(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.mention_key() else {
             self.mention_route = None;
             self._mention_route = None;
             return;
         };
-        if self.mention_route.as_ref().is_some_and(|m| m.key == key)
-            || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
-        {
-            return;
-        }
         let (chat, model_id, folder, temporary) = key.clone();
         let call =
             self.rpc
@@ -2581,6 +2601,7 @@ impl ComposerStore {
                                 limits: o.direct_limits,
                                 context,
                                 account_auto_send: o.account_auto_send,
+                                compared: o.compared_answer,
                             });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
@@ -8734,7 +8755,7 @@ mod tests {
             selected_id: Some("a".into()),
             ..Default::default()
         });
-        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        daemon.on::<methods::ComposerOptions>(comparing());
         let store = store(&daemon, Arc::default(), cx);
         store.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
@@ -10873,6 +10894,7 @@ mod tests {
     {
         verdicts_with(ComposerOptions {
             compare_models: true,
+            compared_answer: true,
             ..Default::default()
         })
     }

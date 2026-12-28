@@ -180,6 +180,25 @@ fn a_comparisons_first_answer_is_read_before_the_other_is_done(cx: &mut TestAppC
     assert!(store.read_with(vcx, |s, _| s.is_streaming()));
 }
 
+/// An answer waits for its turn as Read Aloud is switched off: it is not read
+/// once that comes, nor later.
+#[gpui_kit::test]
+fn an_answer_waiting_is_not_read_once_the_account_may_not(cx: &mut TestAppContext) {
+    let messages = serde_json::json!([asked("u1", 1), answered("a1", "Broad beans.", 2)]);
+    let (daemon, stores, pane, vcx, store) = auto_playback(cx, messages.clone());
+    speech_is(reading(1, Some("a0")), &daemon, &stores, vcx);
+    turn_ends(&store, "a1", &[], "Broad beans.", vcx);
+    assert_eq!(pane.read_with(vcx, |p, _| p.playback.waiting.len()), 1);
+    let mut chat = chat_a(messages);
+    chat.chat.as_mut().unwrap().abilities.read_aloud = false;
+    daemon.returns::<methods::ChatsGet>(chat);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    speech_is(reading(1, None), &daemon, &stores, vcx);
+    assert!(read_aloud(&daemon).is_empty());
+    assert!(pane.read_with(vcx, |p, _| p.playback.waiting.is_empty()));
+}
+
 /// Where the account may not have answers read aloud, or run again,
 /// the Chat menu offers neither, and Auto-Playback reads nothing.
 #[gpui_kit::test]

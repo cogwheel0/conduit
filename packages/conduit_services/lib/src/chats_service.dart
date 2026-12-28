@@ -1404,6 +1404,7 @@ final class ChatsService {
               snippet: found.snippet,
               updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
               summary: _summarize(conversation),
+              deletable: chatMenuAbilitiesOf(_container, conversation).delete,
             )
           else
             ChatSearchHit(
@@ -1411,6 +1412,10 @@ final class ChatsService {
               title: found.conversation.title,
               snippet: found.snippet,
               updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
+              deletable: chatMenuAbilitiesOf(
+                _container,
+                found.conversation,
+              ).delete,
             ),
       ],
     );

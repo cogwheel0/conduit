@@ -11,6 +11,7 @@ fn allow(daemon: &FakeDaemon, all: bool) {
     daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
         context: true,
         compare_models: all,
+        compared_answer: all,
         attachments: conduit_protocol::AttachmentAvailability {
             files: all,
             images: all,
@@ -93,4 +94,67 @@ fn a_file_the_account_may_not_add_says_why(cx: &mut TestAppContext) {
         .filter_map(|e| crate::views::chat::composer_notices::composer_notice(&l10n, e))
         .collect();
     assert_eq!(said, [l10n.file_refusal_uploads_not_allowed()]);
+}
+
+/// Advanced switched off only hides the command: a pair chosen before still
+/// answers.
+#[gpui_kit::test]
+fn a_pair_chosen_before_answers_without_the_command(cx: &mut TestAppContext) {
+    let (daemon, store, _) = routed_store(LISTS, true, cx);
+    allow(&daemon, true);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| s.toggle_compare_with(model("owl", "Owl"), cx));
+    daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
+        compare_models: false,
+        compared_answer: true,
+        ..Default::default()
+    }));
+    store.update(cx, |s, cx| s.models_changed(cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert!(!s.options.compare_models);
+        assert_eq!(s.comparison_off(), None);
+        let turn = s.take_turn(vec![], cx).expect("held back");
+        assert_eq!(turn.compare_models, ["kestrel", "owl"]);
+    });
+}
+
+/// An `@` model answers instead of the one shown, so its own answer counts:
+/// for comparing, and for `#`, which follow what changes for it later.
+#[gpui_kit::test]
+fn an_at_models_own_answer_counts_and_follows_a_change(cx: &mut TestAppContext) {
+    let (daemon, store, _) = routed_store(LISTS, true, cx);
+    let allow_owl = |all: bool| {
+        daemon.on::<methods::ComposerOptions>(move |p: &serde_json::Value| {
+            let owl = p["modelId"] == "owl";
+            verdicts_with(ComposerOptions {
+                context: true,
+                compared_answer: owl && all,
+                attachments: conduit_protocol::AttachmentAvailability {
+                    notes_and_knowledge: owl && all,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })(p)
+        });
+    };
+    allow_owl(true);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.toggle_compare_with(model("heron", "Heron"), cx);
+        assert!(s.comparison_off().is_some());
+        s.set_mention(Some(model("owl", "Owl")), cx);
+    });
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.comparison_off(), None);
+        assert!(s.context_offered());
+    });
+    allow_owl(false);
+    store.update(cx, |s, cx| s.models_changed(cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.comparison_off().as_deref(), Some("Owl"));
+        assert!(!s.context_offered(), "`#` still lists notes");
+    });
 }

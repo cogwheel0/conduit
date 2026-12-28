@@ -1047,7 +1047,11 @@ impl Render for MainWindow {
         let acts = |command: ChatCommand| {
             chat_menu && (!choosing || crate::views::sidebar::bulk_action(&command).is_some())
         };
-        let deletes = if choosing {
+        // With the keyboard in the list, Delete… is about the row there, not
+        // about the open chat: the list answers it, or nobody does.
+        let deletes = if self.sidebar.read(cx).list_has_focus(window) {
+            false
+        } else if choosing {
             self.sidebar.read(cx).deletes_selected(cx)
         } else {
             offered.delete

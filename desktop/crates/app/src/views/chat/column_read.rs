@@ -40,37 +40,42 @@ pub(super) fn buttons(
         .size(28., 15.)
         .color(roles.text_subtle)
     };
-    offered(item, matches!(host.pane, RowSink::Pane(_)), permitted)
-        .into_iter()
-        .map(|action| match action {
-            MessageAction::ReadAloud => {
-                let (icon, label) = if reading {
-                    (IconName::Square, l10n.desktop_stop_speaking())
-                } else {
-                    (IconName::AudioLines, l10n.desktop_read_aloud())
-                };
-                let (host, item) = (host.clone(), item.clone());
-                button("tts", icon, label).active(reading).on_click(Rc::new(
-                    move |e: &gpui_kit::ClickEvent, window, cx| {
-                        let at = host.context(&item, e.position());
-                        super::actions::run(at, RowCommand::ReadAloud, window, cx);
-                    },
-                ))
-            }
-            _ => {
-                let (text, pane) = (item.text.clone(), host.pane.clone());
-                button("copy", IconName::Copy, l10n.desktop_copy_answer())
-                    .tooltip(l10n.copy())
-                    .on_click(Rc::new(move |_, _, cx| copy_text(&text, &pane, cx)))
-            }
-        })
-        .collect()
+    offered(
+        item,
+        matches!(host.pane, RowSink::Pane(_)),
+        permitted || reading,
+    )
+    .into_iter()
+    .map(|action| match action {
+        MessageAction::ReadAloud => {
+            let (icon, label) = if reading {
+                (IconName::Square, l10n.desktop_stop_speaking())
+            } else {
+                (IconName::AudioLines, l10n.desktop_read_aloud())
+            };
+            let (host, item) = (host.clone(), item.clone());
+            button("tts", icon, label).active(reading).on_click(Rc::new(
+                move |e: &gpui_kit::ClickEvent, window, cx| {
+                    let at = host.context(&item, e.position());
+                    super::actions::run(at, RowCommand::ReadAloud, window, cx);
+                },
+            ))
+        }
+        _ => {
+            let (text, pane) = (item.text.clone(), host.pane.clone());
+            button("copy", IconName::Copy, l10n.desktop_copy_answer())
+                .tooltip(l10n.copy())
+                .on_click(Rc::new(move |_, _, cx| copy_text(&text, &pane, cx)))
+        }
+    })
+    .collect()
 }
 
 /// Which of Copy and Read Aloud the answer `item` offers, alone in its row or
 /// as a column: none that failed, whose row says what to do. Read Aloud is the
 /// main window's (`pane`), whose bar follows the reading, where the account may
-/// (`permitted`) and the app can speak, of a whole answer that says something.
+/// (`permitted`) and the app can speak, of a whole answer that says something;
+/// the one being read keeps it, as its Stop.
 pub(super) fn offered(item: &RowItem, pane: bool, permitted: bool) -> Vec<MessageAction> {
     let failed = (item.blocks.iter()).any(|b| b.kind == MessageBlockKind::Error);
     if failed {

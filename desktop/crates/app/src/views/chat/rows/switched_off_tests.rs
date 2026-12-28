@@ -84,3 +84,90 @@ fn a_message_offers_only_what_the_chats_abilities_leave_it() {
     assert!(!got.rate);
     assert_eq!(got.available, full.available);
 }
+
+/// The answer being read aloud keeps its Stop, also where the account may have
+/// none read any more.
+#[test]
+fn an_answer_being_read_can_still_be_stopped() {
+    let item = RowItem {
+        key: "a1".into(),
+        blocks: vec![conduit_protocol::MessageBlockDto {
+            markdown: Some("High water is at noon.".into()),
+            ..empty_block(MessageBlockKind::Text)
+        }],
+        text: "High water is at noon.".into(),
+        stored: true,
+        ..Default::default()
+    };
+    let l10n = crate::l10n::L10n::new("en");
+    for (reading, stays) in [(None, false), (Some("a1"), true), (Some("a2"), false)] {
+        let flags = RowFlags {
+            reading: reading.map(Into::into),
+            abilities: ChatAbilities {
+                read_aloud: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let offer = AnswerActions::offered(&item, &flags, true, true, &l10n);
+        let offered = offer.available.contains(&MessageAction::ReadAloud);
+        assert_eq!(offered, stays, "{reading:?}");
+    }
+}
+
+/// Another answer of a comparison has Rate This Answer… only where the account
+/// may rate.
+#[test]
+fn a_comparisons_other_answer_is_rated_only_where_the_account_may() {
+    let item = RowItem {
+        stored: true,
+        ..Default::default()
+    };
+    let of = ColumnOf {
+        current: false,
+        message: "q1".into(),
+        versions: vec!["b1".into()],
+        version: (1, 1),
+        row_writes: false,
+    };
+    for rate in [true, false] {
+        let flags = RowFlags {
+            can_branch: true,
+            abilities: ChatAbilities {
+                rate,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(ColumnOffer::of(&flags, &item, &of).rates, rate);
+    }
+}
+
+/// A menu that was open as something was switched off doesn't do it any more.
+#[test]
+fn a_command_goes_by_what_the_account_may_do_as_it_runs() {
+    use super::super::actions::{RowCommand as C, allowed};
+    let none = ChatAbilities {
+        regenerate: false,
+        edit_messages: false,
+        delete_messages: false,
+        read_aloud: false,
+        ..Default::default()
+    };
+    let all = ChatAbilities {
+        delete_messages: true,
+        ..Default::default()
+    };
+    for command in [
+        C::Regenerate(None),
+        C::RetryWithoutEffort,
+        C::EditAnswer,
+        C::Delete,
+        C::ReadAloud,
+    ] {
+        assert!(allowed(&all, &command, false), "{command:?}");
+        assert!(!allowed(&none, &command, false), "{command:?}");
+    }
+    assert!(allowed(&none, &C::ReadAloud, true), "it can't be stopped");
+    assert!(allowed(&none, &C::Fork, false));
+}
