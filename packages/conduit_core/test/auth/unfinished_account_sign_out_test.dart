@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/address_check_client.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import '../support/sign_out_device.dart';
@@ -213,6 +215,78 @@ void main() {
     });
   });
 
+  for (final watched in [true, false]) {
+    test('holds the device\'s own connections while its account is the one in use, '
+        'however that changes, ${watched ? 'watched' : 'asked now and then'}', () async {
+      await open();
+      addTearDown(close);
+      // Neither C nor D has a session.
+      const d = ServerConfig(id: 'd', name: 'D', url: 'https://d.example');
+      await device.storage.saveServerConfigs([serverA, serverB, serverC, d]);
+      final process = await device.start();
+      final container = process.container;
+      if (watched) container.listen(deviceConnectionsHeldProvider, (_, _) {});
+      final fence = container.read(incompleteLogoutFenceProvider.notifier);
+      Future<void> nowOn(String id) async {
+        await container.read(activeServerProvider.future);
+        await pumpEventQueue();
+        check(PreferencesStore.getString(PreferenceKeys.activeServerId))
+            .equals(id);
+        check(fence.left.accounts).deepEquals({'c'});
+        check(
+          because: 'on $id',
+          container.read(deviceConnectionsHeldProvider),
+        ).equals(id == 'c');
+      }
+
+      await fence.mark(accounts: {'c'});
+      await nowOn('a');
+      for (final id in ['c', 'd', 'c']) {
+        await process.auth.switchToAccount(id);
+        await nowOn(id);
+      }
+    });
+  }
+
+  test('the client in use asks for its own account, also when none is kept as '
+      'in use', () async {
+    await open();
+    addTearDown(close);
+    device.secure.alwaysRefusedDeleteKey = 'auth_token_server_v1:a';
+    final process = await device.start(openWebUi: _NoAnswer());
+    await process.auth.switchToAccount('b');
+    await process.settled();
+    bool held() {
+      final api = process.container.read(apiServiceProvider)!;
+      check(api.serverConfig.id).equals('b');
+      return api.cookieCustomHeaderSuppressed;
+    }
+
+    final fence = process.container.read(
+      incompleteLogoutFenceProvider.notifier,
+    );
+    await PreferencesStore.remove(PreferenceKeys.activeServerId);
+    await fence.mark(accounts: {'a'});
+    check(because: 'a client built then', held()).isFalse();
+    // Each one the refresh goes through is told, and soon replaced.
+    final clients = <ApiService>[];
+    process.container.listen(
+      apiServiceProvider,
+      (_, api) => clients.add(api!),
+      fireImmediately: true,
+    );
+    await process.auth.refresh();
+    check(fence.left.accounts).deepEquals({'a'});
+    check(
+      because: 'those told',
+      clients.where((api) => api.cookieCustomHeaderSuppressed),
+    ).isEmpty();
+    check(because: 'the one after it', held()).isFalse();
+    await fence.mark(accounts: {'b'}, publishState: false);
+    process.container.invalidate(apiServiceProvider);
+    check(because: 'its own', held()).isTrue();
+  });
+
   for (final inUse in ['a', 'b']) {
     test('with $inUse in use, A\'s keeps A\'s cookie off every client made for '
         'A, and off no other account\'s', () async {
@@ -276,6 +350,22 @@ void main() {
     await device.checkSignedOut('b', tokenB);
     check(device.markerSet).isFalse();
   });
+}
+
+/// A server that can't be reached.
+final class _NoAnswer implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => throw DioException.connectionError(
+    requestOptions: options,
+    reason: 'unreachable',
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// Forgets the accounts named at once, and says so only when let.

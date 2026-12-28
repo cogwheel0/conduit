@@ -43,8 +43,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
   final activeServer = ref.watch(activeServerProvider);
   final workerManager = ref.watch(workerManagerProvider);
   ref.watch(incompleteLogoutFenceProvider);
-  final suppressCookieHeader =
-      ref.read(incompleteLogoutFenceProvider.notifier).holdsInUse;
+  final fence = ref.read(incompleteLogoutFenceProvider.notifier);
 
   return activeServer.maybeWhen(
     data: (server) {
@@ -54,7 +53,7 @@ final apiServiceProvider = Provider<ApiService?>((ref) {
         serverConfig: server,
         workerManager: workerManager,
         authToken: session.tokenFor(server.id),
-        suppressCookieCustomHeader: suppressCookieHeader,
+        suppressCookieCustomHeader: fence.left.hold(server.id),
         // The active account's client on the route in use: a proxy turning
         // it away says that route's session there has expired.
         reportsRouteRefusals: true,

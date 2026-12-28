@@ -184,25 +184,31 @@ extension _SignOutSession on OptimizedStorageService {
           : {...left.accounts, accountId};
     }
 
-    // Every saved sign-in it may clear cleared, the sessions it deletes read
-    // first: the device keeps no way to end them after this. All but [ending],
-    // which this sign-out ends itself. Its account is the one in use when none
-    // is named.
+    // The sessions of [accounts], or of every one, handed on before a clear
+    // deletes them: the device keeps no way to end them after it. All but
+    // [ending], which this sign-out ends itself. Its account is the one in use
+    // when none is named.
+    Future<void> handOnBesides(String? ending, Set<String>? accounts) async {
+      final more = await _appSessionsBesidesUnlocked(
+        ending: ending,
+        endingServer: serverId,
+        signedOut: accountId,
+        alsoHeld: inUseVaulted,
+      );
+      await handOn(
+        more.where((it) => accounts?.contains(it.config.id) ?? true),
+      );
+    }
+
+    // Every saved sign-in it may clear cleared, the sessions it deletes handed
+    // on first.
     var collected = false;
     var everybodyCleared = false;
     Future<void> wipe({required String? ending}) async {
       final accounts = clears();
       if (!collected) {
         collected = true;
-        final more = await _appSessionsBesidesUnlocked(
-          ending: ending,
-          endingServer: serverId,
-          signedOut: accountId,
-          alsoHeld: inUseVaulted,
-        );
-        await handOn(
-          more.where((it) => accounts?.contains(it.config.id) ?? true),
-        );
+        await handOnBesides(ending, accounts);
       }
       await (accounts == null
           ? _clearAuthDataUnlocked(dropped)
@@ -250,9 +256,13 @@ extension _SignOutSession on OptimizedStorageService {
           required String? ended,
         }) async {
           final earlier = {...?clears()}..remove(accountId);
-          if (earlier.difference(alsoHeld).isNotEmpty) {
+          // Not those it was found at: they are cleared, and one may keep a
+          // sign-in newer than the copy it held.
+          final others = earlier.difference(alsoHeld);
+          if (others.isNotEmpty) {
             try {
-              await _clearSignedOutAccountsUnlocked(earlier, dropped);
+              await handOnBesides(ended ?? token, others);
+              await _clearSignedOutAccountsUnlocked(others, dropped);
             } catch (error) {
               return failSafe(error, ended: ended);
             }

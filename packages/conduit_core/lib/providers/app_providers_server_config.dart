@@ -882,7 +882,7 @@ final deviceConnectionsHeldProvider = Provider<bool>(
 /// and wipes everything; so does what names no account.
 ///
 /// [left] is the one account of all that. Its state is what [left] says for the
-/// account in use, as last told.
+/// account in use, and follows it from one account to the next.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
@@ -892,6 +892,12 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   @override
   bool build() {
     _left = UnfinishedSignOuts.stored();
+    // Not watched: a mark not written yet would be lost with a new build.
+    // Weak: asking the fence never starts a read of the account, whose failure
+    // a Retry would then be given.
+    ref.listen(activeServerProvider, weak: true, (_, server) {
+      if (!server.isLoading) publish();
+    });
     return holdsInUse;
   }
 

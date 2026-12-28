@@ -5551,8 +5551,9 @@ class AuthStateManager extends _$AuthStateManager {
   /// sign-out holds its account.
   void _tellSignOutHold() {
     final fence = ref.read(incompleteLogoutFenceProvider.notifier);
-    ref.read(apiServiceProvider)
-        ?.setCookieCustomHeaderSuppressed(fence.holdsInUse);
+    if (ref.read(apiServiceProvider) case final api?) {
+      api.setCookieCustomHeaderSuppressed(fence.left.hold(api.serverConfig.id));
+    }
     fence.publish();
   }
 
