@@ -240,6 +240,17 @@ void main() {
     );
     await _signIn(config, 'three');
     check(await unsent()).deepEquals(all('Half a thought'));
+    for (final kind in [
+      HermesDesktopAuthKind.dashboardCookie,
+      HermesDesktopAuthKind.nativePkce,
+    ]) {
+      await config.saveConnection(
+        connectionId: _alpha,
+        baseUrl: _address(_alpha),
+        desktopAuthKind: kind,
+      );
+      check(await unsent()).deepEquals(all('Half a thought'));
+    }
 
     final (before, beforeChats) = (newChat(), chats());
     final identity = container

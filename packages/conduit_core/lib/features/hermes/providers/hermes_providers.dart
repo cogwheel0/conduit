@@ -1083,8 +1083,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
       tailscaleRouting: nextTailscaleRouting,
       plainHttpConsentOrigin: nextPlainHttpConsent,
       documentTrustPrincipalId: nextPrincipal,
-      draftOwner: endpointChanged || modeChanged || authKindChanged ||
-              profileChanged || sessionKeyChanged
+      // Another kind of sign-in is the same server, profile and chats.
+      draftOwner:
+          endpointChanged || modeChanged || profileChanged || sessionKeyChanged
           ? HermesConnectionStore.newDraftOwner()
           : previousProfile == null
           ? null
