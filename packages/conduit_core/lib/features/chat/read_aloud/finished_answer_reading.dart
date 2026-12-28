@@ -348,7 +348,7 @@ class FinishedAnswerReader {
     return (
       ids: ids,
       text: text,
-      owner: AnswerOwner.open(_container.read, model: rows.last.model),
+      owner: AnswerOwner.open(_container.read, writer: writerOf(rows.last)),
     );
   }
 

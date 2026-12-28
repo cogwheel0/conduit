@@ -10,6 +10,10 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
+    show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
@@ -477,6 +481,62 @@ void main() {
         expect(speech?.source.name, spokenBy);
       });
     }
+  }
+
+  // Both answers of one question, and a chat that stays with the last.
+  for (final order in [
+    ['direct', 'openWebUi'],
+    ['openWebUi', 'direct'],
+  ]) {
+    test('in a stored chat answered by $order each answer is read aloud by the '
+        'one that wrote it, the earlier version too', () async {
+      final id = 'versions-${order.first}';
+      Map<String, dynamic> answer(String service, {required int at}) => {
+        'id': service,
+        'parentId': 'question',
+        'childrenIds': const <String>[],
+        'role': 'assistant',
+        'content': 'The tide turns at nine.',
+        'done': true,
+        'model': selectable[service]!.id,
+        if (service == 'direct') 'metadata': {'transport': 'direct'},
+        'timestamp': at,
+      };
+      await runtime.container
+          .read(appDatabaseProvider)!
+          .chatsDao
+          .upsertServerChat(
+            rows: ChatBlobMapper.blobToRows(
+              chatId: id,
+              title: 'Tides',
+              createdAt: 1782000000,
+              updatedAt: 1782000000,
+              blob: {
+                'models': [selectable[order.last]!.id],
+                'history': {
+                  'currentId': order.last,
+                  'messages': {
+                    'question': {
+                      'id': 'question',
+                      'parentId': null,
+                      'childrenIds': order,
+                      'role': 'user',
+                      'content': 'When?',
+                      'timestamp': 1782000000,
+                    },
+                    for (final (index, service) in order.indexed)
+                      service: answer(service, at: 1782000001 + index),
+                  },
+                },
+              },
+            ),
+          );
+      for (final service in order) {
+        final answered = await chats.answerFor(id, service);
+        final speech = await answered.owner.speech(runtime.container);
+        expect(speech?.source.name, service, reason: service);
+      }
+    });
   }
 
   test('an answer of a shared link that names no model is read aloud by the '

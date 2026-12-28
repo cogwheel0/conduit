@@ -208,7 +208,7 @@ import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
         readAloudTextOfMessages,
-        shownAnswerModel,
+        shownAnswerWriter,
         textToSpeechControllerProvider;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/features/chat/views/transcript_time_lines.dart';
@@ -5537,7 +5537,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   messageId: messageIds.last,
                   owner: AnswerOwner.open(
                     ref.read,
-                    model: shownAnswerModel(messages, messageIds.last, version),
+                    writer: shownAnswerWriter(
+                      messages,
+                      messageIds.last,
+                      version,
+                    ),
                   ),
                   text: text,
                 ),

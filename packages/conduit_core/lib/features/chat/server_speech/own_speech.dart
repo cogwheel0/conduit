@@ -30,6 +30,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/shared_link_chat.dart';
@@ -83,15 +84,20 @@ class AnswerOwner {
     required this.chat,
     required this.model,
     required this.accounts,
+    this.transport,
   });
 
-  /// Of an answer [model] wrote in the chat open now.
-  factory AnswerOwner.open(ServerSpeechRead read, {required String? model}) {
+  /// Of an answer [writer] wrote in the chat open now.
+  factory AnswerOwner.open(
+    ServerSpeechRead read, {
+    required AnswerWriter writer,
+  }) {
     final chat = read(activeConversationProvider);
     return AnswerOwner(
       chatId: chat?.id ?? '',
       chat: chat,
-      model: model,
+      model: writer.model,
+      transport: writer.transport,
       accounts: speechAccounts(read),
     );
   }
@@ -99,7 +105,16 @@ class AnswerOwner {
   final String chatId;
   final Conversation? chat;
   final String? model;
+
+  /// How the answer was asked for ([AnswerWriter]).
+  final Object? transport;
   final SpeechAccounts accounts;
+
+  ModelService get _service => ModelService.ofAnswer(
+    model?.trim() ?? '',
+    chat,
+    transport: transport,
+  );
 
   /// Whether the accounts its chat and its model belong to are still the ones
   /// in charge. Otherwise its words are given to nobody.
@@ -107,7 +122,7 @@ class AnswerOwner {
     final keeper = chatStorageKindOf(chat);
     if (keeper == ChatStorageKind.directLocal) return true;
     final now = speechAccounts(read);
-    final service = ModelService.saved(model?.trim() ?? '', chat);
+    final service = _service;
     final session = chatId.startsWith(kHermesSessionConversationIdPrefix);
     if ((session || service.isHermes) && now.hermes != accounts.hermes) {
       return false;
@@ -132,9 +147,22 @@ class AnswerOwner {
     if (isSharedLinkChatId(chatId) && (model?.trim() ?? '').isEmpty) {
       return accountSpeech(container.read);
     }
-    return speechOfSavedModel(container, model, chat);
+    return _whileInCharge(
+      container,
+      () => _speechOfSavedModel(container, model, chat, _service),
+    );
   }
 }
+
+/// What an answer, or a version of one, says of who wrote it: its model, and
+/// how this device asked for it (`metadata['transport']`), if it did.
+typedef AnswerWriter = ({String? model, Object? transport});
+
+AnswerWriter writerOf(ChatMessage answer) =>
+    (model: answer.model, transport: answer.metadata?['transport']);
+
+AnswerWriter writerOfVersion(ChatMessageVersion version) =>
+    (model: version.model, transport: version.transport);
 
 /// The Open WebUI server's speech: its own chats', a note's, a channel's.
 ServerSpeechProvider? accountSpeech(ServerSpeechRead read) =>
@@ -347,19 +375,24 @@ Future<ServerSpeechProvider?> speechOfSavedModel(
   Conversation? chat,
 ) => _whileInCharge(
   container,
-  () => _speechOfSavedModel(container, id, chat),
+  () => _speechOfSavedModel(
+    container,
+    id,
+    chat,
+    ModelService.saved(id?.trim() ?? '', chat),
+  ),
 );
 
 Future<ServerSpeechProvider?> _speechOfSavedModel(
   ProviderContainer container,
   String? id,
   Conversation? chat,
+  ModelService service,
 ) async {
   if (isHermesSessionConversation(chat)) {
     return _hermesSpeech(container.read, chat);
   }
   final named = id?.trim() ?? '';
-  final service = ModelService.saved(named, chat);
   if (_isLibreChats(service, chat)) return _libreChatSpeech(container);
   if (service.isOpenWebUi && !_isOpenWebUis(service, named, chat)) return null;
   if (named.isEmpty) {
