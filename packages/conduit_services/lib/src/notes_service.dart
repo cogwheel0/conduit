@@ -89,10 +89,9 @@ final class NotesService {
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
 
-  /// The next time the right to edit the note opened last is asked for
-  /// ([_askForRight]).
-  Timer? _rightAsked;
-  static const Duration _rightAskedEvery = Duration(minutes: 1);
+  /// The next time the held notes are asked for ([_askForHeld]).
+  Timer? _heldAsked;
+  static const Duration _heldAskedEvery = Duration(minutes: 1);
 
   /// One recordings controller per note asked about.
   final Map<String, _NoteRecorder> _recorders = <String, _NoteRecorder>{};
@@ -164,7 +163,6 @@ final class NotesService {
 
   Future<NoteDetail?> get(String requested, {String? pageId}) async {
     var id = requested;
-    _rightAsked?.cancel();
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
     // the core's reader goes to the server, which would hand back the note
@@ -202,7 +200,7 @@ final class NotesService {
         sendOpenedCopy(_container, row);
         if (noteRowWriteAccess(row, accountId: access.accountId) ==
             NoteWriteAccess.denied) {
-          unawaited(_askForRight(id, account));
+          unawaited(_askForHeld());
         }
         return _naming(
           copy,
@@ -1198,7 +1196,7 @@ final class NotesService {
 
   Future<void> _drain() async {
     _closing = true;
-    _rightAsked?.cancel();
+    _heldAsked?.cancel();
     final controllers = [
       for (final recorder in _recorders.values) recorder.controller,
     ];
@@ -1233,26 +1231,21 @@ final class NotesService {
     );
   }
 
-  /// Reads the note again: the right to edit it may be back. What is stored of
-  /// it then changes, and the words kept here go out. While it isn't back, asks
-  /// again each [_rightAskedEvery], until a note is opened: no event tells, and
-  /// this host pulls on no timer.
-  Future<void> _askForRight(String id, AccountScope account) async {
-    if (_closing) return;
-    final Note? note;
+  /// Asks whether the right to edit is back for the notes whose words were
+  /// refused, and again each [_heldAskedEvery] while there are any: no event
+  /// tells, and this host pulls on no timer.
+  Future<void> _askForHeld() async {
+    var held = true;
     try {
-      account.require('the right to edit note $id was asked for');
-      _container.invalidate(noteByIdProvider(id));
-      note = await readSettled(_container, noteByIdProvider(id).future);
-      if (_closing || note?.writeAccess != false) return;
+      held = await _container
+          .read(syncEngineProvider.notifier)
+          .askForHeldNotes();
     } on Object {
-      return;
+      // Asked again.
     }
-    _rightAsked?.cancel();
-    _rightAsked = Timer(
-      _rightAskedEvery,
-      () => unawaited(_askForRight(id, account)),
-    );
+    _heldAsked?.cancel();
+    if (_closing || !held) return;
+    _heldAsked = Timer(_heldAskedEvery, () => unawaited(_askForHeld()));
   }
 
   static NoteSummary _summarize(Note note, _Access access) {

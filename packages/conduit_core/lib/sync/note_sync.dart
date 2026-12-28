@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/notes_dao.dart'
-    show kNoteEditRefused;
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
@@ -100,22 +98,17 @@ class NotePullSync {
     });
   }
 
-  /// Reads each note again whose edit was refused as it could not be edited
-  /// ([kNoteEditRefused]): the right coming back moves no date, so the list
-  /// doesn't tell. Merged, the words kept here are queued anew.
-  Future<void> readRefusedAgain() async {
-    final parked = await _db.outboxDao.parkedOfKind(OutboxKind.noteUpdate);
-    final ids = {
-      for (final op in parked)
-        if ((op.lastError ?? '').contains(kNoteEditRefused)) ?op.chatId,
-    };
-    for (final id in ids) {
+  /// Reads each note again that holds words its server doesn't take
+  /// ([NotesDao.refusedNoteIds]): the right to edit it coming back moves no
+  /// date, so the list doesn't tell. Merged, the words are queued anew.
+  Future<void> readHeld() async {
+    for (final id in await _db.notesDao.refusedNoteIds()) {
       try {
         final raw = await fetchRaw(id);
         if (raw != null) await mergeNoteResponse(raw);
       } on Exception catch (error) {
         DebugLogger.warning(
-          'refused-note-not-read',
+          'held-note-not-read',
           scope: 'sync/notes',
           data: {'noteId': id, 'errorType': error.runtimeType.toString()},
         );
@@ -456,9 +449,10 @@ class NotePushSync {
         // server's own 403 produces, reached without sending the edit.
         throw SyncTerminalException(
           statusCode: 403,
-          message: 'updateNote $noteId $kNoteEditRefused',
+          message: 'updateNote $noteId is read-only for this account',
         );
       }
+      await _db.notesDao.forgetRefusedUpdates(noteId);
       // The op's payload was the coalesced patch, but §3.iii: rebuild from the
       // CURRENT row so the latest committed title/data wins even after
       // coalescing collapsed several edits. `data` is sent iff the row's data
@@ -565,7 +559,23 @@ class NotePushSync {
       if (error is SyncRejectedException || error is SyncTerminalException) {
         await _setSentTexts(noteId, (_) => before);
       }
+      if (error is SyncTerminalException && error.statusCode == 403) {
+        await _noteWhetherRightWent(client, noteId);
+      }
       rethrow;
+    }
+  }
+
+  /// The server refused a save although it allowed one just before: stores
+  /// whether the right to edit went in between, so that the words are held
+  /// ([NotesDao.refusedNoteIds]).
+  Future<void> _noteWhetherRightWent(SyncApiClient client, String id) async {
+    final note = await _db.notesDao.getNote(id);
+    if (note == null) return;
+    try {
+      await _lookBeforeEdit(client, note, _currentAccountId?.call());
+    } on Exception {
+      // Not known then.
     }
   }
 

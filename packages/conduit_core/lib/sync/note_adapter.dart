@@ -78,8 +78,8 @@ class NoteAdapter
   /// [NotePullSync.listedIds].
   Set<String> get listedIds => _pull.listedIds;
 
-  /// [NotePullSync.readRefusedAgain].
-  Future<void> readRefusedAgain() => _pull.readRefusedAgain();
+  /// [NotePullSync.readHeld].
+  Future<void> readHeld() => _pull.readHeld();
 
   @override
   Future<Map<String, dynamic>?> fetchRaw(String id) => _pull.fetchRaw(id);

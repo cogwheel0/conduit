@@ -24,10 +24,6 @@ part 'notes_dao.g.dart';
 /// localization-free; the UI can re-derive/badge from `isConflictCopy`.
 const String kNoteConflictCopySuffix = ' (conflict copy)';
 
-/// Ends the error of a `noteUpdate` refused as the account may not edit the
-/// note. The outbox keeps it, across versions.
-const String kNoteEditRefused = 'is read-only for this account';
-
 /// Exactly the fields the notes-list UI uses (REQ §10.2 parity): metadata plus
 /// a bounded markdown preview. The full `data` blob can be large and is not
 /// materialized into Dart for list rows.
@@ -225,6 +221,31 @@ LIMIT 1
     };
   }
 
+  /// The notes with words written here that the server doesn't take, as the
+  /// right to edit them is gone.
+  Future<List<String>> refusedNoteIds() async {
+    final rows = await customSelect(
+      '''
+SELECT id FROM notes
+WHERE deleted = 0
+  AND (dirty_title OR dirty_data)
+  AND json_extract(raw_extra, '\$.write_access') = 0
+''',
+      readsFrom: {notes},
+    ).get();
+    return [for (final row in rows) row.read<String>('id')];
+  }
+
+  /// Forgets the refused edits of note [id]: the next one sends their words.
+  Future<void> forgetRefusedUpdates(String id) =>
+      (attachedDatabase.delete(attachedDatabase.outboxOps)..where(
+            (t) =>
+                t.chatId.equals(id) &
+                t.kind.equals(OutboxKind.noteUpdate.name) &
+                t.status.equals(OutboxStatus.failed),
+          ))
+          .go();
+
   /// The notes held here that [watchNotes] keeps from [userId].
   Future<Set<String>> noteIdsHiddenFrom(String userId) async {
     final rows = await customSelect(
@@ -358,11 +379,12 @@ WHERE deleted = 0
       // A draft kept through a revoked write grant stays dirty in its row but
       // is not queued again: replay would be refused. Pulling a restored grant
       // re-asserts it.
-      if (serverRaw['write_access'] == true) {
-        await _dropRefusedUpdates(serverId);
-      }
       if (decision.mustPush && serverRaw['write_access'] != false) {
-        await _enqueueUpdateIfMissing(serverId);
+        final restored =
+            serverRaw['write_access'] == true &&
+            existing != null &&
+            decodeJsonMap(existing.rawExtra)['write_access'] == false;
+        await _enqueueUpdateIfMissing(serverId, restored: restored);
       }
       return NoteMergeWriteResult(
         kind: decision.kind,
@@ -371,21 +393,15 @@ WHERE deleted = 0
     });
   }
 
-  /// Lets go of the edits of note [id] refused as it could not be edited
-  /// ([kNoteEditRefused]), which would hold up every later one. The words are
-  /// in the row, and an edit sends the row as it is.
-  Future<void> _dropRefusedUpdates(String id) async {
-    for (final op in await _outboxDao.parkedOfKind(OutboxKind.noteUpdate)) {
-      if (op.chatId == id && (op.lastError ?? '').contains(kNoteEditRefused)) {
-        await _outboxDao.markDone(op.seq);
-      }
-    }
-  }
-
   /// Caller is inside [mergeServerNote]'s transaction. Reasserts a pending
   /// noteUpdate atomically with dirty-flag writes when title/data still owe a
-  /// push, unless a noteUpdate/noteCreate already covers this note.
-  Future<void> _enqueueUpdateIfMissing(String noteId) async {
+  /// push, unless a noteUpdate/noteCreate already covers this note. With the
+  /// right to edit just [restored], a noteUpdate under way does not: it may be
+  /// refused yet, for what the server said before.
+  Future<void> _enqueueUpdateIfMissing(
+    String noteId, {
+    bool restored = false,
+  }) async {
     final row = await getNote(noteId);
     if (row == null) return;
     if (!row.dirtyTitle && !row.dirtyData) return;
@@ -396,7 +412,9 @@ WHERE deleted = 0
     );
     final hasUpdateOrCreate = active.any((op) {
       final kind = OutboxKind.fromName(op.kind);
-      return kind == OutboxKind.noteUpdate || kind == OutboxKind.noteCreate;
+      return kind == OutboxKind.noteCreate ||
+          kind == OutboxKind.noteUpdate &&
+              !(restored && op.status == OutboxStatus.inFlight);
     });
     if (hasUpdateOrCreate) return;
 

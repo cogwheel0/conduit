@@ -14,6 +14,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
@@ -24,6 +25,49 @@ const _t1 = 1718000000000000000;
 const _me = 'user-1';
 const _id = 'shared-1';
 
+/// Refuses a save as the server does, and can have the right to edit change
+/// between the look at the note and the save.
+class _Client extends FakeSyncApiClient {
+  _Client(super.server);
+
+  void Function()? beforeSave;
+  bool refusesSaves = false;
+  int saves = 0;
+
+  @override
+  Future<Map<String, dynamic>?> updateNote(
+    String id,
+    Map<String, dynamic> patch,
+  ) async {
+    beforeSave?.call();
+    beforeSave = null;
+    saves++;
+    if (refusesSaves || server.getNoteById(id)!['write_access'] != true) {
+      throw SyncTerminalException(statusCode: 403, message: 'forbidden');
+    }
+    return super.updateNote(id, patch);
+  }
+}
+
+/// Runs [refused] between the refusal of an edit and its being parked.
+class _Adapter extends NoteAdapter {
+  _Adapter({required super.pull, required super.push, this.refused});
+
+  Future<void> Function()? refused;
+
+  @override
+  Future<void> pushOp(OutboxOp op) async {
+    try {
+      await super.pushOp(op);
+    } on SyncTerminalException {
+      final then = refused;
+      refused = null;
+      await then?.call();
+      rethrow;
+    }
+  }
+}
+
 final class _NoChats implements RequestCompletionRunner {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -31,14 +75,14 @@ final class _NoChats implements RequestCompletionRunner {
 
 void main() {
   late FakeOpenWebUiServer server;
-  late FakeSyncApiClient client;
+  late _Client client;
   late AppDatabase db;
   late NoteLocks locks;
   late IdRemapper remapper;
 
   setUp(() {
     server = FakeOpenWebUiServer();
-    client = FakeSyncApiClient(server);
+    client = _Client(server);
     db = AppDatabase(NativeDatabase.memory());
     locks = NoteLocks();
     remapper = IdRemapper(db);
@@ -59,7 +103,8 @@ void main() {
     extra: {'user_id': 'owner-1', 'write_access': write},
   );
 
-  NoteAdapter adapter() => NoteAdapter(
+  NoteAdapter adapter({Future<void> Function()? refused}) => _Adapter(
+    refused: refused,
     pull: NotePullSync(
       client: client,
       db: db,
@@ -77,10 +122,10 @@ void main() {
   );
 
   /// One cycle of an app just started: the pull, what it asks again, the outbox.
-  Future<void> cycle() async {
-    final notes = adapter();
+  Future<void> cycle({Future<void> Function()? refused}) async {
+    final notes = adapter(refused: refused);
     await runPullFor(notes, db: db);
-    await notes.readRefusedAgain();
+    await notes.readHeld();
     await OutboxDrainer(
       db: db,
       clock: const SystemSyncClock(),
@@ -117,21 +162,21 @@ void main() {
     share(write: false);
     await write('Two ropes. A lamp.');
     await cycle();
-    check(client.updateNoteCalls).equals(0);
+    check(client.saves).equals(0);
     check((await db.notesDao.getNote(_id))!.dirtyData).isTrue();
   }
 
   test('the words go out, once', () async {
     await refused();
     await cycle();
-    check(client.updateNoteCalls).equals(0);
+    check(client.saves).equals(0);
 
     share(write: true);
     await cycle();
     await cycle();
 
     check(there()).equals('Two ropes. A lamp.');
-    check(client.updateNoteCalls).equals(1);
+    check(client.saves).equals(1);
     check((await db.notesDao.getNote(_id))!.dirtyData).isFalse();
     check(await db.select(db.outboxOps).get()).isEmpty();
   });
@@ -148,7 +193,7 @@ void main() {
       await cycle();
 
       check(there()).equals('Two ropes. A lamp.');
-      check(client.updateNoteCalls).equals(1);
+      check(client.saves).equals(1);
       check(await db.select(db.outboxOps).get()).isEmpty();
     },
   );
@@ -161,7 +206,7 @@ void main() {
     await cycle();
 
     check(there()).equals('Two ropes. A lamp. Nails.');
-    check(client.updateNoteCalls).equals(1);
+    check(client.saves).equals(1);
     check(await db.select(db.outboxOps).get()).isEmpty();
   });
 
@@ -172,20 +217,62 @@ void main() {
     await cycle();
 
     check(there()).equals('Two ropes.');
-    check(client.updateNoteCalls).equals(0);
+    check(client.saves).equals(0);
     final row = await db.notesDao.getNote(_id);
     check(decodeNoteData(row!.data)['content'])
         .isA<Map>()
         .deepEquals({'md': 'Two ropes.'});
   });
 
-  test('an edit the server refuses for another reason stays refused', () async {
-    await refused();
-    final op = (await db.select(db.outboxOps).get()).single;
-    await db.outboxDao.requeueParked(op.seq, nowEpochSeconds: 0);
-    await db.outboxDao.markParked(op.seq, error: 'updateNote refused (403)');
+  test('the right went only as they were sent', () async {
     share(write: true);
-    await adapter().readRefusedAgain();
-    check((await db.select(db.outboxOps).get()).single.seq).equals(op.seq);
+    await cycle();
+    await db.syncMetaDao.setNotesPullWatermark(_t1 * 2);
+    await write('Two ropes. A lamp.');
+    client.beforeSave = () => share(write: false);
+    await cycle();
+    await cycle();
+    check(client.saves).equals(1);
+
+    share(write: true);
+    await cycle();
+    check(there()).equals('Two ropes. A lamp.');
+    check(client.saves).equals(2);
   });
+
+  test('the right came back as their refusal was being noted', () async {
+    share(write: true);
+    await cycle();
+    await db.syncMetaDao.setNotesPullWatermark(_t1 * 2);
+    share(write: false);
+    await write('Two ropes. A lamp.');
+    await cycle(
+      refused: () async {
+        share(write: true);
+        // As a note is opened: it doesn't wait for the note's lock.
+        await db.notesDao.mergeServerNote(
+          serverRaw: server.getNoteById(_id)!,
+          readerId: _me,
+        );
+      },
+    );
+    check(there()).equals('Two ropes. A lamp.');
+    check(client.saves).equals(1);
+  });
+
+  test(
+    'refused for another reason, they are not sent again and again',
+    () async {
+      share(write: true);
+      await cycle();
+      await db.syncMetaDao.setNotesPullWatermark(_t1 * 2);
+      client.refusesSaves = true;
+      await write('Two ropes. A lamp.');
+      await cycle();
+      await cycle();
+      await cycle();
+      check(client.saves).equals(1);
+      check((await db.notesDao.getNote(_id))!.dirtyData).isTrue();
+    },
+  );
 }

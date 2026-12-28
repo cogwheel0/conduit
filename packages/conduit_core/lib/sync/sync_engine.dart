@@ -560,6 +560,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
   Future<void> sendRestingNotes() => _sendRestingNotes(ref);
 
+  Future<bool> askForHeldNotes() => _askForHeldNotes(ref);
+
   Future<void> _drainOutbox({
     bool retries = true,
     bool freed = false,
@@ -1274,7 +1276,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           missing: _noteFetchMemo.missingNotes,
           memo: _noteFetchMemo,
         );
-        await noteAdapter.readRefusedAgain();
+        askForHeldNotes().ignore();
         // Before the outbox: a note whose delete goes out there was held.
         final listed = noteAdapter.listedIds;
         if (listed.isNotEmpty) {
