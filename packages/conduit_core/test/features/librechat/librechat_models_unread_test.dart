@@ -13,6 +13,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -25,6 +26,7 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -200,6 +202,22 @@ void main() {
           .equals('librechat:model:Ollama/llama3.2');
     });
   }
+
+  test('a call that finds no model is told that the models could not be read',
+      () async {
+    final c = app([
+      libreChatModelCatalogProvider.overrideWith(
+        (ref) async => throw StateError('refused'),
+      ),
+    ]);
+    final call = Provider(
+      (ref) => resolveVoiceCallEligibility(ref, newChat: true),
+    );
+    await c
+        .read(libreChatModelCatalogProvider.future)
+        .then<void>((_) {}, onError: (Object _) {});
+    check((await c.read(call)).refusal).equals(VoiceCallRefusal.modelsUnread);
+  });
 
   test('a new chat waits five seconds for models that do not come', () {
     onFakeTime(() async {

@@ -91,7 +91,7 @@ final _north = TerminalServerInfo(
 );
 
 final class _AgentApi extends ApiService {
-  _AgentApi()
+  _AgentApi({this.refuses = false})
     : super(
         serverConfig: const ServerConfig(
           id: 'server',
@@ -100,6 +100,9 @@ final class _AgentApi extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  /// Whether its models can't be read.
+  final bool refuses;
 
   @override
   Future<List<core.Model>> getTerminalAgentModels({
@@ -116,7 +119,7 @@ final class _AgentApi extends ApiService {
   Future<List<core.Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => const [];
+  }) async => refuses ? throw StateError('refused') : const [];
 }
 
 LibreChatSessionHandle _signedIn() {
@@ -186,7 +189,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(_AgentApi()),
+        apiServiceProvider.overrideWithValue(_AgentApi(refuses: true)),
         isAuthenticatedProvider2.overrideWithValue(true),
         appSettingsProvider.overrideWithValue(const AppSettings()),
         modelsProvider.overrideWith(() => _Listed([hermesSyntheticModel()])),

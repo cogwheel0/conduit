@@ -225,7 +225,7 @@ Future<ModelForSend> takeModelForSend(
   }
   final model = container.read(selectedModelProvider) ?? fallback;
   if (model == null) {
-    return libreChatModelsUnread(container.read)
+    return accountModelsUnread(container.read)
         ? ModelForSend.unread
         : ModelForSend.none;
   }

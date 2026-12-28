@@ -8,6 +8,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show captureChatSendOwner, startNewChat;
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -28,7 +29,9 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -40,10 +43,13 @@ const _server = ServerConfig(
   url: 'https://harbour.example.test',
 );
 
-/// The device holds no list of the server's models.
+/// What the device holds of the server's models: nothing, if not said.
 final class _Storage implements OptimizedStorageService {
+  _Storage(this.kept);
+  final List<Model> kept;
+
   @override
-  Future<List<Model>> getLocalModels() async => const [];
+  Future<List<Model>> getLocalModels() async => kept;
   @override
   Future<void> saveLocalModels(List<Model> models) async {}
   @override
@@ -63,6 +69,9 @@ final class _Server implements HttpClientAdapter {
 
   _List list;
 
+  /// How often the models were asked for.
+  int asked = 0;
+
   /// While set, the models are not answered until it completes.
   Completer<void>? held;
 
@@ -79,6 +88,7 @@ final class _Server implements HttpClientAdapter {
       await heldDefault?.future;
       return _answer('{}', status: 404);
     }
+    asked++;
     await held?.future;
     return switch (list) {
       _List.refused => _answer('{}', status: 403),
@@ -206,6 +216,8 @@ void main() {
     PreferredBackend preferred = PreferredBackend.owui,
     HermesConfig hermesConfig = const HermesConfig(),
     List<Model>? directModels,
+    List<Model> kept = const [],
+    List<Override> more = const [],
   }) async {
     server = _Server(list);
     final session = NotifierProvider<_Session, String?>(
@@ -240,12 +252,13 @@ void main() {
           return api;
         }),
         appSettingsProvider.overrideWith(_Settings.new),
-        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage(kept)),
         hermesConfigProvider.overrideWith(() => _Hermes(hermesConfig)),
         directModelRegistryProvider.overrideWithValue(registry),
         directModelDiscoveryProvider.overrideWith(
           () => _Discovery(directModels ?? [reef]),
         ),
+        ...more,
       ],
     );
     signInAs = (token) => container.read(session.notifier).use(token);
@@ -434,6 +447,86 @@ void main() {
     server.list = _List.one;
     await c.read(modelsProvider.notifier).refresh();
     check((await modelForUnpickedSend(c.read))?.id).equals('tide');
+  });
+
+  test('each send after a list that could not be read asks for it once more, '
+      'waits for that answer and goes by it', () async {
+    final c = await app(_List.refused);
+    Future<ModelForSend> send() =>
+        takeModelForSend(c, captureChatSendOwner(c), stillSends: () => true);
+    for (var tries = 0; tries < 2; tries++) {
+      check(await send()).equals(ModelForSend.unread);
+      await pumpEventQueue();
+    }
+    final asked = server.asked;
+    server.list = _List.one;
+    check(await send()).equals(ModelForSend.taken);
+    check(c.read(selectedModelProvider)?.id).equals('tide');
+    check(server.asked).equals(asked + 1);
+  });
+
+  test('a new call, too, goes by the read its own try begins', () async {
+    final c = await app(
+      _List.refused,
+      more: [
+        authNavigationStateProvider.overrideWithValue(
+          AuthNavigationState.authenticated,
+        ),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+      ],
+    );
+    c.read(hermesSecretsLoadingProvider.notifier).set(false);
+    final call = Provider(
+      (ref) =>
+          () => resolveVoiceCallEligibility(ref, newChat: true),
+    );
+    for (var tries = 0; tries < 2; tries++) {
+      check((await c.read(call)()).refusal)
+          .equals(VoiceCallRefusal.modelsUnread);
+      await pumpEventQueue();
+    }
+    server.list = _List.one;
+    check((await c.read(call)()).model?.id).equals('tide');
+  });
+
+  test('a send says that the list was not read while the first one is still on '
+      'its way behind the one kept on the device', () {
+    onFakeTime(() async {
+      final c = await app(
+        _List.one,
+        kept: const [Model(id: 'ebb', name: 'Ebb')],
+      );
+      c.listen(defaultModelProvider, (_, _) {});
+      final list = server.held = Completer<void>();
+      final standard = server.heldDefault = Completer<void>();
+      ModelForSend? found;
+      unawaited(
+        takeModelForSend(
+          c,
+          captureChatSendOwner(c),
+          stillSends: () => true,
+        ).then((model) => found = model),
+      );
+      await Future<void>.delayed(const Duration(seconds: 6));
+      check(found).equals(ModelForSend.unread);
+      list.complete();
+      standard.complete();
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+  });
+
+  test('a send waits five seconds for a list asked for once more', () {
+    onFakeTime(() async {
+      final c = await app(_List.refused);
+      check(await modelForUnpickedSend(c.read)).isNull();
+      server.held = Completer<void>();
+      var done = false;
+      unawaited(modelForUnpickedSend(c.read).then((_) => done = true));
+      await Future<void>.delayed(const Duration(seconds: 4));
+      check(done).isFalse();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      check(done).isTrue();
+    });
   });
 
   test('an open Hermes chat goes on with its own service', () async {

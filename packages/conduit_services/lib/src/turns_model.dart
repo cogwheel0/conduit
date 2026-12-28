@@ -81,6 +81,13 @@ extension _TurnModels on TurnsService {
         ? hermesChatModelNow(_container.read)
         : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
+    if (await readOpenWebUiModelsAnew(
+      _container.read,
+      limit: kDefaultModelWait,
+    )) {
+      account.require('the models are read again');
+      return _resolveModel(requested, asked: asked, mayLeave: mayLeave);
+    }
     throw noModelRefusal(_container, 'this server offers no models');
   }
 

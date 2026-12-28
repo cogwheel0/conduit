@@ -868,7 +868,8 @@ final libreChatCatalogForSendProvider = Provider<Future<void> Function()>((
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
 /// charge, its catalog is waited for first
-/// ([libreChatCatalogForSendProvider]). Null when there is none to take,
+/// ([libreChatCatalogForSendProvider]), and Open WebUI's list is asked for once
+/// more where it couldn't be read. Null when there is none to take,
 /// it can't be worked out, or a server that listed its models doesn't name its
 /// default in time; the header still shows it when it comes.
 ///
@@ -888,6 +889,35 @@ Future<Model?> modelForUnpickedSend(
       // A Direct or Hermes model may still be the default.
     }
   }
+  final began = clock.now();
+  final model = await _defaultForSend(read);
+  if (model != null ||
+      !await readOpenWebUiModelsAnew(
+        read,
+        limit: kDefaultModelWait - clock.now().difference(began),
+      )) {
+    return model;
+  }
+  return _defaultForSend(read);
+}
+
+/// Somebody tries again what found no model, while Open WebUI's list is unread
+/// ([openWebUiModelsUnread]): asks for it, or waits for a read under way, for
+/// [limit] at most. Whether the list is there now.
+Future<bool> readOpenWebUiModelsAnew(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required Duration limit,
+}) async {
+  if (limit <= Duration.zero || !openWebUiModelsUnread(read)) return false;
+  await read(modelsProvider.notifier)
+      .readAgain(asked: true)
+      .timeout(limit, onTimeout: () {});
+  return !openWebUiModelsUnread(read);
+}
+
+Future<Model?> _defaultForSend(
+  T Function<T>(ProviderListenable<T> provider) read,
+) async {
   final answer = read(defaultModelProvider.future);
   if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
     try {
@@ -917,6 +947,11 @@ bool libreChatModelsUnread(
 ) =>
     read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
     libreChatCatalogUnread(read(libreChatModelCatalogProvider));
+
+/// The same of the account in charge, whichever server it is on.
+bool accountModelsUnread(
+  T Function<T>(ProviderListenable<T> provider) read,
+) => libreChatModelsUnread(read) || openWebUiModelsUnread(read);
 
 /// The same of Open WebUI, for the account signed in there.
 bool openWebUiModelsUnread(
