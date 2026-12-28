@@ -33,8 +33,9 @@ final class _Store extends ComposerDraftStore {
     final held = this.held;
     this.held = null;
     await held?.future;
+    final text = content(rows[chatId] ?? '');
     if (fails.contains(chatId)) throw StateError('Synthetic disk failure');
-    rows[chatId] = content(rows[chatId] ?? '');
+    rows[chatId] = text;
   }
 
   @override
@@ -231,18 +232,79 @@ void main() {
     );
   }
 
-  test('words left in another chat whose write is on its way as the box closes, '
-      'and fails then, are written after all', () async {
-    await box.bind(chat('local:tide', temporary: true));
-    await type('Half a thought');
-    await box.bind(chat('other'));
+  test(
+    'words left in another chat whose write is on its way as the box closes, '
+    'and fails then, are written after all',
+    () async {
+      await box.bind(chat('local:tide', temporary: true));
+      await type('Half a thought');
+      await box.bind(chat('other'));
+      final write = store.held = Completer<void>();
+      final aside = boxes.savedAside('local:tide', chat('stored'));
+      final closed = box.dispose();
+      await pumpEventQueue();
+      check(store.rows['stored']).isNull();
+      write.completeError(StateError('Synthetic disk failure'));
+      await (aside, closed).wait;
+      check(store.rows['stored']).equals('Half a thought');
+    },
+  );
+
+  test('words on screen whose write is on its way as the box closes, and fails '
+      'then, are written after all', () async {
+    await box.bind(chat('tide'));
     final write = store.held = Completer<void>();
-    final aside = boxes.savedAside('local:tide', chat('stored'));
+    await type('Half a thought');
     final closed = box.dispose();
     await pumpEventQueue();
-    check(store.rows['stored']).isNull();
     write.completeError(StateError('Synthetic disk failure'));
-    await (aside, closed).wait;
-    check(store.rows['stored']).equals('Half a thought');
+    await closed;
+    check(store.rows['tide']).equals('Half a thought');
   });
+
+  for (final shown in [true, false]) {
+    for (final sent in [true, false]) {
+      test('a closing box writes words that failed ${shown ? 'on screen' : 'in '
+                    'a chat left'}${sent ? ', after a message,' : ''} only '
+          'where nobody wrote since', () async {
+        Future<void> closing({required bool newer}) async {
+          final (first, other) = newer ? ('tide', 'kiln') : ('reef', 'dune');
+          final (next, input2) = (chat(first), _Input());
+          final old = ComposerDraftBinding(input2, onFailure: (_, _) {});
+          await old.bind(next);
+          input2.replacePlainText('Sent');
+          await pumpEventQueue();
+          if (sent) {
+            await old.markSent(next, 'Sent');
+            check(store.rows[first]).equals('');
+          }
+          store.fails.add(first);
+          input2.replacePlainText('Old words');
+          await pumpEventQueue();
+          if (!shown) await old.bind(chat(other));
+          // Another write is still out as it closes.
+          input2.replacePlainText('More');
+          final write = store.held = Completer<void>();
+          if (shown) store.fails.add(first);
+          await pumpEventQueue();
+          final closed = old.dispose();
+          await pumpEventQueue();
+          store.fails.remove(first);
+          if (newer) store.rows[first] = 'Newer words';
+          write.completeError(StateError('Synthetic disk failure'));
+          await closed;
+          check(store.rows[first]).equals(
+            newer
+                ? 'Newer words'
+                : shown
+                ? 'More'
+                : 'Old words',
+          );
+        }
+
+        await closing(newer: false);
+        await closing(newer: true);
+      });
+    }
+  }
 }
