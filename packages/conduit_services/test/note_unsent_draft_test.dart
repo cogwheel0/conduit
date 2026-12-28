@@ -1,0 +1,267 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit_core/models/note.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/src/notes_service.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _ren = User(
+  id: 'ren',
+  username: 'Ren',
+  email: 'ren@example.test',
+  role: 'user',
+);
+
+final class _NoNotes extends NotesList {
+  @override
+  Future<List<Note>> build() async => const [];
+}
+
+/// Rae's note, which Ren may only read by now.
+Map<String, dynamic> _there({bool write = false}) => {
+  'id': 'rope-list',
+  'user_id': 'rae',
+  'title': 'Rope list',
+  'data': {
+    'content': {'md': 'Two ropes'},
+  },
+  'write_access': write,
+  'created_at': 1,
+  'updated_at': 1,
+};
+
+final class _Api extends ApiService {
+  _Api(WorkerManager workers)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'server-a',
+          name: 'Studio server',
+          url: 'https://studio.invalid',
+        ),
+        workerManager: workers,
+      );
+
+  @override
+  Future<Map<String, dynamic>> createNote({
+    required String title,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    Map<String, dynamic>? accessControl,
+  }) async => {
+    ..._there(write: true),
+    'id': 'own',
+    'user_id': _ren.id,
+    'data': data,
+  };
+
+  /// What a read of the note is answered with; null while nothing answers.
+  int? status = 200;
+
+  /// Whether the server lets Ren edit the note.
+  bool write = false;
+
+  @override
+  Future<Map<String, dynamic>> getNoteById(String id) async {
+    if (status == 200) return _there(write: write);
+    final options = RequestOptions(path: '/api/v1/notes/$id');
+    throw DioException(
+      requestOptions: options,
+      response: switch (status) {
+        final code? => Response(requestOptions: options, statusCode: code),
+        null => null,
+      },
+    );
+  }
+}
+
+void main() {
+  late AppDatabase db;
+  late _Api api;
+  late ProviderContainer container;
+  late NotesService notes;
+  late bool online;
+
+  setUp(() async {
+    online = true;
+    db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+    final workers = WorkerManager();
+    addTearDown(workers.dispose);
+    api = _Api(workers);
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        notesListProvider.overrideWith(_NoNotes.new),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(_ren),
+        isOnlineProvider.overrideWith((ref) => online),
+        workspaceCapabilitiesProvider.overrideWith(
+          (ref) async => throw StateError('offline'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    notes = NotesService(container);
+    addTearDown(notes.close);
+
+    // Written here while Ren could edit it; the right went before it was sent.
+    await db.into(db.notes).insert(serverToNoteRow(_there(write: true)));
+    final opened = (await notes.get('rope-list'))!;
+    check(opened.unsentDraft).isFalse();
+    await db.notesDao.storeNoteAccessProjection('rope-list', writeAccess: true);
+    await notes.save(
+      const NoteSave(
+        id: 'rope-list',
+        title: 'Rope list',
+        markdown: 'Three ropes',
+      ),
+    );
+    await db.notesDao.storeNoteAccessProjection(
+      'rope-list',
+      writeAccess: false,
+    );
+  });
+
+  test('words stored before the right to edit went are told of, and only as '
+      'long as it is gone', () async {
+    final held = (await notes.get('rope-list'))!;
+    check(held.unsentDraft).isTrue();
+    check(held.markdown).equals('Three ropes');
+    check(held.summary.canEdit).isFalse();
+
+    api.write = true;
+    await db.notesDao.storeNoteAccessProjection('rope-list', writeAccess: true);
+    check((await notes.get('rope-list'))!.unsentDraft).isFalse();
+  });
+
+  test(
+    'kept as a note of the account\'s own, they are let go of in the other',
+    () async {
+      final own = await notes.save(
+        const NoteSave(
+          title: 'Rope list',
+          markdown: 'Three ropes',
+          draftOf: 'rope-list',
+        ),
+      );
+      check(own.markdown).equals('Three ropes');
+      check(own.summary.canEdit).isTrue();
+      final there = (await notes.get('rope-list'))!;
+      check(there.unsentDraft).isFalse();
+      check(there.markdown).equals('Two ropes');
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    },
+  );
+
+  test('given up, they make way for the server\'s text, or for none where the '
+      'account may no longer read it', () async {
+    for (final (status, text) in [(200, 'Two ropes'), (403, null)]) {
+      api.status = status;
+      if (status == 403) {
+        await db.notesDao.purgeReconciledNote('rope-list');
+        await db
+            .into(db.notes)
+            .insert(
+              serverToNoteRow(_there()).copyWith(dirtyData: const Value(true)),
+            );
+      }
+      NoteDetail? after;
+      try {
+        after = await notes.discardDraft('rope-list');
+      } on DioException catch (error) {
+        check(error.response?.statusCode).equals(403);
+      }
+      check(after?.markdown).equals(text);
+      check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
+    }
+  });
+
+  test('given up as the server is back and the app doesn\'t know yet, they '
+      'make way for its text', () async {
+    online = false;
+    container.invalidate(isOnlineProvider);
+    final after = (await notes.discardDraft('rope-list'))!;
+    check(after.markdown).equals('Two ropes');
+    check(after.unsentDraft).isFalse();
+    check((await db.notesDao.getNote('rope-list'))!.dirtyData).isFalse();
+  });
+
+  test('of a note with several pages, they are let go of once the only page '
+      'that holds some is kept', () async {
+    Map<String, dynamic> page(String id, String md) => {
+      'id': id,
+      'title': id,
+      'content': {'md': md},
+      'revision': 1,
+    };
+    for (final (dirty, stays) in [
+      (['p2'], false),
+      (['main', 'p2'], true),
+    ]) {
+      await db.notesDao.purgeReconciledNote('rope-list');
+      final data = {
+        'content': {'md': ''},
+        'pages': [page('main', 'Two ropes'), page('p2', 'Three hooks')],
+        kNoteDirtyPagesKey: dirty,
+      };
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow(_there()).copyWith(
+              data: Value(jsonEncode(data)),
+              dirtyData: const Value(true),
+            ),
+          );
+      await notes.get('rope-list');
+      await notes.save(
+        const NoteSave(
+          title: 'Rope list',
+          markdown: 'Three hooks',
+          draftOf: 'rope-list',
+          pageId: 'p2',
+        ),
+      );
+      final row = await db.notesDao.getNote('rope-list');
+      check(row?.dirtyData ?? false).equals(stays);
+    }
+  });
+
+  test('nothing is given up while the server can\'t be asked', () async {
+    api.status = null;
+    await check(notes.discardDraft('rope-list')).throws<RpcError>(
+      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.offline),
+    );
+    check((await notes.get('rope-list'))!.markdown).equals('Three ropes');
+  });
+}

@@ -212,6 +212,11 @@ final class NotesService {
             pageId: pageId,
             scope: scope,
           ),
+        ).copyWith(
+          unsentDraft: noteRowHoldsUnsentDraft(
+            row,
+            accountId: access.accountId,
+          ),
         );
       }
     }
@@ -504,6 +509,61 @@ final class NotesService {
     _ => false,
   };
 
+  /// Gives up the words of note [requested] that its server doesn't take, and
+  /// answers with the note as the server has it; null when the account no
+  /// longer sees it. They stay while the server can't be asked.
+  Future<NoteDetail?> discardDraft(String requested) async {
+    final account = AccountScope.capture(_container);
+    await _waitForStorage(account);
+    final api = _container.read(apiServiceProvider);
+    if (api == null) throw _notReached(requested);
+    // Asked even when the app holds itself offline: it may not have noticed
+    // yet that the server is back.
+    Map<String, dynamic>? there;
+    try {
+      there = await api.getNoteById(requested);
+    } on Object catch (error) {
+      // Gone, or no longer for this account to read: nothing takes its place.
+      final refused =
+          error is DioException && error.response?.statusCode == 403;
+      if (!refused && !_notFound(error)) throw _notReached(requested);
+    }
+    await _dropDraft(requested, account, await _access(), there: there);
+    return get(requested);
+  }
+
+  Future<void> _dropDraft(
+    String requested,
+    AccountScope account,
+    _Access access, {
+    Map<String, dynamic>? there,
+  }) async {
+    final db = _container.read(appDatabaseProvider);
+    if (db == null) return;
+    final id = await db.notesDao.resolveNoteRemapTarget(requested);
+    account.require('the draft of note $id went');
+    await dropUnsentNoteDraft(
+      _container,
+      db,
+      id: id,
+      accountId: access.accountId,
+      there: there,
+    );
+  }
+
+  /// Whether note [id] holds unsent words on other pages than [pageId].
+  Future<bool> _draftOnOtherPages(String id, String pageId) async {
+    if (_seen[id]?.isMultiPage != true) return false;
+    final db = _container.read(appDatabaseProvider);
+    final row = await db?.notesDao.getNote(
+      await db.notesDao.resolveNoteRemapTarget(id),
+    );
+    if (row == null) return false;
+    final pages = noteDirtyPageIds(decodeNoteData(row.data));
+    // With none marked, an earlier build edited all of them as one text.
+    return pages.isEmpty || pages.any((page) => page != pageId);
+  }
+
   Future<NoteDetail> save(NoteSave request) async {
     // The account the save was asked under, before any wait, whether or not
     // the editor names one: the note is written (or made) under it or not
@@ -552,11 +612,11 @@ final class NotesService {
     }
 
     if (id == null) {
-      // A draft kept as a note of its own does not say which note it was.
-      final given = [
-        for (final MapEntry(key: (note, _), value: texts) in _given.entries)
-          if (_seenUnder[note] == scope) ...texts,
-      ];
+      // A draft kept as a note of its own: the note it was written in.
+      final given =
+          _given[(request.draftOf, request.pageId ?? kNoteMainPageId)]
+              ?.reversed ??
+          const <String>[];
       final created = await _container
           .read(noteCreatorProvider.notifier)
           .createNote(
@@ -564,6 +624,12 @@ final class NotesService {
             markdownContent: kept(markdown ?? '', given),
           );
       if (created == null) throw _saveFailed(creating: true);
+      final from = request.draftOf;
+      // A note's other pages may hold such words too: they stay.
+      if (from != null &&
+          !await _draftOnOtherPages(from, request.pageId ?? kNoteMainPageId)) {
+        await _dropDraft(from, account, access);
+      }
       return _detail(created, access, scope: scope);
     }
     final db = _container.read(appDatabaseProvider);
@@ -604,7 +670,15 @@ final class NotesService {
         return saved.copyWith(recoveredFrom: id);
       }
     }
+    // A rename: the text as the editor was given it is no edit, however its
+    // Markdown is written.
+    final untouched =
+        base != null &&
+        request.markdown == null &&
+        (markdown == base || _rewritten(markdown) == _rewritten(base));
     if (existing == null || existing.deleted) {
+      // A new title alone does not bring a deleted note back.
+      if (untouched) throw _noteGone(id);
       return _recover(
         id,
         title: title,
@@ -615,12 +689,6 @@ final class NotesService {
             : Note.fromJson(noteRowToServer(existing)),
       );
     }
-    // A rename: the text as the editor was given it is no edit, however its
-    // Markdown is written.
-    final untouched =
-        base != null &&
-        request.markdown == null &&
-        (markdown == base || _rewritten(markdown) == _rewritten(base));
 
     final Note? saved;
     ({String? id, int? fill, int newest})? copy;
@@ -679,6 +747,7 @@ final class NotesService {
     // else is a failed save the editor retries.
     final row = await db.notesDao.getNote(resolved);
     if (row != null && !row.deleted) throw _saveFailed(creating: false);
+    if (untouched) throw _noteGone(id);
     return _recover(
       id,
       title: title,
@@ -786,6 +855,12 @@ final class NotesService {
     debugMessage: creating
         ? 'the note could not be created'
         : 'the note could not be saved',
+  );
+
+  static RpcError _noteGone(String id) => RpcError(
+    code: ConduitErrorCodes.notFound,
+    args: const <String, String>{'reason': 'note'},
+    debugMessage: 'note $id was deleted, and its text not edited',
   );
 
   static RpcError _pageMissing(String id, String pageId) => RpcError(

@@ -36324,6 +36324,12 @@ public struct NoteDetail: Codable, Equatable, Sendable {
   /// keeps the one it was told first knows by a higher [conflictCopyFill]
   /// that a text went into the copy since. Null when the answer doesn't say.
   public var conflictFills: Int?
+  /// Words written here that are stored on this device only, as the account
+  /// may no longer edit the note: they are in [ops], and the server gets
+  /// them only if the right comes back. Until then the user can keep them in a
+  /// note of their own (`notes.save` with `draftOf`, which lets go of them
+  /// here) or give them up (`notes.discardDraft`).
+  public var unsentDraft: Bool
 
   public init(
     summary: NoteSummary,
@@ -36335,7 +36341,8 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     recoveredFrom: String? = nil,
     conflictCopyId: String? = nil,
     conflictCopyFill: Int? = nil,
-    conflictFills: Int? = nil
+    conflictFills: Int? = nil,
+    unsentDraft: Bool = false
   ) {
     self.summary = summary
     self.ops = ops
@@ -36347,6 +36354,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.conflictCopyId = conflictCopyId
     self.conflictCopyFill = conflictCopyFill
     self.conflictFills = conflictFills
+    self.unsentDraft = unsentDraft
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36360,6 +36368,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     case conflictCopyId
     case conflictCopyFill
     case conflictFills
+    case unsentDraft
   }
 
   public init(from decoder: Decoder) throws {
@@ -36374,6 +36383,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     self.conflictCopyId = try container.decodeIfPresent(String.self, forKey: .conflictCopyId)
     self.conflictCopyFill = try container.decodeIfPresent(Int.self, forKey: .conflictCopyFill)
     self.conflictFills = try container.decodeIfPresent(Int.self, forKey: .conflictFills)
+    self.unsentDraft = try container.decodeIfPresent(Bool.self, forKey: .unsentDraft) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36388,6 +36398,7 @@ public struct NoteDetail: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.conflictCopyId, forKey: .conflictCopyId)
     try container.encodeIfPresent(self.conflictCopyFill, forKey: .conflictCopyFill)
     try container.encodeIfPresent(self.conflictFills, forKey: .conflictFills)
+    try container.encode(self.unsentDraft, forKey: .unsentDraft)
   }
 }
 
@@ -36805,7 +36816,12 @@ public struct NoteDetach: Codable, Equatable, Sendable {
 /// the account may no longer edit the note (the text stays in the
 /// editor); `resource.notFound` with `reason: page` when the page was
 /// removed elsewhere. A note deleted elsewhere is not refused: the text
-/// is kept as a new note ([NoteDetail.recoveredFrom]).
+/// is kept as a new note ([NoteDetail.recoveredFrom]). Only when the text is
+/// that of [baseOps] still is there nothing to keep: `resource.notFound` with
+/// `reason: note`.
+///
+/// `draftOf`: with no [id], the note the text was written in, on page
+/// [pageId]. What was not edited since [baseOps] is stored as it stands there.
 ///
 /// `accountId`: the account the editor opened the note under (an account's
 /// id, as [AccountRef.accountId]). When another account is active, the save
@@ -36825,6 +36841,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
   public var pageId: String?
   public var baseOps: [[String: JSONValue]]?
   public var baseTitle: String?
+  public var draftOf: String?
   public var accountId: String?
 
   public init(
@@ -36835,6 +36852,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     pageId: String? = nil,
     baseOps: [[String: JSONValue]]? = nil,
     baseTitle: String? = nil,
+    draftOf: String? = nil,
     accountId: String? = nil
   ) {
     self.id = id
@@ -36844,6 +36862,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.pageId = pageId
     self.baseOps = baseOps
     self.baseTitle = baseTitle
+    self.draftOf = draftOf
     self.accountId = accountId
   }
 
@@ -36855,6 +36874,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     case pageId
     case baseOps
     case baseTitle
+    case draftOf
     case accountId
   }
 
@@ -36867,6 +36887,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
     self.baseOps = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .baseOps)
     self.baseTitle = try container.decodeIfPresent(String.self, forKey: .baseTitle)
+    self.draftOf = try container.decodeIfPresent(String.self, forKey: .draftOf)
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
@@ -36879,6 +36900,7 @@ public struct NoteSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
     try container.encodeIfPresent(self.baseOps, forKey: .baseOps)
     try container.encodeIfPresent(self.baseTitle, forKey: .baseTitle)
+    try container.encodeIfPresent(self.draftOf, forKey: .draftOf)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
@@ -55382,6 +55404,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.DeletedResult
   }
 
+  /// Gives up a note's [NoteDetail.unsentDraft], once the server can be read.
+  ///
+  /// `notes.discardDraft`: NoteRef -> NoteResult.
+  public enum NotesDiscardDraft: ConduitMethod {
+    public static let name = "notes.discardDraft"
+    public typealias Params = ConduitProtocol.NoteRef
+    public typealias Result = ConduitProtocol.NoteResult
+  }
+
   /// Pins or unpins a note; answers with it. A state rather than a toggle,
   /// so a second window acting on a stale list cannot undo the first.
   ///
@@ -57482,6 +57513,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "notes.get", params: "NoteOpen", result: "NoteResult"),
   MethodSpec(name: "notes.save", params: "NoteSave", result: "NoteDetail"),
   MethodSpec(name: "notes.delete", params: "NoteRef", result: "DeletedResult"),
+  MethodSpec(name: "notes.discardDraft", params: "NoteRef", result: "NoteResult"),
   MethodSpec(name: "notes.setPinned", params: "NotePin", result: "NoteSummary"),
   MethodSpec(name: "notes.generateTitle", params: "NoteAi", result: "NoteTitle"),
   MethodSpec(name: "notes.enhance", params: "NoteAi", result: "NoteBody"),
@@ -60818,7 +60850,7 @@ let wireEntries: [UInt64] = [
   0x6b55254dcaab, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
   0x1ae7c0b62dd4, // dto NoteDetach
-  0x482cdef270c6, // dto NoteDetail
+  0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
   0xee8e2c20dc1e, // dto NoteOpen
@@ -60831,7 +60863,7 @@ let wireEntries: [UInt64] = [
   0x2f4b4a29dbae, // dto NoteRecordings
   0xf1df1ce7f5b0, // dto NoteRef
   0xabbdfc42705b, // dto NoteResult
-  0x72d6a75cc9ee, // dto NoteSave
+  0x09cd116383a7, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
   0x7a9d3fdd8f87, // dto NoteTitle
   0x4ef4844b8ec7, // dto NotesChanged
@@ -61691,6 +61723,7 @@ let wireEntries: [UInt64] = [
   0xdaa245430dfb, // method notes.attach
   0x86b5f288f29b, // method notes.delete
   0x9085d6359bba, // method notes.detach
+  0x9b1229b33420, // method notes.discardDraft
   0x35e4955f0f4f, // method notes.enhance
   0x3013dfb5e895, // method notes.generateTitle
   0xe8acbb4e5dcd, // method notes.get
@@ -62379,6 +62412,7 @@ let wireEntries: [UInt64] = [
   0xeb5302c040f8, // name ConduitMethods.notesAttach
   0xe20622545c5e, // name ConduitMethods.notesDelete
   0xe9c038f8537f, // name ConduitMethods.notesDetach
+  0x9ddd7361bc04, // name ConduitMethods.notesDiscardDraft
   0x601a4d5046c2, // name ConduitMethods.notesEnhance
   0xe4600153d8ba, // name ConduitMethods.notesGenerateTitle
   0x8ddd18dc684e, // name ConduitMethods.notesGet

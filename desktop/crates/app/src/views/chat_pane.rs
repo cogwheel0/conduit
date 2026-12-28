@@ -2794,6 +2794,7 @@ impl ChatPane {
             page_id: None,
             base_ops: None,
             base_title: None,
+            draft_of: None,
             // Made under the account the words were written under, or
             // refused (a switch conduitd heard of first).
             account_id: self.stores.accounts.read(cx).active().map(|a| a.id.clone()),
