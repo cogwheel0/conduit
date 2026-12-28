@@ -10479,6 +10479,22 @@
   "@accountsSignOutStopsReply": {
     "description": "Body of the confirmation shown before signing out of the current account while a reply is still streaming."
   },
+  "accountsSwitchKeepsQueued": "Queued messages will be in their chats' message boxes when you come back.",
+  "@accountsSwitchKeepsQueued": {
+    "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
+  },
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "@accountsSwitchLosesQueued": {
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+  },
+  "accountsQueuedLostTitle": "Queued messages will be lost",
+  "@accountsQueuedLostTitle": {
+    "description": "Title of the confirmation before switching accounts when no reply is being written, but messages are queued in a temporary chat, which can't be kept."
+  },
+  "accountsSignOutLosesQueued": "Queued messages will be lost.",
+  "@accountsSignOutLosesQueued": {
+    "description": "Sentence added to the confirmation before signing out of the current account while messages are queued in its chats."
+  },
   "accountsSwitchAnyway": "Switch Anyway",
   "@accountsSwitchAnyway": {
     "description": "Confirms switching accounts even though it stops the reply that is still streaming."

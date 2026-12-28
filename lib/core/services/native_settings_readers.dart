@@ -18,6 +18,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import '../../l10n/app_localizations.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show waitingMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -196,7 +198,14 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),
     pushAttention: readNativePushAttention(read),
+    messagesWait: readNativeMessagesWait(read),
   );
+}
+
+/// Whether messages wait in an account's chats, which signing out loses.
+bool readNativeMessagesWait(NativeSheetProviderReader read) {
+  final waiting = read(waitingMessagesProvider)();
+  return waiting.kept || waiting.lost;
 }
 
 /// The push scopes whose setup needs the user, where push is on: the

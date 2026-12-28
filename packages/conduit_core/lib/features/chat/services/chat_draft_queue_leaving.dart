@@ -1,0 +1,116 @@
+part of 'chat_draft_queue.dart';
+
+/// What becomes of the queues whose account is left.
+mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
+  /// The queues whose account is left: they go only once the user asks for it.
+  final Set<String> _left = <String>{};
+
+  /// By their queue, the batches on their way that nothing has stored yet.
+  final Map<String, ChatSendPlaceholderHandle> _onTheirWay = {};
+
+  /// Those of [_onTheirWay], each done once it is known what became of it.
+  final Map<String, Completer<void>> _settled = {};
+
+  ChatDraftQueue? get _active;
+  void _scheduleDrain();
+  void _commit(String queueId, List<String> draftIds);
+  void _replace(String queueId, ChatDraftQueue Function(ChatDraftQueue) edit);
+
+  /// The account is about to be left, and its answers stopped for that: what
+  /// waits for them does not follow.
+  void leaveAccount() {
+    final active = _active?.id;
+    for (final queue in state) {
+      if (queue.id == active ||
+          queue.kind == ChatDraftQueueChat.openWebUi ||
+          queue.kind == ChatDraftQueueChat.libreChat) {
+        _leave(queue.id);
+      }
+    }
+    _scheduleDrain();
+  }
+
+  void _leave(String queueId) {
+    _left.add(queueId);
+    _onTheirWay[queueId]?.withdraw();
+  }
+
+  /// The account is about to be left ([leaveAccount]): [keep] stores what waits
+  /// in each of its chats, which then waits no more if that says yes. A temporary
+  /// chat's can't be stored. A batch that can't be taken back any more, as it is
+  /// being written, is waited for, [atMost] that long. When [keep] throws, the
+  /// account stays, and what is left waits as it did before.
+  Future<void> keepAll(
+    Future<bool> Function(ChatDraftQueue queue, List<FileUploadState> files)
+    keep, {
+    Duration atMost = const Duration(seconds: 3),
+  }) async {
+    final left = {..._left};
+    final refused = {
+      for (final queue in state)
+        if (queue.admissionFailed) queue.id,
+    };
+    leaveAccount();
+    try {
+      await _keepLeft(keep, atMost);
+    } catch (_) {
+      if (ref.mounted) {
+        for (final id in _left.difference(left)) {
+          _left.remove(id);
+          if (refused.contains(id)) continue;
+          _replace(id, (queue) => queue._copyWith(admissionFailed: false));
+        }
+        _scheduleDrain();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _keepLeft(
+    Future<bool> Function(ChatDraftQueue queue, List<FileUploadState> files)
+    keep,
+    Duration atMost,
+  ) async {
+    for (final id in [..._left]) {
+      final onItsWay = _onTheirWay[id];
+      if (onItsWay != null && !onItsWay.withdraw()) {
+        await _settled[id]?.future.timeout(atMost, onTimeout: () {});
+        if (!ref.mounted) return;
+        if (_onTheirWay.containsKey(id)) continue;
+      }
+      final queue = state.where((queue) => queue.id == id).firstOrNull;
+      if (queue == null ||
+          queue.temporary ||
+          queue.kind != ChatDraftQueueChat.openWebUi &&
+              queue.kind != ChatDraftQueueChat.libreChat ||
+          queue.account != chatDraftQueueAccount(ref.read, queue.kind)) {
+        continue;
+      }
+      final held = ref.read(queuedDraftAttachmentsProvider);
+      final kept = await keep(queue, [
+        for (final draft in queue.drafts)
+          for (final file in chatDraftFiles(queue, draft, held)) ?file?.upload,
+      ]);
+      if (kept) _commit(id, [for (final draft in queue.drafts) draft.id]);
+    }
+  }
+
+  /// Another account has the chats now. One not known yet is no other.
+  void _leaveLibreChat() {
+    final other =
+        ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat;
+    final account = ref.read(activeLibreChatAccountProvider)?.id;
+    if (!other && account == null) return;
+    for (final queue in state) {
+      if (queue.kind == ChatDraftQueueChat.libreChat &&
+          (other || queue.account != account)) {
+        _leave(queue.id);
+      }
+    }
+  }
+
+  void _isSettled(String queueId) {
+    _onTheirWay.remove(queueId);
+    _settled.remove(queueId)?.complete();
+  }
+}

@@ -1,3 +1,6 @@
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show waitingMessagesProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -7,18 +10,35 @@ import '../theme/theme_extensions.dart';
 import 'conduit_components.dart';
 import 'themed_dialogs.dart';
 
+/// What signing out of every account takes along; [messagesWait] adds the
+/// messages that wait in their chats.
+String signOutOptionsMessage(
+  AppLocalizations l10n, {
+  required bool messagesWait,
+}) => [
+  l10n.signOutOptionsDescription,
+  if (messagesWait) l10n.accountsSignOutLosesQueued,
+].join('\n\n');
+
 /// Shows the sign-out confirmation and returns whether server connection
 /// details should remain on this device. A null result means the user
 /// cancelled.
 Future<bool?> showSignOutOptionsDialog(BuildContext context) {
+  final waiting = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(waitingMessagesProvider)();
   return ThemedDialogs.showCustom<bool>(
     context: context,
-    builder: (_) => const _SignOutOptionsDialog(),
+    builder: (_) =>
+        _SignOutOptionsDialog(messagesWait: waiting.kept || waiting.lost),
   );
 }
 
 class _SignOutOptionsDialog extends StatefulWidget {
-  const _SignOutOptionsDialog();
+  const _SignOutOptionsDialog({required this.messagesWait});
+
+  final bool messagesWait;
 
   @override
   State<_SignOutOptionsDialog> createState() => _SignOutOptionsDialogState();
@@ -40,7 +60,7 @@ class _SignOutOptionsDialogState extends State<_SignOutOptionsDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            l10n.signOutOptionsDescription,
+            signOutOptionsMessage(l10n, messagesWait: widget.messagesWait),
             style: AppTypography.bodyMediumStyle.copyWith(
               color: theme.textSecondary,
             ),
