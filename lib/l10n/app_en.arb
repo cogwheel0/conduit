@@ -80,7 +80,7 @@
   },
   "settingsDataAndConnection": "Connection",
   "@settingsDataAndConnection": {
-    "description": "Settings destination for transport, connectivity, and related server data options."
+    "description": "Settings page about the connection to the server: how live updates arrive, and whether they do. Nothing about data."
   },
   "slidingSidebar": "Combine Sidebar Tabs",
   "@slidingSidebar": {
@@ -2715,6 +2715,10 @@
   "noteNotOnDevice": "This note isn't on this device yet. Connect to open it.",
   "@noteNotOnDevice": {
     "description": "Shown in place of a note that is not stored on the device, while the device is offline or its server can't be reached. Connect means to the network or the server."
+  },
+  "noteRecovered": "This note was deleted on another device. Your changes were kept as a new note.",
+  "@noteRecovered": {
+    "description": "Said in a note that is open: it was deleted elsewhere while it had changes made here, which were kept as a new note."
   },
   "madeItemCanvas": "Canvas",
   "@madeItemCanvas": {
@@ -8594,6 +8598,8 @@
   "@resourceSharingLoadFailed": {"description": "Message in the access sheet when loading the current access failed."},
   "resourceSharingSaveFailed": "Couldn't save access. Try again.",
   "@resourceSharingSaveFailed": {"description": "Message in the access sheet when saving failed for a reason other than a refusal."},
+  "resourceSharingNotConfirmed": "The server didn't confirm the change, so it isn't known whether it was saved. Check who has access before you try again.",
+  "@resourceSharingNotConfirmed": {"description": "The sheet that shares a chat, a folder, a note or a workspace item with people and groups, after a save whose answer never came, or whose result could not be read. The sheet then shows who has access now, or offers to read it again."},
   "resourceAudiencePrivateHint": "Only the people and groups below can open it.",
   "@resourceAudiencePrivateHint": {"description": "Explanation shown under the audience control while the audience is Private."},
   "resourceAudienceOpenHint": "Anyone with the link can view it.",
@@ -10858,18 +10864,6 @@
   "@formFieldRequired": {
     "description": "Under an empty field when signing in or adding a server: it must be filled in."
   },
-  "usernameTooShort": "Username must be at least 3 characters",
-  "@usernameTooShort": {
-    "description": "Under the email or username field when signing in: the username has fewer than 3 characters."
-  },
-  "usernameTooLong": "Username must be at most 20 characters",
-  "@usernameTooLong": {
-    "description": "Under the email or username field when signing in: the username has more than 20 characters."
-  },
-  "usernameInvalidCharacters": "Username can only contain letters, numbers, and underscores",
-  "@usernameInvalidCharacters": {
-    "description": "Under the email or username field when signing in: the username has a character it can't have."
-  },
   "authFieldOptional": "Optional",
   "@authFieldOptional": {
     "description": "Placeholder inside an optional text field whose leading label names it, as iOS account forms write it."
@@ -11031,6 +11025,10 @@
   "temporaryChatFileNotUploaded": "Your server has turned off temporary chats for your account, so this file wasn't uploaded. With Temporary Chat off, remove it and add it again.",
   "@temporaryChatFileNotUploaded": {
     "description": "On a file in the message box that was not uploaded, as its message is a new temporary chat the account may not have. Stays on the file after Temporary Chat is turned off, so it must be true then too; the file has no Retry."
+  },
+  "hermesTemporaryChatOff": "Hermes saves every chat. Turn off Temporary Chat to send.",
+  "@hermesTemporaryChatOff": {
+    "description": "Said when a new chat with a Hermes model is sent while the Temporary Chat switch is on: Hermes keeps every chat as a session. Temporary Chat is the switch's name."
   },
   "libreChatTemporaryChatOff": "LibreChat saves every chat. Turn off Temporary Chat to send.",
   "@libreChatTemporaryChatOff": {
@@ -14874,6 +14872,19 @@
   "earlierMessagesDocumentsSent": "The text of your documents is sent too.",
   "@earlierMessagesDocumentsSent": {
     "description": "The last sentence of the question in place of earlierMessagesDocuments, where the messages go to a Direct connection: what this device read from the chat's documents goes there with them."
+  },
+  "hermesKeepsTitle": "Send to {server}?",
+  "@hermesKeepsTitle": {
+    "description": "Title of the question before the first message of a temporary chat goes to Hermes Desktop, which is sent that message alone. hermesKeepsMessage is under it. The buttons say Send and Cancel.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesKeepsMessage": "Hermes keeps the question and the answer in a session of its own until somebody deletes it there.",
+  "@hermesKeepsMessage": {
+    "description": "What becomes of a question in a temporary chat that Hermes answers. Alone under hermesKeepsTitle, or the last sentence after earlierMessagesMessage. A session is Hermes's word for a chat."
   },
   "terminalFileTooLongToCopy": "This file is too long to copy. Download it instead.",
   "@terminalFileTooLongToCopy": {

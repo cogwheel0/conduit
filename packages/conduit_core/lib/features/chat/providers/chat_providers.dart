@@ -135,12 +135,17 @@ import 'package:conduit_core/providers/account_change_chats.dart'
     show
         ChatOwner,
         asAskedNext,
+        asHermesAskedNext,
         asItsOwners,
         asTheAccounts,
         asToldBefore,
         asToldTo,
+        asToldToHermes,
+        chatOwnerOf,
         connectionTold,
+        hermesTold,
         isAskedNext,
+        keptByHermes,
         toldConnectionOf;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';

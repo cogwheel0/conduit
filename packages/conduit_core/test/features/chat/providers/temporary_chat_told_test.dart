@@ -529,6 +529,13 @@ void main() {
         await turn.then<void>((_) {}, onError: (_) {});
         await settled.wait;
         check(provider.asked).isEmpty();
+        // The answer has ended, whatever ended it.
+        check(container.read(isChatStreamingProvider)).isFalse();
+        final answer = container.read(chatMessagesProvider).last;
+        check(answer.isStreaming).isFalse();
+        // Only a Stop leaves nothing to say.
+        final wasStopped = settled.isNotEmpty;
+        check(answer.error == null).equals(wasStopped);
 
         files.asked = null;
         provider.trouble = null;
@@ -582,6 +589,18 @@ void main() {
         model: const Model(id: 'harbor', name: 'Harbor'),
       )?.server,
     ).equals('Home');
+  });
+
+  test('a chat that ends with its account is told nothing of a picture it '
+      'could not read', () async {
+    final container = await opened(null);
+    pick(container, on(reef));
+    final yes = EarlierMessagesYes(earlierMessagesNotSent(container)!);
+    files.asked = () async =>
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+    await durableSend(container, 'This?', ['chart'], agreed: yes);
+    check(provider.asked).isEmpty();
+    check(container.read(chatMessagesProvider).last.error).isNull();
   });
 
   test('a first message that never left asks nothing as it is sent again to '

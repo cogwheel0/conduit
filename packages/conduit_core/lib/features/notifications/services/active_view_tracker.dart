@@ -5,6 +5,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../channels/providers/channel_providers.dart';
 import '../../hermes/providers/hermes_providers.dart';
+import '../../hermes/providers/hermes_sessions_on_screen.dart';
 import '../../librechat/providers/librechat_providers.dart';
 import '../models/app_notification.dart';
 import '../models/notification_scope.dart';
@@ -16,7 +17,7 @@ part 'active_view_tracker.g.dart';
 ///
 /// The selected conversation and channel ([activeConversationProvider],
 /// [activeChannelProvider]), each only while a page shows it on screen, as
-/// pages report it ([shownChatsProvider], [shownHermesSessionsProvider],
+/// pages report it ([shownChatsProvider], [hermesSessionsOnScreen],
 /// [shownChannelsProvider], [shownTemporaryChatsProvider]): visible, with the
 /// app in front and nothing over it. A selection left under another page
 /// (Settings, a pushed route) is off screen, and its alerts show (#1814). A
@@ -46,7 +47,8 @@ class ActiveView {
   /// The Hermes connection in use.
   final String? hermesConnectionId;
 
-  /// The Hermes session of the open conversation, when it is a Hermes chat.
+  /// The Hermes session read in the open conversation: its own, or the one a
+  /// temporary chat asks in.
   final String? hermesSessionId;
 
   /// The LibreChat account in use, when the open conversation is its chat
@@ -96,7 +98,9 @@ ActiveView activeView(Ref ref) {
   final conversation = ref.watch(activeConversationProvider);
   final channel = ref.watch(activeChannelProvider);
   final shownChat = conversation != null && _chatShown(ref, conversation);
-  final session = _hermesSessionId(conversation);
+  final session =
+      _hermesSessionId(conversation) ??
+      ref.watch(openTemporaryChatHermesSessionProvider)?.sessionId;
   return ActiveView(
     chatId: shownChat ? conversation.id : null,
     channelId:
@@ -108,7 +112,7 @@ ActiveView activeView(Ref ref) {
     hermesConnectionId: ref.watch(hermesActiveConnectionIdProvider),
     hermesSessionId:
         session != null &&
-            ref.watch(shownHermesSessionsProvider).containsValue(session)
+            hermesSessionsOnScreen(ref.watch).contains(session)
         ? session
         : null,
     libreChatAccountId: shownChat && isLibreChatConversation(conversation)

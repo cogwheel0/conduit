@@ -181,6 +181,7 @@ class ComposerDraftStore {
       }
       await _database.composerRecordingsDao.moveNewChats(moving.scopes, to);
       for (final scope in moving.scopes) {
+        await _database.composerItemsDao.move(scope, '', to, '');
         await drafts.deleteDraft(scope, '');
       }
       atWrite();

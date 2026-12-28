@@ -5,11 +5,12 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show shownHermesSessionsProvider;
+    show shownHermesSessionsProvider, shownTemporaryChatsProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettings, appSettingsProvider;
 import 'package:riverpod/riverpod.dart';
@@ -106,11 +107,17 @@ void main() {
   tearDown(PreferencesStore.debugReset);
 
   late NotifierProvider<_InUse, _Gateway> inUse;
-  ProviderContainer start(_Gateway gateway, {bool showScheduled = true}) {
+  ProviderContainer start(
+    _Gateway gateway, {
+    bool showScheduled = true,
+    ({String chatId, String sessionId})? asking,
+  }) {
     inUse = NotifierProvider(() => _InUse(gateway));
     final container = ProviderContainer(
       overrides: [
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+        if (asking != null)
+          openTemporaryChatHermesSessionProvider.overrideWithValue(asking),
         appSettingsProvider.overrideWithValue(
           AppSettings(hermesShowScheduledSessions: showScheduled),
         ),
@@ -354,6 +361,22 @@ void main() {
       await pumpEventQueue();
       check(gateway.marks).deepEquals([('open', false), ('open', false)]);
       check(await listed(container)).deepEquals({'open': false, 'other': true});
+    });
+
+    test('is read in the temporary chat that asks in it, too', () async {
+      final gateway = _Gateway({'asked': true, 'other': true});
+      final container = start(
+        gateway,
+        asking: (chatId: 'local:tides', sessionId: 'asked'),
+      )..listen(hermesShownSessionsReadProvider, (_, _) {});
+      final shown = container.read(shownTemporaryChatsProvider.notifier)
+        ..show('page', 'local:kiln');
+      await listed(container);
+      await pumpEventQueue();
+      check(gateway.marks).isEmpty();
+      shown.show('page', 'local:tides');
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('asked', false)]);
     });
 
     test('keeps a mark of unread until it is shown again', () async {

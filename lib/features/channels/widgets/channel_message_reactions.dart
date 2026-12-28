@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 
+import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/models/channel_message.dart';
 
 import '../../../core/services/haptic_service.dart';
@@ -32,13 +33,13 @@ class ChannelMessageReactions extends StatelessWidget {
       child: Wrap(
         spacing: Spacing.xs,
         runSpacing: Spacing.xs,
-        children: reactions.map((reaction) {
-          final isActive = reaction.users.any(
-            (u) => u['user_id'] == currentUserId || u['id'] == currentUserId,
-          );
+        children: reactionsByEmoji(reactions, userId: currentUserId).map((
+          reaction,
+        ) {
+          final isActive = reaction.mine.isNotEmpty;
           return AdaptiveChip.action(
             label: Text(
-              '${reaction.name} ${reaction.count}',
+              '${reaction.emoji} ${reaction.count}',
               style: AppTypography.labelMediumStyle,
             ),
             backgroundColor: isActive
@@ -57,7 +58,7 @@ class ChannelMessageReactions extends StatelessWidget {
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onPressed: () {
               ConduitHaptics.selectionClick();
-              onReactionTap(reaction.name);
+              onReactionTap(reaction.emoji);
             },
           );
         }).toList(),

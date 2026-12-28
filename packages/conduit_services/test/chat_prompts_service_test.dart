@@ -814,7 +814,9 @@ void main() {
           assistantMessageId: 'a',
           phase: QueuedCompletionPhase.failed,
           isOffline: false,
-          lastError: 'SyncTerminalException(null): The model is unavailable',
+          lastError:
+              'SyncTerminalException(503): Chat completion failed (503): '
+              'The model\nis unavailable',
         ),
       ).error,
       'The model is unavailable',
@@ -846,5 +848,52 @@ void main() {
       ).error,
       'offline',
     );
+  });
+
+  test('a queued answer never carries an error\'s text for developers', () {
+    for (final (lastError, errorType) in [
+      ('SyncTerminalException(403): createChat forbidden', 'notAllowed'),
+      ('SyncTerminalException(403): Chat completion failed (403): ', 'notAllowed'),
+      for (final body in [
+        '<!DOCTYPE html><html><body><h1>403 Forbidden</h1></body></html>',
+        '{"type":"access_denied","request":"tide-1"}',
+        '\u202E\u0007 ',
+        // The app's own words for an answer it could not read.
+        'status 403',
+      ])
+        (
+          'SyncTerminalException(403): Chat completion failed (403): $body',
+          'notAllowed',
+        ),
+      (
+        'SyncTerminalException(400): Chat completion failed (400): '
+            '<html>\n<body>Bad Request</body>\n</html>',
+        null,
+      ),
+      ('SyncTerminalException(401): createChat forbidden', null),
+      ('SyncTerminalException(401): updateChat c1 forbidden', null),
+      ('SyncTerminalException(500): settling it here failed: Bad state', null),
+      ('DioException [bad response]: status code of 422', null),
+    ]) {
+      for (final (phase, changeRefused) in [
+        (QueuedCompletionPhase.failed, false),
+        // The chat's own create or update was refused, and holds it up.
+        (QueuedCompletionPhase.pending, true),
+      ]) {
+        expect(
+          queuedCompletionDto(
+            QueuedCompletionDisplay(
+              assistantMessageId: 'a',
+              phase: phase,
+              isOffline: false,
+              lastError: lastError,
+              changeRefused: changeRefused,
+            ),
+          ),
+          QueuedCompletionDto(failed: true, errorType: errorType),
+          reason: lastError,
+        );
+      }
+    }
   });
 }

@@ -1,0 +1,180 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, shownChatsProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_hermes_server.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// Hermes keeps every chat as a session: a window's new temporary chat does not
+/// start there, and an open one goes there only after a yes.
+void main() {
+  test('a window\'s temporary chat and Hermes', () async {
+    final folder = Directory.systemTemp.createTempSync('hermes-temporary');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final runtime = await startTestCore(
+      folder,
+      overrides: hermesSessionWatchWithoutPush(),
+    );
+    addTearDown(runtime.dispose);
+    final container = runtime.container;
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const <String>['harbor-model'];
+    final heron = await FakeHermesServer.start();
+    addTearDown(heron.close);
+
+    final events = EventBus();
+    final hermes = HermesService(container, events: events);
+    final turns = TurnsService(container, events, hermes: hermes);
+    addTearDown(turns.dispose);
+    final admin = HermesAdminService(container, hermes: hermes);
+    addTearDown(admin.dispose);
+    final accounts = AccountsService(container, events: events, turns: turns);
+    addTearDown(accounts.dispose);
+    final auth = AuthService(container);
+    addTearDown(auth.dispose);
+    final finished = StreamController<TurnFinished>.broadcast();
+    addTearDown(finished.close);
+    events.tap((event, _, payload) {
+      if (event != ConduitEvents.turnFinished) return;
+      finished.add(TurnFinished.fromJson(payload));
+    });
+
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final id = (await accounts.list()).activeAccountId;
+    final certified = Completer<void>();
+    final watch = container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !certified.isCompleted) certified.complete();
+      },
+      fireImmediately: true,
+    );
+    await certified.future;
+    watch.close();
+    await admin.activate(
+      (await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Heron',
+          baseUrl: heron.baseUrl,
+          apiKey: heron.key,
+        ),
+      )).savedId!,
+    );
+    await readSettled(container, modelsProvider.future);
+    final agent = (await ModelsService(container).list()).models
+        .firstWhere((model) => model.id.startsWith('hermes:agent:'))
+        .id;
+
+    Future<String> say(
+      String text,
+      String model, {
+      String? chatId,
+      String? agreement,
+    }) async {
+      final done = finished.stream.first..ignore();
+      final sent = await turns.send(
+        SendTurn(
+          text: text,
+          model: model,
+          chatId: chatId,
+          temporary: chatId == null,
+          earlierMessages: agreement,
+        ),
+      );
+      check((await done).ok).isTrue();
+      await turns.settled(sent.chatId);
+      return sent.chatId;
+    }
+
+    /// The args of the refusal [turn] meets.
+    Future<Map<String, String>> refusal(Future<Object?> turn) async {
+      late final Map<String, String> args;
+      await check(turn)
+          .throws<RpcError>((it) => it.has((e) => args = e.args, 'args'));
+      return args;
+    }
+
+    check(await refusal(say('Herons?', agent)))
+        .deepEquals({'reason': 'hermesTemporaryChat'});
+    check(heron.sessions).isEmpty();
+
+    final chat = await say('Herons?', 'harbor-model');
+    final question = await refusal(say('Egrets?', agent, chatId: chat));
+    check(question)
+      ..['reason'].equals('earlierMessagesNotSent')
+      ..['server'].equals('Heron')
+      ..['hermesKeeps'].equals('true')
+      ..not((it) => it.containsKey('staysHere'));
+    check(heron.sessions).isEmpty();
+
+    check(
+      await say(
+        'Egrets?',
+        agent,
+        chatId: chat,
+        agreement: question['agreement'],
+      ),
+    ).equals(chat);
+    check(heron.runRequests).length.equals(1);
+    final MapEntry(key: session, value: kept) = heron.sessions.entries.single;
+    check(kept['title']).equals('Egrets?');
+    // Read in that chat while it is on screen, and not once it is left.
+    Future<bool?> unread() async =>
+        (await hermes.sessions()).sessions
+            .singleWhere((row) => row.id == session)
+            .unread;
+    void show(String? chatId) {
+      container.read(shownChatsProvider.notifier).show('w/main', chatId);
+      hermes.setShown('w/main', chatId);
+    }
+
+    kept['last_read_at'] = 0.0;
+    check(await unread()).equals(true);
+    show(chat);
+    check(await unread()).equals(false);
+    show(null);
+    kept['last_read_at'] = 0.0;
+    check(await unread()).equals(true);
+    show(chat);
+    // Its session closed and the chat read from what the services keep of it.
+    turns.forgetIdle(chat);
+    await say('And owls?', agent, chatId: chat);
+    check(heron.runRequests).length.equals(2);
+    check(await unread()).equals(false);
+    show(null);
+
+    // What Hermes said has not been to the account's server.
+    final back = await refusal(say('And gulls?', 'harbor-model', chatId: chat));
+    check(back)
+      ..['reason'].equals('earlierMessagesNotSent')
+      ..['server'].equals('Lab')
+      ..not((it) => it.containsKey('hermesKeeps'));
+  });
+}

@@ -14,12 +14,15 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/features/tailscale/services/tailscale_page_script.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart'
+    show workerManagerProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'event_bus.dart';
+import 'html_file_pages.dart';
 import 'open_artifact_page.dart';
 import 'ui_requests_service.dart';
 
@@ -37,7 +40,8 @@ import 'ui_requests_service.dart';
 /// security policy for is refused, as on mobile.
 ///
 /// The HTML and web pages beside them have no host: `embeds.document` gives
-/// the page each is shown as, by the core's rule ([webEmbedPage]).
+/// the page each is shown as, by the core's rule ([webEmbedPage]), and
+/// `embeds.htmlFile` that of a file ([htmlFileDocument]).
 final class McpAppsService {
   McpAppsService(
     this._container,
@@ -327,6 +331,10 @@ final class McpAppsService {
       ),
     );
   }
+
+  /// `embeds.htmlFile`.
+  Future<HtmlFileDocument> htmlFile(HtmlFileQuery request) =>
+      htmlFileDocument(request, _container.read(workerManagerProvider));
 
   /// `embeds.artifact`: the page of an artifact the server keeps, opened for
   /// the account in use. It is [window]'s alone, and goes with it

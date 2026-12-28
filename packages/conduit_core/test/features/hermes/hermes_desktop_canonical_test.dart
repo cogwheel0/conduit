@@ -312,18 +312,19 @@ void main() {
       await service.createDesktopSession();
     });
 
+    late HermesResponseStream started;
     Future<List<HermesRunEvent>> stream(
       void Function() frames, {
       HermesChatInput? input,
       CancelToken? cancelToken,
     }) async {
-      final response = await service.streamDesktopResponse(
+      started = await service.streamDesktopResponse(
         input ?? HermesChatInput.text('hello'),
         sessionId: 'local-1',
         options: const HermesDesktopSessionOptions(),
         cancelToken: cancelToken,
       );
-      final events = response.events.toList();
+      final events = started.events.toList();
       await _settle();
       frames();
       return events.timeout(const Duration(seconds: 5));
@@ -410,9 +411,7 @@ void main() {
         var dropped = false;
         Object? drop() {
           dropped = true;
-          scheduleMicrotask(
-            () => gateway.incoming.addError(StateError('dropped')),
-          );
+          scheduleMicrotask(() => gateway.incoming.addError(StateError('cut')));
           return _Authority.silent;
         }
 
@@ -431,6 +430,7 @@ void main() {
         check(
           hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!.known,
         ).equals(AnswerErrorCode.hermesUnsure);
+        check(started.promptUnsure!()).equals(!acknowledged);
       });
     }
 
@@ -506,6 +506,7 @@ void main() {
           : gateway.defaults(method, params);
       final events = await stream(() {});
 
+      check(started.promptAccepted!() || started.promptUnsure!()).isFalse();
       check(events.whereType<HermesRunError>()).isEmpty();
       check(events.last).isA<HermesRunDone>();
       check(

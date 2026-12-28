@@ -582,6 +582,7 @@ Future<void> _sendMessageInternal(
   // memory; Hermes segments in stored OpenWebUI chats also persist their local
   // message tree and sync it through the ordinary OpenWebUI chat outbox.
   if (usesHermes) {
+    _markHermesAskedNext(ref, currentConversation);
     final hermesOwner = _HermesConversationOwner.fromMutationOwner(
       currentConversation,
       sendMutationOwner,
@@ -869,8 +870,11 @@ Future<void> _sendMessageInternal(
             kDirectMaxDecodedImageBytes,
             sourceAuthSnapshot: directSourceAuthSnapshot,
             cancelToken: preflightCancelToken,
-            requireSourceContext: () =>
-                _requireDirectOwnerSourceAuthSession(ref, runOwner),
+            requireSourceContext: () => _requireDirectOwnerSourceAuthSession(
+              ref,
+              runOwner,
+              name: name,
+            ),
             name: name,
           ),
         );

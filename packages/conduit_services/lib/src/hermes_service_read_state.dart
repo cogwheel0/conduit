@@ -3,6 +3,21 @@ part of 'hermes_service.dart';
 /// Marking sessions read or unread on the gateway: Mark as Read and Mark
 /// as Unread ([HermesService.update]) and Mark All as Read.
 extension HermesServiceReadState on HermesService {
+  /// The session read in chat [chatId]: its own, or the one a temporary chat
+  /// asks in.
+  String? _sessionReadIn(String? chatId) => chatId == null
+      ? null
+      : hermesSessionOf(chatId) ?? sessionAskedIn?.call(chatId);
+
+  /// Whether session [id] is read in a view. A temporary chat may have asked in
+  /// it only since it is shown.
+  bool _isOnScreen(String id) =>
+      _shown.containsValue(id) ||
+      _container
+          .read(shownTemporaryChatsProvider)
+          .values
+          .any((chatId) => sessionAskedIn?.call(chatId) == id);
+
   /// Mark All as Read: each listed session with news (archived ones
   /// too) marked read on the gateway as Mark as Read marks one; one the
   /// gateway refuses keeps its mark and is counted, and the rest go on.
@@ -131,7 +146,7 @@ extension HermesServiceReadState on HermesService {
     // A mark made on screen holds until the session is shown again;
     // a refused one puts back what was there.
     final markedBefore = _unreadHere.contains(session.id);
-    if (unread && _shown.containsValue(session.id)) {
+    if (unread && _isOnScreen(session.id)) {
       _unreadHere.add(session.id);
     } else if (!unread) {
       _unreadHere.remove(session.id);

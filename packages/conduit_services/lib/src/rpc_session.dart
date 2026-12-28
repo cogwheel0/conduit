@@ -1202,6 +1202,7 @@ class RpcSession {
       ConduitMethodSpecs.embedsDocument,
       (r) => _need(_mcpApps).embedDocument(r),
     );
+    _on(ConduitMethodSpecs.embedsHtmlFile, (r) => _need(_mcpApps).htmlFile(r));
     _on(ConduitMethodSpecs.embedsArtifact, (r) async {
       final apps = _need(_mcpApps);
       final page = await apps.openArtifact(r, window: sessionId);

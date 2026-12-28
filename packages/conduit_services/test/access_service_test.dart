@@ -67,6 +67,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    if (client != null) addTearDown(client.dispose);
     return container;
   }
 
@@ -171,6 +172,32 @@ void main() {
       ),
     );
     await expectLater(reading, refused(ConduitErrorCodes.sessionExpired));
+  });
+
+  test('a save that may have been made is told as that', () async {
+    chats = const ResourceSharingCapabilities(
+      section: WorkspaceSectionCapabilities(share: true),
+    );
+    final access = AccessService(containerWith());
+    for (final (type, reason) in [
+      (DioExceptionType.receiveTimeout, 'notConfirmed'),
+      (DioExceptionType.connectionError, null),
+    ]) {
+      api.writeError = DioException(
+        requestOptions: RequestOptions(path: '/x', method: 'POST'),
+        type: type,
+      );
+      await expectLater(
+        access.set(
+          const AccessEdit(kind: AccessResourceKind.chat, id: 'chat-1'),
+        ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.connectionFailed)
+              .having((e) => e.args['reason'], 'reason', reason),
+        ),
+      );
+    }
   });
 
   test('a server that is not there is told as not reached', () async {
@@ -283,6 +310,7 @@ final class _Api extends ApiService {
 
   var grants = <Map<String, dynamic>>[];
   final written = <List<Map<String, dynamic>>>[];
+  Object? writeError;
   Future<List<WorkspacePrincipalPreview>> Function() groups = () async =>
       const <WorkspacePrincipalPreview>[];
   Future<List<WorkspacePrincipalPreview>> Function() users = () async =>
@@ -300,6 +328,7 @@ final class _Api extends ApiService {
     List<Map<String, dynamic>> grants, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    if (writeError case final error?) throw error;
     written.add(grants);
     this.grants = grants;
   }

@@ -10,6 +10,17 @@ const _cannotGoOn = RpcError(
 /// A temporary chat a Direct or Apple model was asked in last, asked a model
 /// of the account's next.
 extension EarlierMessagesTurns on TurnsService {
+  /// The session temporary chat [chatId] asks Hermes in ([hermesSessionAskedIn]).
+  String? _hermesSessionAskedIn(String chatId) {
+    final scope = _sessionOf(chatId)?.scope;
+    final open = scope != null && !scope.isDisposed;
+    return hermesSessionAskedIn(
+      open ? scope.conversation : temporary.conversation(chatId),
+      open ? scope.messages : temporary.transcript(chatId),
+      _container.read(hermesConnectionIdentityInUseProvider),
+    );
+  }
+
   /// What a turn on [model] in [session] would take to the account's server
   /// unasked; null where there is nothing. Refuses it unless [agreement] is the
   /// person's yes to just that. It changes nothing.
@@ -73,6 +84,8 @@ extension EarlierMessagesTurns on TurnsService {
       'model': earlier.model,
       if (earlier.hasDocuments) 'documents': 'true',
       if (earlier.sendsDocuments) 'documentsSent': 'true',
+      if (earlier.hermesKeeps) 'hermesKeeps': 'true',
+      if (!earlier.goAlong) 'staysHere': 'true',
       if (_container.read(temporaryChatEnforcedProvider))
         'onlyTemporary': 'true',
     },

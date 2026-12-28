@@ -116,6 +116,46 @@ void main() {
     }
   });
 
+  test('a note made here is the stored one, and no server is asked for its '
+      'id', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final api = _NoNotes([404], body: const {'detail': 'Not found'});
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'ada',
+            username: 'ada',
+            email: 'ada@example.test',
+            role: 'user',
+          ),
+        ),
+        isOnlineProvider.overrideWithValue(true),
+        syncEngineProvider.overrideWith(_Engine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: 'local:pier',
+            title: 'Pier plan',
+            createdAt: 1,
+            updatedAt: 1,
+            rawExtra: const Value('{"user_id":"ada"}'),
+          ),
+        );
+    final note = await container.read(noteByIdProvider('local:pier').future);
+    check(note?.title).equals('Pier plan');
+    check(api.asked).equals(0);
+  });
+
   /// Opens a note the server gives [answers] for: what is told, how often it
   /// was asked for and after how long, and that nothing is asked after that.
   ({int? status, int asked, Duration after}) opened(List<int?> answers) {

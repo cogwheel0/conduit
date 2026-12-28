@@ -307,8 +307,14 @@ void main() {
       store.loading = () async {
         store.loading = null;
         await container.read(syncEngineProvider.notifier).drainNow();
-        final sent = (await db.select(db.notes).get()).single;
-        check(sent.id.startsWith('local:')).isFalse();
+        // The check that left the copy sends it, too: that drain may be the
+        // one under way.
+        Future<bool> isSent() async =>
+            !(await db.select(db.notes).get()).single.id.startsWith('local:');
+        for (var i = 0; i < 100 && !await isSent(); i++) {
+          await pumpEventQueue();
+        }
+        check(await isSent()).isTrue();
       };
       await foundInTheCopy();
       check(store.loading).isNull();
@@ -536,27 +542,29 @@ void main() {
           final open = await finishedIn(note);
           check(open.pending).length.equals(1);
           check(told.removeLast()).equals(NoteAudioNotice.uploadFailed);
-          check(
-            (await db.select(db.notes).get()).where((row) => !row.deleted),
-          ).isEmpty();
+          check((await db.select(db.notes).get()).where((row) => !row.deleted))
+              .isEmpty();
           await db.notesDao.purgeReconciledNote('herons');
           await db.notesDao.mergeServerNote(serverRaw: _herons);
         }
       });
 
-      test('is the note\'s own when a pull has brought that back, and gone with '
-          'it when it is deleted here then', () async {
-        await checkForDeleted();
-        await db.notesDao.mergeServerNote(serverRaw: _herons);
-        await finishedIn(note);
-        var row = (await db.select(db.notes).get()).single;
-        check(row.id).equals('herons');
-        check(row.isConflictCopy).isFalse();
+      test(
+        'is the note\'s own when a pull has brought that back, and gone with '
+        'it when it is deleted here then',
+        () async {
+          await checkForDeleted();
+          await db.notesDao.mergeServerNote(serverRaw: _herons);
+          await finishedIn(note);
+          var row = (await db.select(db.notes).get()).single;
+          check(row.id).equals('herons');
+          check(row.isConflictCopy).isFalse();
 
-        await deletedHere();
-        await finishedIn(note);
-        check(await db.select(db.notes).get()).isEmpty();
-      });
+          await deletedHere();
+          await finishedIn(note);
+          check(await db.select(db.notes).get()).isEmpty();
+        },
+      );
 
       test('stays hidden, as before, once twenty more notes went', () async {
         final kept = NotesDao.goneElsewhereKept;

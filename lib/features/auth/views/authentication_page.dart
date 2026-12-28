@@ -805,8 +805,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                   AutofillHints.username,
                   AutofillHints.email,
                 ],
-                validator: (value) =>
-                    emailOrUsernameFieldError(value ?? '', l10n),
+                validator: (value) => requiredFieldError(value ?? '', l10n),
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
               AuthGroupedTextField(
@@ -1353,10 +1352,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             hint: l10n.usernameOrEmailHint,
             controller: _usernameController,
             focusNode: _usernameFocus,
-            validator: (value) => emailOrUsernameFieldError(
-              value ?? _usernameController.text,
-              l10n,
-            ),
+            validator: (value) =>
+                requiredFieldError(value ?? _usernameController.text, l10n),
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             autocorrect: false,

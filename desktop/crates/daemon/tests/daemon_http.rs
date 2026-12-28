@@ -136,6 +136,29 @@ async fn upload_streams_the_body_with_auth_name_and_progress() {
 }
 
 #[tokio::test]
+async fn a_chats_recording_names_the_account_it_is_of() {
+    let (port, seen) = serve("200 OK", "application/json", br#"{"text":"Tides"}"#).await;
+    let heard = HttpClient::new(port, "t")
+        .transcribe(
+            Bytes::from_static(b"RIFF"),
+            Some("server"),
+            conduit_daemon::http::TranscribeFor::Chat {
+                account: Some("librechat:a"),
+                model: Some("m"),
+                chat_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(heard["text"], "Tides");
+    let req = seen.lock().unwrap()[0].clone();
+    assert_eq!(
+        req.header("x-conduit-account").as_deref(),
+        Some("librechat%3Aa")
+    );
+}
+
+#[tokio::test]
 async fn upload_surfaces_the_daemons_error_code() {
     let (port, _) = serve(
         "503 Service Unavailable",

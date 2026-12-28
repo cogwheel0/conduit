@@ -24,8 +24,11 @@ pub enum QueuedState {
     },
     /// Sending it failed: Retry or Remove. `settings_unread`: the account's
     /// settings, which hold a tool server or terminal picked for it, could
-    /// not be read.
-    Failed { settings_unread: bool },
+    /// not be read. `not_allowed`: the account may not do this on its server.
+    Failed {
+        settings_unread: bool,
+        not_allowed: bool,
+    },
     /// Sending it failed because the message it follows is gone from the
     /// server: sent again it fails again, so only Remove.
     ParentGone,
@@ -38,6 +41,7 @@ impl QueuedState {
         } else if queued.failed {
             Self::Failed {
                 settings_unread: queued.error_type.as_deref() == Some("settingsUnread"),
+                not_allowed: queued.error_type.as_deref() == Some("notAllowed"),
             }
         } else if let Some(reason) = &queued.always_refused {
             Self::Always {

@@ -355,8 +355,9 @@ void _requireDirectOwnerAuthSession(
 
 void _requireDirectOwnerSourceAuthSession(
   dynamic ref,
-  _DirectConversationOwner owner,
-) {
+  _DirectConversationOwner owner, {
+  String? name,
+}) {
   if (owner.sourceApi == null) return;
   final capturedEpoch = owner.sourceAuthSessionEpoch;
   // The API instance is intentionally captured: switching the visible server
@@ -365,7 +366,13 @@ void _requireDirectOwnerSourceAuthSession(
   // prevents a reused instance from adopting a later bearer token.
   if (capturedEpoch == null ||
       !identical(capturedEpoch, _readOpenWebUiAuthSessionEpoch(ref))) {
-    throw const _DirectOpenWebUiAuthSessionChanged();
+    if (!_directChatOutlivesAccount(ref, owner)) {
+      throw const _DirectOpenWebUiAuthSessionChanged();
+    }
+    // Only its picture is out of reach now.
+    throw DirectFileRefusedException(
+      FileRefusal(FileRefusalReason.fileUnreadable, name: name),
+    );
   }
 }
 
@@ -640,6 +647,15 @@ bool _directRouteIsCurrent(dynamic ref, _ResolvedDirectRoute route) =>
       ref.read(directModelRegistryProvider).resolve(route.model),
       route.binding,
     );
+
+/// Whether the chat of [owner] stays once the account it was sent from is gone:
+/// one of this device's, which nobody closes then ([accountChangeEndsChat]).
+bool _directChatOutlivesAccount(dynamic ref, _DirectConversationOwner owner) =>
+    owner.location == null
+    ? !_directChatIsGone(ref, owner) &&
+          chatOwnerOf(ref.read(activeConversationProvider) as Conversation?) ==
+              ChatOwner.device
+    : owner.location!.storage != ChatStorageKind.openWebUi;
 
 /// Whether the chat of [owner] was left and is kept nowhere: nobody would see
 /// the answer.

@@ -589,6 +589,8 @@ class MediaUploadCoordinator {
   /// explicitly. Releasing is safe only once native storage authoritatively
   /// reports no pending payloads — a receipt for a payload that IS still
   /// pending natively is exactly the dedupe fence receipts exist to provide.
+  /// So is one of an upload that waits for its share to come again: without
+  /// it, nothing in the app holds the file.
   ///
   /// [confirmNoPendingNativePayloads] is evaluated after the candidate
   /// snapshot is taken. A payload that arrives afterwards creates its receipts
@@ -607,6 +609,7 @@ class MediaUploadCoordinator {
             item.durableKey != null &&
             item.status.isTerminal)
           item.durableKey!,
+      ...uploader.unclaimedShares,
     };
     if (candidates.isEmpty) return 0;
     if (!await confirmNoPendingNativePayloads()) return 0;

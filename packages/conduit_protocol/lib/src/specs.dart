@@ -1547,6 +1547,12 @@ abstract final class ConduitMethodSpecs {
         params: EmbedDocumentQuery.fromJson,
         result: EmbedDocument.fromJson,
       );
+  static const embedsHtmlFile =
+      ConduitMethodSpec<HtmlFileQuery, HtmlFileDocument>(
+        ConduitMethods.embedsHtmlFile,
+        params: HtmlFileQuery.fromJson,
+        result: HtmlFileDocument.fromJson,
+      );
   static const embedsArtifact =
       ConduitMethodSpec<ArtifactDocumentQuery, ArtifactDocument>(
         ConduitMethods.embedsArtifact,
@@ -3416,6 +3422,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsContext,
         mcpAppsClose,
         embedsDocument,
+        embedsHtmlFile,
         embedsArtifact,
         embedsArtifactMessage,
         diagramsRender,

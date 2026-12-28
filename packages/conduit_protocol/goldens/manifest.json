@@ -636,6 +636,8 @@
   "hermesWorkEmpty": "HermesWork",
   "hermesWorkQueued": "HermesWork",
   "hermesWorkWatch": "HermesWorkWatch",
+  "htmlFileDocument": "HtmlFileDocument",
+  "htmlFileQuery": "HtmlFileQuery",
   "intentAnswer": "IntentAnswer",
   "intentAnswerTimedOut": "IntentAnswer",
   "intentAsk": "IntentAsk",

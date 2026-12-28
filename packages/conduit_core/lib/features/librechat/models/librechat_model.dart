@@ -5,6 +5,16 @@ import 'package:conduit_core/models/model.dart';
 /// Every model id Conduit mints for LibreChat starts with this.
 const String kLibreChatModelIdPrefix = 'librechat:';
 
+/// Whether a reply's `sender` is a label somebody gave (a preset's, an
+/// agent's, an endpoint's), not one LibreChat makes from the model
+/// (`getResponseSender`), which says less than the model's own name.
+bool isLibreChatLabel(String sender) => !_madeSender.hasMatch(sender);
+
+final RegExp _madeSender = RegExp(
+  r'^(AI|Claude|Gemini|Gemma|Mistral|Deepseek|Kimi|Moonshot|OpenAI|'
+  r'Azure OpenAI|AWS Bedrock|GPT(-\d+(\.\d+)?[a-z]?)?|o\d+(\.\d+)?)$',
+);
+
 /// What a LibreChat model entry chats with.
 enum LibreChatTargetKind {
   /// An admin-defined model spec: a named preset of endpoint, model and

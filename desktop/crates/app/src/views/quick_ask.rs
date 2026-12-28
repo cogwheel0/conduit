@@ -160,7 +160,7 @@ impl QuickAskView {
             c.call_offer = true;
             c
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             follow_daemon_http(&stores.connection, cx),
             cx.observe_in(&stores.accounts, window, |this, _, window, cx| {
                 // Another account, or signed out: nothing of the last one's
@@ -282,6 +282,14 @@ impl QuickAskView {
                 cx.notify();
             }),
         ];
+        let focus = cx.focus_handle();
+        // The message box is always drawn, also under a card.
+        subscriptions.extend(super::chat::composer::keyboard::keyboard_back(
+            &focus,
+            Self::focus_composer,
+            window,
+            cx,
+        ));
         let scope = scope_of(&stores, cx);
         let requests = requests::Requests::new(&stores, window, cx);
         let mut this = Self {
@@ -301,7 +309,7 @@ impl QuickAskView {
             notice_about: None,
             #[cfg(target_os = "macos")]
             chrome: Rc::default(),
-            focus: cx.focus_handle(),
+            focus,
             _subscriptions: subscriptions,
         };
         (this.subscribe_hook())(None, cx);
