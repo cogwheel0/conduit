@@ -141,6 +141,10 @@ enum ChatVoiceModeNotice {
 
   /// Part of what was said could not be saved into the chat.
   transcriptNotSaved,
+
+  /// The account's session ended before some of the user's words were in the
+  /// chat: they are in its message box now, as a draft.
+  wordsKeptAsDraft,
 }
 
 @immutable

@@ -98,6 +98,9 @@ final class _AccountCall {
     this.certifies = true,
     this.token = 'token-heron',
     this.chats,
+    this.store,
+    this.sends,
+    this.plainDrafts = false,
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
@@ -110,8 +113,19 @@ final class _AccountCall {
   final bool certifies;
   final String token;
   final ChatDatabaseRepository? chats;
+
+  /// The account's database, which closes with its session.
+  final AppDatabase? store;
+
+  /// How a message goes out; at once without it.
+  final Future<void> Function()? sends;
+
+  /// The message each send shows, once it does.
+  ChatSendPlaceholderHandle Function(dynamic ref)? shows;
+  final bool plainDrafts;
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
+  final background = _FakeChatVoiceBackgroundCoordinator();
   final input = _FakeVoiceInputService();
   final audio = _RealtimeAudio();
   final bridge = _RealtimeBridge();
@@ -131,7 +145,15 @@ final class _AccountCall {
       ),
       apiServiceProvider.overrideWithValue(null),
       libreChatSessionProvider.overrideWith(_LibreChat.new),
-      appDatabaseProvider.overrideWithValue(null),
+      appDatabaseProvider.overrideWith((ref) {
+        final store = this.store;
+        if (store == null ||
+            ref.watch(authStateManagerProvider).value?.token != token) {
+          return null;
+        }
+        ref.onDispose(store.close);
+        return store;
+      }),
       if (chats case final chats?)
         chatDatabaseRepositoryProvider.overrideWithValue(chats),
       socketServiceProvider.overrideWithValue(null),
@@ -152,9 +174,11 @@ final class _AccountCall {
       voiceModeInputProvider.overrideWithValue(input),
       voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
       voiceCallKitProvider.overrideWithValue(callKit),
-      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-        _FakeChatVoiceBackgroundCoordinator(),
+      chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(background),
+      messagesOnTheirWayProvider.overrideWithValue(
+        MessagesOnTheirWay(pause: (_) => Completer<void>().future),
       ),
+      if (plainDrafts) draftsArePlainTextProvider.overrideWithValue(true),
       voiceAudioSessionProvider.overrideWithValue(
         _FakeChatVoiceAudioSessionCoordinator(),
       ),
@@ -187,6 +211,10 @@ final class _AccountCall {
         agreed,
       }) async {
         sent.add(text);
+        if (shows?.call(ref) case final shown?) {
+          onAssistantPlaceholderCreated?.call(shown);
+        }
+        await sends?.call();
       }),
     ],
   );

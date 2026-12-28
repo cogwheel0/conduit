@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
@@ -869,6 +870,11 @@ void main() {
       final s = await _Session.start(
         // The host lets the chat settle after the first answer only.
         admissionWait: () => ++waits == 1 ? hold.future : null,
+        overrides: [
+          messagesOnTheirWayProvider.overrideWithValue(
+            MessagesOnTheirWay(pause: (_) => Completer<void>().future),
+          ),
+        ],
       );
       addTearDown(() {
         if (!hold.isCompleted) hold.complete();
@@ -879,6 +885,8 @@ void main() {
       await s.reaches(() => s.active?.phase == ChatDraftQueuePhase.admitting);
       check(s.active!.frozenDraftIds).deepEquals([queued.id]);
       check(await s.sentUserRows()).isEmpty();
+      // The session does not end under what waits here.
+      check(s.container.read(messagesOnTheirWayProvider).sent).isNotNull();
       // Nothing is running while the host holds the batch, so the composer
       // sends, as it does while a Stop waits on the server.
       check(s.container.read(chatMainAnswerActiveProvider)).isFalse();

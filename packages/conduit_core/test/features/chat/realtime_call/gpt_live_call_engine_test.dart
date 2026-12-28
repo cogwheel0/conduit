@@ -147,6 +147,12 @@ final class _Host implements BridgeCallHost {
   Completer<void>? gate;
 
   @override
+  void owes(String itemId, String words) {}
+
+  @override
+  void owesNoMore(String itemId) {}
+
+  @override
   List<Map<String, String>> chatSnapshot() => const [];
 
   @override

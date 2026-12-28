@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show shownAnswerText;
 import 'package:conduit_core/voice/voice_session.dart';
@@ -894,12 +895,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         !isActiveConversationInPlaceRemap(ref, chatId, openChatId)) {
       throw const _ChatVoiceModeStartCancelled();
     }
+    final account = _account;
     final host = ChatBridgeCallHost(
       ref,
-      account: _account,
+      account: account,
       firstTurn: agreed,
       onNotice: (notice) {
-        if (!_isCurrent(token) || _disposed) return;
+        // Its account gone, the call is over; what became of its last words
+        // is said all the same.
+        if (_disposed || !_isCurrent(token) && !(account?.isGone ?? false)) {
+          return;
+        }
         state = state.copyWith(
           notice: notice,
           noticeCount: state.noticeCount + 1,
@@ -1046,7 +1052,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// asks its account at each step; [readiness] ends what it may wait for.
   void _accountGone(VoiceCallAccount account, Completer<void>? readiness) {
     if (identical(account, _account)) {
+      final host = _realtimeHost;
       unawaited(stop());
+      host?.keepOwed();
     } else if (readiness != null && !readiness.isCompleted) {
       readiness.complete();
     }
@@ -1934,7 +1942,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// The yes the chat was taken along with, until the call's first turn has it.
   EarlierMessagesYes? _firstTurn;
 
-  Future<void> _sendTranscript(String transcript, int token) async {
+  /// On its way from the last word: the microphone and the speaker are waited
+  /// for before the send counts it.
+  Future<void> _sendTranscript(String transcript, int token) =>
+      onItsWay(ref, () => _sendHeard(transcript, token));
+
+  Future<void> _sendHeard(String transcript, int token) async {
     if (!_isCurrent(token)) return;
     _beginTurn();
     _doing = ChatVoiceModePhase.sending;

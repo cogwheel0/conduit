@@ -191,6 +191,16 @@ bool answersThroughAddress({
     transport != kHermesTransport &&
     transport != kLibreChatTransport;
 
+/// What a chat's scope takes from this host: what holds its turns, and whether
+/// the windows keep a draft as its plain text.
+List<Override> _hostOverrides(
+  _ChatSession Function() session, {
+  required bool plainDrafts,
+}) => [
+  chatTurnHostHoldsProvider.overrideWithValue(_SessionHolds(session)),
+  draftsArePlainTextProvider.overrideWithValue(plainDrafts),
+];
+
 /// A chat session's own holds on its chat, as the core's turn gate reads
 /// them ([ChatTurnHostHolds]); [session] is read when asked, as the scope is
 /// opened before its session is made.

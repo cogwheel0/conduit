@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/providers/host_ports.dart' show browserAuthPortProvider;
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
@@ -18,8 +20,10 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueSendProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart'
     show chatVoiceSendProvider;
+import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/chat_locks.dart'
@@ -47,6 +51,26 @@ final class _Locks extends ConversationLocks {
     nextAsked?.complete();
     nextAsked = null;
     return done;
+  }
+}
+
+/// A browser the user closes, without a sign-in, once [closes] completes.
+final class _Browser extends BrowserSignInService {
+  _Browser({required super.port});
+
+  Future<void>? closes;
+
+  @override
+  Future<BrowserSignInGrant?> authorize({
+    required ApiService api,
+    required BrowserSignInConfig config,
+    required String serverId,
+    String? prompt,
+    String? loginHint,
+    bool Function()? stopped,
+  }) async {
+    await closes;
+    return null;
   }
 }
 
@@ -102,6 +126,9 @@ void main() {
       outboxDrainGate: () => holdOutbox?.future ?? Future.value(),
       overrides: [
         chatLocksProvider.overrideWithValue(locks),
+        browserSignInServiceProvider.overrideWith(
+          (ref) => _Browser(port: ref.watch(browserAuthPortProvider)),
+        ),
         syncEngineProvider.overrideWith(() => engine = _Engine()),
         messagesOnTheirWayProvider.overrideWithValue(
           MessagesOnTheirWay(
@@ -454,6 +481,129 @@ void main() {
         },
       );
     });
+  }
+
+  // Nor does anything that comes meanwhile ask it again, or call the end off.
+  for (final (what, comes)
+      in <(String, Future<void> Function(AuthStateManager))>[
+        (
+          'a browser sign-in is begun and called off',
+          (auth) => auth.loginWithBrowser(
+            config: const BrowserSignInConfig(
+              provider: 'oidc',
+              clientId: 'app',
+            ),
+            canCommit: () => false,
+          ),
+        ),
+        ('a request says the token is no good', (a) => a.onTokenInvalidated()),
+        ('the saved sign-in is asked for', (auth) => auth.silentLogin()),
+        (
+          'its proxy signs in again',
+          (auth) async {
+            final server = await runtime.container.read(
+              activeServerProvider.future,
+            );
+            await auth.renewRefusedSession(
+              runtime.container.read(authStateManagerProvider).value!.token!,
+              from: server!,
+              through: server,
+              userId: 'user-ada',
+              mayBegin: () => true,
+            );
+          },
+        ),
+      ]) {
+    test('the session ends once, after the message, though $what', () async {
+      final tried = <String>[];
+      await refusedMeanwhile(
+        (_) => turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'harbor-model',
+            text: 'Do herons fly?',
+          ),
+        ),
+        signedIn: () => signIn('ada'),
+        over: () {
+          owui.changePassword('ada@example.com', 'pw-ada-new');
+          owui.onRequest = (request) {
+            if (request == 'POST /api/v1/auths/signin') tried.add(request);
+          };
+        },
+        meanwhile: () async {
+          await comes(
+            runtime.container.read(authStateManagerProvider.notifier),
+          );
+          await pumpEventQueue();
+        },
+        after: () async {
+          check(tried).length.equals(1);
+          owui.onRequest = null;
+          owui.changePassword('ada@example.com', 'pw-ada');
+        },
+      );
+    });
+  }
+
+  for (final inBrowser in [false, true]) {
+    test(
+      'a sign-in under way as the wait is over comes first, and ${inBrowser ? 'called off leaves the session to end' : 'failed says so itself'}',
+      () async {
+        await signIn('ada');
+        await openedFor('user-ada');
+        final container = runtime.container;
+        final manager = container.read(authStateManagerProvider.notifier);
+        const config = BrowserSignInConfig(provider: 'oidc', clientId: 'app');
+        await manager.saveBrowserSignInConfig(
+          accountId: container.read(apiServiceProvider)!.serverConfig.id,
+          config: config,
+        );
+        final message = Completer<void>();
+        final going = container
+            .read(messagesOnTheirWayProvider)
+            .during(() => message.future);
+        final waits = endWaits = Completer<void>();
+        owui.revokeSessions();
+        owui.changePassword('ada@example.com', 'pw-ada-new');
+        manager.onAuthIssue(AuthFailureKind.sessionRejected);
+        await waits.future;
+
+        final answers = Completer<void>();
+        addTearDown(() {
+          if (!answers.isCompleted) answers.complete();
+        });
+        final Future<void> over;
+        if (inBrowser) {
+          (container.read(browserSignInServiceProvider) as _Browser).closes =
+              answers.future;
+          over = manager.loginWithBrowser(config: config);
+        } else {
+          owui.holdConfig = answers;
+          over = check(
+            auth.loginWithPassword(
+              const PasswordLogin(username: 'ada@example.com', password: 'no'),
+            ),
+          ).throws<RpcError>();
+        }
+        message.complete();
+        await going;
+        await pumpEventQueue();
+        AuthStatus now() =>
+            container.read(authStateManagerProvider).value!.status;
+        check(now()).not((it) => it.equals(AuthStatus.credentialError));
+
+        final ended = theEnd();
+        owui.holdConfig = null;
+        answers.complete();
+        await over;
+        if (inBrowser) await ended;
+        await pumpEventQueue();
+        check(now())
+            .equals(inBrowser ? AuthStatus.credentialError : AuthStatus.error);
+        check(container.read(authStateManagerProvider).value?.token).isNull();
+      },
+    );
   }
 
   test('a sign-in made while the end waits is left as it is', () async {
