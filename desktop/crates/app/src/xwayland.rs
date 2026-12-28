@@ -80,8 +80,8 @@ fn input_method(modifiers: &str) -> Option<&str> {
 }
 
 /// Takes the app to XWayland where the session has it, at the size GNOME gives
-/// X11 apps. `CONDUIT_WAYLAND=1` keeps Wayland, and a `GPUI_X11_SCALE_FACTOR`
-/// set already is left as it is.
+/// X11 apps and with its input method there. `CONDUIT_WAYLAND=1` keeps Wayland,
+/// and a `GPUI_X11_SCALE_FACTOR` set already is left as it is.
 ///
 /// # Safety
 ///
@@ -102,9 +102,9 @@ pub unsafe fn enter() {
     const SCALE: &str = "GPUI_X11_SCALE_FACTOR";
     let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| is_gnome(&d));
     if gnome
-        && var_os(SCALE).is_none_or(|v| v.is_empty())
         && let Ok(display) = std::env::var("DISPLAY")
         && let Some(scale) = gnomes_scale(display, Duration::from_secs(2))
+        && var_os(SCALE).is_none_or(|v| v.is_empty())
     {
         // SAFETY: the caller's.
         unsafe { set_var(SCALE, scale.to_string()) };
@@ -113,8 +113,9 @@ pub unsafe fn enter() {
 
 /// The size GNOME's settings daemon gives X11 apps, once it has: a fraction of
 /// a second after the first of them started XWayland, else at once. None if it
-/// isn't known within `limit`; GPUI then takes what it finds. If it had to be
-/// waited for, so is the input method, for a second at most.
+/// isn't known within `limit`; GPUI then takes what it finds. The input method
+/// is waited for as well: a second at most if the size had to be waited for,
+/// else [`INPUT_METHOD_LATER`].
 ///
 /// Nothing ends a wait for an X server that takes the connection and says
 /// nothing, so a thread of its own asks, and is left behind then. It reads the
@@ -134,6 +135,12 @@ fn gnomes_scale(display: String, limit: Duration) -> Option<f32> {
 
 #[cfg(target_os = "linux")]
 const INPUT_METHOD_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long the input method is waited for once the settings are there: an app
+/// can start between the two. Short, as every start of the app waits this long
+/// where `XMODIFIERS` names one that never comes.
+#[cfg(target_os = "linux")]
+const INPUT_METHOD_LATER: Duration = Duration::from_millis(200);
 
 /// Tells the scale, and returns when the input method is there too, or none is
 /// to be waited for.
@@ -160,16 +167,19 @@ fn ask(display: &str, until: Instant, tell: &std::sync::mpsc::Sender<f32>) -> Op
         let found = x.get_property(false, owner, settings, AtomEnum::ANY, 0, all);
         scale_in(&found.ok()?.reply().ok()?.value)
     };
-    if let Some(scale) = read() {
-        return tell.send(scale).ok();
-    }
-    tell.send(wait_for(until, read)?).ok()?;
+    let limit = if let Some(scale) = read() {
+        tell.send(scale).ok()?;
+        INPUT_METHOD_LATER
+    } else {
+        tell.send(wait_for(until, read)?).ok()?;
+        INPUT_METHOD_LIMIT
+    };
 
     let modifiers = std::env::var("XMODIFIERS").ok()?;
     let server = atom(&format!("@server={}", input_method(&modifiers)?))?;
     let servers = atom("XIM_SERVERS")?;
     let root = x.setup().roots[screen].root;
-    wait_for(Instant::now() + INPUT_METHOD_LIMIT, || {
+    wait_for(Instant::now() + limit, || {
         let found = x.get_property(false, root, servers, AtomEnum::ATOM, 0, u32::MAX / 4);
         let found = found.ok()?.reply().ok()?;
         found.value32()?.any(|s| s == server).then_some(())
