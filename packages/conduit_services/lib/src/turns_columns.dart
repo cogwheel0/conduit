@@ -46,12 +46,15 @@ extension _TurnColumns on TurnsService {
         !(last['type'] == 'message' && last['status'] == 'completed');
   }
 
+  List<MessageBlockDto> _told(List<MessageBlockDto> blocks) =>
+      withToolLines(blocks, () => knownTools(_container));
+
   /// The blocks [turn]'s answer was last read as.
   TurnBlocks _lastBlocks(_ChatSession session, _Turn turn) => TurnBlocks(
     chatId: turn.chatId,
     messageId: turn.messageId,
     openWebUiLinks: _openWebUiLinks(session, turn),
-    blocks: _opened(session, turn.chatId, turn.lastBlocks),
+    blocks: _told(_opened(session, turn.chatId, turn.lastBlocks)),
     artifacts: turn.lastArtifacts,
     tasks: _tasksOf(session),
   );
@@ -67,7 +70,7 @@ extension _TurnColumns on TurnsService {
       chatId: turn.chatId,
       messageId: id,
       openWebUiLinks: _openWebUiLinks(session, turn, id),
-      blocks: _opened(session, turn.chatId, companion.lastBlocks),
+      blocks: _told(_opened(session, turn.chatId, companion.lastBlocks)),
       artifacts: companion.lastArtifacts,
     );
   }
@@ -268,7 +271,9 @@ extension _TurnColumns on TurnsService {
   TurnBlocks? _blocksOf(_ChatSession session, _Ended end) {
     final readable =
         !session.scope.isDisposed && session.scope.conversation != null;
-    return end.blocks?.copyWith(
+    final blocks = end.blocks;
+    return blocks?.copyWith(
+      blocks: _told(blocks.blocks),
       tasks:
           _tasksOf(session) ??
           (readable && end.hadTasks ? const <ChatTaskDto>[] : null),

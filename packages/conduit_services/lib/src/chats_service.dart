@@ -197,6 +197,7 @@ import 'shared_link_chats.dart';
 import 'speech_service.dart' show ReadAloudAnswer;
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
+import 'tool_line.dart';
 import 'hermes_service.dart';
 
 part 'chats_service_all_reads.dart';
@@ -361,6 +362,7 @@ final class ChatsService {
       _announceSync();
       _announceConnectivity();
       _announceRemaps();
+      _announceToolLines();
     }
   }
 
@@ -432,8 +434,17 @@ final class ChatsService {
   void dispose() {
     unawaited(_connectivity?.cancel());
     unawaited(_remaps?.cancel());
+    _toolLines?.close();
     if (_ownsBlockParser) _blockParser.close();
   }
+
+  ToolLineChats? _toolLines;
+
+  void _announceToolLines() => _toolLines = ToolLineChats(
+    _container,
+    (id) =>
+        _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id)),
+  );
 
   StreamSubscription<RemapEvent>? _remaps;
 
@@ -1365,54 +1376,6 @@ final class ChatsService {
           temporary ||
           (id != null && (_temporary.contains(id) || isTemporaryChat(id))),
     );
-  }
-
-  /// What a failed run says. The server refusing because its settings
-  /// changed (code execution off, another engine) reads them again, so the
-  /// offer follows.
-  RpcError _runCodeError(DioException error) {
-    final status = error.response?.statusCode;
-    // A proxy in front of the server gave up waiting: the code may still
-    // run there, so this is no refusal.
-    if (status == 502 || status == 503 || status == 504) {
-      return RpcError(
-        code: ConduitErrorCodes.connectionFailed,
-        args: <String, String>{'status': '$status', 'outcome': 'unknown'},
-        debugMessage: error.message,
-      );
-    }
-    if (status == 400 || status == 403) {
-      unawaited(
-        _container
-            .read(backendConfigProvider.notifier)
-            .refresh()
-            .catchError((Object _) {}),
-      );
-    }
-    if (status != null) {
-      return RpcError(
-        code: status == 401
-            ? ConduitErrorCodes.sessionExpired
-            : ConduitErrorCodes.serverError,
-        args: <String, String>{'status': '$status'},
-        debugMessage: error.message,
-      );
-    }
-    return switch (error.type) {
-      // A request held back for another sign-in never went out.
-      DioExceptionType.cancel => const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        args: <String, String>{'reason': 'account'},
-        debugMessage: 'the sign-in changed before the code was sent',
-      ),
-      // No answer came back. A connection reset after the code went out
-      // reads as a connection error too, so it may have run.
-      _ => RpcError(
-        code: ConduitErrorCodes.connectionFailed,
-        args: const <String, String>{'outcome': 'unknown'},
-        debugMessage: error.message,
-      ),
-    };
   }
 
   /// The core's chat search ([searchChats]), as the phone's sidebar runs
@@ -3449,7 +3412,7 @@ final class ChatsService {
       now: DateTime.now(),
       followsUnloadedRows: olderUnloaded,
     );
-    return <ChatMessageDto>[
+    final read = <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
           messages[i],
@@ -3477,6 +3440,8 @@ final class ChatsService {
           ],
         ),
     ];
+    _toolLines?.read(chatId, read);
+    return read;
   }
 
   Map<String, Model>? _lookup(List<Model> catalog) => chatModelLookup(

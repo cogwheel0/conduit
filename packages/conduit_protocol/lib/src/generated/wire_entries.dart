@@ -1042,7 +1042,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum SpeechPlayerState': 0x5d0d2e31c709,
   'enum SpeechReportKind': 0x16ac4a37b6d9,
   'enum SpeechStatus': 0x6228b8f8629b,
-  'enum StatusPhrase': 0xc77ca7a6fdd3,
+  'enum StatusPhrase': 0x9d198fd196b5,
   'enum SubAgentOutcome': 0x1cf32c08e7af,
   'enum TerminalFileOp': 0xf259e274e111,
   'enum TerminalPortsOpen': 0x5776ee96e3cc,

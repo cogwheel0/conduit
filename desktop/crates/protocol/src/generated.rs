@@ -3740,6 +3740,10 @@ pub enum StatusPhrase {
     HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
+    /// The answer went without `MessageStatusDto.tool`, which the user is not
+    /// signed in to. The description is the server's own line for it.
+    #[serde(rename = "toolLeftOut")]
+    ToolLeftOut,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3752,11 +3756,12 @@ pub enum StatusPhrase {
 pub struct MessageStatusDto {
     /// What the line reads, worded as Open WebUI's client words it.
     pub description: String,
-    /// When `description` is core's own wording rather than Open WebUI's:
-    /// which, for the window to word in its own language.
+    /// When `description` is core's own wording rather than Open WebUI's, or
+    /// core has better words than the server's: which, for the window to word in
+    /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` names.
+    /// The tool `hermesToolFailed` or `toolLeftOut` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -36255,7 +36260,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0xc77ca7a6fdd3, // enum StatusPhrase
+    0x9d198fd196b5, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

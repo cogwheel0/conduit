@@ -173,6 +173,54 @@ extension _ChatsServiceOnServer on ChatsService {
   /// [asOpenWebUiSession].
   Future<T> _asSession<T>(String before, Future<T> Function() change) =>
       asOpenWebUiSession(before, change);
+
+  /// What a failed run says. The server refusing because its settings
+  /// changed (code execution off, another engine) reads them again, so the
+  /// offer follows.
+  RpcError _runCodeError(DioException error) {
+    final status = error.response?.statusCode;
+    // A proxy in front of the server gave up waiting: the code may still
+    // run there, so this is no refusal.
+    if (status == 502 || status == 503 || status == 504) {
+      return RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: <String, String>{'status': '$status', 'outcome': 'unknown'},
+        debugMessage: error.message,
+      );
+    }
+    if (status == 400 || status == 403) {
+      unawaited(
+        _container
+            .read(backendConfigProvider.notifier)
+            .refresh()
+            .catchError((Object _) {}),
+      );
+    }
+    if (status != null) {
+      return RpcError(
+        code: status == 401
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.serverError,
+        args: <String, String>{'status': '$status'},
+        debugMessage: error.message,
+      );
+    }
+    return switch (error.type) {
+      // A request held back for another sign-in never went out.
+      DioExceptionType.cancel => const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the sign-in changed before the code was sent',
+      ),
+      // No answer came back. A connection reset after the code went out
+      // reads as a connection error too, so it may have run.
+      _ => RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: const <String, String>{'outcome': 'unknown'},
+        debugMessage: error.message,
+      ),
+    };
+  }
 }
 
 /// [title]'s name as it is stored, or null where it is drawn the same.

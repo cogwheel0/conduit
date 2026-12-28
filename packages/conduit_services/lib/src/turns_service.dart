@@ -193,6 +193,7 @@ import 'settled.dart';
 import 'stored_chat.dart';
 import 'tailscale_refusal_error.dart';
 import 'temporary_chats.dart';
+import 'tool_line.dart';
 import 'ui_requests_service.dart';
 
 part 'open_chat_approvals.dart';
