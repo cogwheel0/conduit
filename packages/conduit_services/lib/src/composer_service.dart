@@ -8,6 +8,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
+import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart'
+    show accountAutoSendCounts;
 import 'package:conduit_core/utils/model_display_name.dart'
     show displayNameForModel;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
@@ -342,6 +344,9 @@ final class ComposerService {
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
       voiceCall: voiceCall,
       dictation: dictationAllowedFor(read, answersFor),
+      accountAutoSend: unknown
+          ? null
+          : accountAutoSendCounts(read, chat: conversation, model: model),
       webSearch: webSearch,
       imageGeneration: imageGeneration,
       tools: tools,

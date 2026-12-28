@@ -71,6 +71,7 @@
   ],
   "voiceCall": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
   "ownEffortControl": false
 }
