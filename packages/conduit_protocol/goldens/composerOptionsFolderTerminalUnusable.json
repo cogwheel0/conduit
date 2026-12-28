@@ -29,6 +29,7 @@
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
+  "chatInFolder": false,
   "folderTerminal": {
     "name": "Kiln box"
   }

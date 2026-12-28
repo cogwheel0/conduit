@@ -19,6 +19,7 @@ fn store_refusing(
         wait: Duration::ZERO,
         reason: Some(reason.into()),
         limit: None,
+        refusal: None,
     };
     store_failing(refusal, gate, cx)
 }

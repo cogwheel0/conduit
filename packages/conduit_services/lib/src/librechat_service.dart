@@ -33,6 +33,7 @@ import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
     show
         LibreChatProbeFound,
+        LibreChatProbeNeedsHttps,
         LibreChatProbeNotLibreChat,
         LibreChatProbeUnreachable,
         probeLibreChatServer;
@@ -99,6 +100,9 @@ final class LibreChatService {
   /// The https address each http one led to when it was probed last.
   final Map<String, String> _sentOn = {};
 
+  /// The http address each https one was offered for, at another port.
+  final Map<String, String> _offered = {};
+
   /// Two-step sign-ins waiting for their code, by flow id.
   final Map<String, _TwoFactorFlow> _flows = {};
 
@@ -147,14 +151,15 @@ final class LibreChatService {
       adapter: _container.read(libreChatHttpAdapterProvider),
       toHttps: _asSaved,
     );
+    if (result is! LibreChatProbeUnreachable) {
+      // It answered: where it led before counts no more.
+      _sentOn.remove(baseUrl);
+      _offered.removeWhere((_, from) => from == baseUrl);
+    }
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         _probed[server.baseUrl] = info;
-        if (server.baseUrl == baseUrl) {
-          _sentOn.remove(baseUrl);
-        } else {
-          _sentOn[baseUrl] = server.baseUrl;
-        }
+        if (server.baseUrl != baseUrl) _sentOn[baseUrl] = server.baseUrl;
         return LibreChatProbeResult(
           outcome: LibreChatProbeOutcome.found,
           server: LibreChatServerDto(
@@ -172,6 +177,12 @@ final class LibreChatService {
             ],
           ),
         );
+      case LibreChatProbeNeedsHttps(:final address):
+        _offered[address] = baseUrl;
+        return LibreChatProbeResult(
+          outcome: LibreChatProbeOutcome.needsHttps,
+          httpsAddress: address,
+        );
       case LibreChatProbeNotLibreChat(:final looksLikeOpenWebUi):
         return LibreChatProbeResult(
           outcome: looksLikeOpenWebUi
@@ -187,25 +198,36 @@ final class LibreChatService {
   }
 
   /// The server at [baseUrl] for a sign-in that picked [routing].
-  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
-      _asSaved(
-        LibreChatServer(
-          baseUrl: baseUrl,
-          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
-        ),
-      );
+  /// Automatic too is a pick; null is none.
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) async {
+    final registry = await _registry();
+    final server =
+        _leadingTo(baseUrl, registry)?.at(baseUrl) ??
+        LibreChatServer(baseUrl: baseUrl);
+    return registry.asSaved(switch (_picked(routing)) {
+      final picked? => server.withRouting(picked),
+      null => server,
+    });
+  }
+
+  static ServerTailscaleRouting? _picked(String? routing) =>
+      routing == null ? null : ServerTailscaleRouting.fromStorage(routing);
 
   /// [asked] as it is saved now when it is, or as the one is whose http
   /// address led to it, else [asked] itself.
   Future<LibreChatServer> _asSaved(LibreChatServer asked) async {
     final registry = await _registry();
-    final before = _sentOn.entries
-        .where((sent) => sent.value == asked.baseUrl)
-        .map((sent) => registry.savedServerAt(sent.key))
-        .nonNulls
-        .firstOrNull;
-    return registry.asSaved(before?.atHttps() ?? asked);
+    return registry.asSaved(
+      _leadingTo(asked.baseUrl, registry)?.at(asked.baseUrl) ?? asked,
+    );
   }
+
+  /// The server saved at an http address that led to [baseUrl].
+  LibreChatServer? _leadingTo(String baseUrl, LibreChatRegistry registry) => [
+    for (final sent in _sentOn.entries)
+      if (sent.value == baseUrl) sent.key,
+    ?_offered[baseUrl],
+  ].map(registry.savedServerAt).nonNulls.firstOrNull;
 
   Future<LibreChatRegistry> _registry() =>
       readSettled(_container, libreChatRegistryProvider.future);
@@ -243,18 +265,43 @@ final class LibreChatService {
     );
   }
 
+  /// [_server], or why the sign-in ends there.
+  Future<(_Target?, LibreChatSignInResult)> _serverOrWhyNot(
+    String url,
+    String? routing,
+  ) async {
+    const unreachable = LibreChatSignInResult(
+      outcome: LibreChatSignInOutcome.unreachable,
+    );
+    try {
+      return (await _server(url, routing), unreachable);
+    } on LibreChatSignInNeedsHttps catch (error, stackTrace) {
+      return (null, _failure(error, stackTrace));
+    }
+  }
+
   /// The server at [url] as a sign-in that picked [routing] asks it, with
-  /// what its probe read, probing it again when this run has not.
+  /// what its probe read, probing it again when this run has not. Throws
+  /// [LibreChatSignInNeedsHttps] where that says to go on at https.
   Future<_Target?> _server(String url, String? routing) async {
     final baseUrl = LibreChatServer.normalizeBaseUrl(url);
     if (baseUrl == null) return null;
     if (!_probed.containsKey(_sentOn[baseUrl] ?? baseUrl)) {
-      await probe(LibreChatProbe(url: baseUrl, tailscaleRouting: routing));
+      final asked = await probe(
+        LibreChatProbe(url: baseUrl, tailscaleRouting: routing),
+      );
+      if (asked.httpsAddress case final address?) {
+        throw LibreChatSignInNeedsHttps(address);
+      }
     }
     final found = _sentOn[baseUrl] ?? baseUrl;
     final info = _probed[found];
     if (info == null) return null;
-    return (server: await _serverToAsk(found, routing), info: info);
+    return (
+      server: await _serverToAsk(found, routing),
+      info: info,
+      routing: routing,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -263,12 +310,11 @@ final class LibreChatService {
 
   Future<LibreChatSignInResult> signIn(LibreChatSignIn request) async {
     final begun = _beginSignIn();
-    final target = await _server(request.url, request.tailscaleRouting);
-    if (target == null) {
-      return const LibreChatSignInResult(
-        outcome: LibreChatSignInOutcome.unreachable,
-      );
-    }
+    final (target, whyNot) = await _serverOrWhyNot(
+      request.url,
+      request.tailscaleRouting,
+    );
+    if (target == null) return whyNot;
     final auth = _auth(target);
     try {
       final result = await auth.signIn(
@@ -298,7 +344,7 @@ final class LibreChatService {
           );
       }
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -310,7 +356,9 @@ final class LibreChatService {
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
     final begunAt = _flows[request.flowId]?.target;
-    final server = begunAt == null ? null : await _asSaved(begunAt.server);
+    final server = begunAt == null
+        ? null
+        : await _serverToAsk(begunAt.server.baseUrl, begunAt.routing);
     final flow = _flows[request.flowId];
     if (server == null ||
         flow == null ||
@@ -330,7 +378,11 @@ final class LibreChatService {
         flowId: request.flowId,
       );
     }
-    final target = (server: server, info: flow.target.info);
+    final target = (
+      server: server,
+      info: flow.target.info,
+      routing: flow.target.routing,
+    );
     final auth = _auth(target);
     try {
       final session = await flow.challenge.verify(
@@ -358,10 +410,10 @@ final class LibreChatService {
             flowId: request.flowId,
           );
         case LibreChatTwoFactorFailure.rejected:
-          return _failure(error, StackTrace.current);
+          return _failure(error, StackTrace.current, at: target);
       }
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -375,7 +427,7 @@ final class LibreChatService {
     final startId = _uuid.v4();
     final routing = request.tailscaleRouting;
     _ssoStarted = (id: startId, begun: begun, routing: routing);
-    final target = await _server(request.url, routing);
+    final (target, _) = await _serverOrWhyNot(request.url, routing);
     if (target == null) {
       throw RpcError(
         code: ConduitErrorCodes.connectionFailed,
@@ -426,12 +478,11 @@ final class LibreChatService {
     if (started == null || started.id != request.startId) return _superseded;
     final begun = started.begun;
     if (!_current(begun)) return _superseded;
-    final target = await _server(request.url, started.routing);
-    if (target == null) {
-      return const LibreChatSignInResult(
-        outcome: LibreChatSignInOutcome.unreachable,
-      );
-    }
+    final (target, whyNot) = await _serverOrWhyNot(
+      request.url,
+      started.routing,
+    );
+    if (target == null) return whyNot;
     final cookies = libreChatCookiesFrom(<String, String>{
       for (final entry in request.cookies.entries)
         if (entry.key == LibreChatCookies.refreshTokenName ||
@@ -457,7 +508,7 @@ final class LibreChatService {
         outcome: LibreChatSignInOutcome.ssoUnfinished,
       );
     } on Object catch (error, stackTrace) {
-      return _failure(error, stackTrace);
+      return _failure(error, stackTrace, at: target);
     } finally {
       auth.close();
     }
@@ -488,6 +539,7 @@ final class LibreChatService {
           .saveSignedIn(
             server: target.server,
             session: session,
+            routing: _picked(target.routing),
             info: target.info,
             activate: false,
             stillCurrent: () => _current(begun),
@@ -532,16 +584,26 @@ final class LibreChatService {
   /// phone's form shows it, or a plain failure. A request refused for a
   /// server set to Always use Tailscale fails the call instead, so the
   /// window says why (`net.tailscaleNotConnected`, `routing: always`).
-  LibreChatSignInResult _failure(Object error, StackTrace stackTrace) {
+  LibreChatSignInResult _failure(
+    Object error,
+    StackTrace stackTrace, {
+    _Target? at,
+  }) {
     if (alwaysRefusalIn(error) case final refused?) throw refused;
+    if (error case LibreChatSignInNeedsHttps(:final address)) {
+      if (at != null) _offered[address] = at.server.baseUrl;
+      return LibreChatSignInResult(
+        outcome: LibreChatSignInOutcome.needsHttps,
+        serverMessage: _container
+            .read(coreStringsProvider)
+            .signInHttpsNeeded(address),
+        httpsAddress: address,
+      );
+    }
     if (error is LibreChatApiException) {
       return LibreChatSignInResult(
         outcome: LibreChatSignInOutcome.rejected,
-        serverMessage: switch (error) {
-          LibreChatSignInNeedsHttps(:final address) =>
-            _container.read(coreStringsProvider).signInHttpsNeeded(address),
-          _ => libreChatRefusalText(error),
-        },
+        serverMessage: libreChatRefusalText(error),
       );
     }
     DebugLogger.error(
@@ -748,7 +810,11 @@ final class LibreChatService {
 typedef _Begun = ({int round, AccountScope account});
 
 /// The server a sign-in goes to, as it asks it, and what its probe read.
-typedef _Target = ({LibreChatServer server, LibreChatServerInfo info});
+typedef _Target = ({
+  LibreChatServer server,
+  LibreChatServerInfo info,
+  String? routing,
+});
 
 final class _TwoFactorFlow {
   _TwoFactorFlow({

@@ -1842,13 +1842,13 @@ void main() {
             name: 'an owner',
             permission: null,
             role: 'admin',
-            items: ['Edit Folder', 'Project Settings'],
+            items: ['Use for New Chats', 'Edit Folder', 'Project Settings'],
           ),
           (
             name: 'a write grant',
             permission: 'write',
             role: 'admin',
-            items: ['Project Settings'],
+            items: ['Use for New Chats', 'Project Settings'],
           ),
           (name: 'a read grant', permission: 'read', role: 'user', items: []),
         ];
@@ -1868,6 +1868,7 @@ void main() {
         await tester.pumpAndSettle();
         expect([
           for (final label in [
+            'Use for New Chats',
             'Edit Folder',
             'System Prompt',
             'Project Settings',

@@ -112,6 +112,36 @@ final class _RestartingHermesApi extends HermesApiService {
   }
 }
 
+/// A Hermes whose run and response ended while the app was away.
+final class _EndedRunHermesApi extends HermesApiService {
+  _EndedRunHermesApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'key',
+        ),
+        dio: Dio(),
+      );
+
+  static const _ended = <String, dynamic>{
+    'status': 'completed',
+    'output': 'High tide is at ten.',
+  };
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async => _ended;
+
+  @override
+  Future<Map<String, dynamic>> getResponse(
+    String responseId, {
+    CancelToken? cancelToken,
+  }) async => _ended;
+}
+
 void main() {
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -244,6 +274,143 @@ void main() {
       async.flushMicrotasks();
     });
   });
+
+  test('a queued answer with tools in it shows all its words', () {
+    fakeAsync((async) {
+      final service = _RestartingHermesApi([
+        _before,
+        [
+          ..._before,
+          {'id': 'row-3', 'role': 'user', 'content': 'And the high tide?'},
+          {
+            'id': 'row-4',
+            'role': 'assistant',
+            'content': 'I look it up.',
+            'tool_calls': [
+              {
+                'id': 'call-1',
+                'function': {'name': 'web', 'arguments': '{}'},
+              },
+            ],
+          },
+          {
+            'id': 'row-5',
+            'role': 'tool',
+            'tool_call_id': 'call-1',
+            'content': '{}',
+          },
+          {
+            'id': 'row-6',
+            'role': 'assistant',
+            'content': 'High tide is at ten.',
+          },
+        ],
+      ]);
+      final (container, id) = send(service);
+      async.elapse(const Duration(minutes: 1));
+
+      final reply = container
+          .read(chatMessagesProvider)
+          .singleWhere((m) => m.id == id);
+      check(reply.content).equals('I look it up.\n\nHigh tide is at ten.');
+      check(reply.statusHistory.map((status) => status.action))
+          .contains('hermes_tool_web');
+      container.dispose();
+      async.flushMicrotasks();
+    });
+  });
+
+  // A run reads as its last message once the app that streamed it is gone.
+  for (final (name, shown, tool, mode, whole) in [
+    (
+      'a tool ran last',
+      'I look it up.',
+      true,
+      null,
+      'I look it up.\n\nHigh tide is at ten.',
+    ),
+    (
+      'its last message had begun',
+      'I look it up.\n\nHigh tide',
+      true,
+      null,
+      'I look it up.\n\nHigh tide is at ten.',
+    ),
+    ('no tool ran', 'High tied', false, null, 'High tide is at ten.'),
+    (
+      'it is a response, which is given whole',
+      'I look it up.',
+      true,
+      kHermesResponsesMode,
+      'High tide is at ten.',
+    ),
+  ]) {
+    test('an answer read after a restart, when $name', () {
+      fakeAsync((async) {
+        final container = ProviderContainer(
+          overrides: [
+            openWebUiDatabaseAccessProvider.overrideWith(
+              _OpenDatabaseAccess.new,
+            ),
+            appDatabaseProvider.overrideWithValue(
+              AppDatabase(NativeDatabase.memory()),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+            hermesApiServiceProvider.overrideWithValue(_EndedRunHermesApi()),
+          ],
+        );
+        container.listen(chatMessagesProvider, (_, _) {});
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                Conversation(
+                  id: 'local:hermes_tide-1',
+                  title: 'Tides',
+                  createdAt: DateTime.utc(2026, 7, 14),
+                  updatedAt: DateTime.utc(2026, 7, 14),
+                  messages: [
+                    ChatMessage(
+                      id: 'cold',
+                      role: 'assistant',
+                      content: shown,
+                      timestamp: DateTime.utc(2026, 7, 14),
+                      isStreaming: true,
+                      statusHistory: [
+                        if (tool)
+                          const ChatStatusUpdate(
+                            action: 'hermes_tool_web',
+                            done: true,
+                          ),
+                      ],
+                      metadata: <String, dynamic>{
+                        'transport': kHermesTransport,
+                        'hermesRunId': 'run-1',
+                        'hermesResponseId': 'resp-1',
+                        'hermesSessionId': 'tide-1',
+                        'hermesTransportMode': ?mode,
+                      },
+                    ),
+                  ],
+                  metadata: const <String, dynamic>{
+                    'backend': 'hermes',
+                    'hermesSessionId': 'tide-1',
+                  },
+                ),
+              ),
+            );
+        async.elapse(const Duration(seconds: 5));
+
+        final reply = container.read(chatMessagesProvider).single;
+        check(reply.isStreaming).isFalse();
+        check(reply.content).equals(whole);
+        container.dispose();
+        async.flushMicrotasks();
+      });
+    });
+  }
 
   // With its turn gone, settling the wait still rewrote the conversation
   // and its summary, moving it in the chat list.

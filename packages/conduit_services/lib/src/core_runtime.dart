@@ -20,6 +20,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show libreChatDatabaseManagerProvider, libreChatHttpClientProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
+import 'package:conduit_core/features/notes/services/left_note_recordings.dart'
+    show leftNoteRecordingsCleanupProvider;
 import 'package:conduit_core/navigation/route_redirect.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -567,6 +569,8 @@ void holdCoreSession(ProviderContainer container) {
   // the manager rebuilds on every sign-in and server switch, and a read
   // would keep only the first.
   container.listen(socketServiceManagerProvider, (_, _) {});
+
+  container.listen(leftNoteRecordingsCleanupProvider, (_, _) {});
 
   // Open WebUI's own direct connections: when a chat uses one, the server
   // asks the client, over the socket, to make the request. The core's

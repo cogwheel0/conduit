@@ -12,6 +12,8 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 
+import 'channel_socket_handler.dart';
+
 part 'channel_providers.g.dart';
 
 /// How far each channel is read this session, by the server's clock
@@ -354,16 +356,12 @@ class ChannelRoomsJoined extends _$ChannelRoomsJoined {
   void joined() => state += 1;
 }
 
-/// Fetches paginated messages for a channel using skip/limit
-/// pagination.
-@Riverpod(keepAlive: true)
-class ChannelMessages extends _$ChannelMessages {
-  static const int _pageSize = 50;
-  bool _hasMore = true;
-  bool _loadMoreInFlight = false;
-  int _buildRequestsInFlight = 0;
-  bool _refreshAfterMutation = false;
-  int _requestGeneration = 0;
+/// What a list of messages knows of whether it holds all there is. Whether its
+/// channel is heard, [ChannelSocketHandler.hearing] alone says.
+mixin LiveMessages {
+  Ref get ref;
+  String get channelId;
+
   Object? _readIn;
 
   /// Whether the messages held were read in the session signed in now: a read
@@ -372,13 +370,50 @@ class ChannelMessages extends _$ChannelMessages {
       _readIn != null &&
       identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
+  /// The hearing that has brought every message since the page was read; none
+  /// where some may have been missed ([ChannelSocketHandler.hearingFromNow]).
+  Object? Function()? _heard;
+
+  ChannelSocketHandler get _listener =>
+      ref.read(channelSocketHandlerProvider.notifier);
+
+  Object? get _hearing => _listener.hearing(channelId);
+
+  int _pagesRead = 0;
+
+  /// How often the newest page was read: each time the list starts over.
+  int get pagesRead => _pagesRead;
+
+  /// Whether a message may have been missed since the page was read.
+  bool get mayHaveMissed {
+    final heard = _heard?.call();
+    return heard == null || heard != _hearing;
+  }
+
+  /// Whether another read would bring what was missed, and all after it: the
+  /// channel is heard now, as it was not since the page was read.
+  bool get canCatchUp => _hearing != null && mayHaveMissed;
+
+  bool hasMore();
+  Future<void> loadMore();
+
+  /// Reads the newest page again; the messages there stay meanwhile.
+  void readAgain() => ref.invalidateSelf();
+}
+
+/// Fetches paginated messages for a channel using skip/limit
+/// pagination.
+@Riverpod(keepAlive: true)
+class ChannelMessages extends _$ChannelMessages with LiveMessages {
+  static const int _pageSize = 50;
+  bool _hasMore = true;
+  bool _loadMoreInFlight = false;
+  int _buildRequestsInFlight = 0;
+  bool _refreshAfterMutation = false;
+  int _requestGeneration = 0;
+
   /// Whether no message is missing between those loaded, newest to oldest.
   bool _whole = false;
-
-  /// The connection that has brought every message since the page was read;
-  /// null when some may have been missed, as before it was in the channel's
-  /// room.
-  SocketService? _liveOn;
 
   /// When the latest reply heard of in one of the channel's threads was
   /// posted: the page holds none.
@@ -390,14 +425,6 @@ class ChannelMessages extends _$ChannelMessages {
 
   /// The server and session [_replyHeardAt] is from.
   (Object?, Object?)? _session;
-
-  /// The live connection, once it is in the channels' rooms.
-  SocketService? _joinedSocket() {
-    final socket = ref.read(socketServiceProvider);
-    return socket?.signedInUserId != null && socket!.isConnected
-        ? socket
-        : null;
-  }
 
   /// Takes the loaded messages as seen, if they are on screen. A page is as
   /// old as its request, and something may have been posted since: the list
@@ -412,13 +439,13 @@ class ChannelMessages extends _$ChannelMessages {
   /// the channel as read: only when none before it can have been missed.
   /// Otherwise the list starts over from the newest page, once, and tells.
   void _noteArrived(ChannelMessage message) {
-    final socket = _joinedSocket();
-    if (socket == null || !identical(socket, _liveOn)) {
+    final socket = ref.read(socketServiceProvider);
+    if (socket == null || mayHaveMissed) {
       _whole = false;
-      _liveOn = null;
+      _heard = null;
       // One being read is read again for the message anyway, and a connection
       // that comes back reads it.
-      if (socket == null || _buildRequestsInFlight != 0) return;
+      if (_hearing == null || _buildRequestsInFlight != 0) return;
       unawaited(
         Future<void>.microtask(() {
           if (ref.mounted) ref.invalidateSelf();
@@ -469,13 +496,14 @@ class ChannelMessages extends _$ChannelMessages {
       if (!shown.containsValue(channelId)) _coming.clear();
       _noteShown();
     });
-    // A sign-in renewed on the same connection has missed nothing.
+    // A sign-in renewed on the same connection has missed nothing, and a
+    // channel that nobody listens to is read when it is opened again.
     ref.listen(channelRoomsJoinedProvider, (_, _) {
-      if (!identical(_joinedSocket(), _liveOn)) ref.invalidateSelf();
+      if (canCatchUp) ref.invalidateSelf();
     });
     _whole = false;
-    _liveOn = null;
-    final joined = _joinedSocket();
+    _heard = null;
+    final heard = _listener.hearingFromNow(channelId);
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;
@@ -489,7 +517,7 @@ class ChannelMessages extends _$ChannelMessages {
     if (api == null) {
       _buildRequestsInFlight -= 1;
       _whole = true;
-      _liveOn = joined;
+      _heard = heard;
       return [];
     }
     try {
@@ -505,7 +533,8 @@ class ChannelMessages extends _$ChannelMessages {
           .toList();
       if (messages.length < _pageSize) _hasMore = false;
       _whole = true;
-      _liveOn = joined;
+      _heard = heard;
+      _pagesRead += 1;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
@@ -544,6 +573,7 @@ class ChannelMessages extends _$ChannelMessages {
     unawaited(Future<void>.microtask(ref.invalidateSelf));
   }
 
+  @override
   bool hasMore() => _hasMore;
 
   bool _ownsRequest(Object api, Object authSessionEpoch, int generation) =>
@@ -553,6 +583,7 @@ class ChannelMessages extends _$ChannelMessages {
       identical(ref.read(openWebUiAuthSessionEpochProvider), authSessionEpoch);
 
   /// Loads older messages using skip/limit pagination.
+  @override
   Future<void> loadMore() async {
     if (!_hasMore || _loadMoreInFlight) return;
     final current = state.value ?? [];
@@ -743,28 +774,28 @@ Future<ChannelMessage?> readThreadRoot(
 
 /// Fetches thread replies for a parent message.
 @Riverpod(keepAlive: true)
-class ThreadMessages extends _$ThreadMessages {
+class ThreadMessages extends _$ThreadMessages with LiveMessages {
   static const int _pageSize = 50;
   bool _hasMore = true;
   bool _loadMoreInFlight = false;
   int _buildRequestsInFlight = 0;
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
-  Object? _readIn;
-
-  /// As [ChannelMessages.holdsOwnMessages].
-  bool get holdsOwnMessages =>
-      _readIn != null &&
-      identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
   @override
   Future<List<ChannelMessage>> build(
     String channelId,
     String parentMessageId,
   ) async {
+    // As the channel's own messages.
+    ref.listen(channelRoomsJoinedProvider, (_, _) {
+      if (canCatchUp) ref.invalidateSelf();
+    });
     final roots = ref.read(loadedThreadRootsProvider);
     (roots[channelId] ??= <String>{}).add(parentMessageId);
     ref.onDispose(() => roots[channelId]?.remove(parentMessageId));
+    _heard = null;
+    final heard = _listener.hearingFromNow(channelId);
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;
@@ -791,6 +822,8 @@ class ThreadMessages extends _$ThreadMessages {
       if (messages.length < _pageSize) {
         _hasMore = false;
       }
+      _heard = heard;
+      _pagesRead += 1;
       _readIn = authSessionEpoch;
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
@@ -830,6 +863,7 @@ class ThreadMessages extends _$ThreadMessages {
   }
 
   /// Whether more thread replies are available.
+  @override
   bool hasMore() => _hasMore;
 
   bool _ownsRequest(Object api, Object authSessionEpoch, int generation) =>
@@ -839,6 +873,7 @@ class ThreadMessages extends _$ThreadMessages {
       identical(ref.read(openWebUiAuthSessionEpochProvider), authSessionEpoch);
 
   /// Loads older thread replies.
+  @override
   Future<void> loadMore() async {
     if (!_hasMore || _loadMoreInFlight) return;
     final current = state.value ?? [];

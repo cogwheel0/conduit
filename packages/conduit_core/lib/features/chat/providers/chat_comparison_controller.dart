@@ -129,9 +129,12 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     comparison: true,
   );
   final sendMutationOwner = captureChatMutationOwner(ref, activeAtSendStart);
-  final draftFolderId = activeAtSendStart == null
-      ? ref.read(pendingFolderIdProvider) as String?
-      : null;
+  final (:chatFolderId, :draftFolderId) = activeAtSendStart == null
+      ? (
+          chatFolderId: ref.read(pendingFolderIdProvider) as String?,
+          draftFolderId: ref.read(newChatDraftFolderProvider) as String?,
+        )
+      : (chatFolderId: null, draftFolderId: null);
   final settingsOwnerKey = openWebUiSettingsOwnerKey(
     ref,
     sendMutationOwner.openWebUiApi,
@@ -434,7 +437,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         null,
         session: sendMutationOwner.openWebUiAuthSessionEpoch,
       );
-      final pendingFolderId = draftFolderId;
+      final pendingFolderId = chatFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
       final blob = _buildDurableComparisonChatBlob(

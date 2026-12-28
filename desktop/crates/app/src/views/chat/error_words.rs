@@ -28,7 +28,13 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
         Some("tetherBusy") => Some(l10n.tether_relay_busy()),
         Some(t) => match t.strip_prefix("failure.") {
-            Some(code) => failure_text(code, block, l10n),
+            Some(code) => failure_lines(
+                code,
+                block.error_name.as_deref(),
+                block.server_words.as_deref(),
+                l10n,
+            )
+            .map(|lines| lines.join("\n")),
             None => refused_block(t, l10n)
                 .or_else(|| apple_error_text(t, l10n))
                 // A file the message's model did not take.
@@ -45,16 +51,18 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
     })
 }
 
-/// The sentence for `code` (the core's `AnswerErrorCode`), naming the
-/// connection. None for a code of a newer daemon.
-fn failure_text(code: &str, block: &MessageBlockDto, l10n: &L10n) -> Option<String> {
-    let name = &(block.error_name.clone()).unwrap_or_else(|| l10n.answer_error_provider());
-    Some(with_server_words(
-        failure_sentence(code, name, l10n)?,
-        Some(name),
-        block.server_words.as_deref(),
-        l10n,
-    ))
+/// The sentence for `code` (the core's `AnswerErrorCode`), about the connection
+/// `name`, then what its server said (`words`), if anything. None for a code of
+/// a newer daemon.
+pub fn failure_lines(
+    code: &str,
+    name: Option<&str>,
+    words: Option<&str>,
+    l10n: &L10n,
+) -> Option<Vec<String>> {
+    let named = &name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
+    let sentence = failure_sentence(code, named, l10n)?;
+    Some(lines_with_server_words(sentence, name, words, l10n))
 }
 
 /// The sentence for `code` about the server called `name`.
@@ -86,18 +94,21 @@ fn failure_sentence(code: &str, name: &str, l10n: &L10n) -> Option<String> {
         "hermesTooOld" => l10n.answer_error_hermes_too_old(),
         "hermesSavedMessage" => l10n.answer_error_hermes_saved_message(),
         "unknown" => l10n.answer_error_unknown(),
+        // An answer's block has types of their own for these.
+        "toolsUnsupported" => l10n.direct_model_tools_unsupported(),
+        "tooManyImages" => l10n.direct_model_too_many_images(),
         _ => return None,
     })
 }
 
-/// `sentence`, what did not work in the app's words, with what the server
-/// called `name` said on a line of its own.
-pub fn with_server_words(
+/// `sentence`, what did not work in the app's words, and what the server
+/// called `name` said, a line each.
+fn lines_with_server_words(
     sentence: String,
     name: Option<&str>,
     words: Option<&str>,
     l10n: &L10n,
-) -> String {
+) -> Vec<String> {
     let said = words.filter(|words| !words.trim().is_empty()).map(|words| {
         let name = name.map_or_else(|| l10n.answer_error_provider(), str::to_string);
         l10n.answer_error_server_says(&name, words)
@@ -105,16 +116,25 @@ pub fn with_server_words(
     std::iter::once(sentence)
         .chain(said)
         .map(|line| capitalized(&line))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
-/// [`with_server_words`] for a call the server refused. Where LibreChat's
-/// refusal says why (`failure`), that sentence takes the place of `sentence`.
+/// [`lines_with_server_words`] as one text.
+pub fn with_server_words(
+    sentence: String,
+    name: Option<&str>,
+    words: Option<&str>,
+    l10n: &L10n,
+) -> String {
+    lines_with_server_words(sentence, name, words, l10n).join("\n")
+}
+
+/// [`with_server_words`] for a call the server refused. Where the refusal says
+/// why (`failure`, about `name`), that sentence takes the place of `sentence`.
 pub fn refusal_text(sentence: String, error: &RpcError, l10n: &L10n) -> String {
     let arg = |key: &str| error.args.get(key).map(String::as_str);
     let why = tailscale_always_refusal(error, l10n)
-        .or_else(|| failure_sentence(arg("failure")?, "LibreChat", l10n));
+        .or_else(|| failure_sentence(arg("failure")?, arg("name")?, l10n));
     with_server_words(why.unwrap_or(sentence), arg("name"), arg("detail"), l10n)
 }
 
@@ -157,11 +177,8 @@ mod tests {
             ("httpsOnly", l10n.server_takes_https_only()),
             ("ofANewerDaemon", "Not saved.".into()),
         ] {
-            assert_eq!(
-                said(failed.clone(), &[("failure", code)]),
-                sentence,
-                "{code}"
-            );
+            let args = [("failure", code), ("name", "LibreChat")];
+            assert_eq!(said(failed.clone(), &args), sentence, "{code}");
         }
         assert_eq!(
             said(

@@ -45,7 +45,7 @@ enum CallErrorKind {
 /// phone's `ChatVoiceModeNotice`.
 enum CallNotice { transcriptionFailed, replyIncomplete, transcriptNotSaved }
 
-/// Why a call is Standard although Settings › Audio chose Realtime: the
+/// Why a call is Standard although Settings › Voice chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime
 /// audio.
 enum CallStandardReason {
@@ -187,7 +187,7 @@ enum CallCommandKind {
   /// answered with [CallReport.value].
   permission,
 
-  /// Listen as dictation does (Settings › Audio's engine and pause), for
+  /// Listen as dictation does (Settings › Voice's engine and pause), for
   /// listen [CallCommand.listen], reporting words, the meter and the end.
   /// [CallCommand.continuous]: after each pause, listen again until
   /// stopped, so the user can talk over the answer (barge-in).

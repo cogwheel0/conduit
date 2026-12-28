@@ -771,7 +771,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         )
         .await;
         pass &= ok(
-            "Settings › Audio: the server's engine",
+            "Settings › Voice: the server's engine",
             super::dictation::save_voice(
                 conduit_protocol::VoiceSettingsEdit {
                     stt_engine: Some("server".into()),

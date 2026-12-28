@@ -8,10 +8,14 @@ Map<String, String> saidArgs(ServerSaid? said) => {
 };
 
 /// [saidArgs] of a refused LibreChat request, with why the app says it was
-/// refused where it has a sentence for that ([refusalCode]).
+/// refused where it has a sentence for that ([refusalCode]), about the `name`
+/// beside it.
 Map<String, String> refusalArgs(Object error) => {
   ...saidArgs(serverSaid(error)),
-  'failure': ?refusalCode(error)?.name,
+  if (refusalCode(error) case final code?) ...{
+    'failure': code.name,
+    'name': 'LibreChat',
+  },
 };
 
 ServerSaidDto? serverSaidDto(ServerSaid? said) =>

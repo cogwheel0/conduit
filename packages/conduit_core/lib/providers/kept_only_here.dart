@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart'
+    show noteAudioUploadStoreProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -27,7 +29,7 @@ class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
   Future<KeptOnlyHere> read() async {
     final found = await _orAll(() async {
       final chats = await ref.read(deviceChatsExistProvider)();
-      final unsent = await ref.read(databaseManagerProvider).neverSent();
+      final unsent = await _neverSent();
       return (chats: chats || unsent.chats, notes: unsent.notes);
     });
     if (ref.mounted) state = found;
@@ -36,8 +38,22 @@ class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
 
   /// What signing out of Open WebUI account [accountId] would delete.
   Future<KeptOnlyHere> ofAccount(String accountId) => _orAll(
-    () => ref.read(databaseManagerProvider).neverSent(serverId: accountId),
+    () => _neverSent(accountId),
   );
+
+  /// A recording that waits for its note is part of a note.
+  Future<KeptOnlyHere> _neverSent([String? accountId]) async {
+    final unsent = await ref
+        .read(databaseManagerProvider)
+        .neverSent(serverId: accountId);
+    final recordings = ref.read(noteAudioUploadStoreProvider);
+    return (
+      chats: unsent.chats,
+      notes:
+          unsent.notes ||
+          await recordings?.holds(serverId: accountId) == true,
+    );
+  }
 
   /// Not known is said as if there were some: the user can still look.
   Future<KeptOnlyHere> _orAll(Future<KeptOnlyHere> Function() look) async {

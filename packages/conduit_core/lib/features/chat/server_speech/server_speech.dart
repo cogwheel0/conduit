@@ -21,7 +21,7 @@ abstract interface class ServerSpeechProvider {
   /// Whether [synthesize] is set up for this backend.
   bool get canSynthesize;
 
-  /// Whether the user picks among this backend's voices in Audio settings.
+  /// Whether the user picks among this backend's voices in Voice settings.
   /// Only Open WebUI lists voices; Direct uses the Voice provider's voice and
   /// Hermes the voice its gateway is configured with.
   bool get offersVoiceChoice;

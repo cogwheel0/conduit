@@ -127,6 +127,7 @@ void main() {
       throwsA(
         isA<RpcError>().having((e) => e.args, 'why', {
           'failure': 'serverProblem',
+          'name': 'LibreChat',
         }),
       ),
     );

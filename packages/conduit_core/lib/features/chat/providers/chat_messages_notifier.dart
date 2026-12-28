@@ -180,6 +180,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
       _captureActiveOpenWebUiContext();
+      _followNewChatFolder(ref);
       ref.listen(
         _openWebUiContextProvider,
         (_, next) => _onOpenWebUiContextChanged(next),
@@ -1233,9 +1234,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ),
             ];
       return current.copyWith(
-        content: authoritativeContent != null && authoritativeContent.isNotEmpty
-            ? authoritativeContent
-            : current.content,
+        content: _hermesAnswerSettledWith(authoritativeContent, current),
         error: error,
         statusHistory: noted,
         metadata: metadata,
@@ -2287,11 +2286,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       Future<void>(() async {
         if (!ref.mounted ||
             ref.read(selectedModelProvider) != null ||
-            ref.read(pendingFolderIdProvider) != null) {
+            ref.read(pendingFolderIdProvider.notifier).putElsewhere) {
           return;
         }
-        ref.invalidate(defaultModelProvider);
-        await ref.read(defaultModelProvider.future);
+        await restoreNewChatModel(ref);
       }).catchError((Object _) {}),
     );
   }

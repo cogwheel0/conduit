@@ -978,7 +978,7 @@ Future<void> deleteConversation(
     // Reset to default model for new conversations (fixes #296). A chat
     // opened before the default resolves keeps its own model.
     unawaited(
-      restoreDefaultModel(
+      restoreNewChatModel(
         ref,
         isCurrent: () => _readProvider(ref, activeConversationProvider) == null,
       ).catchError((Object error, StackTrace stack) {

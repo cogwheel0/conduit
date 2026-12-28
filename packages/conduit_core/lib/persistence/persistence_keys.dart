@@ -75,10 +75,26 @@ final class PreferenceKeys {
   /// logout fence is cleared.
   static const String incompleteAppDataClear = 'incomplete_app_data_clear_v1';
 
-  /// Set when a full sign-out could not delete every Open WebUI account
-  /// database. The next start deletes them before any can open.
+  /// Set from the moment a full sign-out clears the device until every Open
+  /// WebUI account database is deleted. The next start deletes what is left
+  /// before any can open.
   static const String pendingAccountDatabaseWipe =
       'pending_account_database_wipe_v1';
+
+  /// [pendingAccountDatabaseWipe] for the LibreChat accounts' databases.
+  static const String libreChatPendingDatabaseWipe =
+      'librechat_pending_database_wipe_v1';
+
+  /// [pendingAccountDatabaseWipe] for the chats kept on this device alone.
+  static const String pendingDeviceDatabaseWipe =
+      'pending_device_database_wipe_v1';
+
+  /// Kept by the clear they stand for.
+  static const Set<String> pendingDatabaseWipes = {
+    pendingAccountDatabaseWipe,
+    libreChatPendingDatabaseWipe,
+    pendingDeviceDatabaseWipe,
+  };
 
   /// Accounts signed out of whose data could not all be removed. The next
   /// start finishes removing what each left.
@@ -117,6 +133,7 @@ final class PreferenceKeys {
   static const String voiceSilenceDuration = 'voice_silence_duration';
   static const String androidAssistantTrigger = 'android_assistant_trigger';
   static const String temporaryChatByDefault = 'temporary_chat_by_default';
+  static const String newChatFolder = 'new_chat_folder';
 
   /// Device-local disclosure switch for additional chat tools and settings.
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';

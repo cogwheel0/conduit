@@ -162,8 +162,20 @@ final class SpeechService {
     return get();
   }
 
-  /// Settings' sample, in the chosen engine, voice and speed; again stops it.
+  /// Settings' sample, in the chosen engine and speed, in the voice chosen or
+  /// in [SpeechPreview.voice]; again stops it.
   Future<SpeechState> preview(SpeechPreview request) async {
+    if (request.voice case final voice?) {
+      unawaited(
+        _controller.toggleVoiceSample(
+          voiceId: voice.isEmpty ? null : voice,
+          text: request.text,
+          list: this,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      return get();
+    }
     final state = _state;
     if (state.isSpeaking || state.isBusy) {
       await _controller.stop();
@@ -223,6 +235,12 @@ final class SpeechService {
       reading: _reading,
       chatId: state.activeChatId,
       messageId: state.activeMessageId,
+      sampleVoice: switch (_container.read(voiceSampleProvider)) {
+        (:final playing, :final failed, :final voiceId)
+            when playing || failed =>
+          voiceId ?? '',
+        _ => null,
+      },
       engine: switch (server) {
         null => null,
         true => SpeechEngine.server,
