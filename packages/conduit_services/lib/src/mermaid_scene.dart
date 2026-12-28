@@ -9,64 +9,108 @@ mermaid.RenderScene layOutMermaid(
   required mermaid.TextMeasurer measurer,
   required bool dark,
 }) {
-  final theme = dark
-      ? mermaid.MermaidTheme.darkTheme
-      : mermaid.MermaidTheme.defaultTheme;
+  mermaid.MermaidTheme themeFor({required bool dark}) =>
+      dark ? mermaid.MermaidTheme.darkTheme : mermaid.MermaidTheme.defaultTheme;
+  // What a diagram leaves to us suits the ground it asks for, not the page.
+  final page = dark ? mermaid.Color.black : mermaid.Color.white;
+  final ground = mermaid.resolveTheme(code, themeFor(dark: dark)).background;
+  final theme = themeFor(dark: !_isLight(_over(ground, page)));
+  // With what the diagram says of the theme itself, as the engine draws it.
+  final own = mermaid.resolveTheme(code, theme);
+  // Made for a dark ground, whoever chose it: these are the theme's alone, no
+  // diagram sets them.
+  final forDark = own.cScale0 == mermaid.MermaidTheme.darkTheme.cScale0;
   final type = mermaid.detectDiagramType(code);
-  // The engine writes a sequence's numbers in the theme's background, which is
-  // transparent in the dark one: laid out on black, they can be read on their
-  // light badges.
-  final onBlack = dark && type == mermaid.DiagramType.sequence;
-  final scene =
-      mermaid.Mermaid(
-        measurer: measurer,
-        theme: onBlack ? theme.copyWith(background: _black) : theme,
-      ).render(switch (type) {
-        mermaid.DiagramType.flowchart => _breakLabels(code),
-        mermaid.DiagramType.gantt => _withReadableWords(code),
-        _ => code,
-      });
-  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+  final scene = mermaid.Mermaid(measurer: measurer, theme: theme).render(
+    switch (type) {
+      mermaid.DiagramType.flowchart => _breakLabels(code),
+      mermaid.DiagramType.gantt => _withReadableWords(code),
+      _ => code,
+    },
+  );
+  // A transparent ground is none: a theme made for the other page needs one.
+  // One that can be seen through is as it looks on the page: not every host
+  // draws it so.
+  final background = switch (scene.background) {
+    final own? when own.alpha > 0 => _over(own, page),
+    _ when forDark != dark => forDark ? _darkGround : mermaid.Color.white,
+    final none => none,
+  };
+  mermaid.RenderScene drawn(List<mermaid.SceneNode> nodes) =>
       mermaid.RenderScene(
         size: scene.size,
-        background: scene.background,
-        nodes: scene.nodes.map(map).toList(),
+        background: background,
+        nodes: nodes,
       );
+  mermaid.RenderScene each(mermaid.SceneNode Function(mermaid.SceneNode) map) =>
+      drawn(scene.nodes.map(map).toList());
   return switch (type) {
     // A column's title stands on the page, in a grey of the engine's for a light
-    // one. A theme the diagram names itself brings its own ground.
-    mermaid.DiagramType.kanban when scene.background == theme.background =>
+    // one. A light theme the diagram names itself brings its own ground.
+    mermaid.DiagramType.kanban
+        when forDark || scene.background == theme.background =>
       each(
         (node) => node is mermaid.SceneText && node.color == _titleGrey
-            ? node.copyWith(color: theme.textColor)
+            ? node.copyWith(color: own.textColor)
             : node,
       ),
-    mermaid.DiagramType.sankey => each((node) => _band(node, dark: dark)),
-    mermaid.DiagramType.er when dark && scene.background == theme.background =>
-      each((node) => _readableOnLine(node, theme)),
-    mermaid.DiagramType.classDiagram => mermaid.RenderScene(
-      size: scene.size,
-      background: scene.background,
-      nodes: _endsBesideLabels(
+    mermaid.DiagramType.sankey => each((node) => _band(node, dark: forDark)),
+    mermaid.DiagramType.er
+        when forDark ||
+            own.textColor != theme.textColor ||
+            own.edgeLabelBackground != theme.edgeLabelBackground =>
+      each((node) => _readableOnLine(node, own)),
+    mermaid.DiagramType.classDiagram => drawn(
+      _endsBesideLabels(
         scene.nodes,
-        // They are black in the engine, on a dark page too.
-        color: dark && scene.background == theme.background
-            ? theme.textColor
+        // They are black in the engine, on a dark ground too.
+        color: forDark || own.textColor != theme.textColor
+            ? own.textColor
             : null,
       ),
     ),
-    // A theme the diagram names itself keeps its own background.
-    _ when onBlack && scene.background == _black => mermaid.RenderScene(
-      size: scene.size,
-      nodes: scene.nodes,
-      background: theme.background,
+    mermaid.DiagramType.sequence => each(
+      (node) => _numberOnBadge(
+        node,
+        own,
+        _over(own.lineColor, _over(background ?? page, page)),
+      ),
     ),
-    _ => scene,
+    _ => drawn(scene.nodes),
   };
 }
 
-const _black = mermaid.Color(0xff000000);
 const _titleGrey = mermaid.Color(0xff333333);
+
+/// The ground Mermaid's dark theme is made for.
+const _darkGround = mermaid.Color(0xff333333);
+
+/// Whether black can be read better on [color] than white (WCAG's contrast).
+bool _isLight(mermaid.Color color) {
+  double part(int value) {
+    final share = value / 255;
+    return share <= 0.04045
+        ? share / 12.92
+        : math.pow((share + 0.055) / 1.055, 2.4).toDouble();
+  }
+
+  return part(color.red) * 0.2126 +
+          part(color.green) * 0.7152 +
+          part(color.blue) * 0.0722 >
+      0.179;
+}
+
+/// [color] as it looks on the opaque [ground].
+mermaid.Color _over(mermaid.Color color, mermaid.Color ground) {
+  int part(int above, int below) =>
+      (below + (above - below) * color.alpha / 255).round();
+  return mermaid.Color.fromARGB(
+    255,
+    part(color.red, ground.red),
+    part(color.green, ground.green),
+    part(color.blue, ground.blue),
+  );
+}
 
 /// [code], a Gantt chart, with its words as large as in the other diagrams:
 /// Mermaid's own size for them is too small for a phone, where the whole chart
@@ -115,6 +159,42 @@ mermaid.SceneNode _band(mermaid.SceneNode node, {required bool dark}) {
     );
   }
   return node is mermaid.SceneShape ? node.copyWith(blendMode: blend) : node;
+}
+
+/// A sequence's number in black or white, whichever can be read better on what is
+/// [behind] it: its badge, or what shows through that. The engine writes it in
+/// the [theme]'s background, which can be transparent, or as light as the badge.
+mermaid.SceneNode _numberOnBadge(
+  mermaid.SceneNode node,
+  mermaid.MermaidTheme theme,
+  mermaid.Color behind,
+) {
+  return switch (node) {
+    mermaid.SceneGroup() => mermaid.SceneGroup(
+      id: node.id,
+      role: node.role,
+      semanticLabel: node.semanticLabel,
+      link: node.link,
+      tooltip: node.tooltip,
+      edge: node.edge,
+      children: [
+        for (final child in node.children) _numberOnBadge(child, theme, behind),
+      ],
+    ),
+    // A badge that can't be seen, as what is behind it: not every host leaves
+    // it out.
+    mermaid.SceneShape(:final fill?) when fill.color.alpha == 0 =>
+      node.copyWith(fill: mermaid.Fill(behind)),
+    mermaid.SceneText()
+        when node.color == theme.background &&
+            int.tryParse(node.text) != null =>
+      node.copyWith(
+        color: _isLight(behind)
+            ? mermaid.Color.black
+            : mermaid.Color.white,
+      ),
+    _ => node,
+  };
 }
 
 /// The words on a line between entities as on any other diagram's line: the

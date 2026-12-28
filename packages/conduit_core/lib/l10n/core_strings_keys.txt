@@ -292,6 +292,10 @@ directModelTooManyImages
 # (packages/conduit_services, calls_service.dart).
 voiceCallNotAllowed
 
+# A realtime call an Open WebUI server did not take, over the server's words
+# (features/chat/realtime_call/realtime_bridge_transport.dart).
+voiceCallFailed
+
 # The line of an answer whose request left out an earlier attachment
 # (features/direct_connections/services/direct_left_out_attachments.dart).
 attachmentLeftOut

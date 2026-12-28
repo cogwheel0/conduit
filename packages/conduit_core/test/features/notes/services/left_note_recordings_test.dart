@@ -10,9 +10,11 @@ import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/notes/services/left_note_recordings.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
+import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:path/path.dart' as p;
 import 'package:riverpod/riverpod.dart';
@@ -90,7 +92,31 @@ void main() {
     });
   }
 
-  test('the recordings go whatever becomes of the databases', () async {
+  test('they go, too, when the app ends in the middle, the server '
+      'kept', () async {
+    final item = await record('owui');
+    final stops = device.clearStops();
+    app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true)
+        .ignore();
+    await stops;
+    PreferencesStore.resumeWritesAfterAppDataClear();
+    SecureCredentialStorage.resumeDirectIdentityWritesAfterAppDataClear();
+
+    final next = await device.start(
+      overrides: [noteAudioUploadStoreProvider.overrideWithValue(store)],
+    );
+    // Its account is still one of those here.
+    check(
+      (await next.storage.getServerConfigsStrict()).map((it) => it.id),
+    ).contains('owui');
+    await next.container.read(removeLeftNoteRecordingsProvider)();
+    check(isHere(item)).isFalse();
+    check(await store.holds()).isFalse();
+  });
+
+  test('an account\'s recordings go whatever becomes of its database', () async {
     final own = await record('owui');
     final other = await record('work');
     final broken = ProviderContainer(
@@ -105,10 +131,37 @@ void main() {
     ).throws<FileSystemException>();
     check(isHere(own)).isFalse();
     check(isHere(other)).isTrue();
-    await check(
-      broken.read(openWebUiDatabaseSweepProvider)(),
-    ).throws<FileSystemException>();
-    check(isHere(other)).isFalse();
+  });
+
+  test('a database that will not go takes nothing that a new sign-in '
+      'records', () async {
+    final before = await record('owui', noteId: 'coffee');
+    PendingNoteAudioUpload? recordedSince;
+    final again = await device.start(
+      save: ['owui'],
+      overrides: [
+        noteAudioUploadStoreProvider.overrideWithValue(store),
+        databaseManagerProvider.overrideWith((ref) {
+          final manager = _StuckAtFirst(
+            opener: () => ref.read(databaseOpenerProvider),
+            stuck: () async {
+              // Nobody signs in again before the old ones are gone.
+              while (isHere(before)) {
+                await Future<void>.delayed(Duration.zero);
+              }
+              recordedSince = await record('owui');
+            },
+          );
+          ref.onDispose(manager.closeAll);
+          return manager;
+        }),
+      ],
+    );
+    await again.container.read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: false);
+    check(isHere(before)).isFalse();
+    check(recordedSince).isNotNull();
+    check(isHere(recordedSince!)).isTrue();
   });
 
   for (final keep in [true, false]) {
@@ -231,8 +284,23 @@ final class _Stuck extends DatabaseManager {
   @override
   Future<void> deleteFor(String serverId) =>
       throw const FileSystemException('busy');
+}
+
+/// Databases that go at the second try; [stuck] runs before the first one
+/// fails.
+final class _StuckAtFirst extends DatabaseManager {
+  _StuckAtFirst({required super.opener, required this.stuck});
+
+  final Future<void> Function() stuck;
+  var _tried = false;
 
   @override
-  Future<void> deleteAllServerDatabases({Set<String>? only}) =>
+  Future<void> deleteAllServerDatabases({Set<String>? only}) async {
+    if (!_tried) {
+      _tried = true;
+      await stuck();
       throw const FileSystemException('busy');
+    }
+    await super.deleteAllServerDatabases(only: only);
+  }
 }

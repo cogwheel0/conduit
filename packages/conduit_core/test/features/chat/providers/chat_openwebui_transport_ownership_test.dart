@@ -13700,7 +13700,7 @@ void main() {
       check(cut.metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
     });
 
-    test('the composer offers no Stop when the newest running reply is '
+    test('the composer offers Stop though the newest running reply is '
         'another person\'s', () async {
       final (:api, :socket, :client, :container) = await openDraft(
         account: const User(
@@ -13730,7 +13730,7 @@ void main() {
           );
 
       check(container.read(isChatStreamingProvider)).isTrue();
-      check(container.read(isOwnChatStreamingProvider)).isFalse();
+      check(container.read(isOwnChatStreamingProvider)).isTrue();
     });
 
     test('the composer offers Stop when this account\'s answer runs among '

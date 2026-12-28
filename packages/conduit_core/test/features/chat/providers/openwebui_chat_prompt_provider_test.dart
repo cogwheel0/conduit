@@ -409,14 +409,14 @@ void main() {
             false,
           ),
           (
-            // A chat scope (a window's chat on the Mac) joins nothing.
-            'a form in a window\'s chat ends',
+            // A chat scope (a window's chat on the Mac).
+            'a form in a window\'s chat waits too',
             'request:elicitation',
             'chat-1',
             request('i-1'),
             false,
             false,
-            false,
+            true,
           ),
           (
             'a question in the chat still open ends',
@@ -546,21 +546,28 @@ void main() {
       check(container.read(openWebUiLivePromptProvider)).isNotNull();
     });
 
-    test('nobody answering it, or the chat closing, cancels it', () {
-      final container = ProviderContainer();
-      final responses = <dynamic>[];
-      container
-          .read(openWebUiLivePromptProvider.notifier)
-          .handleSocketRequest(
-            conversationId: 'chat-1',
-            type: 'request:elicitation',
-            data: request('i-1'),
-            acknowledge: responses.add,
-          );
-      container.dispose();
-      check(responses).deepEquals([
-        {'action': 'cancel'},
-      ]);
+    test('the app closing cancels one in a temporary chat, and leaves one that '
+        'can be sent again', () async {
+      for (final (chat, answers) in [
+        ('local:chat-1', [
+          {'action': 'cancel'},
+        ]),
+        ('chat-1', <Object?>[]),
+      ]) {
+        final container = ProviderContainer();
+        final responses = <dynamic>[];
+        container
+            .read(openWebUiLivePromptProvider.notifier)
+            .handleSocketRequest(
+              conversationId: chat,
+              type: 'request:elicitation',
+              data: request('i-1'),
+              acknowledge: responses.add,
+            );
+        container.dispose();
+        await pumpEventQueue();
+        check(because: chat, responses).deepEquals(answers);
+      }
     });
   });
 

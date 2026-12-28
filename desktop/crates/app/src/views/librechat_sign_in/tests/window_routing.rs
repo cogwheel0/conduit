@@ -175,6 +175,7 @@ fn a_routing_picked_is_named_for_a_new_server_only(cx: &mut TestAppContext) {
         daemon.once::<methods::LibrechatProbe>(Ok(conduit_protocol::LibreChatProbeResult {
             outcome: LibreChatProbeOutcome::Found,
             server: Some(server),
+            https_address: None,
         }));
         view.update_in(vcx, |v, window, cx| {
             v.step = Step::Server;

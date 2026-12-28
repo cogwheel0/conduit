@@ -299,7 +299,7 @@ async fn call_over_cards(dir: &Path, cx: &mut AsyncApp) -> bool {
         c.set_input(Some(InputOverride::File(quiet.clone())), cx)
     });
     pass &= ok(
-        "Settings › Audio: the server transcribes",
+        "Settings › Voice: the server transcribes",
         super::dictation::save_voice(
             VoiceSettingsEdit {
                 stt_engine: Some("server".into()),

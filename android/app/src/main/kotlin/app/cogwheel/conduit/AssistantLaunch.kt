@@ -48,10 +48,6 @@ internal data class AssistantLaunchAction(
             return action
         }
 
-        /** Whether [intent] holds a request of the assistant's. */
-        fun isIn(intent: Intent): Boolean =
-            extras.any { it != EXTRA_FOCUS_COMPOSER && intent.hasExtra(it) }
-
         private fun read(intent: Intent, cacheDir: File): AssistantLaunchAction? {
             val screenContext = intent.getStringExtra(EXTRA_SCREEN_CONTEXT)
             val screenshotPath = intent.getStringExtra(EXTRA_SCREENSHOT_PATH)
@@ -66,7 +62,7 @@ internal data class AssistantLaunchAction(
                                 intent.getBooleanExtra(EXTRA_FOCUS_COMPOSER, false)
                         )
                     )
-                screenContext != null ->
+                !screenContext.isNullOrEmpty() ->
                     AssistantLaunchAction("analyzeScreen", screenContext)
                 screenshotPath != null ->
                     screenshotInCache(screenshotPath, cacheDir)?.let {
@@ -106,12 +102,13 @@ internal data class AssistantLaunchAction(
  * cold start delivers the launch intent before Dart runs, and a method call
  * sent then is lost, so the app opened without starting the call (#514).
  */
-internal class AssistantLaunchQueue {
+internal class AssistantLaunchQueue(private val onTaken: () -> Unit = {}) {
     private var dartListening = false
     private var pending: AssistantLaunchAction? = null
 
     /** Returns [action] to send now, or null when it is held for Dart. */
     fun offer(action: AssistantLaunchAction): AssistantLaunchAction? {
+        onTaken()
         if (dartListening) return action
         pending = action
         return null

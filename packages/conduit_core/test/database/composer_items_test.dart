@@ -146,6 +146,19 @@ void main() {
     check(await store.read('chat', 'quay')).isNull();
   });
 
+  test('nothing moves into the draft of a Hermes connection that is gone, and '
+      'it stays where it was', () async {
+    await db.composerItemsDao.replace('new:', '', ['"map"']);
+    await db.composerDraftsDao.forgetHermesConnection('one');
+    await check(
+      db.composerItemsDao.move('new:', '', 'new:hermes:one:', ''),
+    ).throws<StateError>();
+    check(await db.composerItemsDao.read('new:', '')).deepEquals(['"map"']);
+    await db.composerItemsDao.move('new:', '', 'new:hermes:two:', '');
+    check(await db.composerItemsDao.read('new:hermes:two:', ''))
+        .deepEquals(['"map"']);
+  });
+
   test('those of new chats move with their drafts', () async {
     await db.composerItemsDao.replace('new:hermes:one:', '', ['"agent"']);
     await db.composerItemsDao.replace('new:', '', ['"there"']);

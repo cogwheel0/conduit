@@ -92,17 +92,18 @@ Future<void> editSettingsProfileField(
     // Another account took over while it was sent: its Profile page is not
     // this one's.
     if (account != _ProfileAccount.read(ref)) return;
-    await ref
-        .read(settingsSurfaceProvider)
-        .applyDetail(
-          NativeSheetDetailConfig(
-            id: NativeSheetRoutes.profile,
-            title: nativeProfileTitle(l10n),
-            sections: buildNativeProfileDetailSections(
-              l10n,
-              displayName: saved.name,
-              accountProfile: saved,
-            ),
+    // This page only: the native sheet's editors hold a profile of their own.
+    ref
+        .read(settingsPagesProvider.notifier)
+        .patch(
+          detailId: NativeSheetRoutes.profile,
+          title: nativeProfileTitle(l10n),
+          items: const [],
+          clearSubtitle: true,
+          sections: buildNativeProfileDetailSections(
+            l10n,
+            displayName: saved.name,
+            accountProfile: saved,
           ),
         );
     if (context.mounted) UiUtils.showMessage(context, l10n.profileUpdated);

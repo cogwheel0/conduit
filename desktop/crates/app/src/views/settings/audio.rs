@@ -1,4 +1,4 @@
-//! Settings › Audio, the phone's Audio page and its Voice Provider page:
+//! Settings › Voice, the phone's Voice page and its Voice Provider page:
 //! how calls talk (Realtime or Standard), speech to text (on this Mac, the
 //! server, or Whisper on this Mac; the transcription language and the
 //! pause that ends dictation), barge-in, text to speech (on this Mac or the

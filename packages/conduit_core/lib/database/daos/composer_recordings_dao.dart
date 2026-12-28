@@ -20,12 +20,6 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
   /// a dictation listens.
   static const int _maxBytes = 16000 * 2 * 600;
 
-  Future<bool> _chatGone(String scope, String chatId) async {
-    if (scope != 'chat') return false;
-    final chat = await attachedDatabase.chatsDao.getChat(chatId);
-    return chat == null || chat.deleted;
-  }
-
   Future<void> create({
     required String id,
     required String scope,
@@ -33,7 +27,7 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     required int createdAt,
   }) => attachedDatabase.transaction(() async {
     final resolved = await _resolve(scope, chatId);
-    if (await _chatGone(scope, resolved)) {
+    if (await attachedDatabase.composerDraftsDao.chatGone(scope, resolved)) {
       throw StateError('The chat is no longer available for recording');
     }
     await into(composerRecordings).insert(
@@ -84,7 +78,13 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
           composerRecordings,
         )..where((r) => r.id.equals(id))).getSingleOrNull();
         // Discard or chat deletion wins over an already queued capture chunk.
-        if (row == null || await _chatGone(row.scope, row.chatId)) return 0;
+        if (row == null ||
+            await attachedDatabase.composerDraftsDao.chatGone(
+              row.scope,
+              row.chatId,
+            )) {
+          return 0;
+        }
         final kept = math.min(pcm.length, _maxBytes - row.byteCount);
         if (kept <= 0) return 0;
         await into(composerRecordingChunks).insert(

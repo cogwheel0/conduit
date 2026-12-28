@@ -957,7 +957,7 @@ abstract final class ConduitMethods {
   static const String settingsSetApp = 'settings.setApp';
 
   /// Core's `AppSettings` (the Chats, Personalization, Data & Connection,
-  /// Audio and Voice Provider settings); `settings.changed` follows them.
+  /// Voice and Voice Provider settings); `settings.changed` follows them.
   static const String settingsGet = 'settings.get';
 
   /// Patches them; null fields keep their value, `clear` resets nullable
@@ -1198,7 +1198,7 @@ abstract final class ConduitMethods {
   /// Moves the reading to a sentence, by some sentences, or to a time.
   static const String speechSeek = 'speech.seek';
 
-  /// Settings › Audio's sample, or stops it.
+  /// Settings › Voice's sample, or stops it.
   static const String speechPreview = 'speech.preview';
 
   /// The window's speech engine answers a `speech.command`, or says what

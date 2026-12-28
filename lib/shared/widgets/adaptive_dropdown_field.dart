@@ -176,37 +176,41 @@ class AdaptiveDropdownField<T> extends StatelessWidget {
             enabled: onChanged != null,
             // The field's name, as the native control is given it.
             label: semanticLabel,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppBorderRadius.standard),
-              onTap: onChanged == null
-                  ? null
-                  : () => _showNative(anchorContext, state),
-              child: InputDecorator(
-                decoration: effectiveDecoration,
-                isEmpty: selected == null,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        selected?.label ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            textStyle ??
-                            Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              color: selected == null
-                                  ? context.conduitTheme.textTertiary
-                                  : context.conduitTheme.inputText,
-                            ),
+            // Not every sheet has a surface for the ink.
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppBorderRadius.standard),
+                onTap: onChanged == null
+                    ? null
+                    : () => _showNative(anchorContext, state),
+                child: InputDecorator(
+                  decoration: effectiveDecoration,
+                  isEmpty: selected == null,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selected?.label ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              textStyle ??
+                              Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                color: selected == null
+                                    ? context.conduitTheme.textTertiary
+                                    : context.conduitTheme.inputText,
+                              ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: Spacing.sm),
-                    Icon(
-                      CupertinoIcons.chevron_down,
-                      color: context.conduitTheme.iconSecondary,
-                      size: IconSize.small,
-                    ),
-                  ],
+                      const SizedBox(width: Spacing.sm),
+                      Icon(
+                        CupertinoIcons.chevron_down,
+                        color: context.conduitTheme.iconSecondary,
+                        size: IconSize.small,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

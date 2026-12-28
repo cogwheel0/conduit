@@ -32,6 +32,7 @@ pub mod capture;
 pub mod channel_fixture;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod chat_fixture;
+mod copy_turn;
 pub mod desktop;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod diagram_fixture;

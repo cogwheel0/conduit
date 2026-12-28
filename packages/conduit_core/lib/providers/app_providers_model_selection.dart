@@ -721,3 +721,15 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
     });
   });
 });
+
+/// When the server last gave its list of models: also one that changes nothing
+/// shown, as a hidden model may have come or gone.
+final serverModelsReadAtProvider =
+    NotifierProvider<ServerModelsReadAt, DateTime?>(ServerModelsReadAt.new);
+
+class ServerModelsReadAt extends Notifier<DateTime?> {
+  @override
+  DateTime? build() => null;
+
+  void set(DateTime at) => state = at;
+}
