@@ -1000,6 +1000,64 @@
       ]
     },
     {
+      "name": "the same, with its reference behind the thinking and a tool",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "See [the tides][t].\n\n<think>Which day?</think>\n\n<details type=\"tool_calls\" done=\"true\" name=\"clock\">\n<summary>Tool Executed</summary>\n</details>\n\n    low 06:10\n\n[t]: https://tides.example/today\n[unused]: https://tides.example/older"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "See [the tides][t].",
+        "",
+        "> **Thinking**",
+        ">",
+        "> Which day?",
+        "",
+        "*Used a tool:* `clock`",
+        "",
+        "    low 06:10",
+        "",
+        "[t]: https://tides.example/today"
+      ]
+    },
+    {
+      "name": "a picture cut off before a section leaves no address behind",
+      "title": "Tides",
+      "thinking": true,
+      "messages": [
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "Here: ![the gauge](https://tides.example/key<think>Again.</think>At noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "Here: *the gauge*",
+        "",
+        "> **Thinking**",
+        ">",
+        "> Again.",
+        "",
+        "At noon."
+      ]
+    },
+    {
       "name": "a reference that a picture and a link share stays",
       "title": "Tides",
       "thinking": false,

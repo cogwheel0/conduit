@@ -71,8 +71,7 @@ String writeChatTranscript({
             answer.error,
             libreChat: libreChat,
           ))
-            for (final part in answerParts(answer.content))
-              _answerPart(part, thinking: thinking),
+            ..._answer(answer.content, thinking: thinking),
           _fileNames(files, answer: true),
           if (answer.error != null) '*This answer failed.*',
         ]);
@@ -80,10 +79,7 @@ String writeChatTranscript({
       final merged = [for (final slot in group.slots) ?slot.current.merged]
           .firstOrNull;
       if (merged != null) {
-        add('Assistant (merged)', [
-          for (final part in answerParts(merged.content))
-            _answerPart(part, thinking: thinking),
-        ]);
+        add('Assistant (merged)', _answer(merged.content, thinking: thinking));
       }
     }
   }
@@ -114,18 +110,62 @@ bool _isWhyItFailed(
           libreChat && isLibreChatReplyError(text, error));
 }
 
-/// An answer's own words, as the chat shows them: characters stored for the
-/// page are themselves again. The blank lines are the answer's.
-String _words(String stored) =>
-    picturesByName(_unescape.convert(picturesByName(stored, hidesUnused: true)))
-        .replaceFirst(_blankLinesFirst, '')
-        .trimRight();
+/// The answer [content] in blocks. Its own words are as the chat shows them:
+/// characters stored for the page are themselves again. The blank lines are the
+/// answer's.
+List<String> _answer(String content, {required bool thinking}) => [
+  for (final block in answerBlocks(
+    content,
+    words: (text, place) => picturesByName(
+      _unescape.convert(
+        picturesByName(text, hidesUnused: true, section: place),
+      ),
+      section: place,
+    ),
+    section: (part) => _section(part, thinking: thinking),
+  ))
+    block.replaceFirst(_blankLinesFirst, '').trimRight(),
+];
 
-String _answerPart(
+/// An answer as stored, [content], in blocks: its own words and its sections in
+/// turn. [words] cleans the words as one text, since a link may have its
+/// address behind a section; `place` stands in it for each. [section] writes a
+/// section; null leaves it out.
+List<String> answerBlocks(
+  String content, {
+  required String Function(String text, String place) words,
+  required String? Function(AnswerPart part) section,
+}) {
+  var place = '\u0000section\u0000';
+  while (content.contains(place)) {
+    place = '\u0000$place';
+  }
+  final text = StringBuffer();
+  final sections = <String>[];
+  for (final part in answerParts(content)) {
+    if (part.kind == AnswerPartKind.text) {
+      text.write(part.source);
+    } else if (section(part) case final written?) {
+      text.write('\n\n$place\n\n');
+      sections.add(written);
+    }
+  }
+  return [
+    for (final (index, stretch) in words(
+      '$text',
+      place,
+    ).split(place).indexed) ...[
+      stretch,
+      if (index < sections.length) sections[index],
+    ],
+  ];
+}
+
+String _section(
   AnswerPart part, {
   required bool thinking,
 }) => switch (part.kind) {
-  AnswerPartKind.text => _words(part.source),
+  AnswerPartKind.text => part.source,
   AnswerPartKind.thinking => thinking ? quotedThinking(part) : '',
   AnswerPartKind.tool =>
     part.title.trim().isEmpty
