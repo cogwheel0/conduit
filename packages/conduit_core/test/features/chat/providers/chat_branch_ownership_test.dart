@@ -160,6 +160,18 @@ final class _BranchApi extends ApiService {
   }
 }
 
+/// Read only once the test says so.
+final class _HeldNotes extends ChatConnectionNotes {
+  final asked = Completer<void>();
+  final read = Completer<Map<String, ChatNotes>>();
+
+  @override
+  Future<Map<String, ChatNotes>> build() {
+    asked.complete();
+    return read.future;
+  }
+}
+
 Map<String, dynamic> _message(
   String id, {
   String? parent,
@@ -1164,6 +1176,35 @@ void main() {
       check(api.wholeClones).deepEquals(['c1']);
       check(await db.chatsDao.getChat('clone-1')).isNotNull();
       check(notes.allOf('clone-1').values).deepEquals([connection]);
+    });
+
+    test('is refused once its page is closed while it is read who answered '
+        'the chat', () async {
+      await seed();
+      final notes = _HeldNotes();
+      final page = Provider.autoDispose((ref) => ref);
+      final c = container(
+        permissions: allowed,
+        extra: [chatConnectionNotesProvider.overrideWith(() => notes)],
+      );
+      final open = c.listen(page, (_, _) {});
+      final copied = check(
+        cloneChatOnServer(
+          open.read(),
+          conversation: await _loaded(db, 'c1'),
+          answering: () => false,
+        ),
+      ).throws<ChatBranchException>(
+        (e) => e
+            .has((it) => it.reason, 'reason')
+            .equals(ChatBranchFailure.ownerChanged),
+      );
+      await notes.asked.future;
+      open.close();
+      await c.pump();
+      notes.read.complete(const {});
+      await copied;
+      check(api.wholeClones).isEmpty();
     });
 
     test('is refused while the chat is answering, and the server is asked '

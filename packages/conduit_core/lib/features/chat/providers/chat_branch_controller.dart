@@ -342,7 +342,7 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
 
-  final answerers = await _answerersOf(ref);
+  final answerers = await _answerersOf(ref, token);
   final outcome = await branches.forkAt(
     chatId: conversation.id,
     messageId: messageId,
@@ -430,7 +430,7 @@ Future<String> cloneChatOnServer(
   if (!_branchMutationContextIsCurrent(ref, token)) {
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
-  final answerers = await _answerersOf(ref);
+  final answerers = await _answerersOf(ref, token);
   final outcome = await _chatBranchServiceFor(ref, token, database).cloneWhole(
     chatId: conversation.id,
     request: (chatId) async {
@@ -459,12 +459,18 @@ final class _Answerers {
 
 /// Refuses the copy while nobody can say who answers its chat: it would look
 /// like a chat from before.
-Future<_Answerers> _answerersOf(dynamic ref) async {
+Future<_Answerers> _answerersOf(
+  dynamic ref,
+  ChatMutationOwnerToken token,
+) async {
   if (!accountMayKeepConnections(ref.read)) return _Answerers(null);
   try {
     await readChatConnectionNotes(ref.read);
   } catch (_) {
     throw const ChatBranchException(ChatBranchFailure.unavailable);
+  }
+  if (!_branchMutationContextIsCurrent(ref, token)) {
+    throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
   return _Answerers(ref.read(chatConnectionNotesProvider.notifier));
 }
