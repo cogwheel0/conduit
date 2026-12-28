@@ -1220,6 +1220,16 @@ abstract class _ApiServiceBase {
     return _servesMachines;
   }
 
+  /// Whether the server lists its own terminals, at the address
+  /// [servesMachines] names; null when its version cannot be told.
+  Future<bool?> listsTerminals() async {
+    await _readServerVersionIfUnknown();
+    return ServerVersionCompat.knownAtLeast(
+      _saidVersion,
+      ServerVersionCompat.terminalsVersion,
+    );
+  }
+
   /// Whether the server calls a reply still running a run (Open WebUI 0.14.0
   /// and later), reading its version when no read has told it. False while
   /// the version cannot be told: the request then goes as to an older server.

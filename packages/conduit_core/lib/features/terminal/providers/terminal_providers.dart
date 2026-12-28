@@ -277,6 +277,23 @@ TerminalListState terminalServersState(
   return selected.value == null ? list : TerminalListState.read;
 }
 
+/// What a sheet offers to choose a terminal from, and how reading the list
+/// stands: loading or failed beside the terminals there are, or in place of
+/// them.
+({List<TerminalServerInfo> servers, TerminalListState list}) terminalChoices(
+  AsyncValue<List<TerminalServerInfo>> servers,
+  AsyncValue<TerminalServerInfo?> selected,
+  StackTrace? retried,
+) {
+  final known = servers.asData?.value ?? const <TerminalServerInfo>[];
+  return (
+    servers: known,
+    list: known.isEmpty
+        ? terminalServersState(servers, selected, retried)
+        : terminalServerListState(servers, retried),
+  );
+}
+
 final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
   _terminalSelectedServer,
 );

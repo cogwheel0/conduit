@@ -94,32 +94,6 @@ void main() {
     check(container.read(terminalTabVisibleProvider)).isTrue();
   });
 
-  for (final known in [true, false]) {
-    test('a list half read, with none in the other half, leaves the tab as it '
-        'was ($known)', () async {
-      final service = _DelayedTerminalService();
-      final container = ProviderContainer(
-        overrides: [
-          terminalServiceProvider.overrideWithValue(service),
-          terminalFeatureEnabledProvider.overrideWith(
-            () => _FixedTerminalFlag(known),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final probe = container.read(terminalAvailableServersProvider.future);
-      await pumpEventQueue();
-      service.requests.single.complete(
-        HalfReadTerminalServers(const [], StackTrace.current),
-      );
-      await probe;
-      await pumpEventQueue();
-      check(container.read(terminalFeatureEnabledProvider)).equals(known);
-      check(container.read(terminalTabVisibleProvider)).equals(known);
-    });
-  }
-
   test(
     'a stale scope probe cannot overwrite the current terminal flag',
     () async {

@@ -8,6 +8,7 @@ import 'package:conduit/features/terminal/widgets/terminal_sidebar_controls_shee
 import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/adaptive_dropdown_field.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -166,17 +167,27 @@ void main() {
     check(find.text(select).evaluate()).isEmpty();
 
     await open(tester, terminal, shown: const TerminalSidebarControlsSheet());
-    await container.read(terminalSelectionControllerProvider).select(_server);
     await tester.pumpAndSettle();
-    check(find.text('Workspace').evaluate()).isNotEmpty();
-    check(find.text(failed).evaluate()).length.equals(1);
-
-    // Only what is missing is waited for.
-    list = Completer();
-    await tester.tap(find.text('Retry'));
-    await tester.pump();
-    check(spinner.evaluate()).length.equals(1);
-    check(find.text('Workspace').evaluate()).isNotEmpty();
+    // Only what is missing is waited for, with a terminal selected or none.
+    final picker = find.byType(AdaptiveDropdownField<String?>);
+    for (final selected in [null, _server]) {
+      if (selected != null) {
+        list.complete(half([_server, _otherServer]));
+        await tester.pumpAndSettle();
+        await container
+            .read(terminalSelectionControllerProvider)
+            .select(selected);
+        await tester.pumpAndSettle();
+        check(find.text('Workspace').evaluate()).isNotEmpty();
+      }
+      check(find.text(failed).evaluate()).length.equals(1);
+      list = Completer();
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      check(spinner.evaluate()).length.equals(1);
+      check(find.text(failed).evaluate()).isEmpty();
+      check(picker.evaluate()).length.equals(1);
+    }
     list.complete([_server, _otherServer]);
     await tester.pumpAndSettle();
     check(find.text(failed).evaluate()).isEmpty();

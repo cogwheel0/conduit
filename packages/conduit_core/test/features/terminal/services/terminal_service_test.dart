@@ -151,9 +151,8 @@ void main() {
     late ApiService api;
     late TerminalService service;
 
-    setUp(() async {
-      server = await _MachineServer.start();
-      addTearDown(server.close);
+    /// A client that has read nothing of the server yet, its version included.
+    void connect() {
       api = ApiService(
         serverConfig: ServerConfig(
           id: 'owui',
@@ -164,6 +163,12 @@ void main() {
         workerManager: WorkerManager(),
       );
       service = TerminalService(api);
+    }
+
+    setUp(() async {
+      server = await _MachineServer.start();
+      addTearDown(server.close);
+      connect();
     });
 
     Future<List<String>> ask() async => [
@@ -277,8 +282,7 @@ void main() {
       });
     });
 
-    test('says where only half of it could be read, but not where the server '
-        'has none', () async {
+    test('says where only half of it could be read', () async {
       server.settings = {
         'ui': {
           'terminalServers': [
@@ -290,7 +294,7 @@ void main() {
         (HttpStatus.internalServerError, true),
         (HttpStatus.unauthorized, true),
         (HttpStatus.forbidden, true),
-        (HttpStatus.notFound, false),
+        (HttpStatus.notFound, true),
         (HttpStatus.ok, false),
       ]) {
         server.machinesStatus = status;
@@ -308,15 +312,20 @@ void main() {
       for (final (version, status, known) in [
         ('0.14.3', HttpStatus.forbidden, false),
         (null, HttpStatus.forbidden, false),
-        ('0.14.3', HttpStatus.notFound, true),
-        ('0.14.3', HttpStatus.methodNotAllowed, true),
+        // Both have the route: it is not the server that says so.
+        ('0.14.3', HttpStatus.notFound, false),
+        ('0.14.3', HttpStatus.methodNotAllowed, false),
+        ('0.8.6', HttpStatus.notFound, false),
+        ('0.8.5', HttpStatus.notFound, true),
         (null, HttpStatus.notFound, true),
+        (null, HttpStatus.methodNotAllowed, true),
         ('0.14.3', HttpStatus.internalServerError, false),
         (null, HttpStatus.internalServerError, false),
       ]) {
         server
           ..version = version
           ..machinesStatus = status;
+        connect();
         final asked = service.getSystemTerminalServers();
         await expectLater(
           asked,
@@ -329,11 +338,15 @@ void main() {
     test('that is refused before the server leaves a coding agent and the tab as '
         'they were', () async {
       const agent = Model(id: 'agent:box:codex:gpt-5.1', name: 'Codex');
-      for (final (status, gone) in [
-        (HttpStatus.forbidden, false),
-        (HttpStatus.notFound, true),
+      for (final (version, status, gone) in [
+        ('0.14.3', HttpStatus.forbidden, false),
+        ('0.14.3', HttpStatus.notFound, false),
+        (null, HttpStatus.notFound, true),
       ]) {
-        server.machinesStatus = status;
+        server
+          ..version = version
+          ..machinesStatus = status;
+        connect();
         expect(
           await agentTerminalGone(
             agent,
@@ -341,11 +354,14 @@ void main() {
             service: service,
           ),
           gone,
-          reason: '$status',
+          reason: '$version $status',
         );
       }
 
-      server.machinesStatus = HttpStatus.forbidden;
+      server
+        ..version = '0.14.3'
+        ..machinesStatus = HttpStatus.forbidden;
+      connect();
       for (final before in [false, true]) {
         final container = ProviderContainer(
           retry: (_, _) => null,

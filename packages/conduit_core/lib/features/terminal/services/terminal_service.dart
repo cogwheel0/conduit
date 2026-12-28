@@ -490,6 +490,7 @@ class TerminalService with _TerminalShellsApi {
     ApiAuthSnapshot session,
   ) async {
     final machines = await api.servesMachines();
+    final lists = await api.listsTerminals() == true;
     // An unknown version tries both. A missing route can answer with the web
     // client's page rather than an error, so only a list counts.
     final roots = [
@@ -509,7 +510,7 @@ class TerminalService with _TerminalShellsApi {
       } on DioException catch (error, stackTrace) {
         // Another session's by now: neither address has said anything.
         if (CancelToken.isCancel(error)) rethrow;
-        if (!_offersNone(error)) failure ??= (error, stackTrace);
+        if (lists || !_hasNoRoute(error)) failure ??= (error, stackTrace);
         continue;
       }
       final data = response.data;
@@ -522,10 +523,10 @@ class TerminalService with _TerminalShellsApi {
     return const <TerminalServerInfo>[];
   }
 
-  /// Whether the server has no terminals, rather than none that could be read:
-  /// it has no such route. Its own refusal is a 401; a 403 comes from what
-  /// stands before it, and says nothing of its terminals.
-  static bool _offersNone(DioException error) =>
+  /// Whether nothing is served there. A server that has no such route has no
+  /// terminals. One that has it answers with its list or a 401: this, as a 403,
+  /// then comes from what stands before it, and says nothing of its terminals.
+  static bool _hasNoRoute(DioException error) =>
       const {404, 405}.contains(error.response?.statusCode);
 
   List<TerminalServerInfo> _parseSystemTerminalServers(
