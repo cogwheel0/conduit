@@ -1164,13 +1164,14 @@ WHERE deleted = 0
 
   /// Of what [row] holds unsent, only its title, if [title], and its text, if
   /// [text], as [data] has it, are still to be sent. The rest is the server's
-  /// again as the next pull brings it; the note stays till then, as it is here.
-  /// Caller holds the note lock.
+  /// again as the next pull brings it; the note stays till then, as it is here,
+  /// or titled [shownTitle]. Caller holds the note lock.
   Future<void> keepUnsentOnly(
     NoteRow row, {
     required bool title,
     required bool text,
     required Map<String, dynamic> data,
+    String? shownTitle,
   }) => transaction(() async {
     final there = row.serverUpdatedAt;
     if (!title && !text) {
@@ -1178,6 +1179,7 @@ WHERE deleted = 0
     }
     await (update(notes)..where((t) => t.id.equals(row.id))).write(
       NotesCompanion(
+        title: Value.absentIfNull(shownTitle),
         dirtyTitle: Value(title),
         dirtyData: Value(text),
         data: Value(jsonEncode(data)),
