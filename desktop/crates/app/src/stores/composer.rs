@@ -1050,6 +1050,8 @@ pub struct ComposerStore {
     /// Changes of the mode still out. No read starts meanwhile: its answer
     /// could be of before the change, and come after the change's own.
     approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
+    /// How many changes of the mode have ended.
+    approval_sets_ended: u64,
     _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
@@ -1257,6 +1259,7 @@ impl ComposerStore {
             approval_asked: 0,
             approval_answered: 0,
             approval_sets_out: Default::default(),
+            approval_sets_ended: 0,
             _approval: None,
             mention_results: MentionList::default(),
             channel: None,
