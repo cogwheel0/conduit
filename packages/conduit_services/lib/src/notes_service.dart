@@ -12,6 +12,7 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
@@ -294,8 +295,13 @@ final class NotesService {
     String? pageId,
     String? scope,
   }) {
+    final under = scope ?? currentPreferenceAccountId();
+    // Another account's note of the same id: its texts are none of this one's.
+    if (_seen.containsKey(note.id) && _seenUnder[note.id] != under) {
+      _given.removeWhere((key, _) => key.$1 == note.id);
+    }
     _seen[note.id] = note;
-    _seenUnder[note.id] = scope ?? currentPreferenceAccountId();
+    _seenUnder[note.id] = under;
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
     final given = _given.putIfAbsent((note.id, page), () => [])
@@ -510,58 +516,30 @@ final class NotesService {
   };
 
   /// Gives up the words of note [requested] that its server doesn't take, and
-  /// answers with the note as the server has it; null when the account no
-  /// longer sees it. They stay while the server can't be asked.
+  /// answers with the note as the server has it; null when it can't be read
+  /// any more. They stay while the server can't be asked.
   Future<NoteDetail?> discardDraft(String requested) async {
     final account = AccountScope.capture(_container);
     await _waitForStorage(account);
-    final api = _container.read(apiServiceProvider);
-    if (api == null) throw _notReached(requested);
-    // Asked even when the app holds itself offline: it may not have noticed
-    // yet that the server is back.
-    Map<String, dynamic>? there;
-    try {
-      there = await api.getNoteById(requested);
-    } on Object catch (error) {
-      // Gone, or no longer for this account to read: nothing takes its place.
-      final refused =
-          error is DioException && error.response?.statusCode == 403;
-      if (!refused && !_notFound(error)) throw _notReached(requested);
+    final db = _container.read(appDatabaseProvider);
+    final access = await _access();
+    account.require('the draft of note $requested went');
+    _requireOpenedHere(requested);
+    if (db == null ||
+        !await discardUnsentNoteDraft(
+          _container,
+          db,
+          id: await db.notesDao.resolveNoteRemapTarget(requested),
+          accountId: access.accountId,
+        )) {
+      throw _notReached(requested);
     }
-    await _dropDraft(requested, account, await _access(), there: there);
-    return get(requested);
-  }
-
-  Future<void> _dropDraft(
-    String requested,
-    AccountScope account,
-    _Access access, {
-    Map<String, dynamic>? there,
-  }) async {
-    final db = _container.read(appDatabaseProvider);
-    if (db == null) return;
-    final id = await db.notesDao.resolveNoteRemapTarget(requested);
-    account.require('the draft of note $id went');
-    await dropUnsentNoteDraft(
-      _container,
-      db,
-      id: id,
-      accountId: access.accountId,
-      there: there,
-    );
-  }
-
-  /// Whether note [id] holds unsent words on other pages than [pageId].
-  Future<bool> _draftOnOtherPages(String id, String pageId) async {
-    if (_seen[id]?.isMultiPage != true) return false;
-    final db = _container.read(appDatabaseProvider);
-    final row = await db?.notesDao.getNote(
-      await db.notesDao.resolveNoteRemapTarget(id),
-    );
-    if (row == null) return false;
-    final pages = noteDirtyPageIds(decodeNoteData(row.data));
-    // With none marked, an earlier build edited all of them as one text.
-    return pages.isEmpty || pages.any((page) => page != pageId);
+    try {
+      return await get(requested);
+    } on Object {
+      // The words are gone by now, whether or not the note can be read.
+      return null;
+    }
   }
 
   Future<NoteDetail> save(NoteSave request) async {
@@ -586,6 +564,7 @@ final class NotesService {
       // Save as My Own Note, begun under another account than the one
       // active now: the draft is not made into this account's note.
       account.require('a new note was made');
+      if (request.draftOf case final from?) _requireOpenedHere(from);
     } else {
       // Begun under another account than the one active now (even when
       // that account has since read the same note): written by no path.
@@ -625,10 +604,17 @@ final class NotesService {
           );
       if (created == null) throw _saveFailed(creating: true);
       final from = request.draftOf;
-      // A note's other pages may hold such words too: they stay.
-      if (from != null &&
-          !await _draftOnOtherPages(from, request.pageId ?? kNoteMainPageId)) {
-        await _dropDraft(from, account, access);
+      final db = _container.read(appDatabaseProvider);
+      if (from != null && db != null) {
+        final id = await db.notesDao.resolveNoteRemapTarget(from);
+        account.require('the draft of note $id went');
+        await dropKeptNoteDraft(
+          _container,
+          db,
+          id,
+          request.pageId ?? kNoteMainPageId,
+          access.accountId,
+        );
       }
       return _detail(created, access, scope: scope);
     }

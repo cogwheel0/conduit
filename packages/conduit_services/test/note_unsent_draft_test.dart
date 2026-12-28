@@ -11,6 +11,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/features/notes/utils/note_quill_delta.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -196,12 +197,7 @@ void main() {
               serverToNoteRow(_there()).copyWith(dirtyData: const Value(true)),
             );
       }
-      NoteDetail? after;
-      try {
-        after = await notes.discardDraft('rope-list');
-      } on DioException catch (error) {
-        check(error.response?.statusCode).equals(403);
-      }
+      final after = await notes.discardDraft('rope-list');
       check(after?.markdown).equals(text);
       check(await db.outboxDao.activeForChat('rope-list')).isEmpty();
     }
@@ -225,25 +221,32 @@ void main() {
       'content': {'md': md},
       'revision': 1,
     };
-    for (final (dirty, stays) in [
-      (['p2'], false),
-      (['main', 'p2'], true),
+    for (final (dirty, seen, stays) in [
+      // Not opened in this shape yet.
+      (['main', 'p2'], false, true),
+      (['p2'], true, false),
+      (['main', 'p2'], true, true),
+      // Edited as one text by an earlier build.
+      (const <String>[], true, true),
+      // Its title alone was changed.
+      (null, true, false),
     ]) {
       await db.notesDao.purgeReconciledNote('rope-list');
       final data = {
         'content': {'md': ''},
         'pages': [page('main', 'Two ropes'), page('p2', 'Three hooks')],
-        kNoteDirtyPagesKey: dirty,
+        kNoteDirtyPagesKey: ?dirty,
       };
       await db
           .into(db.notes)
           .insert(
             serverToNoteRow(_there()).copyWith(
               data: Value(jsonEncode(data)),
-              dirtyData: const Value(true),
+              dirtyData: Value(dirty != null),
+              dirtyTitle: Value(dirty == null),
             ),
           );
-      await notes.get('rope-list');
+      if (seen) await notes.get('rope-list');
       await notes.save(
         const NoteSave(
           title: 'Rope list',
@@ -253,8 +256,66 @@ void main() {
         ),
       );
       final row = await db.notesDao.getNote('rope-list');
-      check(row?.dirtyData ?? false).equals(stays);
+      check(
+        because: '$dirty, seen: $seen',
+        (row?.dirtyData ?? false) || (row?.dirtyTitle ?? false),
+      ).equals(stays);
     }
+  });
+
+  test('of a note opened under another account, nothing is kept or let go '
+      'of', () async {
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+    for (final asked in [
+      () => notes.discardDraft('rope-list'),
+      () => notes.save(
+        const NoteSave(
+          title: 'Rope list',
+          markdown: 'Three ropes',
+          draftOf: 'rope-list',
+        ),
+      ),
+    ]) {
+      await check(asked()).throws<RpcError>(
+        (it) => it
+            .has((e) => e.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
+      );
+    }
+    check((await db.notesDao.getNote('rope-list'))!.dirtyData).isTrue();
+  });
+
+  test('a text handed out under another account gives a note of the same id '
+      'no form', () async {
+    Future<NoteDetail> kept() => notes.save(
+      NoteSave(
+        title: 'Rope list',
+        markdown: '- One\n- Two\n- Three',
+        baseOps: quillOpsFromMarkdown('- One\n- Two'),
+        draftOf: 'rope-list',
+      ),
+    );
+    Future<void> opened(String md) async {
+      await db.notesDao.purgeReconciledNote('rope-list');
+      await db
+          .into(db.notes)
+          .insert(
+            serverToNoteRow({
+              ..._there(),
+              'data': {
+                'content': {'md': md},
+              },
+            }).copyWith(dirtyData: const Value(true)),
+          );
+      await notes.get('rope-list');
+    }
+
+    await opened('* One\n* Two');
+    check((await kept()).markdown).startsWith('* One');
+    await opened('* One\n* Two');
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+    await opened('Another list');
+    check((await kept()).markdown).startsWith('- One');
   });
 
   test('nothing is given up while the server can\'t be asked', () async {
