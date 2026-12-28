@@ -55,6 +55,22 @@ class _Api extends ApiService {
   Set<String>? running = {};
   final asked = <String>[];
 
+  /// The chats somebody's answer runs in, as the chat list has it.
+  Set<String> runningForAnyone = {};
+  final activityAsked = <String>[];
+
+  @override
+  Future<ChatActivity> checkChatActivity(
+    List<String> chatIds, {
+    Set<String> waiting = const {},
+  }) async {
+    activityAsked.addAll(chatIds);
+    return (
+      active: runningForAnyone.intersection(chatIds.toSet()),
+      pendingApproval: <String>{},
+    );
+  }
+
   /// The status the server refuses a chat's question with.
   final refused = <String, int>{};
 
@@ -164,20 +180,30 @@ void main() {
     });
   });
 
-  test('with one, a chat whose answer ended here is asked for until the '
-      'server lists none in it', () {
+  test('with one, a chat whose answer ended here is asked for until nobody\'s '
+      'runs in it, also past a new list', () {
     onFakeTime(() async {
       socket.isConnected = true;
       final app = await answering();
       app.chats
         ..setActive('c2')
-        ..answerEnded('c1');
-      await pass(10);
+        ..answerEnded('c1')
+        ..answerEnded('unmarked');
+      // Another person's runs on, which this account's tasks don't show.
+      api
+        ..running = {}
+        ..runningForAnyone = {'c1'};
+      await pass(20);
       check(app.marked()).deepEquals({'c1', 'c2'});
-      api.running = {};
-      await pass(4);
+      app.chats.setAll({'c1', 'c2'});
+      api.runningForAnyone = {};
+      final asked = api.activityAsked.length;
+      check(asked).isLessThan(4);
+      await pass(31);
       check(app.marked()).deepEquals({'c2'});
-      check(api.asked.toSet()).deepEquals({'c1'});
+      check(api.asked).isEmpty();
+      check(api.activityAsked.toSet()).deepEquals({'c1'});
+      check(app.chats.endedHere).isEmpty();
     });
   });
 
