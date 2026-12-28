@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -262,49 +263,116 @@ void main() {
     check(store.rows['tide']).equals('Half a thought');
   });
 
-  for (final shown in [true, false]) {
-    for (final sent in [true, false]) {
-      test('a closing box writes words that failed ${shown ? 'on screen' : 'in '
-                    'a chat left'}${sent ? ', after a message,' : ''} only '
-          'where nobody wrote since', () async {
-        Future<void> closing({required bool newer}) async {
-          final (first, other) = newer ? ('tide', 'kiln') : ('reef', 'dune');
-          final (next, input2) = (chat(first), _Input());
-          final old = ComposerDraftBinding(input2, onFailure: (_, _) {});
-          await old.bind(next);
-          input2.replacePlainText('Sent');
-          await pumpEventQueue();
-          if (sent) {
-            await old.markSent(next, 'Sent');
-            check(store.rows[first]).equals('');
-          }
-          store.fails.add(first);
-          input2.replacePlainText('Old words');
-          await pumpEventQueue();
-          if (!shown) await old.bind(chat(other));
-          // Another write is still out as it closes.
-          input2.replacePlainText('More');
-          final write = store.held = Completer<void>();
-          if (shown) store.fails.add(first);
-          await pumpEventQueue();
-          final closed = old.dispose();
-          await pumpEventQueue();
-          store.fails.remove(first);
-          if (newer) store.rows[first] = 'Newer words';
-          write.completeError(StateError('Synthetic disk failure'));
-          await closed;
-          check(store.rows[first]).equals(
-            newer
-                ? 'Newer words'
-                : shown
-                ? 'More'
-                : 'Old words',
-          );
-        }
+  group('words that failed, tried again where another box stored since,', () {
+    String draft(String text) => jsonEncode({'v': 1, 'text': text});
+    String text(String? stored) => switch (stored) {
+      null || '' => '',
+      _ => (jsonDecode(stored) as Map)['text'] as String,
+    };
+    (String, String) held(String id) {
+      final (:shown, :covered) = uncoverDraft(store.rows[id] ?? '');
+      return (text(shown), text(covered?.draft));
+    }
 
-        await closing(newer: false);
-        await closing(newer: true);
+    late ComposerDraftContext here;
+    Future<void> fail(String words) async {
+      store.fails.add(here.chatId);
+      await type(draft(words));
+      store.fails.clear();
+    }
+
+    setUp(() => here = chat('tide'));
+
+    for (final (what, again) in <(String, Future<void> Function())>[
+      ('the chat is left', () => box.bind(chat('kiln'))),
+      ('the box is flushed', () => box.flush()),
+      ('the box is closed', () => box.dispose()),
+      ('the caret moves', () => type(input.text)),
+    ]) {
+      for (final sent in [false, true]) {
+        test('are kept with those as $what${sent ? ', after a message' : ''}, '
+            'and written alone without any', () async {
+          for (final newer in ['', 'Newer words']) {
+            store.rows.clear();
+            here = chat(newer.isEmpty ? 'reef' : 'tide');
+            await box.bind(here);
+            if (sent) {
+              await type(draft('Sent'));
+              await box.markSent(here, draft('Sent'));
+              check(store.rows[here.chatId]).equals('');
+            }
+            await fail('Old words');
+            if (newer.isNotEmpty) store.rows[here.chatId] = draft(newer);
+            await (newer.isEmpty ? box.flush() : again());
+            await pumpEventQueue();
+            check(held(here.chatId)).equals(('Old words', newer));
+          }
+        });
+      }
+    }
+
+    test('are kept with those from a chat left before', () async {
+      await box.bind(here);
+      store.fails.add('tide');
+      await type(draft('Old words'));
+      await box.bind(chat('kiln'));
+      store
+        ..fails.clear()
+        ..rows['tide'] = draft('Newer words');
+      await box.flush();
+      check(held('tide')).equals(('Old words', 'Newer words'));
+    });
+
+    test('are on screen as the chat is opened again, and typing on keeps '
+        'both', () async {
+      await box.bind(here);
+      await fail('Old words');
+      store.rows['tide'] = draft('Newer words');
+      await box.bind(chat('kiln'));
+      await box.bind(here);
+      check(text(input.text)).equals('Old words');
+      await type(draft('Old words, and more'));
+      check(held('tide')).equals(('Old words, and more', 'Newer words'));
+      await type('');
+      check(text(input.text)).equals('Newer words');
+    });
+
+    for (final (what, row) in [
+      ('says the same', draft('Old words')),
+      ('ends with them', draft('Newer words\nOld words')),
+      (
+        'has them under others',
+        coverDraft(draft('Put in'), (
+          draft: draft('Old words'),
+          since: DateTime(2026),
+        )),
+      ),
+    ]) {
+      test('are not there twice where the row $what', () async {
+        await box.bind(here);
+        await fail('Old words');
+        store.rows['tide'] = row;
+        await box.flush();
+        check(store.rows['tide']).equals(row);
       });
     }
-  }
+
+    test('are kept where the row only ends in the same letters', () async {
+      await box.bind(here);
+      await fail('words');
+      store.rows['tide'] = draft('Newer words');
+      await box.flush();
+      check(held('tide')).equals(('words', 'Newer words'));
+    });
+
+    test('are kept without the draft under them twice', () async {
+      final under = (draft: draft('Beneath'), since: DateTime(2026));
+      store.rows['tide'] = coverDraft(draft('Put in'), under);
+      await box.bind(here);
+      await fail('Old words');
+      store.rows['tide'] = coverDraft(draft('Newer words'), under);
+      await box.flush();
+      check(held('tide')).equals(('Old words', 'Beneath\nNewer words'));
+    });
+  });
 }

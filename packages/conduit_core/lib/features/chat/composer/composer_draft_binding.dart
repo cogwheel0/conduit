@@ -6,7 +6,13 @@ import 'package:riverpod/riverpod.dart';
 
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart'
-    show ComposerDraftStore, CoveredDraft, coverDraft, joinDrafts, uncoverDraft;
+    show
+        ComposerDraftStore,
+        CoveredDraft,
+        coverDraft,
+        draftHolds,
+        joinDrafts,
+        uncoverDraft;
 
 /// An editor owns the rendering and serialization of mentions. The binding
 /// compares its opaque snapshots and decides which changes may be applied.
@@ -130,6 +136,23 @@ class _Draft {
       }
     }
   }
+
+  /// What another box stored in the [row] since this could not be written goes
+  /// under it, but for words that are in both.
+  void join(String row) {
+    final (shown: top, :covered) = uncoverDraft(row);
+    bool there(String words) =>
+        draftHolds(top, words) || draftHolds(covered?.draft, words);
+    if (under case (:final draft?, :final since) when there(draft)) {
+      under = (draft: null, since: since);
+    }
+    if (!sent && under?.draft == null && there(shown)) {
+      shown = '';
+      under = null;
+    }
+    read = false;
+    take(row);
+  }
 }
 
 final messageBoxesProvider = Provider((ref) => MessageBoxes());
@@ -240,9 +263,6 @@ class ComposerDraftBinding {
   bool _restoring = false;
   bool _scheduled = false;
   bool _disposed = false;
-
-  /// Whether the box goes: another may be open on its drafts from now on.
-  bool _closing = false;
   bool _loading = false;
   bool _loadFailed = false;
   bool _edited = false;
@@ -634,27 +654,16 @@ class ComposerDraftBinding {
     final context = draft.context;
     final write = ++_writes;
     draft.queued = draft.content;
-    // Written again, words that are on screen no more stay behind what another
-    // box has stored since.
-    final known = draft.unsaved && (draft != _draft || _closing)
-        ? draft.row
-        : null;
+    final known = draft.unsaved ? draft.row : null;
     String? written;
-    var overtaken = false;
     try {
       await context.store?.saveOver(context.scope, context.chatId, (row) {
-        if (known != null && row != known) {
-          overtaken = true;
-          return row;
-        }
-        draft
-          ..row = row
-          ..take(row);
+        known == null || row == known ? draft.take(row) : draft.join(row);
+        draft.row = row;
         if (draft == _draft && !_disposed && !draft.sent) _show(draft);
         return written = draft.queued = draft.content;
       });
       draft.unsaved = false;
-      if (overtaken) return;
       draft.row = written ?? draft.row;
       if (draft == _draft) _failureOver();
       if (context.store != null) _clearMoved(draft, write);
@@ -1036,7 +1045,6 @@ class ComposerDraftBinding {
   Future<void> dispose() async {
     if (_disposed) return;
     boxes?._bindings.remove(this);
-    _closing = true;
     final write = flush();
     _disposed = true;
     _failureSaid?.cancel();

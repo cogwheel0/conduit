@@ -55,14 +55,7 @@ String coverDraft(String shown, CoveredDraft? covered) {
 /// One draft of both, [below] on a new line under [above]; one that can't be
 /// read is left out.
 String? joinDrafts(String? above, String? below) {
-  Map<String, dynamic>? read(String? stored) =>
-      switch (_draftMap(stored ?? '')) {
-        {'v': 1, 'text': final String text} && final draft
-            when text.isNotEmpty =>
-          draft,
-        _ => null,
-      };
-  final (first, second) = (read(above), read(below));
+  final (first, second) = (_written(above), _written(below));
   if (first == null) return second == null ? null : below;
   if (second == null) return above;
   final shift = '${first['text']}'.length + 1;
@@ -77,6 +70,21 @@ String? joinDrafts(String? above, String? below) {
     ],
   });
 }
+
+/// Whether [draft] says what [words] does, or ends with it as [joinDrafts]
+/// joins them.
+bool draftHolds(String? draft, String words) {
+  if (draft == words) return true;
+  final (all, end) = (_written(draft)?['text'], _written(words)?['text']);
+  return end != null && '\n$all'.endsWith('\n$end');
+}
+
+Map<String, dynamic>? _written(String? stored) =>
+    switch (_draftMap(stored ?? '')) {
+      {'v': 1, 'text': final String text} && final draft when text.isNotEmpty =>
+        draft,
+      _ => null,
+    };
 
 Map<String, dynamic>? _draftMap(String stored) {
   try {
