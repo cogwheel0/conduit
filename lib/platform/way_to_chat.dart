@@ -5,6 +5,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 
@@ -83,10 +84,19 @@ Object chosenChat(FrontRead read) => (
 FrontRequest askForFront(FrontRead read) =>
     read(frontRequestsProvider).ask(() => chosenChat(read));
 
+/// Whether something asked for later, or a chat the user opened since, takes
+/// the place of [request]. A sign-in puts chats away, and opens none.
+bool gaveWay(FrontRead read, FrontRequest request) =>
+    !request.isNewest ||
+    !request.stands &&
+        (read(conversationSelectionProvider).isLoading ||
+            read(activeConversationProvider) != null);
+
 /// Waits for the way to the chat, and for what was shared before. Returns
-/// whether [request] is still wanted then. What is chosen counts from here: a
-/// sign-in it may have waited for before changes the open chat by itself.
+/// whether [request] is still wanted then. From here every choice counts, New
+/// Chat too: what it may have waited for before, a sign-in, is over.
 Future<bool> comesUp(FrontRead read, FrontRequest request) async {
+  if (gaveWay(read, request)) return false;
   request.choiceCountsFromHere();
   await untilFrontIsFree(read(frontRequestsProvider));
   return request.stands;

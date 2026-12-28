@@ -32,6 +32,16 @@ import '../../support/fake_time.dart';
 
 const _model = Model(id: 'finch', name: 'Finch');
 
+final _chat = withChatStorageProvenance(
+  Conversation(
+    id: 'direct-local:1',
+    title: 'Harbour',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  ChatStorageKind.directLocal,
+);
+
 /// What Siri, Shortcuts, a widget or a quick action ask for shows in the app
 /// itself: on the iPhone Settings, a sheet over it, closes first.
 void main() {
@@ -163,16 +173,7 @@ void main() {
         ready: (ref) => ref.watch(ready),
       );
       final conversations = container.read(activeConversationProvider.notifier);
-      final chat = withChatStorageProvenance(
-        Conversation(
-          id: 'direct-local:1',
-          title: 'Harbour',
-          createdAt: DateTime.utc(2026),
-          updatedAt: DateTime.utc(2026),
-        ),
-        ChatStorageKind.directLocal,
-      );
-      if (!opens) conversations.set(chat);
+      if (!opens) conversations.set(_chat);
       unawaited(
         container
             .read(appIntentCoordinatorProvider.notifier)
@@ -182,7 +183,7 @@ void main() {
       check(shown).isEmpty();
       if (opens) {
         container.read(conversationSelectionProvider.notifier).cancel();
-        conversations.set(chat);
+        conversations.set(_chat);
       } else {
         conversations.clear();
       }
@@ -207,11 +208,17 @@ void main() {
   });
 
   fakeTimeTest('a chat put away before the wait, as by a sign-in, is no choice '
-      "of the user's", () async {
+      "of the user's; one that opens is", () async {
     final container = _app((_) {});
     final request = askForFront(container.read);
-    container.read(conversationSelectionProvider.notifier).cancel();
+    final chats = container.read(conversationSelectionProvider.notifier);
+    chats.cancel();
     check(await comesUp(container.read, request)).isTrue();
+
+    final opening = askForFront(container.read);
+    chats.cancel();
+    container.read(activeConversationProvider.notifier).set(_chat);
+    check(await comesUp(container.read, opening)).isFalse();
   });
 
   fakeTimeTest(

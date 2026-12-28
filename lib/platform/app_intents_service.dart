@@ -1100,20 +1100,15 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     NavigationService.navigateToChat();
     ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
 
+    mine.choiceCountsFromHere();
     // A cold launch can arrive before Direct profiles or auth finish loading;
     // resetting only once chat is reachable keeps the prompt out of the
     // previous conversation.
-    final picks = ref.read(conversationSelectionProvider).generation;
     final chatReady = resetChat
         ? await waitForChatEntryReady(ref)
         : ref.read(chatEntryReadyProvider);
     if (!ref.mounted) throw StateError('App not ready');
-    // A sign-in it waited for puts chats away, and opens none.
-    final chats = ref.read(conversationSelectionProvider);
-    final picked =
-        chats.generation != picks &&
-        (chats.isLoading || ref.read(activeConversationProvider) != null);
-    if (!mine.isNewest || picked) throw const _GaveWay();
+    if (gaveWay(ref.read, mine)) throw const _GaveWay();
     if (chatReady && resetChat) {
       final moved = ref.read(frontRequestsProvider).moving();
       // One still loading would open over it.
