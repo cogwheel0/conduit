@@ -170,8 +170,12 @@ void main() {
         () => withClock(Clock(() => now), api.checkHealth),
         zoneSpecification: ZoneSpecification(
           createTimer: (_, parent, zone, duration, ends) {
-            if (stalledLookupStarted.isCompleted) waits.add(duration);
-            return parent.createTimer(zone, duration, ends);
+            if (!stalledLookupStarted.isCompleted) {
+              return parent.createTimer(zone, duration, ends);
+            }
+            // Noted, and over at once.
+            waits.add(duration);
+            return parent.createTimer(zone, Duration.zero, ends);
           },
         ),
       );
