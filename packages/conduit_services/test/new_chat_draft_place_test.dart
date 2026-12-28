@@ -7,7 +7,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -573,6 +575,35 @@ void main() {
     check(await words(drafts)).equals('Read the log');
     await drafts.save(const DraftSave(text: 'Any herons?'));
     check(await words(drafts)).equals('Any herons?');
+  });
+
+  test("a Hermes chat's words are there in the next run, and a temporary "
+      "chat's are not kept", () async {
+    final device = database();
+    final hermes = [
+      hermesActiveConnectionIdProvider.overrideWithValue('shed'),
+      hermesConnectionsProvider.overrideWithValue(const [
+        HermesConnectionProfile(
+          id: 'shed',
+          name: 'Shed',
+          documentTrustPrincipalId: 'wren',
+          baseUrl: 'https://hermes.example.com',
+        ),
+      ]),
+    ];
+    DraftsService run() => start(deviceDb: device, also: hermes).drafts;
+    const chat = 'local:hermes_s1';
+    final saved = await run().save(
+      const DraftSave(chatId: chat, text: 'Half a thought'),
+    );
+    check(saved.stored).isTrue();
+    check((await run().get(const DraftRef(chatId: chat))).text)
+        .equals('Half a thought');
+
+    final passing = await run().save(
+      const DraftSave(chatId: 'local:4f1c', text: 'Not this'),
+    );
+    check(passing.stored).isFalse();
   });
 
   test("stays where the app's own message box keeps it, on a host that shows "
