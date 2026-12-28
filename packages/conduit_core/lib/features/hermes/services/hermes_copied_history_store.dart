@@ -34,7 +34,7 @@ final class HermesCopiedHistoryStore {
   /// Earlier messages one copy may keep.
   static const int maxCopyMessages = 1000;
 
-  static const String _keyPrefix = 'hermes.copiedHistory.v1:';
+  static const String keyPrefix = 'hermes.copiedHistory.v1:';
 
   final AppDatabase _database;
   final DateTime Function() _clock;
@@ -73,7 +73,7 @@ final class HermesCopiedHistoryStore {
         bounded.json,
         updatedAt: _clock().millisecondsSinceEpoch,
       );
-      final keys = await dao.keysWithPrefix(_keyPrefix);
+      final keys = await dao.keysWithPrefix(keyPrefix);
       if (keys.length > maxCopies) {
         await dao.deleteKeys(keys.sublist(maxCopies));
       }
@@ -128,6 +128,8 @@ final class HermesCopiedHistoryStore {
   /// another endpoint or principal. Unreachable, they would still count
   /// toward [maxCopies] and push out copies a connection can still open.
   ///
+  /// What its chats hold unsent goes with them, as unreachable.
+  ///
   /// A save still in flight for this identity stores nothing afterwards.
   /// That relies on identities never being reused: deleted connections'
   /// ids are not, and an endpoint or principal change mints a new trust
@@ -139,6 +141,7 @@ final class HermesCopiedHistoryStore {
     final prefix = _connectionPrefix(connection);
     _forgottenConnections.add(prefix);
     await _serialize(() => _database.appCacheDao.deleteKeysWithPrefix(prefix));
+    await _database.composerDraftsDao.forgetHermesConnection(connection);
   }
 
   static String? _key(String connectionIdentity, String sessionId) {
@@ -149,7 +152,7 @@ final class HermesCopiedHistoryStore {
   }
 
   static String _connectionPrefix(String connection) =>
-      '$_keyPrefix${_digest(connection)}:';
+      '$keyPrefix${_digest(connection)}:';
 
   static String _digest(String value) =>
       sha256.convert(utf8.encode(value)).toString();

@@ -141,7 +141,9 @@ void main() {
       ]).single;
       final c = container(model: model, api: openWebUi(), registry: registry);
 
-      check(c.read(serverSpeechProviderProvider)).isNull();
+      check(c.read(serverSpeechProviderProvider)).isA<NoVoiceProvider>()
+        ..has((it) => it.canTranscribe, 'canTranscribe').isFalse()
+        ..has((it) => it.canSynthesize, 'canSynthesize').isFalse();
     });
 
     test('a Hermes model uses the Desktop Gateway relay', () {

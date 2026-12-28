@@ -7,6 +7,7 @@ import 'foldable_scope.dart';
 import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
 import 'platform_ui_capabilities.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 enum ToolbarSpacerType { none, fixed, flexible }
 
@@ -866,6 +867,7 @@ Future<void> showAdaptiveContextMenu({
   );
   final selected = await showMenu<int>(
     context: context,
+    routeSettings: const ClosesForChat(),
     position: RelativeRect.fromRect(anchor, Offset.zero & overlayObject.size),
     items: [
       for (var index = 0; index < actions.length; index++)

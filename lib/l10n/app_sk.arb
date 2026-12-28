@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Odhlásením sa z tohto zariadenia odstránia nastavenia aplikácie a pripojenia Direct a Hermes. Uložené konverzácie a údaje na serveri zostanú bez zmeny.",
+  "signOutOptionsDescription": "Odhlásením sa z tohto zariadenia odstránia nastavenia aplikácie, účty a pripojenia Direct a Hermes. Chaty a údaje na vašich serveroch zostanú bez zmeny.",
+  "signOutDeletesChatsHere": "Chaty uložené iba v tomto zariadení sa odstránia. Nedajú sa obnoviť.",
+  "signOutDeletesChatsAndNotesHere": "Chaty a poznámky uložené iba v tomto zariadení sa odstránia. Nedajú sa obnoviť.",
   "keepServerDetails": "Ponechať údaje servera",
   "keepServerDetailsDescription": "Adresa servera a necitlivé nastavenia pripojenia; tokeny a hlavičky Cookie sa odstránia",
   "defaultModel": "Predvolený model",
@@ -113,6 +115,10 @@
   "noResults": "Žiadne výsledky",
   "@noResults": {
     "description": "Shown when a search returns no matches."
+  },
+  "closeWhatIsOpenFirst": "Niečo je ešte otvorené. Najprv to zatvorte.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
   },
   "searchModels": "Hľadať modely...",
   "@searchModels": {
@@ -1142,6 +1148,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "Kopírovať s uvažovaním",
   "ttsSkipBackward": "O 15 sekúnd späť",
   "ttsSkipForward": "O 15 sekúnd dopredu",
   "ttsListen": "Vypočuť",
@@ -1712,6 +1719,7 @@
   "voiceProviderTranscriptionModel": "Model prepisu",
   "voiceProviderSpeechModel": "Model syntézy reči",
   "voiceProviderModelsHint": "Použite názvy modelov, ktoré uvádza váš poskytovateľ. Ak pole necháte prázdne, daný smer použije toto zariadenie.",
+  "voiceProviderNotSetUp": "Na prepis na serveri potrebujú chaty Direct a Apple poskytovateľa hlasu s modelom prepisu. Nastavte ho v Nastavenia › Hlas.",
   "voiceProviderRealtimeModel": "Model v reálnom čase",
   "voiceProviderRealtimeInstructions": "Pokyny",
   "voiceProviderRealtimeInstructionsHint": "Nechajte prázdne, aby sa použili pokyny Conduit.",
@@ -1724,6 +1732,7 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebolo dobre rozumieť. Povedzte to, prosím, znova.",
   "voiceCallNoticeReplyIncomplete": "Odpoveď hlasu bola prerušená.",
   "voiceCallNoticeTranscriptNotSaved": "Časť hovoru sa nepodarilo uložiť do chatu.",
+  "voiceCallNoticeWordsWait": "Vaše posledné slová čakajú v čete. Neodošlú sa, kým ich neodošlete.",
   "voiceCallAnsweredByVoice": "Odpovedal hlas. Otázka nebola odovzdaná modelu {model}.",
   "voiceCallModelMissedWords": "Model {model} toto nedostal a ďalej pracuje.",
   "voiceCallStopWork": "Zastaviť prácu",
@@ -5836,6 +5845,12 @@
   "markdownShowMoreLines": "{count, plural, one{Zobraziť 1 ďalší riadok} few{Zobraziť ďalšie {count} riadky} other{Zobraziť ďalších {count} riadkov}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Zobraziť menej",
+  "voiceHoldToTalkDescription": "Pri hovorení držte tlačidlo mikrofónu. Hovory typu Štandardné sa začínajú stlmené. Krátke ťuknutie mikrofón naďalej zapína a vypína.",
+  "voiceCallHoldRelease": "Uvoľnením odošlete",
+  "voiceHoldRelease": "Uvoľnením dokončíte",
+  "voiceHoldBeside": "Uvoľnením zahodíte",
+  "voiceCallNoticeNothingHeard": "Neboli počuť žiadne slová, takže sa nič neodoslalo.",
+  "voiceCallNoticeHoldTooLong": "Dlhšie držať nemožno.",
   "voiceBargeIn": "Skákať do reči",
   "voiceBargeInDescription": "Počúva aj počas toho, ako asistent hovorí, takže ho môžete prerušiť.",
   "voiceBargeInDeviceOnlyDescription": "Vyžaduje rozpoznávanie reči v zariadení.",
@@ -6158,6 +6173,7 @@
   "resourceSharingLoadFailed": "Nepodarilo sa načítať, kto má prístup.",
   "resourceSharingSaveFailed": "Prístup sa nepodarilo uložiť. Skúste to znova.",
   "resourceSharingNotConfirmed": "Server zmenu nepotvrdil, takže nie je známe, či sa uložila. Skôr než to skúsite znova, skontrolujte, kto má prístup.",
+  "resourceSharingSessionChangedUnconfirmed": "Prihlásený účet sa zmenil a nie je známe, či sa vaša zmena uložila. Zatvorte toto okno a otvorte ho znova.",
   "resourceAudiencePrivateHint": "Otvoriť ju môžu len ľudia a skupiny uvedené nižšie.",
   "resourceAudienceOpenHint": "Zobraziť ju môže ktokoľvek s odkazom.",
   "channelMembersSearchHint": "Hľadať členov",
@@ -6839,6 +6855,10 @@
   "accountsReplyInProgressTitle": "Odpoveď sa ešte generuje",
   "accountsSwitchStopsReply": "Prepnutie účtu ju zastaví.",
   "accountsSignOutStopsReply": "Odhlásenie ju zastaví.",
+  "accountsSwitchKeepsQueued": "Správy vo fronte nájdete po návrate v poli na správu príslušných chatov.",
+  "accountsSwitchLosesQueued": "Správy vo fronte v dočasnom chate sa stratia.",
+  "accountsQueuedLostTitle": "Správy vo fronte sa stratia",
+  "accountsSignOutLosesQueued": "Správy vo fronte sa stratia.",
   "accountsSwitchAnyway": "Napriek tomu prepnúť",
   "accountsAddressChangeStopsReply": "Zmena používanej adresy ju zastaví.",
   "libreChatConnectionChangeStopsReply": "Zmena spôsobu, akým sa Conduit pripája k tomuto serveru, ju zastaví.",
@@ -8143,6 +8163,7 @@
   "tailscaleSignInUrlCopied": "Prihlasovací odkaz skopírovaný",
   "tailscaleSignOutButton": "Odhlásiť sa a resetovať uzol",
   "tailscaleSignOutConfirmMessage": "Odpojí toto zariadenie od vášho tailnetu a odstráni uložené kľúče Tailscale.",
+  "tailscaleSignOutUnfinished": "Odhlásenie sa nedokončilo: váš tailnet môže toto zariadenie stále uvádzať.",
   "tailscaleRoutingDescription": "Automaticky smeruje *.ts.net, 100.64.0.0/10 a zariadenia tailnetu cez Tailscale.",
   "tailscaleAuthSectionTitle": "Uzol a overenie",
   "tailscaleAuthKeyLabel": "Overovací kľúč (voliteľný)",

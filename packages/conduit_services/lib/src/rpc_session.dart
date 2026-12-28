@@ -2102,6 +2102,11 @@ class RpcSession {
       return const DeletedResult(deleted: true);
     });
     _on(
+      ConduitMethodSpecs.notesDiscardDraft,
+      (ref) async =>
+          NoteResult(note: await _requireNotes().discardDraft(ref.id)),
+    );
+    _on(
       ConduitMethodSpecs.notesGenerateTitle,
       (r) => _requireNotes().generateTitle(r),
     );

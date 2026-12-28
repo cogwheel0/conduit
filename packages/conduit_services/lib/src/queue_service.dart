@@ -355,11 +355,15 @@ extension TurnsQueue on TurnsService {
   /// server describes a file the tray takes as already uploaded.
   FileInfo _uploaded(String id) {
     final known = _files?.describe(id);
+    final name =
+        known?.name ??
+        chatFileName(_container.read(libreChatUploadedFilesProvider)[id]) ??
+        'file';
     final now = DateTime.now();
     return FileInfo(
       id: id,
-      filename: known?.name ?? 'file',
-      originalFilename: known?.name ?? 'file',
+      filename: name,
+      originalFilename: name,
       size: known?.size ?? 0,
       mimeType: known?.contentType ?? '',
       createdAt: now,

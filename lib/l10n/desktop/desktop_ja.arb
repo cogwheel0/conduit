@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "回答を自動で読み上げ",
   "desktopAutoPlaybackResponseDescription": "回答が完了するたびに読み上げます。",
   "desktopSpeechAutoSendDescription": "音声入力が終わるとすぐにメッセージを送信します。",
+  "desktopAutoSendElsewhereDescription": "Open WebUIアカウントを使わないチャットで、音声入力が終わるとすぐにメッセージを送信します。",
   "desktopFolderAutomationBy": "作成者: {name}",
   "desktopContinueResponse": "応答の続きを生成",
   "desktopCloneChat": "チャットをクローン",

@@ -180,6 +180,10 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     /// How long a pause ends dictation, in milliseconds.
     @Default(2000) int voiceSilenceDuration,
     @Default(false) bool voiceBargeInEnabled,
+
+    /// Auto-Send in the chats that are not an Open WebUI account's
+    /// (`ComposerOptions.accountAutoSend`).
+    @Default(false) bool voiceAutoSendFinal,
     @Default('device') String ttsEngine,
 
     /// The device voice, by identifier and name.
@@ -239,6 +243,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     String? sttLanguageCode,
     int? voiceSilenceDuration,
     bool? voiceBargeInEnabled,
+    bool? voiceAutoSendFinal,
     String? ttsEngine,
     String? ttsVoice,
     String? ttsVoiceName,

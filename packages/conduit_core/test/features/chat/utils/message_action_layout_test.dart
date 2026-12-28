@@ -27,5 +27,15 @@ void main() {
         check(layout.more).deepEquals(strings(testCase['more'])!);
       });
     }
+    // The native UIs run the shared cases, and still owe this action
+    // (docs/parity), so its case is here alone.
+    test('Copy with Thinking is in More, whatever is chosen', () {
+      const available = ['copy', 'copy-with-thinking', 'tts', 'fork', 'share'];
+      final automatic = messageActionLayout(available, null);
+      check(automatic.inline).deepEquals(['copy', 'tts', 'fork']);
+      check(automatic.more).deepEquals(['copy-with-thinking', 'share']);
+      check(messageActionLayout(available, ['tts']).more)
+          .deepEquals(['copy', 'copy-with-thinking', 'fork', 'share']);
+    });
   });
 }

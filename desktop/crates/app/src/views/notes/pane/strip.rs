@@ -173,6 +173,9 @@ impl NotePane {
                         l.desktop_recording_waiting()
                     }
                     NoteRecordingState::Uploading => l.desktop_recording_uploading(),
+                    NoteRecordingState::Failed if rec.needs_https => {
+                        l.server_takes_files_https_only()
+                    }
                     NoteRecordingState::Failed => l.desktop_recording_upload_failed(),
                 };
                 let (retry, remove, play) = (entity.clone(), entity.clone(), entity.clone());

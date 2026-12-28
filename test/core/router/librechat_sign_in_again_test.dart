@@ -195,7 +195,7 @@ void main() {
         libreChatHttpAdapterProvider.overrideWithValue(server),
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
-        endAccountCallsProvider.overrideWithValue((_) {}),
+        endAccountCallsProvider.overrideWithValue((_, {deletes = false}) {}),
       ],
       retry: (_, _) => null,
     );

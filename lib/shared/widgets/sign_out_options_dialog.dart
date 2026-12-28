@@ -1,3 +1,8 @@
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
+import 'package:conduit_core/providers/kept_only_here.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show waitingMessagesProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -7,18 +12,51 @@ import '../theme/theme_extensions.dart';
 import 'conduit_components.dart';
 import 'themed_dialogs.dart';
 
+/// That a sign-out deletes for good what is [onlyHere]; null where nothing is.
+String? signOutDeletesMessage(AppLocalizations l10n, KeptOnlyHere onlyHere) =>
+    onlyHere.notes
+    ? l10n.signOutDeletesChatsAndNotesHere
+    : onlyHere.chats
+    ? l10n.signOutDeletesChatsHere
+    : null;
+
+/// What signing out of every account takes along: first what is [onlyHere];
+/// [messagesWait] adds the messages that wait in their chats.
+String signOutOptionsMessage(
+  AppLocalizations l10n, {
+  required KeptOnlyHere onlyHere,
+  required bool messagesWait,
+}) => [
+  ?signOutDeletesMessage(l10n, onlyHere),
+  l10n.signOutOptionsDescription,
+  if (messagesWait) l10n.accountsSignOutLosesQueued,
+].join('\n\n');
+
 /// Shows the sign-out confirmation and returns whether server connection
 /// details should remain on this device. A null result means the user
 /// cancelled.
-Future<bool?> showSignOutOptionsDialog(BuildContext context) {
+Future<bool?> showSignOutOptionsDialog(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final onlyHere = await container.read(keptOnlyHereProvider.notifier).read();
+  if (!context.mounted) return null;
+  final waiting = container.read(waitingMessagesProvider)();
   return ThemedDialogs.showCustom<bool>(
     context: context,
-    builder: (_) => const _SignOutOptionsDialog(),
+    builder: (_) => _SignOutOptionsDialog(
+      onlyHere: onlyHere,
+      messagesWait: waiting.kept || waiting.lost,
+    ),
   );
 }
 
 class _SignOutOptionsDialog extends StatefulWidget {
-  const _SignOutOptionsDialog();
+  const _SignOutOptionsDialog({
+    required this.onlyHere,
+    required this.messagesWait,
+  });
+
+  final KeptOnlyHere onlyHere;
+  final bool messagesWait;
 
   @override
   State<_SignOutOptionsDialog> createState() => _SignOutOptionsDialogState();
@@ -40,7 +78,11 @@ class _SignOutOptionsDialogState extends State<_SignOutOptionsDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            l10n.signOutOptionsDescription,
+            signOutOptionsMessage(
+              l10n,
+              onlyHere: widget.onlyHere,
+              messagesWait: widget.messagesWait,
+            ),
             style: AppTypography.bodyMediumStyle.copyWith(
               color: theme.textSecondary,
             ),

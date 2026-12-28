@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         modelByIdOrSelected,
         reasoningEffortOptedIn;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show apiServiceProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -140,6 +142,7 @@ final class QueuedCompletionsService {
           value,
           reasoningEffortRejected: await _rejectsEffort(db, chatId, value),
           alwaysRefused: _container.read(queuedAlwaysRefusalProvider)?.name,
+          secrets: _container.read(apiServiceProvider)?.sentSecrets ?? const [],
         ),
     };
     return (queued: queued, states: states);
@@ -271,18 +274,20 @@ final class QueuedCompletionsService {
 }
 
 /// [display] as the wire carries it: its error is the server's words, or
-/// none ([QueuedCompletionReason.serverWords]).
+/// none, without the account's [secrets]
+/// ([QueuedCompletionReason.serverWords]).
 /// [alwaysRefused] is said only for an answer still waiting, not one that
 /// failed.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
   String? alwaysRefused,
+  Iterable<String> secrets = const <String>[],
 }) {
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
-    error: display.serverWords,
+    error: display.serverWords(secrets: secrets),
     errorType: display.settingsUnread
         ? 'settingsUnread'
         : display.httpsOnly

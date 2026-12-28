@@ -10,6 +10,8 @@ import 'package:conduit_core/navigation/route_redirect.dart'
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
+import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
@@ -270,14 +272,39 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
 /// Signing in to an added account makes it the active one before the
 /// accounts controller is involved, so this asks what [switchToSavedAccount]
 /// asks when the controller reports a reply in the way.
-Future<bool> confirmLeavingActiveAccount(BuildContext context, WidgetRef ref) =>
-    _mayStopReply(
-      context,
-      ref.read,
-      guard: accountChangeReplyGuardProvider,
-      stop: accountChangeStopRepliesProvider,
-      confirm: () => confirmSwitchStopsReply(context),
+///
+/// What waits behind a reply is put into its chat's message box here: not every
+/// sign-in goes through the switcher, which does that for a switch.
+Future<bool> confirmLeavingActiveAccount(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final asks = container.read(accountSwitchAsksProvider)();
+  if (asks && (!await confirmSwitchStopsReply(context) || !context.mounted)) {
+    return false;
+  }
+  try {
+    // Before a reply is stopped: failing, it leaves everything as it is, but
+    // for a call, which is over by then and whose words wait.
+    await container.read(keepWaitingMessagesProvider)();
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'waiting-messages-not-kept',
+      scope: 'profile/accounts',
+      error: error,
+      stackTrace: stackTrace,
     );
+    if (context.mounted) {
+      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
+    }
+    return false;
+  }
+  if (asks) {
+    await _stopReplies(container.read, accountChangeStopRepliesProvider);
+  }
+  return true;
+}
 
 /// Whether the address the active account uses may be changed or removed:
 /// at once when no reply is being written, else once the user agrees to
@@ -314,6 +341,14 @@ Future<bool> _mayStopReply(
 }) async {
   if (!read(guard)()) return true;
   if (!await confirm() || !context.mounted) return false;
+  await _stopReplies(read, stop);
+  return true;
+}
+
+Future<void> _stopReplies(
+  T Function<T>(ProviderListenable<T> provider) read,
+  ProviderListenable<void Function()> stop,
+) async {
   try {
     read(stop)();
     // Its connection closes with the change, and a stop on its way with that.
@@ -326,7 +361,6 @@ Future<bool> _mayStopReply(
       stackTrace: stackTrace,
     );
   }
-  return true;
 }
 
 /// Opens sign-in for the active account, which a switch or a sign-out left
@@ -341,13 +375,42 @@ void openActiveAccountSignIn(GoRouter router) =>
 /// being written.
 Future<bool> confirmSwitchStopsReply(BuildContext context) {
   final l10n = AppLocalizations.of(context)!;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final waiting = container.read(waitingMessagesProvider)();
+  // A reply that ended meanwhile is no reason to say that nothing is lost.
+  final onlyWaiting =
+      waiting.lost && !container.read(accountChangeReplyGuardProvider)();
   return ThemedDialogs.confirm(
     context,
-    title: l10n.accountsReplyInProgressTitle,
-    message: l10n.accountsSwitchStopsReply,
+    title: onlyWaiting
+        ? l10n.accountsQueuedLostTitle
+        : l10n.accountsReplyInProgressTitle,
+    message: [
+      if (!onlyWaiting) l10n.accountsSwitchStopsReply,
+      if (waiting.kept) l10n.accountsSwitchKeepsQueued,
+      if (waiting.lost) l10n.accountsSwitchLosesQueued,
+    ].join('\n\n'),
     confirmText: l10n.accountsSwitchAnyway,
     isDestructive: true,
   );
+}
+
+/// What signing out takes along: first what of the account is [onlyHere], and
+/// the messages that wait in the chats of an account [inCharge].
+String _signOutMessage(
+  BuildContext context, {
+  required bool inCharge,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
+}) {
+  final l10n = AppLocalizations.of(context)!;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final waiting = container.read(waitingMessagesProvider)();
+  return [
+    ?signOutDeletesMessage(l10n, onlyHere),
+    l10n.accountsSignOutConfirmMessage,
+    if (inCharge && (waiting.kept || waiting.lost))
+      l10n.accountsSignOutLosesQueued,
+  ].join('\n\n');
 }
 
 Future<bool> _confirmSignOutStopsReply(
@@ -378,10 +441,18 @@ Future<void> signOutOfSavedAccount(
 }) async {
   final l10n = AppLocalizations.of(context)!;
   final name = accountDisplayName(entry, l10n);
+  final onlyHere = await ref
+      .read(keptOnlyHereProvider.notifier)
+      .ofAccount(entry.id);
+  if (!context.mounted) return;
   final confirmed = await ThemedDialogs.confirm(
     context,
     title: l10n.accountsSignOutConfirmTitle(name),
-    message: l10n.accountsSignOutConfirmMessage,
+    message: _signOutMessage(
+      context,
+      inCharge: entry.isActive,
+      onlyHere: onlyHere,
+    ),
     confirmText: l10n.signOut,
     isDestructive: true,
     anchorContext: anchorContext,
@@ -515,7 +586,13 @@ Future<void> signOutOfLibreChatAccount(
   final confirmed = await ThemedDialogs.confirm(
     context,
     title: l10n.accountsSignOutConfirmTitle(account.displayName),
-    message: l10n.accountsSignOutConfirmMessage,
+    message: _signOutMessage(
+      context,
+      inCharge: _libreChatInCharge(
+        ProviderScope.containerOf(context, listen: false),
+        account.id,
+      ),
+    ),
     confirmText: l10n.signOut,
     isDestructive: true,
     anchorContext: anchorContext,

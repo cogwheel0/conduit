@@ -203,6 +203,26 @@ void main() {
     check(tts.footer).equals(l10n.ttsServerUnavailableWarning);
   });
 
+  for (final lacks in [true, false]) {
+    test('Server chosen where it cannot listen names ${lacks ? 'the missing '
+              'Voice Provider' : 'no Voice Provider'}', () {
+      final parts = buildNativeAudioSheetParts(
+        l10n,
+        const AppSettings(sttPreference: SttPreference.serverOnly),
+        availability: NativeVoiceEngineAvailability(
+          serverRecognition: false,
+          lacksVoiceProvider: lacks,
+        ),
+      );
+      final stt = parts.mainSections.singleWhere(
+        (section) => section.items.any((item) => item.id == 'stt-engine'),
+      );
+      check(stt.footer).equals(
+        lacks ? l10n.voiceProviderNotSetUp : l10n.sttServerUnavailableWarning,
+      );
+    });
+  }
+
   test('native barge-in toggle is off by default', () {
     final parts = buildNativeAudioSheetParts(l10n, const AppSettings());
     final bargeIn = parts.mainSections

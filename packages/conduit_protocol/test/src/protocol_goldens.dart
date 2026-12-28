@@ -2581,7 +2581,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "pages": [],
   "pageId": "main",
-  "markdown": ""
+  "markdown": "",
+  "unsentDraft": false
 }''',
 
   'noteSave': r'''
@@ -2591,7 +2592,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "insert": "Hello"
     }
-  ]
+  ],
+  "draftOf": "n1"
 }''',
 
   'noteSavePage': r'''
@@ -2648,7 +2650,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "recoveredFrom": "n0",
   "conflictCopyId": "n3",
   "conflictCopyFill": 4,
-  "conflictFills": 5
+  "conflictFills": 5,
+  "unsentDraft": true
 }''',
 
   'noteOpen': r'''
@@ -2672,7 +2675,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "state": "failed",
   "size": 64044,
   "createdAtMs": 1790000000000,
-  "pageId": "p2"
+  "pageId": "p2",
+  "needsHttps": true
 }''',
 
   'noteRecordings': r'''
@@ -2684,7 +2688,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "recording_2.wav",
       "state": "waiting",
       "size": 0,
-      "createdAtMs": 0
+      "createdAtMs": 0,
+      "needsHttps": false
     }
   ]
 }''',
@@ -5908,7 +5913,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "runsOnHost": false,
       "hostSetup": false
     }
-  ]
+  ],
+  "removed": false
 }''',
 
   'hermesMcpAdd': r'''
@@ -6087,7 +6093,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "rec-1",
   "createdAt": 1767225600000,
   "byteCount": 96000,
-  "durationMs": 3000
+  "durationMs": 3000,
+  "failure": "transcription",
+  "failureNoted": 1,
+  "failureNeedsHttps": true
 }''',
 
   'recordingList': r'''
@@ -6098,7 +6107,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "rec-1",
       "createdAt": 0,
       "byteCount": 32000,
-      "durationMs": 0
+      "durationMs": 0,
+      "failureNeedsHttps": false
     }
   ]
 }''',
@@ -6969,7 +6979,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "voiceCall": true,
+  "voiceCallAllowed": true,
   "dictation": true,
+  "accountAutoSend": true,
   "agentChat": false,
   "ownEffortControl": false
 }''',
@@ -7694,6 +7706,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "details": []
 }''',
 
+  'messageStatusToolFailed': r'''
+{
+  "description": "Failed write_file: No room",
+  "phrase": "hermesToolFailed",
+  "tool": "write_file",
+  "action": "hermes_tool_write_file",
+  "done": true,
+  "queries": [],
+  "links": [],
+  "details": []
+}''',
+
   'folderSummary': r'''
 {
   "id": "folder-1d7c",
@@ -7768,6 +7792,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -7805,6 +7830,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -9056,7 +9082,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "files": [],
     "pages": [],
     "pageId": "main",
-    "markdown": ""
+    "markdown": "",
+    "unsentDraft": false
   }
 }''',
 
@@ -9113,6 +9140,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "sttLanguageCode": "de",
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
+  "voiceAutoSendFinal": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",
@@ -14482,6 +14510,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": true,
   "ownEffortControl": true
@@ -14516,6 +14545,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false
@@ -14554,6 +14584,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
@@ -14591,6 +14622,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
+  "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,

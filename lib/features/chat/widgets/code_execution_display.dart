@@ -10,6 +10,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'assistant_detail_header.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 
 /// Displays a list of code execution results as interactive chips.
 ///
@@ -137,6 +138,7 @@ class CodeExecutionListView extends StatelessWidget {
 
     await ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       isScrollControlled: true,
       showHandle: false,
       padding: EdgeInsets.zero,

@@ -823,7 +823,19 @@ pub struct PemFile {
 pub enum PemError {
     /// Not a PEM file with a `marker` block.
     NotPem,
-    Unreadable(String),
+    Unreadable,
+}
+
+impl PemError {
+    /// Why the file for the private key (`key`) or the certificate was not
+    /// taken.
+    pub fn text(&self, key: bool, l10n: &L10n) -> String {
+        match self {
+            Self::NotPem if key => l10n.mutual_tls_private_key_pem_required(),
+            Self::NotPem => l10n.mutual_tls_certificate_pem_required(),
+            Self::Unreadable => l10n.mutual_tls_file_read_failed(),
+        }
+    }
 }
 
 /// Whether `text` holds a PEM block whose label contains `marker`
@@ -850,11 +862,16 @@ pub fn pick_pem(
         let path: Option<PathBuf> = match paths.await {
             Ok(Ok(Some(mut p))) => p.pop(),
             Ok(Ok(None)) | Err(_) => None,
-            Ok(Err(e)) => return Err(PemError::Unreadable(e.to_string())),
+            Ok(Err(e)) => {
+                log::warn!("choosing a PEM file: {e}");
+                return Err(PemError::Unreadable);
+            }
         };
         let Some(path) = path else { return Ok(None) };
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| PemError::Unreadable(e.to_string()))?;
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            log::warn!("reading a PEM file: {e}");
+            PemError::Unreadable
+        })?;
         if !contains_pem_block(&text, marker) {
             return Err(PemError::NotPem);
         }

@@ -1,4 +1,5 @@
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
+import 'package:conduit_core/models/socket_health.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,8 +20,10 @@ final liveConnectionDisconnectedProvider = StreamProvider.autoDispose<bool>((
   if (!ref.watch(openWebUiAccountAvailableProvider)) return;
   final service = ref.watch(socketServiceProvider);
   if (service == null) return;
-  yield !service.currentHealth.isConnected;
-  yield* service.healthStream.map((health) => !health.isConnected).distinct();
+  // The first try of an account just opened says nothing until it has ended.
+  bool isAway(SocketHealth health) => !health.isConnected && health.tried;
+  yield isAway(service.currentHealth);
+  yield* service.healthStream.map(isAway).distinct();
 });
 
 enum _DetailsChoice { retry, signInToProxy }

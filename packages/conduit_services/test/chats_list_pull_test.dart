@@ -36,6 +36,7 @@ import 'package:conduit_core/providers/backend_mode_providers.dart'
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/sync/chat_list_failed.dart';
+import 'package:conduit_core/sync/chat_list_known.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -205,6 +206,7 @@ void main() {
           primaryAccountProvider.overrideWith((_) => account),
           syncEngineProvider.overrideWith(() => engine),
           primarySyncProvider.overrideWithValue(sync),
+          accountChatListReadProvider.overrideWithValue(true),
           conversationsProvider.overrideWith(ListedConversations.new),
           foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
@@ -212,7 +214,7 @@ void main() {
       );
       addTearDown(scoped.dispose);
       sync.onPulled = scoped
-          .read(chatListFailedProvider.notifier)
+          .read(chatListPullEndProvider.notifier)
           .libreChatPulled;
       service = ChatsService(scoped, now: () => now);
     });
@@ -410,6 +412,7 @@ void main() {
       check(said).deepEquals([failed, null, failed]);
       sync.result = const PullResult(success: true, watermarkAdvanced: true);
       await sync.requestPull(reason: 'notes-refresh');
+      await pumpEventQueue();
       check(said).deepEquals([failed, null, failed, null]);
 
       // Of one account, it is no word on the next.
@@ -419,6 +422,33 @@ void main() {
       check(service.syncState().lastError).isNull();
     });
   });
+
+  for (final kind in PrimaryAccountKind.values) {
+    test('the first sync of ${kind.name} is told once its list was read, though '
+        'no pull has ended since the start', () async {
+      var read = false;
+      final scoped = ProviderContainer(
+        parent: container,
+        overrides: [
+          primaryAccountKindProvider.overrideWithValue(kind),
+          accountChatListReadProvider.overrideWith((ref) => read),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      final events = EventBus();
+      final said = Completer<bool>();
+      events.attach('window', (e) {
+        if (e.event == ConduitEvents.syncStatus) {
+          said.complete(SyncState.fromJson(e.payload).everCompleted);
+        }
+      });
+      final service = ChatsService(scoped, events: events, now: () => now);
+      check(service.syncState().everCompleted).isFalse();
+      read = true;
+      scoped.invalidate(accountChatListReadProvider);
+      check(await said.future).isTrue();
+    });
+  }
 
   group('chats.refresh', () {
     ProviderContainer refreshing(_Sync sync) {

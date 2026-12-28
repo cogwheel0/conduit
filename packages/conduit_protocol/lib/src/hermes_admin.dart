@@ -515,6 +515,9 @@ abstract class HermesMcpCatalog with _$HermesMcpCatalog {
   const factory HermesMcpCatalog({
     @Default(<HermesMcpCatalogEntryDto>[])
     List<HermesMcpCatalogEntryDto> entries,
+
+    /// This Hermes has no catalog (1.0 removed it): offer none.
+    @Default(false) bool removed,
   }) = _HermesMcpCatalog;
 
   factory HermesMcpCatalog.fromJson(Map<String, dynamic> json) =>

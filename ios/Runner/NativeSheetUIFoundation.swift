@@ -204,6 +204,9 @@ protocol NativeSheetLeaveGuarding: AnyObject {
     var asksBeforeDiscarding: Bool { get }
     /// Whether text typed on the page is not done yet.
     var holdsUnfinishedText: Bool { get }
+    /// Whether the page holds anything typed or changed and not saved, whether
+    /// or not it would ask about it.
+    var holdsChanges: Bool { get }
     /// Asks, then runs [leave] once the user chooses to discard. With
     /// [always], asks even when the page holds nothing unsaved itself: a page
     /// it opened does.
@@ -237,17 +240,27 @@ func nativeSheetGuardingPage(
     return nil
 }
 
+/// A page whose text, day or photo is taken only by its own button, or a
+/// sign-in under way: closed before that, it is lost.
+protocol NativeSheetEditor: UIViewController {}
+
 /// A presented Settings sheet, one column or two, whose pages may hold
 /// unsaved changes: swiping it away asks the page that would lose them.
 protocol NativeSheetCloseGuarding: AnyObject {
     /// The page whose changes closing the sheet would drop, if any; with
     /// `always`, it asks although it holds nothing unsaved itself.
     var guardingClosePage: (page: NativeSheetLeaveGuarding, always: Bool)? { get }
+    /// The pages closing the sheet would take away.
+    var openPages: [UIViewController] { get }
     /// Chosen to close without saving: no page sends what it held.
     func dropUnsavedChanges()
 }
 
 final class NativeSheetNavigationController: UINavigationController, UIGestureRecognizerDelegate, NativeSheetCloseGuarding {
+    /// Whether a value of a result sheet was changed: they go only with its
+    /// action.
+    var valuesEdited = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         modalPresentationStyle = .pageSheet
@@ -277,6 +290,8 @@ final class NativeSheetNavigationController: UINavigationController, UIGestureRe
     var guardingClosePage: (page: NativeSheetLeaveGuarding, always: Bool)? {
         nativeSheetGuardingPage(in: viewControllers)
     }
+
+    var openPages: [UIViewController] { viewControllers }
 
     /// Chosen to close the sheet without saving: no page sends what it held
     /// as the sheet goes.

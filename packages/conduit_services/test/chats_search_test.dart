@@ -16,7 +16,10 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -25,6 +28,7 @@ import 'package:conduit_core/providers/answering_chats.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
@@ -465,6 +469,103 @@ void main() {
         '1',
       );
       expect((await chats.search(query)).complete, isTrue);
+    });
+
+    test('from LibreChat\'s stored copy is asked for again once the pull '
+        'under way has ended', () async {
+      final fake = FakeLibreChatServer()..addUser();
+      const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+      final auth = LibreChatAuthService(server, adapter: fake);
+      addTearDown(auth.close);
+      final signedIn =
+          await auth.signIn(email: 'dev@example.com', password: 'devpassword')
+              as LibreChatSignedIn;
+      final client = LibreChatHttpClient(
+        server: server,
+        adapter: fake,
+        session: LibreChatSessionHandle(
+          session: signedIn.session,
+          store: InMemoryLibreChatSessionStore(),
+          renew: auth.renew,
+        ),
+      );
+      addTearDown(client.close);
+      final libreChatDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(libreChatDb.close);
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          hermesOnlyModeProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+          libreChatDatabaseHoldProvider.overrideWithValue((_) => null),
+          directLocalDatabaseProvider.overrideWithValue(deviceDb),
+          libreChatApiServiceProvider.overrideWithValue(
+            LibreChatApiService(client),
+          ),
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.minimal,
+          ),
+          activeLibreChatAccountProvider.overrideWithValue(null),
+          isOnlineProvider.overrideWithValue(true),
+          syncEngineProvider.overrideWith(_Engine.new),
+          conversationsProvider.overrideWith(() => _Conversations(const [])),
+          currentUserProvider2.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      final events = EventBus();
+      final chats = ChatsService(container, events: events);
+      // A window: it searches again when the sync's state moves.
+      var last = chats.syncState();
+      final answers = <bool>[];
+      final whole = Completer<void>();
+      Future<void> look() async {
+        final found = await chats.search(const ChatSearchQuery(query: 'harbour'));
+        answers.add(found.complete);
+        if (found.complete && !whole.isCompleted) whole.complete();
+      }
+
+      final looked = Completer<void>();
+      events.attach('window', (e) {
+        if (e.event != ConduitEvents.syncStatus) return;
+        final next = SyncState.fromJson(e.payload);
+        final moved =
+            next.running != last.running ||
+            next.everCompleted != last.everCompleted;
+        final first = next.everCompleted && !last.everCompleted;
+        last = next;
+        if (!moved) return;
+        unawaited(
+          look().whenComplete(() {
+            if (first && !looked.isCompleted) looked.complete();
+          }),
+        );
+      });
+
+      // The first pull, asked for again while it runs, as at a start: its
+      // second pass goes on after both lists were read once.
+      final again = Completer<void>();
+      fake.beforeAnswer = (request) async {
+        final read = await libreChatDb.syncMetaDao.getValue(
+          LibreChatSyncEngine.archivedWatermarkKey,
+        );
+        if (request.path == '/api/convos' && read != null) await again.future;
+      };
+      final sync = container.read(libreChatPrimarySyncProvider);
+      final pulls = [
+        sync.requestPull(reason: 'start'),
+        sync.requestPull(reason: 'chats.list'),
+      ];
+      await looked.future;
+      expect(answers, isNot(contains(true)));
+
+      again.complete();
+      await Future.wait(pulls);
+      await whole.future;
+      expect(last.running, isFalse);
     });
 
     test('asks the server again once an answer lands', () async {

@@ -59,6 +59,9 @@ final class _Fragment {
   /// When its latest words were heard.
   DateTime at;
   var ended = false;
+
+  /// How much of [text] a request has taken, or a turn before that request.
+  var owned = 0;
 }
 
 /// A call whose voice is OpenAI's GPT-Live, opened by a Hermes gateway that
@@ -307,6 +310,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     } else {
       _fragments.add(_Fragment(user, delta, _clock()));
     }
+    if (user) _hearUnasked();
     _update(
       user
           ? _state.copyWith(
@@ -328,6 +332,11 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
 
   /// Follows whether the voice answers by itself, which it says in no event.
   void _follow({required bool user, required bool begins}) {
+    if (user && begins && _fragments.isNotEmpty && !_fragments.last.user) {
+      // The voice has answered what came before, or said something else.
+      if (_wentToNobody) _letGoUnasked();
+      _unaskedTurn++;
+    }
     if (!user) {
       // What it was already saying goes on first.
       if (begins) _resultWaits = false;
@@ -338,6 +347,36 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _awaitQuiet();
   }
 
+  /// The turn of the user's words that no request has and the voice has not
+  /// answered, for the host: each turn is let go of by itself.
+  var _unaskedTurn = 0;
+  String get _unasked => 'unasked-$_unaskedTurn';
+
+  /// The voice has answered the latest turn itself.
+  void _letGoUnasked() => _host.letGo(_unasked);
+
+  /// However long ago they were said: the chat is owed them.
+  void _hearUnasked() {
+    final words = [
+      for (final fragment in _latestTurn(_fragments))
+        fragment.text.substring(fragment.owned).trim(),
+    ].where((words) => words.isNotEmpty).join(' ');
+    words.isEmpty ? _host.letGo(_unasked) : _host.heard(_unasked, words);
+  }
+
+  /// The latest request takes its words; those said too long before it for it
+  /// to have them stay owed.
+  void _takeRequest() {
+    for (final fragment in _latestTurn(_recent())) {
+      fragment.owned = fragment.text.length;
+    }
+    _hearUnasked();
+    for (final fragment in _latestTurn(_fragments)) {
+      fragment.owned = fragment.text.length;
+    }
+    _unaskedTurn++;
+  }
+
   void _awaitQuiet() {
     _quietTimer?.cancel();
     _quietTimer = Timer(_delegationWait, () {
@@ -345,6 +384,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       // Also when the voice said nothing to them: nobody else heard them.
       _answered = _spoken;
       final own = _wentToNobody && !_fragments.last.user;
+      if (own) _letGoUnasked();
       _update(_state.copyWith(ownReply: own ? true : null));
     });
   }
@@ -359,17 +399,18 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
 
   /// The user's latest words: what they said, in the last few minutes, since
   /// the voice last spoke.
-  String _latestRequest() {
-    final words = <String>[];
-    for (final fragment in _recent().reversed) {
-      if (!fragment.user) {
-        if (words.isNotEmpty) break;
-        continue;
-      }
-      words.insert(0, fragment.text.trim());
-    }
-    return words.join(' ').trim();
-  }
+  String _latestRequest() =>
+      [for (final fragment in _latestTurn(_recent())) fragment.text.trim()]
+          .join(' ')
+          .trim();
+
+  /// What the user said last of [fragments], until the voice spoke before it.
+  static Iterable<_Fragment> _latestTurn(List<_Fragment> fragments) => fragments
+      .reversed
+      .skipWhile((fragment) => !fragment.user)
+      .takeWhile((fragment) => fragment.user)
+      .toList()
+      .reversed;
 
   /// The spoken conversation of the last few minutes, as Hermes reads it.
   String _recentConversation() {
@@ -398,6 +439,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (_ended) return;
     _wentToNobody = false;
     final request = _latestRequest();
+    _takeRequest();
+    if (request.isNotEmpty) _host.heard(delegationId, request);
     final previous = _running;
     final delegation = _running = _Delegation(delegationId, _spoken);
     _update(_state.copyWith(ownReply: false));
@@ -412,8 +455,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       if (identical(stopping, _stopping)) break;
     }
     // A newer request came while the older one stopped; this one is over.
-    if (delegation.settled) return;
+    if (delegation.settled) return _host.letGo(delegationId);
     if (_ended || request.isEmpty) {
+      _host.letGo(delegationId);
       _settle(delegation, "I didn't catch the request. Ask me again.");
       return;
     }
@@ -722,6 +766,16 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _ended = true;
     _speechTimer?.cancel();
     _quietTimer?.cancel();
+    try {
+      _host.over();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'words-over-failed',
+        scope: 'realtime/gpt-live',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     // Nothing more is heard, either way, while the session confirms its
     // close: that can take all of [closeTimeout].
     _media.setMicrophoneEnabled(false);

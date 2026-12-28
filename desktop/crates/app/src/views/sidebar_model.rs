@@ -392,6 +392,8 @@ pub enum Hint {
     NoArchived,
     /// The list or the search could not be had.
     Failed,
+    /// The list is empty, and the sync that was to fill it has failed.
+    ListFailed,
 }
 
 /// A destination row at the top of the sidebar's list: the destinations the

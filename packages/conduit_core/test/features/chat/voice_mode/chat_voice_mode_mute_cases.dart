@@ -18,6 +18,9 @@ Future<_MuteCall> _startMuteCall() async {
 }
 
 extension on _MuteCall {
+  _FakeChatVoiceAudioSessionCoordinator get audio =>
+      container.read(voiceAudioSessionProvider)
+          as _FakeChatVoiceAudioSessionCoordinator;
   ChatVoiceModeSnapshot get state =>
       container.read(chatVoiceModeControllerProvider);
   List<String> get sent => [

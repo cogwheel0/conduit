@@ -409,6 +409,60 @@ fn a_file_its_gateway_refused_is_tried_where_the_message_goes(cx: &mut TestAppCo
     }
 }
 
+/// A file the server takes at its https address only is not sent there again
+/// until the user asks, and says why.
+#[gpui_kit::test]
+fn a_file_for_an_https_address_waits_for_the_user_and_says_why(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel"])];
+    let daemon = FakeDaemon::new();
+    core_verdicts(&daemon, true);
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, LISTS);
+    let tries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sent = tries.clone();
+    let refusing: Uploader = Arc::new(move |_| {
+        sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut e = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+        for (key, value) in [
+            ("retry", "exhausted"),
+            ("retryAfterMs", "5000"),
+            ("httpsOnly", "true"),
+        ] {
+            e.args.insert(key.into(), value.into());
+        }
+        Box::pin(async move { Err(UploadError::from_rpc(&e)) })
+    });
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, Some(refusing)).with_converter(None));
+    let seen = events(&store, cx);
+    open_chat(&store, "c-owui", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(600));
+    cx.run_until_parked();
+    let tried = || tries.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(tried(), 1);
+    let id = store.read_with(cx, |s, _| {
+        assert!(s.attachments[0].can_retry());
+        s.attachments[0].local_id
+    });
+    let l = crate::l10n::L10n::new("en");
+    let said = |seen: &[ComposerEvent]| -> Vec<String> {
+        let notices = seen.iter();
+        notices
+            .filter_map(|e| crate::views::chat::composer::composer_notice(&l, e))
+            .collect()
+    };
+    assert_eq!(
+        said(&seen.lock().unwrap()),
+        [l.server_takes_files_https_only()]
+    );
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    assert_eq!(tried(), 2);
+}
+
 /// Review (4875553449, 4877531528): every way a chip leaves the
 /// composer, or is tried again, says which chip, so what was said about
 /// it goes too; two files of one name are two chips.

@@ -20,6 +20,7 @@ import 'package:conduit_core/models/account_metadata.dart';
 import '../../settings/settings_opener.dart';
 import '../../../core/network/image_header_utils.dart';
 
+import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -733,6 +734,8 @@ final class NativeSettingsSheet {
       await Future.wait([
         _loadSavedAccounts(ref),
         _loadWorkspaceCapabilities(ref),
+        // What its Sign Out says that it deletes.
+        ref.read(keptOnlyHereProvider.notifier).read(),
         if (kNativeScreensBuilt) ref.read(nativeScreensOfferedProvider.future),
       ]);
       if (!context.mounted) return null;
@@ -1088,6 +1091,8 @@ final class NativeSettingsSheet {
       card: (title: card.title, subtitle: card.subtitle),
       appLanguageTag: readNativeAppLanguageTag(ref.read),
       otherAccountCount: readNativeOtherAccountCount(ref.read),
+      onlyHere: ref.read(keptOnlyHereProvider),
+      messagesWait: readNativeMessagesWait(ref.read),
     );
     final supportItems = buildNativeSupportItems(l10n);
     // The native sheet lays itself out from [sections]; the flat lists are

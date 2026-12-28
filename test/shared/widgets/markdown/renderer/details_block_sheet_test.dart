@@ -3,6 +3,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
@@ -91,6 +92,9 @@ void main() {
         const ValueKey<String>('reasoning-details-sheet-copy'),
       );
       check(copyButton.evaluate()).isNotEmpty();
+      check(
+        ModalRoute.of(tester.element(copyButton))!.settings,
+      ).isA<ClosesForChat>();
 
       await tester.tap(copyButton);
       await tester.pump();

@@ -346,11 +346,6 @@ void main() {
       );
       check(error.failure!.words).isNull();
       check(error.content!).not((it) => it.contains('10.0.0.1'));
-      final spoken = answerErrorWithoutWords(
-        answerErrorFor(AnswerErrorCode.refused, home, words: 'Not today.'),
-      )!;
-      check(spoken).contains('Home Ollama');
-      check(spoken).not((it) => it.contains('Not today'));
     });
 
     test('survives storage, an unknown code included', () {

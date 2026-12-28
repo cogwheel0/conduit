@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "Reproducir la respuesta automáticamente",
   "desktopAutoPlaybackResponseDescription": "Lee en voz alta cada respuesta cuando termina.",
   "desktopSpeechAutoSendDescription": "Envía tu mensaje en cuanto termina el dictado.",
+  "desktopAutoSendElsewhereDescription": "Envía tu mensaje en cuanto termina el dictado, en los chats que no usan una cuenta de Open WebUI.",
   "desktopFolderAutomationBy": "De {name}",
   "desktopContinueResponse": "Continuar respuesta",
   "desktopCloneChat": "Clonar chat",

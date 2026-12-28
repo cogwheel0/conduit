@@ -192,6 +192,9 @@ void main() {
   var callsEnded = 0;
   var repliesStopped = 0;
   void Function()? onStop;
+  final keeps = <String>[];
+  var keepFails = false;
+  var losesWaiting = false;
 
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   final libreChatAccount = LibreChatAccount.forUser(
@@ -201,6 +204,9 @@ void main() {
 
   setUp(() async {
     replying = false;
+    keeps.clear();
+    keepFails = false;
+    losesWaiting = false;
     push = _Push();
     callsEnded = 0;
     repliesStopped = 0;
@@ -250,7 +256,16 @@ void main() {
             onStop?.call();
           },
         ),
-        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
+        endAccountCallsProvider.overrideWithValue(
+          (_, {deletes = false}) => callsEnded++,
+        ),
+        keepWaitingMessagesProvider.overrideWithValue(() async {
+          keeps.add('${await storage.getEffectiveActiveServerId()}');
+          if (keepFails) throw StateError('the disk is full');
+        }),
+        waitingMessagesProvider.overrideWithValue(
+          () => (kept: false, lost: losesWaiting),
+        ),
         hermesConfigProvider.overrideWith(_Hermes.new),
         pushCoordinatorProvider.overrideWith(() => push),
       ],
@@ -367,6 +382,41 @@ void main() {
       const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'owui'),
     );
     check(storage.isOpenWebUiParked).isFalse();
+  });
+
+  for (final (what, leave) in <(String, Future<void> Function())>[
+    ('LibreChat', () => switcher().useLibreChat(libreChatAccount.id)),
+    (
+      'an account that is added',
+      () => switcher().selectUnauthenticatedOpenWebUi(
+        const ServerConfig(id: 'new', name: 'new', url: 'https://new.test'),
+      ),
+    ),
+  ]) {
+    test('what waits is kept while its account is still in charge, and it is '
+        'not left for $what if that fails', () async {
+      keepFails = true;
+      await check(leave()).throws<StateError>();
+      check(keeps).deepEquals(['owui']);
+      check(await storage.getEffectiveActiveServerId()).equals('owui');
+      check(auth.parks).equals(0);
+      check(repliesStopped).equals(0);
+      check(container.read(primaryAccountProvider).kind)
+          .equals(PrimaryAccountKind.openWebUi);
+    });
+  }
+
+  test('a waiting message that would be lost is asked about, both ways, with '
+      'no reply being written', () async {
+    losesWaiting = true;
+    Future<PrimarySwitchResult> there({bool force = false}) =>
+        switcher().useLibreChat(libreChatAccount.id, force: force);
+    Future<PrimarySwitchResult> back({bool force = false}) =>
+        switcher().useOpenWebUi('owui', force: force);
+    for (final change in [there, back]) {
+      check(await change()).equals(PrimarySwitchResult.blockedByActiveReply);
+      check(await change(force: true)).equals(PrimarySwitchResult.done);
+    }
   });
 
   test('a reply being written blocks the switch until forced', () async {
