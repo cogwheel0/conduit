@@ -601,6 +601,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (previousId != null && next != null && previousId != next.id) {
       _persistence.noteRemapped(from: previousId, to: next.id);
     }
+    // Stored here, it isn't gone, or not any more.
+    if (next != null) _goneId = null;
     _note = next;
   }
 
@@ -2653,6 +2655,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     ConduitHaptics.lightImpact();
     final db = _openDb;
     final note = _note;
+    final wasGone = _isGone;
     // Read after the flush: its save may resolve an offline note's id.
     String currentId() => _note?.id ?? widget.noteId;
     var id = currentId();
@@ -2681,8 +2684,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           return _recovery.followGone(_recoverySession, written: written);
         },
         publish: (stored) {
-          // The page says so, over the text that is left to read.
-          if (stored == null && _isGone) return;
+          // The page said so already, over the text that is left to read.
+          if (stored == null && wasGone) return;
           ref.invalidate(noteByIdProvider(id));
           if (resolvedId != id) ref.invalidate(noteByIdProvider(resolvedId));
           var pageRemoved = false;

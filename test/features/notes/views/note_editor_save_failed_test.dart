@@ -43,8 +43,11 @@ class _QuietSyncEngine extends SyncEngine {
   @override
   Future<PullResult?> requestPull({required String reason}) async => null;
 
+  /// What a pull finds out.
+  Future<void> Function()? finds;
+
   @override
-  Future<void> reconcileNow() async {}
+  Future<void> reconcileNow() async => finds?.call();
 }
 
 class _Notes extends ApiService {
@@ -223,6 +226,50 @@ void main() {
     });
   }
 
+  Future<void> pull(WidgetTester tester) async {
+    unawaited(
+      tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh(),
+    );
+    await settle(tester);
+  }
+
+  testWidgets('a note that is listed again under its id is gone no more', (
+    tester,
+  ) async {
+    final l10n = await open(tester);
+    await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+    await settle(tester);
+    expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
+
+    await db.notesDao.mergeServerNote(
+      serverRaw: await api.getNoteById(_tides),
+      readerId: 'ada',
+    );
+    await pull(tester);
+    expect(find.textContaining(l10n.noteMissingMessage), findsNothing);
+    expect(shown(tester), 'High at six');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a pull that finds the open note gone shows that in its place, '
+      'also when the page is told first', (tester) async {
+    final l10n = await open(tester);
+    final engine =
+        container.read(syncEngineProvider.notifier) as _QuietSyncEngine;
+    engine.finds = () async {
+      await db.notesDao.letGoneNoteGo(_tides, accountId: 'ada');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    };
+    await pull(tester);
+    expect(find.text(l10n.noteNotFound), findsOneWidget);
+    expect(find.byType(FleatherEditor), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('a new title alone brings no note back that was deleted '
       'elsewhere, and goes with what is written in it after', (tester) async {
     final l10n = await open(tester);
@@ -236,12 +283,7 @@ void main() {
     expect(shown(tester), 'High at six');
     expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
     // Pulled down once more, it is still there to read.
-    unawaited(
-      tester
-          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
-          .onRefresh(),
-    );
-    await settle(tester);
+    await pull(tester);
     expect(find.text('Tide table'), findsOneWidget);
     expect(shown(tester), 'High at six');
     expect(find.textContaining(l10n.noteMissingMessage), findsOneWidget);
