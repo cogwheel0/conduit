@@ -645,6 +645,7 @@ Future<void> dispatchHermesRun({
 
   /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
   void Function()? onMayHaveTurn,
+  void Function()? onTurnAccepted,
   required void Function() finishStreaming,
   required void Function() completeStreamingUi,
 }) async {
@@ -731,8 +732,8 @@ Future<void> dispatchHermesRun({
     completeStreamingUi();
     return;
   }
-
   onMayHaveTurn?.call();
+  onTurnAccepted?.call();
 
   // A Stop/New Chat can race a server that commits the run just before Dio
   // observes cancellation. Stop the newly-known remote id before subscribing.
