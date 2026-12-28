@@ -95,7 +95,7 @@ impl TagsSheet {
             ),
             // Another account: the chat and its tags are not its own.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                if accounts.read(cx).scope_key() != this.account {
+                if accounts.read(cx).is_another(&this.account) {
                     super::sheets::close(cx);
                 }
             }),

@@ -44,6 +44,70 @@ fn a_composer_takes_no_input_while_its_draft_is_read(cx: &mut TestAppContext) {
     assert!(sends(&pane, vcx), "Send still held once the draft was read");
 }
 
+/// The daemon starts again, and says only a moment later who is in charge: the
+/// same account keeps what is in its box, also what could not be saved yet, and
+/// that is saved then. Another account finds none of it.
+#[gpui_kit::test]
+fn a_restarted_daemon_leaves_the_box_to_its_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    for (next, left) in [("a", "Which beans first? And carrots"), ("b", "")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let told = |id: &str, vcx: &mut VisualTestContext| {
+            let accounts = [("a", "Avery"), ("b", "Blake")];
+            let accounts = accounts.map(|(at, name)| account(at, name, at == id, true));
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(list(accounts.to_vec()), cx));
+            vcx.run_until_parked();
+        };
+        told("a", vcx);
+        let kept = std::sync::Arc::new(std::sync::Mutex::new((true, String::new())));
+        daemon.on::<methods::DraftsGet>({
+            let kept = kept.clone();
+            move |_| Ok(serde_json::json!({"text": kept.lock().unwrap().1, "stored": true}))
+        });
+        daemon.on::<methods::DraftsSave>({
+            let kept = kept.clone();
+            move |p| {
+                let mut kept = kept.lock().unwrap();
+                if !kept.0 {
+                    return Err(conduit_daemon::RpcError::new(
+                        conduit_protocol::ErrorCode::Timeout,
+                    ));
+                }
+                kept.1 = p["text"].as_str().unwrap_or_default().to_string();
+                Ok(serde_json::json!({"text": kept.1, "stored": true}))
+            }
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("Which beans first?");
+        wait_past_saves(vcx);
+        assert_eq!(kept.lock().unwrap().1, "Which beans first?");
+
+        // Nothing can be saved, nor is it known whose it is.
+        kept.lock().unwrap().0 = false;
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        vcx.simulate_input(" And carrots");
+        wait_past_saves(vcx);
+        assert_eq!(
+            text_of(&pane, vcx),
+            "Which beans first? And carrots",
+            "gone while the account was not known"
+        );
+
+        *kept.lock().unwrap() = match next {
+            "a" => (true, "Which beans first?".into()),
+            _ => (true, String::new()),
+        };
+        told(next, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), left, "{next}");
+        assert_eq!(kept.lock().unwrap().1, left, "{next}");
+    }
+}
+
 /// A prefill that arrives while the chat's saved draft is read waits
 /// for it, then goes in at the caret, after the draft: the saved
 /// draft is never written over, nor saved without it.
