@@ -14,6 +14,7 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -363,22 +364,12 @@ class SettingsController {
   Future<void> _handleNativeEditProfileCommitted(
     NativeEditProfileCommitted event,
   ) async {
+    final owner = _controlOwner();
+    AccountMetadata? saved;
     try {
-      final account =
-          ref.read(accountProfileProvider).asData?.value ??
-          await ref.read(accountProfileProvider.future);
-      if (account == null) return;
-
-      await ref
+      saved = await ref
           .read(accountProfileProvider.notifier)
-          .save(
-            name: event.name.trim(),
-            profileImageUrl: event.profileImageUrl.trim(),
-            bio: event.bio,
-            gender: _normalizeOptionalNativeText(event.gender),
-            dateOfBirth: _normalizeOptionalNativeText(event.dateOfBirth),
-            timezone: account.timezone,
-          );
+          .edit(event.change);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'native-edit-profile-commit-failed',
@@ -387,6 +378,17 @@ class SettingsController {
         stackTrace: stackTrace,
       );
     }
+    // Another account's sheet by now, or none.
+    if (!_attached || owner != _controlOwner()) return;
+    unawaited(
+      ref.read(nativeSheetHydrationServiceProvider).showProfile(saved),
+    );
+    if (saved != null) return;
+    final l10n = currentAppLocalizations();
+    await _surface.ask(
+      title: l10n.artifactSaveFailed,
+      actions: [NativeSheetAlertAction('ok', l10n.ok)],
+    );
   }
 
   /// Mirrors the three Open WebUI-aligned notification prefs to the server when
@@ -864,11 +866,6 @@ class SettingsController {
         stackTrace: stackTrace,
       );
     }
-  }
-
-  String? _normalizeOptionalNativeText(String? value) {
-    final trimmed = value?.trim();
-    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   /// Makes the connection with [profileId] the Voice provider, or clears it.

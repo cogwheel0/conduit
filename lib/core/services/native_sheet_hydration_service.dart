@@ -22,6 +22,7 @@ import '../../l10n/app_localizations.dart';
 import '../../shared/theme/theme_extensions.dart';
 import '../../shared/theme/tweakcn_themes.dart';
 
+import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
@@ -236,15 +237,27 @@ class NativeSheetHydrationService {
   void rememberProfileRoot(
     NativeProfileRootAccount? account, {
     NativeProfileSheetPages? pages,
-    Future<void> Function()? retryProfile,
+    Future<void> Function([AccountMetadata? saved])? showProfile,
   }) {
     _profileRoot = NativeProfileRoot(
       account: account,
       pages: pages,
-      retryProfile: retryProfile,
+      showProfile: showProfile,
       api: _ref.read(apiServiceProvider),
       userId: _ref.read(currentUserProvider2)?.id,
     );
+  }
+
+  /// The open native sheet shows the profile as it was [saved]; with none, as
+  /// the server has it now.
+  Future<void> showProfile(AccountMetadata? saved) async {
+    await _profileRoot?.showProfile?.call(saved);
+    final name = saved?.name.trim() ?? '';
+    final root = _profileRoot;
+    final account = root?.account;
+    if (name.isEmpty || account == null || account.displayName == name) return;
+    _profileRoot = root!.named(name);
+    await refreshProfileRoot();
   }
 
   /// The root last remembered was not shown.
@@ -1086,12 +1099,12 @@ class NativeSheetHydrationService {
   int _profileVisits = 0;
 
   /// Fills in the Profile page the Flutter Settings pages draw. Its editors
-  /// save every field, so the page waits on its loading row until the
-  /// profile has been read from the server again; when that fails, the copy
+  /// start from the profile held, so the page waits on its loading row until
+  /// that has been read from the server again; when that fails, the copy
   /// the app holds is shown, and with none the page says so.
   ///
   /// Never the native sheet's: its editors hold a profile of their own, which
-  /// this doesn't hand over, and would save theirs over the server's. The sheet
+  /// this doesn't hand over. The sheet
   /// fills in its page itself ([rememberProfileRoot]).
   Future<void> hydrateFlutterProfileDetail(AppLocalizations l10n) async {
     const pageId = NativeSheetRoutes.profile;
@@ -2128,7 +2141,7 @@ class NativeSheetHydrationService {
   Future<void> retryDetail(String detailId, AppLocalizations l10n) =>
       detailId == NativeSheetRoutes.profile
       // The sheet's own way, which hands it the profile first.
-      ? _profileRoot?.retryProfile?.call() ?? hydrateFlutterProfileDetail(l10n)
+      ? _profileRoot?.showProfile?.call() ?? hydrateFlutterProfileDetail(l10n)
       : hydrateDetail(detailId);
 
   /// [provider]'s value, read again when the last read failed. Held while it

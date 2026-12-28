@@ -146,17 +146,11 @@ final class _Profile extends AccountProfile {
   }
 
   @override
-  Future<AccountMetadata> save({
-    required String name,
-    required String profileImageUrl,
-    String? bio,
-    String? gender,
-    String? dateOfBirth,
-    String? timezone,
-  }) async {
+  Future<AccountMetadata> edit(AccountProfileChange change) async {
+    final name = change.name ?? cached?.name ?? '';
     savedNames.add(name);
     await saveGate?.future;
-    return _profile(bio ?? '', name: name);
+    return _profile(change.bio ?? cached?.bio ?? '', name: name);
   }
 }
 

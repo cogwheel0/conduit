@@ -138,3 +138,22 @@ String? _normalizeDate(dynamic value) {
   }
   return raw;
 }
+
+/// What one edit of the profile changes. A null field stays as the server has
+/// it; an empty bio, gender or birth date is cleared.
+@immutable
+final class AccountProfileChange {
+  const AccountProfileChange({
+    this.name,
+    this.profileImageUrl,
+    this.bio,
+    this.gender,
+    this.dateOfBirth,
+  });
+
+  final String? name;
+  final String? profileImageUrl;
+  final String? bio;
+  final String? gender;
+  final String? dateOfBirth;
+}

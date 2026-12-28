@@ -729,9 +729,8 @@ final class NativeSettingsSheet {
       if (!context.mounted) return null;
       _stillFor(owner);
       final hasAccountProfile = !hermesOnly && user != null;
-      // The profile details editor preselects the stored gender and birth
-      // date and saves every field, so it must not open on a profile that
-      // was never loaded. The sheet opens at once, with or without a cached
+      // The profile editors start from what is stored, so none may open on a
+      // profile that was never loaded. The sheet opens at once, with or without a cached
       // one; it is refreshed behind the sheet, which then takes the newer
       // copy, and its Profile page editors wait for that refresh.
       final accountProfile = hasAccountProfile
@@ -744,10 +743,10 @@ final class NativeSettingsSheet {
               email: settingsUserEmail(user) ?? l10n.noEmailLabel,
             );
       final generation = ++_nativeProfileSheetGeneration;
-      // On a cached copy the Profile page waits for the refresh: its
-      // editors save every field, so one opened on the cached copy
-      // would write it over newer server values. They are never there
-      // before the sheet has a profile.
+      // On a cached copy the Profile page waits for the refresh: an
+      // editor starts from the text it is given, and an edit of an older one
+      // would replace the newer. They are never there before the sheet has a
+      // profile.
       var profileState = hasAccountProfile
           ? NativeProfilePageState.loading
           : NativeProfilePageState.unavailable;
@@ -767,18 +766,26 @@ final class NativeSettingsSheet {
         visibility: readNativeProfileRootVisibility(ref.read),
         hermesAvatarBytes: hermesAvatarBytes,
       );
-      Future<void> refreshProfile() => _refreshPresentedProfile(
-        ref,
-        generation: generation,
-        shown: accountProfile,
-        displayName: displayName,
-        initials: initial,
-        user: user,
-        api: api,
-        openedIn: l10n,
-        onState: (state) => profileState = state,
-      );
-      Future<void> retryProfile() async {
+      // What the sheet has by now: the copy it opened with, or a newer one.
+      var held = accountProfile;
+      Future<void> refreshProfile([AccountMetadata? saved]) =>
+          _refreshPresentedProfile(
+            ref,
+            generation: generation,
+            shown: held,
+            saved: saved,
+            displayName: displayName,
+            initials: initial,
+            user: user,
+            api: api,
+            openedIn: l10n,
+            onState: (state, profile) {
+              profileState = state;
+              held = profile ?? held;
+            },
+          );
+      Future<void> showProfile([AccountMetadata? saved]) async {
+        if (saved != null) return refreshProfile(saved);
         profileState = NativeProfilePageState.loading;
         await NativeSheetBridge.instance.applyDetailPatch(
           detailId: NativeSheetRoutes.profile,
@@ -797,15 +804,15 @@ final class NativeSettingsSheet {
       final hydration = ref.read(nativeSheetHydrationServiceProvider);
       hydration.rememberProfileRoot(
         rootAccount,
-        retryProfile: hasAccountProfile ? retryProfile : null,
+        showProfile: hasAccountProfile ? showProfile : null,
         pages: (l10n) {
           final latest = container.read(accountProfileProvider).value;
-          final profile = latest?.id == (accountProfile?.id ?? authUser?.id)
-              ? latest ?? accountProfile
-              : accountProfile;
+          final profile = latest?.id == (held?.id ?? authUser?.id)
+              ? latest ?? held
+              : held;
           final name = profile?.name.trim() ?? '';
-          // The sheet's editors save every field of the profile it holds, so
-          // it takes the one its page shows, and has no editors without.
+          // The sheet's editors start from the profile it holds, so it takes
+          // the one its page shows, and has no editors without.
           final handed =
               profile == null ||
                   profileState != NativeProfilePageState.shown ||
@@ -899,11 +906,13 @@ final class NativeSettingsSheet {
   /// cached [shown] copy, hands the sheet the newer one, and then fills in its
   /// Profile page, which waited on a loading row.
   ///
-  /// The page's editors save every field, so they only become reachable once
-  /// the sheet holds the copy the server has now; one opened on the cached
-  /// copy would write its older bio, gender, birth date or photo back. When
+  /// The page's editors start from the profile the sheet holds, so they only
+  /// become reachable once that is the copy the server has now: an edit of an
+  /// older bio would replace the newer one. When
   /// the refresh fails the cached copy is all there is, and the page shows it;
   /// with none the page says so, and Retry on it comes back here.
+  ///
+  /// A profile just [saved] is shown as it is, not read once more.
   ///
   /// Nothing reaches the sheet once it was closed and opened again, or once
   /// another account signed in: the sheet belongs to the account it was
@@ -917,16 +926,19 @@ final class NativeSettingsSheet {
     required dynamic user,
     required dynamic api,
     required AppLocalizations openedIn,
-    required ValueSetter<NativeProfilePageState> onState,
+    required void Function(NativeProfilePageState, AccountMetadata?) onState,
+    AccountMetadata? saved,
   }) async {
     if (!ref.context.mounted) return;
     final userId = ref.read(currentUserProvider2)?.id;
     var refreshed = true;
     try {
-      await ref
-          .read(accountProfileProvider.notifier)
-          .refresh()
-          .timeout(const Duration(seconds: 5));
+      if (saved == null) {
+        await ref
+            .read(accountProfileProvider.notifier)
+            .refresh()
+            .timeout(const Duration(seconds: 5));
+      }
     } catch (error) {
       refreshed = false;
       DebugLogger.warning(
@@ -945,13 +957,14 @@ final class NativeSettingsSheet {
     // throwing, so an error or a missing value counts as a failed refresh too:
     // the page then fills in from the cached copy instead of loading forever.
     final state = ref.read(accountProfileProvider);
-    final fresh = refreshed && !state.hasError ? state.asData?.value : null;
+    final fresh =
+        saved ?? (refreshed && !state.hasError ? state.asData?.value : null);
     if (fresh != null && fresh.id != (shown?.id ?? userId)) return;
     final bridge = NativeSheetBridge.instance;
     final profile = fresh ?? shown;
     final l10n = _wordsNow(openedIn);
     Future<void> sayUnavailable() async {
-      onState(NativeProfilePageState.unavailable);
+      onState(NativeProfilePageState.unavailable, null);
       final page = buildNativeProfileUnavailableDetail(l10n);
       await bridge.applyDetailPatch(
         detailId: page.id,
@@ -962,6 +975,9 @@ final class NativeSettingsSheet {
     }
 
     if (profile == null) return sayUnavailable();
+    final name = profile.name.trim().isEmpty
+        ? displayName
+        : profile.name.trim();
     // Always, the same one too: a sheet asked for again while it is up keeps
     // what it was opened with, which may be no profile.
     final taken = await bridge.updateProfile(
@@ -970,13 +986,13 @@ final class NativeSettingsSheet {
         l10n: l10n,
         user: user,
         api: api,
-        displayName: displayName,
+        displayName: name,
         initials: initials,
         accountProfile: profile,
       ),
     );
     if (!taken) return sayUnavailable();
-    onState(NativeProfilePageState.shown);
+    onState(NativeProfilePageState.shown, profile);
     await bridge.applyDetailPatch(
       detailId: NativeSheetRoutes.profile,
       title: nativeProfileTitle(l10n),
@@ -984,7 +1000,7 @@ final class NativeSettingsSheet {
       clearSubtitle: true,
       sections: buildNativeProfileDetailSections(
         l10n,
-        displayName: displayName,
+        displayName: name,
         accountProfile: profile,
       ),
     );

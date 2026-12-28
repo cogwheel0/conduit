@@ -12,6 +12,7 @@ import 'package:conduit/features/navigation/providers/sidebar_search_providers.d
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
     show AppKeyboardShortcuts;
 import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
@@ -82,6 +83,13 @@ class _Profiles extends AccountProfile {
   final AccountMetadata? _cached;
   Completer<AccountMetadata?>? pending;
   var refreshes = 0;
+
+  /// What the server answers an edit; refused without.
+  AccountMetadata Function(AccountProfileChange change)? takes;
+
+  @override
+  Future<AccountMetadata> edit(AccountProfileChange change) async =>
+      takes?.call(change) ?? (throw StateError('refused'));
 
   /// The app has [profile] by now, whoever asked for it.
   void hold(AccountMetadata profile) => state = AsyncData(profile);
@@ -261,7 +269,9 @@ class _AppRootState extends ConsumerState<_AppRoot> {
   @override
   void initState() {
     super.initState();
-    if (widget.appOpener) _unregister = registerAppSettingsOpener(ref);
+    if (!widget.appOpener) return;
+    _unregister = registerAppSettingsOpener(ref);
+    ref.read(settingsControllerProvider).attach(ref);
   }
 
   @override
@@ -719,7 +729,7 @@ void main() {
     harness.profiles.pending!.complete(_profile(bio: 'Loaded'));
     await tester.pump();
     await tester.pump();
-    // The editors save every field: they have the profile before the page.
+    // The editors start from the profile: they have it before the page.
     check(harness.profileUpdates.single['bio']).equals('Loaded');
     check(page()).contains('profile-details');
   });
@@ -787,6 +797,51 @@ void main() {
     check(pagesAtUpdate).equals(0);
     first.complete(null);
     await tester.pump();
+  });
+
+  testWidgets('an edit made in the sheet is on its page and in its editors '
+      'then; a refused one is said, and the page has what the server has', (
+    tester,
+  ) async {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final harness = await _pump(
+      tester,
+      cached: _profile(bio: 'Old'),
+      appOpener: true,
+    );
+    await _tapAvatar(tester);
+    harness.profiles.pending!.complete(_profile(bio: 'Old'));
+    await tester.pump();
+    await tester.pump();
+    String? about() => [
+      for (final section
+          in harness.patches
+              .lastWhere((p) => p.detailId == NativeSheetRoutes.profile)
+              .sections)
+        ...section.items,
+    ].singleWhere((item) => item.id == 'profile-about').subtitle;
+    Future<void> writes(String bio) async {
+      harness.container
+          .read(settingsControllerProvider)
+          .handle(NativeEditProfileCommitted(AccountProfileChange(bio: bio)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    harness.profiles.takes = (change) => _profile(bio: change.bio);
+    await writes('Counts herons.');
+    check(harness.profileUpdates.last['bio']).equals('Counts herons.');
+    check(about()).equals('Counts herons.');
+    expect(find.text(l10n.artifactSaveFailed), findsNothing);
+
+    harness.profiles.takes = null;
+    await writes('Lost');
+    expect(find.text(l10n.artifactSaveFailed), findsOneWidget);
+    harness.profiles.pending!.complete(_profile(bio: 'From elsewhere'));
+    await tester.pump();
+    await tester.pump();
+    check(harness.profileUpdates.last['bio']).equals('From elsewhere');
+    check(about()).equals('From elsewhere');
   });
 
   testWidgets('a sheet that does not take the profile says so, with Retry', (

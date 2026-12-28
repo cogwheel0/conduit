@@ -794,6 +794,43 @@ class AccountProfile extends _$AccountProfile {
     state = next;
   }
 
+  /// The last edit: each waits for the one before, so it reads what that saved.
+  Future<void> _edits = Future<void>.value();
+
+  /// Saves [change] and nothing else: the rest goes back as the server has it
+  /// right before, whatever copy is held here. Refused, with nothing written,
+  /// once another account is in use.
+  Future<AccountMetadata> edit(AccountProfileChange change) {
+    (String?, String?) account() => (
+      ref.read(currentUserProvider2)?.id,
+      ref.read(apiServiceProvider)?.serverConfig.id,
+    );
+    final asked = account();
+    final edited = _edits.then((_) async {
+      ApiService mine() {
+        final api = ref.read(apiServiceProvider);
+        if (api == null || account() != asked) {
+          throw StateError('The account changed before the profile was saved');
+        }
+        return api;
+      }
+
+      final now = await mine().getAccountMetadata();
+      mine();
+      return save(
+        name: change.name ?? now.name,
+        profileImageUrl:
+            change.profileImageUrl ??
+            normalizeProfileImageUrl(now.profileImageUrl),
+        bio: change.bio ?? now.bio,
+        gender: change.gender ?? now.gender,
+        dateOfBirth: change.dateOfBirth ?? now.dateOfBirth,
+      );
+    });
+    _edits = edited.then<void>((_) {}, onError: (Object _) {});
+    return edited;
+  }
+
   Future<AccountMetadata> save({
     required String name,
     required String profileImageUrl,
@@ -829,8 +866,17 @@ class AccountProfile extends _$AccountProfile {
     // answer is older than what was just saved, and is dropped.
     _refreshes++;
     state = AsyncData(updated);
-    await ref.read(authActionsProvider).refresh();
-    ref.invalidate(currentUserProvider);
+    try {
+      await ref.read(authActionsProvider).refresh();
+    } catch (error) {
+      // It is saved all the same.
+      DebugLogger.warning(
+        'auth-refresh-after-profile-save-failed',
+        scope: 'account/profile',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+    if (ref.mounted) ref.invalidate(currentUserProvider);
     return updated;
   }
 
