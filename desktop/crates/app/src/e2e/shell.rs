@@ -532,7 +532,10 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= close_to_menu_bar(&first_chat, cx).await;
 
     // ── Open at login ──────────────────────────────────────────────────
+    // macOS answers beside the switch, and can take most of a minute.
+    let answered = |cx: &mut App| shell_store(cx).read(cx).login_wanted.is_none();
     cx.update(|cx| desktop::set_launch_at_login(true, cx));
+    wait_until(cx, Duration::from_secs(60), answered).await;
     let (on, error) = cx.update(|cx| {
         let s = shell_store(cx).read(cx);
         (s.login, s.login_error.clone())
@@ -543,6 +546,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         matches!(on, LoginState::On | LoginState::NeedsApproval),
     );
     cx.update(|cx| desktop::set_launch_at_login(false, cx));
+    wait_until(cx, Duration::from_secs(60), answered).await;
     let off = cx.update(|cx| shell_store(cx).read(cx).login);
     println!("SMOKE info login item after unregister: {off:?}");
     pass &= ok("and unregisters it", off == LoginState::Off);

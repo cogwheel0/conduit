@@ -53,7 +53,9 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
+mod login_item;
 mod on_screen;
+pub use login_item::{open_login_items_settings, set_launch_at_login};
 #[cfg(test)]
 pub(crate) use on_screen::Front;
 pub use on_screen::on_screen;
@@ -72,7 +74,7 @@ use crate::stores::session::Route;
 use crate::stores::settings::SettingsEvent;
 use crate::stores::shell::ShellStore;
 #[cfg(target_os = "macos")]
-use crate::stores::shell::{HotkeyState, LoginState, NotificationAccess};
+use crate::stores::shell::{HotkeyState, NotificationAccess};
 use crate::views::chat_pane::NewChatContent;
 use crate::views::quick_ask::{QuickAskEvent, QuickAskView};
 use crate::views::settings::Tab;
@@ -119,6 +121,8 @@ struct Platform {
     tray: Option<crate::shell::tray::MenuBarItem>,
     /// The Services menu's provider (set while the app launched).
     services: Option<objc2::rc::Retained<services::Provider>>,
+    /// The question about the login item that is still out.
+    login_check: Option<gpui_kit::Task<()>>,
 }
 
 impl Global for Desktop {}
@@ -1183,71 +1187,11 @@ pub fn apply_settings(cx: &mut App) {
 pub fn refresh_statuses(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        let login = match login_item::status() {
-            L::Enabled => LoginState::On,
-            L::RequiresApproval => LoginState::NeedsApproval,
-            L::NotFound => LoginState::NotFound,
-            L::NotRegistered => LoginState::Off,
-        };
-        if let Some(shell) = shell(cx) {
-            let error = shell.read(cx).login_error.clone();
-            shell.update(cx, |s, cx| s.set_login(login, error, cx));
-        }
+        login_item::check_login_item(crate::shell::login_item::status, cx);
         refresh_notification_access(cx);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = cx;
-}
-
-/// Open at login on or off: `SMAppService.mainApp`, then what the system
-/// says. The choice is kept in the prefs too.
-pub fn set_launch_at_login(enabled: bool, cx: &mut App) {
-    if let Some(state) = cx.try_global::<AppState>() {
-        let settings = state.settings.clone();
-        settings.update(cx, |s, cx| {
-            s.set_desktop(|d| d.launch_at_login = enabled, cx)
-        });
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        log::info!(
-            "login item: {} ({})",
-            if enabled { "register" } else { "unregister" },
-            login_item::describe()
-        );
-        let (state, error) = match login_item::set(enabled) {
-            Ok(status) => (
-                match status {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                },
-                None,
-            ),
-            Err(e) => {
-                log::warn!("login item: {e}");
-                let now = match login_item::status() {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                };
-                (now, Some(e))
-            }
-        };
-        if let Some(shell) = shell(cx) {
-            shell.update(cx, |s, cx| s.set_login(state, error, cx));
-        }
-    }
-}
-
-/// System Settings › General › Login Items.
-pub fn open_login_items_settings() {
-    #[cfg(target_os = "macos")]
-    crate::shell::login_item::open_settings();
 }
 
 /// System Settings › Notifications.
