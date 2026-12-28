@@ -23,6 +23,7 @@ class PushReceiverCoreTest {
         val tests = mutableListOf<Pair<String, String>>()
         val drops = mutableListOf<String>()
         val cancelledLocal = mutableListOf<String>()
+        val cancelledWaiting = mutableListOf<String>()
 
         override fun runOnMain(block: () -> Unit) {
             beforeMain()
@@ -42,6 +43,9 @@ class PushReceiverCoreTest {
         }
         override fun cancelLocal(localNotificationId: String) {
             cancelledLocal += localNotificationId
+        }
+        override fun cancelWaiting(scope: String, group: String, replyTime: Long?) {
+            cancelledWaiting += "$scope|$group" + (replyTime?.let { " before $it" } ?: "")
         }
         override fun testReceived(sid: String, nonce: String) {
             tests += sid to nonce
@@ -91,6 +95,46 @@ class PushReceiverCoreTest {
         assertEquals(listOf("owui:acct-1|chat:4f1c2a7e:b9d0e3f1"), delivery.posted.map { it.tag })
         // The app's own notification for the same reply now loses the claim.
         assertEquals(false, ledger.claim("owui:acct-1|chat:4f1c2a7e:b9d0e3f1", "9"))
+    }
+
+    @Test
+    fun aHermesReplyEndsItsSessionsWait() {
+        for (foreground in listOf(false, true)) {
+            delivery.foreground = foreground
+            for (kind in listOf("waiting", "reply", "reply_failed", "cron")) {
+                val json = """{"v":1,"k":"$kind","src":"hermes","dk":"$kind:$foreground","g":"hermes:s1"}"""
+                val (sid, body) = custom("hermes_reply", json)
+                core.handle(sid, body)
+                val ended = "${subscriptions.getValue(sid).scope}|hermes:s1"
+                val ends = kind == "reply" || kind == "reply_failed"
+                assertEquals(kind, if (ends) listOf(ended) else emptyList<String>(), delivery.cancelledWaiting)
+                delivery.cancelledWaiting.clear()
+            }
+        }
+        // One answer of an Open WebUI chat can wait while another is done.
+        val (sid, body) = body("owui_reply")
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledWaiting.isEmpty())
+    }
+
+    @Test
+    fun aHermesReplyThatIsNotShownEndsTheWaitToo() {
+        val json = """{"v":1,"k":"reply","src":"hermes","dk":"hermes:s1:t1","g":"hermes:s1","ts":1760000000}"""
+        val (sid, body) = custom("hermes_reply", json)
+        val scope = subscriptions.getValue(sid).scope
+        ledger.claim("$scope|hermes:s1:t1", "3")
+        core.handle(sid, body)
+        config.save(PushDisplayConfig.DEFAULT.copy(enabledKinds = setOf("waiting")))
+        core.handle(sid, body)
+        assertTrue(delivery.posted.isEmpty())
+        assertEquals(List(2) { "$scope|hermes:s1 before 1760000000" }, delivery.cancelledWaiting)
+
+        // One no key here opens says nothing, nor one of a removed account.
+        delivery.cancelledWaiting.clear()
+        core.handle(sid, body.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
+        subscriptions.remove(sid)
+        core.handle(sid, body)
+        assertTrue(delivery.cancelledWaiting.isEmpty())
     }
 
     @Test
