@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -89,6 +90,22 @@ final class _LargeImageApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
     CancelToken? cancelToken,
   }) async => throw const FileContentTooLargeException();
+}
+
+/// Its picture never comes.
+final class _SlowImageApi extends _LargeImageApi {
+  final asked = Completer<void>();
+
+  @override
+  Future<String> getFileContent(
+    String fileId, {
+    int? maxBytes,
+    ApiAuthSnapshot? authSnapshot,
+    CancelToken? cancelToken,
+  }) {
+    asked.complete();
+    return Completer<String>().future;
+  }
 }
 
 FileUploadState _uploaded(File file, String id, {bool isImage = false}) =>
@@ -295,6 +312,30 @@ void main() {
       expect(messages.lastOrNull?.error, inChat ? isNotNull : isNull);
     });
   }
+
+  test('a message stopped while its picture is read stands in the chat, and the '
+      'composer is told so', () async {
+    final api = _SlowImageApi();
+    final container = _container([
+      _uploaded(File('/tides.png'), 'server-image', isImage: true),
+    ], api: api);
+    final steps = <String>[];
+    final sent = durableSend(
+      container,
+      'What is this?',
+      ['server-image'],
+      onAssistantPlaceholderCreated: (_) => steps.add('shown'),
+      onTurnStarted: () => steps.add('in the chat'),
+    );
+    await api.asked.future;
+    expect(steps, ['shown']);
+    container.read(stopGenerationProvider)();
+    await sent;
+    expect(steps, ['shown', 'in the chat']);
+    final messages = container.read(chatMessagesProvider);
+    expect(messages.map((message) => message.role), ['user', 'assistant']);
+    expect(messages.last.isStreaming, isFalse);
+  });
 
   // The picker offers every model in every chat: the refusal has to say why,
   // and to leave the chat as it is.

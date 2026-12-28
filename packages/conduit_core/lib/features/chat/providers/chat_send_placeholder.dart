@@ -321,9 +321,9 @@ AttachmentRoute attachmentRouteForChat(
 /// then leaves nothing in the chat; a failure after it is the answer's.
 ///
 /// [onTurnStarted] runs once a Hermes or Direct turn is in the chat and
-/// handed to its run, or a Direct one failed with its message stored. The send
-/// itself returns only when that run ends, which an approval or a question can
-/// hold open for as long as the user takes.
+/// handed to its run, or a Direct one failed or was stopped with its message
+/// stored. The send itself returns only when that run ends, which an approval
+/// or a question can hold open for as long as the user takes.
 ///
 /// [contextAttachments] replaces the composer's context attachments for this
 /// send and leaves the composer's own untouched.

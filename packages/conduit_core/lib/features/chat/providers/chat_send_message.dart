@@ -1024,6 +1024,7 @@ Future<void> _sendMessageInternal(
             assistant: stoppedSnapshot,
             isCurrentGeneration: () => registry.isLatest(reservation),
           );
+          if (sendHandle.accepted) sayStarted();
           if (registry.isLatest(reservation) &&
               _isDirectConversationOwnerActive(ref, stoppedOwner)) {
             notifier.updateMessageById(
