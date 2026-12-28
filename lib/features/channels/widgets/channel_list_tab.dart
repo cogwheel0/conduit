@@ -303,7 +303,13 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     }
   }
 
+  /// Says [message] while the list is on screen: another page, sidebar tab
+  /// or a closed sidebar keeps it mounted out of sight.
   void _showChannelActionError(String message) {
+    if (!NavigationService.isShowing(context) ||
+        !DrawerChromeCompositionScope.isOpenAround(context)) {
+      return;
+    }
     AdaptiveSnackBar.show(context, message: message);
   }
 
