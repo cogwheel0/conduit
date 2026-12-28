@@ -11,6 +11,12 @@ fn login(cx: &mut TestAppContext) -> LoginState {
     cx.update(|cx| shell(cx).unwrap().read(cx).login)
 }
 
+fn waits(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| shell(cx).unwrap().read(cx).login_waits())
+}
+
+/// Until the first answer, the switch can't be used: it would be drawn off
+/// for an app that opens at login.
 #[gpui_kit::test]
 fn the_app_goes_on_while_macos_is_asked_about_the_login_item(cx: &mut TestAppContext) {
     let asked = Arc::new(AtomicBool::new(false));
@@ -27,8 +33,10 @@ fn the_app_goes_on_while_macos_is_asked_about_the_login_item(cx: &mut TestAppCon
     });
     assert!(!asked.load(Ordering::SeqCst), "the start waits for macOS");
     assert_eq!(login(cx), LoginState::Unknown);
+    assert!(waits(cx));
     cx.run_until_parked();
     assert_eq!(login(cx), LoginState::On);
+    assert!(!waits(cx));
 }
 
 /// The switch stands where it was put, dimmed, until macOS has answered, and
@@ -40,7 +48,7 @@ fn the_switch_does_not_wait_for_macos(cx: &mut TestAppContext) {
     let shown = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             let shell = shell(cx).unwrap().read(cx);
-            (shell.login_shown_on(), shell.login_wanted.is_some())
+            (shell.login_shown_on(), shell.login_waits())
         })
     };
     cx.update(install_without_services);

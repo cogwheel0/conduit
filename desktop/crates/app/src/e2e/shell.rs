@@ -535,7 +535,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // macOS answers beside the switch, and can take most of a minute.
     let answered = |cx: &mut App| shell_store(cx).read(cx).login_wanted.is_none();
     cx.update(|cx| desktop::set_launch_at_login(true, cx));
-    wait_until(cx, Duration::from_secs(60), answered).await;
+    let registered = wait_until(cx, Duration::from_secs(60), answered).await;
     let (on, error) = cx.update(|cx| {
         let s = shell_store(cx).read(cx);
         (s.login, s.login_error.clone())
@@ -543,13 +543,14 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     println!("SMOKE info login item after register: {on:?} error={error:?}");
     pass &= ok(
         "open at login registers the app (on, or waiting for approval)",
-        matches!(on, LoginState::On | LoginState::NeedsApproval),
+        registered && matches!(on, LoginState::On | LoginState::NeedsApproval),
     );
+    // Also after a wait that ran out: nothing of this pass stays registered.
     cx.update(|cx| desktop::set_launch_at_login(false, cx));
-    wait_until(cx, Duration::from_secs(60), answered).await;
+    let unregistered = wait_until(cx, Duration::from_secs(60), answered).await;
     let off = cx.update(|cx| shell_store(cx).read(cx).login);
     println!("SMOKE info login item after unregister: {off:?}");
-    pass &= ok("and unregisters it", off == LoginState::Off);
+    pass &= ok("and unregisters it", unregistered && off == LoginState::Off);
     pass
 }
 

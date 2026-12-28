@@ -147,6 +147,13 @@ impl ShellStore {
         self.login_wanted.unwrap_or_else(|| self.login.is_on())
     }
 
+    /// Whether macOS has still to answer: what the login item is, first of
+    /// all, or a change. The switch can't be used until then.
+    pub fn login_waits(&self) -> bool {
+        self.login_wanted.is_some()
+            || (cfg!(target_os = "macos") && self.login == LoginState::Unknown)
+    }
+
     pub fn set_menu_bar_item(&mut self, installed: bool, cx: &mut Context<Self>) {
         if self.menu_bar_item != installed {
             self.menu_bar_item = installed;

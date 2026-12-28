@@ -2601,7 +2601,7 @@ impl SettingsView {
             .try_global::<Desktop>()
             .map(|d| d.shell.read(cx))
             .map(|s| {
-                let switched = (s.login_shown_on(), s.login_wanted.is_some());
+                let switched = (s.login_shown_on(), s.login_waits());
                 (s.hotkey, s.login, s.login_error.clone(), switched)
             })
             .unwrap_or_default();
@@ -2628,10 +2628,9 @@ impl SettingsView {
         // macOS can't register this copy (it isn't in Applications), or the
         // last change failed: the switch can't work, so it says why
         // instead of flipping back.
-        let login_unavailable =
-            login_waits || login == LoginState::NotFound || login_error.is_some();
+        let login_unavailable = login == LoginState::NotFound || login_error.is_some();
         let login_switch = Switch::new("launch-at-login", l10n.desktop_launch_at_login(), login_on)
-            .disabled(login_unavailable)
+            .disabled(login_unavailable || login_waits)
             .on_click(Rc::new(move |_, _, cx| {
                 crate::desktop::set_launch_at_login(!login_on, cx)
             }));
