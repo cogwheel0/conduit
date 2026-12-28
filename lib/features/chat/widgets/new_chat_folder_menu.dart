@@ -1,15 +1,13 @@
-import 'dart:io' show Platform;
-
 import 'package:conduit_core/features/chat/providers/new_chat_folder_shown.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../navigation/widgets/folder_icon.dart';
 
@@ -83,9 +81,7 @@ class NewChatFolderMenu extends ConsumerWidget {
                     ),
                     const SizedBox(width: Spacing.xs),
                     Icon(
-                      Platform.isIOS
-                          ? CupertinoIcons.chevron_down
-                          : Icons.keyboard_arrow_down,
+                      UiUtils.opensMenuIcon,
                       size: iconSize,
                       color: color,
                     ),
