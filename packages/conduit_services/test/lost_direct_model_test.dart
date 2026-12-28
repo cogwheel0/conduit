@@ -181,7 +181,7 @@ void main() {
   });
 
   test("while an account's own models can't be read, New Chat shows none and "
-      'a turn that names none runs on none', () async {
+      'a turn that names none runs on none, and says why', () async {
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -201,7 +201,7 @@ void main() {
     final turns = TurnsService(container, EventBus());
     addTearDown(turns.dispose);
     await check(turns.send(const SendTurn(text: 'Tides?'))).throws<RpcError>(
-      (it) => it.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('modelsUnread'),
     );
   });
 

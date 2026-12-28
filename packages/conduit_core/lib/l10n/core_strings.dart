@@ -1329,6 +1329,11 @@ abstract base class CoreStrings {
   /// Error shown when a Direct model rejects a request for having too many images.
   String get directModelTooManyImages;
 
+  /// The list of models couldn't be loaded. Try again.
+  ///
+  /// Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help.
+  String get voiceCallModelsUnread;
+
   /// Your account can't make voice calls on this server.
   ///
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
@@ -2244,6 +2249,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get directModelTooManyImages => 'This model accepts fewer images per request than this chat sent. Lower Images per request in Direct Connections settings, then try again. If this message alone has more images than the model accepts, send it again with fewer.';
 
   @override
+  String get voiceCallModelsUnread => 'The list of models couldn\'t be loaded. Try again.';
+
+  @override
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
 
   @override
@@ -3104,6 +3112,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get directModelTooManyImages => 'Tento model přijímá v jednom požadavku méně obrázků, než tento chat odeslal. Snižte Obrázky na požadavek v nastavení Přímá připojení a zkuste to znovu. Pokud samotná tato zpráva obsahuje více obrázků, než model přijímá, odešlete ji znovu s menším počtem obrázků.';
+
+  @override
+  String get voiceCallModelsUnread => 'Seznam modelů se nepodařilo načíst. Zkuste to znovu.';
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
@@ -3968,6 +3979,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get directModelTooManyImages => 'Dieses Modell akzeptiert pro Anfrage weniger Bilder, als dieser Chat gesendet hat. Verringere „Bilder pro Anfrage“ in den Einstellungen für Direktverbindungen und versuche es erneut. Wenn schon diese Nachricht mehr Bilder enthält, als das Modell akzeptiert, sende sie erneut mit weniger Bildern.';
 
   @override
+  String get voiceCallModelsUnread => 'Die Modellliste konnte nicht geladen werden. Versuche es noch einmal.';
+
+  @override
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
 
   @override
@@ -4828,6 +4842,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get directModelTooManyImages => 'Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.';
+
+  @override
+  String get voiceCallModelsUnread => 'No se pudo cargar la lista de modelos. Inténtalo de nuevo.';
 
   @override
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
@@ -5692,6 +5709,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get directModelTooManyImages => 'Ce modèle accepte moins d\'images par requête que cette discussion n\'en a envoyé. Réduisez Images par requête dans les réglages Connexions directes, puis réessayez. Si ce message contient à lui seul plus d\'images que le modèle n\'en accepte, renvoyez-le avec moins d\'images.';
 
   @override
+  String get voiceCallModelsUnread => 'Impossible de charger la liste des modèles. Réessayez.';
+
+  @override
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
 
   @override
@@ -6552,6 +6572,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get directModelTooManyImages => 'Questo modello accetta meno immagini per richiesta di quante ne abbia inviate questa chat. Riduci Immagini per richiesta nelle impostazioni di Connessioni dirette, poi riprova. Se questo messaggio da solo contiene più immagini di quante il modello ne accetti, invialo di nuovo con meno immagini.';
+
+  @override
+  String get voiceCallModelsUnread => 'Impossibile caricare l\'elenco dei modelli. Riprova.';
 
   @override
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
@@ -7416,6 +7439,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get directModelTooManyImages => 'このモデルが 1 回のリクエストで受け付ける画像は、このチャットが送信した数より少なくなっています。ダイレクト接続の設定で「リクエストあたりの画像数」を減らしてから、もう一度お試しください。このメッセージだけでモデルが受け付ける数より多くの画像が含まれている場合は、画像を減らして送信し直してください。';
 
   @override
+  String get voiceCallModelsUnread => 'モデルの一覧を読み込めませんでした。もう一度お試しください。';
+
+  @override
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
 
   @override
@@ -8276,6 +8302,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get directModelTooManyImages => '이 모델은 이 채팅이 보낸 것보다 적은 수의 이미지만 요청당 받습니다. 직접 연결 설정에서 요청당 이미지 수를 낮춘 후 다시 시도하세요. 이 메시지 하나에 모델이 받는 것보다 많은 이미지가 있다면 이미지를 줄여 다시 보내세요.';
+
+  @override
+  String get voiceCallModelsUnread => '모델 목록을 불러오지 못했습니다. 다시 시도하세요.';
 
   @override
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
@@ -9140,6 +9169,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get directModelTooManyImages => 'Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.';
 
   @override
+  String get voiceCallModelsUnread => 'De lijst met modellen kan niet worden geladen. Probeer het opnieuw.';
+
+  @override
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
 
   @override
@@ -10000,6 +10032,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get directModelTooManyImages => 'Ten model przyjmuje mniej obrazów na żądanie, niż wysłał ten czat. Zmniejsz Obrazy na żądanie w ustawieniach Połączeń bezpośrednich, a następnie spróbuj ponownie. Jeśli już sama ta wiadomość ma więcej obrazów, niż model przyjmuje, wyślij ją ponownie z mniejszą liczbą obrazów.';
+
+  @override
+  String get voiceCallModelsUnread => 'Nie udało się wczytać listy modeli. Spróbuj ponownie.';
 
   @override
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
@@ -10864,6 +10899,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get directModelTooManyImages => 'Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.';
 
   @override
+  String get voiceCallModelsUnread => 'Не удалось загрузить список моделей. Попробуйте снова.';
+
+  @override
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
 
   @override
@@ -11724,6 +11762,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get directModelTooManyImages => 'Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.';
+
+  @override
+  String get voiceCallModelsUnread => 'Zoznam modelov sa nepodarilo načítať. Skúste to znova.';
 
   @override
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
@@ -12588,6 +12629,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get directModelTooManyImages => '此模型每次请求接受的图片少于此聊天发送的数量。请在“直接连接”设置中调低“每次请求的图片数”，然后重试。如果这条消息本身包含的图片就超过模型可接受的数量，请减少图片后重新发送。';
 
   @override
+  String get voiceCallModelsUnread => '无法加载模型列表。请重试。';
+
+  @override
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
 
   @override
@@ -13448,6 +13492,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get directModelTooManyImages => '此模型每次請求接受的圖片少於此聊天傳送的數量。請在「直接連線」設定中調低「每次請求的圖片數」，然後再試一次。如果這則訊息本身包含的圖片就超過模型可接受的數量，請減少圖片後重新傳送。';
+
+  @override
+  String get voiceCallModelsUnread => '無法載入模型清單。請再試一次。';
 
   @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
