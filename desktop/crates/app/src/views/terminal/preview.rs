@@ -35,6 +35,7 @@ use gpui_kit::{
 use gpui_webview::WebView;
 
 use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::NoPage;
 use crate::stores::Stores;
 
 /// Where a navigation the page starts may go.
@@ -331,7 +332,7 @@ impl PortPreview {
             });
         });
         self.asking = Some(cx.spawn(async move |this, cx| {
-            asking.await;
+            let _ = asking.await;
             let _ = this.update(cx, |p, cx| {
                 p.asking = None;
                 cx.notify();
@@ -503,14 +504,17 @@ pub fn open(stores: Stores, handle: String, port: u16, cx: &mut App) {
         }
         Err(e) => {
             log::warn!("terminal.previewPort: {e}");
-            cx.update(|cx| not_opened(&stores, cx));
+            cx.update(|cx| not_opened(&stores, None, cx));
         }
     })
     .detach();
 }
 
-fn not_opened(stores: &Stores, cx: &mut App) {
-    let text = cx.l10n().terminal_port_preview_load_failed();
+fn not_opened(stores: &Stores, why: Option<NoPage>, cx: &mut App) {
+    let text = match why {
+        Some(NoPage::ServersUnread) => cx.l10n().desktop_embed_servers_unread(),
+        _ => cx.l10n().terminal_port_preview_load_failed(),
+    };
     stores.toasts.update(cx, |t, cx| {
         t.show(conduit_protocol::NoticeLevel::Error, text, cx)
     });
@@ -530,12 +534,12 @@ pub struct OpenPreviews(
 impl gpui_kit::Global for OpenPreviews {}
 
 /// Runs `open` with the daemon's Tailscale rule for a page that may load
-/// from anywhere; false when it can't be had, and `open` doesn't run.
+/// from anywhere; why not when it can't be had, and `open` doesn't run.
 fn with_rule(
     server: &str,
     cx: &mut App,
     open: impl FnOnce(Option<conduit_protocol::TailscaleWebViewProxyDto>, &mut App) + 'static,
-) -> Task<bool> {
+) -> Task<Result<(), NoPage>> {
     #[cfg(target_os = "macos")]
     return crate::shell::sso::tailscale_proxy::with_current_rule(
         server.to_string(),
@@ -543,18 +547,18 @@ fn with_rule(
         cx,
         move |rule, cx| {
             open(rule, cx);
-            Task::ready(true)
+            Task::ready(Ok(()))
         },
         |e| {
-            log::warn!("port preview: no Tailscale rule, not loaded: {e}");
-            false
+            log::warn!("port preview: not loaded: {e:?}");
+            Err(e)
         },
     );
     #[cfg(not(target_os = "macos"))]
     {
         let _ = server;
         open(None, cx);
-        Task::ready(true)
+        Task::ready(Ok(()))
     }
 }
 
@@ -575,10 +579,10 @@ fn open_window(
         }
     });
     cx.spawn(async move |cx| {
-        if !opening.await {
+        if let Err(why) = opening.await {
             cx.update(|cx| {
                 if current(cx) {
-                    not_opened(&stores, cx);
+                    not_opened(&stores, Some(why), cx);
                 }
             });
         }

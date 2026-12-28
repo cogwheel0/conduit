@@ -761,7 +761,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto TailscalePeerDto': 0x1bf8655acbea,
   'dto TailscaleSnapshotDto': 0xa6a28a568ab1,
   'dto TailscaleStatusDto': 0x1ca43c120a97,
-  'dto TailscaleWebViewProxyDto': 0x75f666920a9d,
+  'dto TailscaleWebViewProxyDto': 0x4d56b0f8601b,
   'dto TailscaleWebViewProxyRequest': 0x4b571fe81762,
   'dto TerminalAgentDto': 0x7d302c2b359c,
   'dto TerminalAttach': 0x7a62b805dabb,

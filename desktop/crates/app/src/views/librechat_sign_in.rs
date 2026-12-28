@@ -461,7 +461,7 @@ impl LibreChatSignInView {
                             s.error = match other {
                                 SsoOutcome::Cancelled => None,
                                 SsoOutcome::TimedOut => Some(l10n.desktop_sso_timed_out()),
-                                _ => Some(l10n.libre_chat_sso_unfinished()),
+                                e => Some(e.why(l10n.libre_chat_sso_unfinished(), &l10n)),
                             };
                             cx.notify();
                         });
@@ -1168,6 +1168,47 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     mod window_routing;
+
+    /// No window opens for single sign-on while the saved servers can't be read,
+    /// and the form says why.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn single_sign_on_says_that_the_saved_servers_are_unread(cx: &mut TestAppContext) {
+        let url = "https://tide.example.org";
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        daemon.returns::<methods::LibrechatSsoStart>(conduit_protocol::LibreChatSsoPlan {
+            start_url: format!("{url}/oauth/openid"),
+            cookie_url: url.into(),
+            server_origins: vec![url.into()],
+            base_path: String::new(),
+            start_id: Some("sso-start-1".into()),
+        });
+        daemon.returns::<methods::TailscaleWebviewProxy>(
+            conduit_protocol::TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                servers_unread: true,
+                ..Default::default()
+            },
+        );
+        let view =
+            vcx.update(|window, cx| cx.new(|cx| LibreChatSignInView::new(stores, window, cx)));
+        let windows = vcx.update(|_, cx| cx.windows().len());
+        view.update_in(vcx, |v, window, cx| {
+            v.server = Some(
+                serde_json::from_value(serde_json::json!({"baseUrl": url, "title": "Tide"}))
+                    .unwrap(),
+            );
+            v.start_sso("openid".into(), window, cx);
+        });
+        vcx.run_until_parked();
+        let (said, open) =
+            vcx.update(|_, cx| (cx.l10n().desktop_embed_servers_unread(), cx.windows().len()));
+        assert_eq!(view.read_with(vcx, |v, _| v.error.clone()), Some(said));
+        assert_eq!(open, windows);
+    }
 
     /// Single sign-on finished for a form that has started over (another
     /// account's sign-in began meanwhile) completes nothing: conduitd would

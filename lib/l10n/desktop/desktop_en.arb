@@ -1600,7 +1600,7 @@
   },
   "desktopEmbedServersUnread": "This page can’t be shown because Conduit couldn’t read your list of saved servers. Restart Conduit.",
   "@desktopEmbedServersUnread": {
-    "description": "Shown in place of a web page embedded in an answer: a list of saved servers could not be read, so no page may load (one of them may be set to always use Tailscale). Names the only way out; use the words of savedServersUnread for the list. Retry is beside it."
+    "description": "Shown in place of a web page embedded in an answer, or on the form a sign-in window (single sign-on, a sign-in proxy, a tool, the Hermes dashboard) was opened from: a list of saved servers could not be read, so no page may load (one of them may be set to always use Tailscale). Names the only way out; use the words of savedServersUnread for the list. Retry is beside it."
   },
   "desktopImageViewerZoomIn": "Zoom In",
   "@desktopImageViewerZoomIn": {

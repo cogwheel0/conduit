@@ -172,6 +172,9 @@ final class TailscaleService {
         port: ready ? status.proxyPort : kRefusingLoopbackPort,
         username: ready ? status.proxyTailnetUsername ?? '' : '',
         password: ready ? status.proxyPassword ?? '' : '',
+        serversUnread:
+            targetUri != null &&
+            router.webViewRefusalFor(targetUri, routing: draft) != null,
       );
     }
     if (!config.enabled || !status.isConnected || status.proxyPort <= 0) {

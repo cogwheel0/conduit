@@ -257,7 +257,7 @@ impl MadePage {
             )
         });
         if let Err(e) = asking.await {
-            log::warn!("artifact: no Tailscale rule, not loaded: {e}");
+            log::warn!("artifact: no Tailscale rule, not loaded: {e:?}");
             let _ = this.update(cx, |s, cx| s.not_opened(cx));
         }
     }

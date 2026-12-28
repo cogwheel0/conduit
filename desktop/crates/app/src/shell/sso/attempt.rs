@@ -41,7 +41,7 @@ impl Attempt {
         left: T,
         cx: &mut App,
         open: impl FnOnce(Option<TailscaleWebViewProxyDto>, &mut App) -> Task<T> + 'static,
-        failed: impl FnOnce(String) -> T + 'static,
+        failed: impl FnOnce(super::NoPage) -> T + 'static,
     ) -> Task<T> {
         let attempt = self.clone();
         let open = move |rule, cx: &mut App| match attempt.ended() {
@@ -141,6 +141,7 @@ mod tests {
         let daemon = FakeDaemon::new();
         let none = TailscaleWebViewProxyDto {
             page_script: String::new(),
+            servers_unread: false,
             enabled: false,
             host: String::new(),
             port: 0,

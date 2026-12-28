@@ -579,7 +579,9 @@ void main() {
         for (final name in rules.keys) {
           check(because: name, rules[name]).isNotNull()
             ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
-            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+            ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty()
+            // Still loading: nothing says that they can't be read.
+            ..has((it) => it.serversUnread, 'serversUnread').isFalse();
         }
         check(rules).length.equals(3);
       });
@@ -602,6 +604,21 @@ void main() {
             ..has((it) => it.port, 'port').equals(kRefusingLoopbackPort)
             ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
             ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
+        });
+      });
+
+      test('marker $marker, a list that failed: the window is told that it '
+          'is why no page shows', () {
+        fakeAsync((time) {
+          start(time, mayHold: mayHold);
+          saved.completeError(StateError('the store is unreadable'));
+          time.elapse(Duration.zero);
+          TailscaleWebViewProxyDto? rule;
+          service.webviewProxy(request).then((it) => rule = it);
+          time.elapse(const Duration(seconds: 11));
+          check(rule).isNotNull()
+            ..has((it) => it.port, 'port').equals(kRefusingLoopbackPort)
+            ..has((it) => it.serversUnread, 'serversUnread').isTrue();
         });
       });
 
@@ -631,6 +648,7 @@ void main() {
             // Over the tailnet or not at all: any host could be set to
             // Always.
             ..has((it) => it.username, 'username').equals('u-tailnet')
+            ..has((it) => it.serversUnread, 'serversUnread').isFalse()
             ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
             ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
         });
