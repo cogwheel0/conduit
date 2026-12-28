@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart'
+    show openWebUiWaitingFormsProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
@@ -218,6 +220,10 @@ final class NotificationsService {
   final Map<String, ({String id, String key})> _livePrompts = {};
   int _liveOpenings = 0;
 
+  /// The live form last shown in each chat, until it is known whether the core
+  /// keeps it.
+  final Map<String, String> _newForms = {};
+
   void _followWaiting(EventBus events) {
     _promptChanges = _container
         .read(waitingPromptChangesProvider)
@@ -257,19 +263,37 @@ final class NotificationsService {
   /// A window's chat's prompt came or went. A live one (asked over the
   /// socket, so it has a deadline) waits until it goes; a saved one is a
   /// call the server paused on, which it reports as the chat's approval and
-  /// the announcer tells already.
+  /// the announcer tells already. So it does a form the core keeps for its
+  /// chat, which it begins to do right after the form shows.
   void _onPrompt(ChatPromptState state) {
     final chatId = state.chatId;
     final prompt = state.prompt;
     final live = prompt?.expiresAtMs != null ? prompt!.id : null;
+    _newForms.remove(chatId);
     final told = _livePrompts[chatId];
     if (told?.id == live) return;
     if (told != null) {
       _livePrompts.remove(chatId);
       announceWaitingPrompt(_container, WaitingPromptSettled(told.key));
     }
+    if (live == null) return;
+    if (prompt!.kind != ChatPromptKind.elicitation) {
+      return _tellLive(chatId, live);
+    }
+    _newForms[chatId] = live;
+    scheduleMicrotask(() {
+      if (_newForms[chatId] != live) return;
+      _newForms.remove(chatId);
+      if (_container.read(openWebUiWaitingFormsProvider).containsKey(chatId)) {
+        return;
+      }
+      _tellLive(chatId, live);
+    });
+  }
+
+  void _tellLive(String chatId, String live) {
     final account = _container.read(settledActiveAccountIdProvider);
-    if (live == null || account == null || account.isEmpty) return;
+    if (account == null || account.isEmpty) return;
     final scope = NotificationScope.openWebUi(account);
     final key = '${scope.value}:$chatId:live:${++_liveOpenings}';
     _livePrompts[chatId] = (id: live, key: key);
@@ -293,6 +317,7 @@ final class NotificationsService {
     _promptChanges = null;
     _open.clear();
     _livePrompts.clear();
+    _newForms.clear();
     _settings?.close();
     _settings = null;
     _socket?.close();
