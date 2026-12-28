@@ -66,10 +66,12 @@ class Routes {
   static const String channels = '/channels';
   static const String hermesSessions = '/sessions';
   static const String noteEditor = '/notes/:id';
+  static String notePath(String id) => '/notes/$id';
 
   /// A note opened from the open chat, a page on top of it ([chat]'s child):
   /// back leads to the chat as it was left.
   static const String chatNote = 'note/:id';
+  static String chatNotePath(String id) => '$chat/note/$id';
   static const String channel = '/channel/:id';
 
   /// One Hermes Group Chat, opened like a chat.

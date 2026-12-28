@@ -14,6 +14,7 @@ import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/go_router_navigator.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -24,7 +25,6 @@ import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.d
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
-import 'package:conduit_core/ports/route_navigator_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -103,18 +103,6 @@ final class _NoRedirects extends Fake
   String? redirect(BuildContext context, GoRouterState state) => null;
 }
 
-final class _Navigator implements RouteNavigatorPort {
-  _Navigator(this.router);
-
-  final GoRouter router;
-
-  @override
-  String? get currentRoute => NavigationService.currentRoute;
-
-  @override
-  void go(String location) => router.go(location);
-}
-
 GoRoute _routeNamed(Iterable<RouteBase> routes, String name) {
   GoRoute? find(Iterable<RouteBase> routes) {
     for (final route in routes) {
@@ -152,28 +140,41 @@ void main() {
       initialLocation: Routes.chat,
       routes: [
         GoRoute(path: '/over', builder: (_, _) => const Text('Over it')),
-        ShellRoute(
+        // The note's branch stays as it is while another one is shown.
+        StatefulShellRoute.indexedStack(
           builder: (_, _, page) => Row(
             children: [
               const SizedBox(width: 320, child: Material(child: NotesListTab())),
               Expanded(child: page),
             ],
           ),
-          routes: [
-            GoRoute(
-              path: Routes.chat,
-              name: RouteNames.chat,
-              builder: (_, _) => const Text('The chat'),
+          branches: [
+            StatefulShellBranch(
               routes: [
-                chatNoteRoute(
-                  (state, child) =>
-                      MaterialPage(key: state.pageKey, child: child),
+                GoRoute(
+                  path: Routes.chat,
+                  name: RouteNames.chat,
+                  builder: (_, _) => const Text('The chat'),
+                  routes: [
+                    chatNoteRoute(
+                      (state, child) =>
+                          MaterialPage(key: state.pageKey, child: child),
+                    ),
+                  ],
+                ),
+                _routeNamed(
+                  appRouter.configuration.routes,
+                  RouteNames.noteEditor,
                 ),
               ],
             ),
-            _routeNamed(
-              appRouter.configuration.routes,
-              RouteNames.noteEditor,
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: Routes.terminal,
+                  builder: (_, _) => const Text('A terminal'),
+                ),
+              ],
             ),
           ],
         ),
@@ -205,7 +206,7 @@ void main() {
           (ref) async => WorkspaceCapabilities.all,
         ),
         syncEngineProvider.overrideWith(() => sync),
-        routeNavigatorProvider.overrideWithValue(_Navigator(router)),
+        routeNavigatorProvider.overrideWithValue(const GoRouterNavigator()),
         workspacePrincipalLookupProvider.overrideWithValue(
           WorkspacePrincipalLookup(
             fetchUser: (_) async => null,
@@ -373,21 +374,101 @@ void main() {
     await close(tester);
   });
 
+  /// The server's id for the note [from], as a sync brings it.
+  Future<void> sent(WidgetTester tester, String from) async {
+    await db.customStatement("UPDATE notes SET id = 'own-1' WHERE id = ?", [
+      from,
+    ]);
+    sync.remaps.add(
+      RemapEvent(fromId: from, toId: 'own-1', entityKind: 'note'),
+    );
+    db.markTablesUpdated([db.notes]);
+    await settle(tester);
+  }
+
+  Future<String> goneElsewhere(WidgetTester tester) async {
+    await db.notesDao.letGoneNoteGo(_ledger, accountId: 'ada');
+    await settle(tester);
+    return (await db.select(db.notes).getSingle()).id;
+  }
+
+  for (final isSent in [false, true]) {
+    testWidgets('an editor out of sight as its note goes on in another one is '
+        'come back to there${isSent ? ', sent meanwhile' : ''}', (
+      tester,
+    ) async {
+      await open(tester);
+      final before = tester.state(find.byType(NoteEditorPage));
+      router.go(Routes.terminal);
+      await tester.pumpAndSettle();
+      var copy = await goneElsewhere(tester);
+      if (isSent) {
+        await sent(tester, copy);
+        copy = 'own-1';
+      }
+      expect(find.text('A terminal'), findsOneWidget);
+      NavigationService.returnToPreviousPage(fallback: Routes.notes);
+      await tester.pumpAndSettle();
+      expect(router.state.matchedLocation, '/notes/$copy');
+      expect(marked(tester), [copy]);
+      expect(shown(tester), 'Three hooks. Two ropes');
+      expect(tester.state(find.byType(NoteEditorPage)), same(before));
+      await close(tester);
+    });
+  }
+
+  testWidgets('Back from a copy that was sent goes to the page before the '
+      'shared note', (tester) async {
+    await open(tester);
+    await sent(tester, await keep(tester));
+    expect(router.state.matchedLocation, '/notes/own-1');
+    NavigationService.returnToPreviousPage(fallback: Routes.notes);
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, Routes.chat);
+    await close(tester);
+  });
+
+  testWidgets('a note made here and opened by its route\'s name is found under '
+      'its new id, too', (tester) async {
+    await open(tester);
+    final copy = await keep(tester);
+    router.go(Routes.terminal);
+    await tester.pumpAndSettle();
+    router.goNamed(RouteNames.noteEditor, pathParameters: {'id': copy});
+    await tester.pumpAndSettle();
+    type(tester, 'One lamp. ');
+    final before = tester.state(find.byType(NoteEditorPage));
+    await sent(tester, copy);
+    expect(router.state.matchedLocation, '/notes/own-1');
+    expect(tester.state(find.byType(NoteEditorPage)), same(before));
+    NavigationService.returnToPreviousPage(fallback: Routes.notes);
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, Routes.terminal);
+    await close(tester);
+  });
+
+  testWidgets('a copy sent while a page is open over it is at its new address '
+      'once that is closed', (tester) async {
+    await open(tester);
+    unawaited(router.push('/over'));
+    await tester.pumpAndSettle();
+    await sent(tester, await goneElsewhere(tester));
+    expect(find.text('Over it'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(router.state.matchedLocation, '/notes/own-1');
+    expect(marked(tester), ['own-1']);
+    expect(shown(tester), 'Three hooks. Two ropes');
+    await close(tester);
+  });
+
   testWidgets('the copy gets its server\'s id while it is written in: the '
       'editor stays, and the list marks it', (tester) async {
     await open(tester);
     final copy = await keep(tester);
     type(tester, 'One lamp. ');
     final before = tester.state(find.byType(NoteEditorPage));
-    await db.customStatement(
-      "UPDATE notes SET id = 'own-1' WHERE id = ?",
-      [copy],
-    );
-    sync.remaps.add(
-      RemapEvent(fromId: copy, toId: 'own-1', entityKind: 'note'),
-    );
-    db.markTablesUpdated([db.notes]);
-    await settle(tester);
+    await sent(tester, copy);
     expect(router.state.matchedLocation, '/notes/own-1');
     expect(marked(tester), ['own-1']);
     expect(tester.state(find.byType(NoteEditorPage)), same(before));

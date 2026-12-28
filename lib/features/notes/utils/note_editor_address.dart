@@ -11,8 +11,8 @@ abstract interface class AddressedNoteEditor {
   /// The note its address names.
   String get addressId;
 
-  /// Whether it shows note [id], or goes on as it.
-  bool shows(String id);
+  /// The note it shows.
+  String? get shownId;
 }
 
 final _open = <AddressedNoteEditor>[];
@@ -21,10 +21,16 @@ var _fresh = 0;
 /// The key of the page for note [id]. An editor that went on in that note stays
 /// as it is, words, caret and all; another note gets an editor of its own.
 Key noteEditorKey(String id, {required bool fromChat}) {
-  final here = NavigationService.locationUnderPushed == _path(id, fromChat);
+  final path = _path(id, fromChat);
+  final here = NavigationService.isAt(
+    NavigationService.locationUnderPushed,
+    path,
+  );
   final key = ValueKey<String>(id);
   for (final editor in _open) {
-    if (editor.shows(id) || here && editor.addressId == id) {
+    final shown = editor.shownId;
+    if (shown != null && _presentPath(shown, fromChat) == path ||
+        here && editor.addressId == id) {
       return editor.pageKey ?? key;
     }
   }
@@ -34,7 +40,12 @@ Key noteEditorKey(String id, {required bool fromChat}) {
 }
 
 String _path(String id, bool fromChat) =>
-    fromChat ? '${Routes.chat}/note/$id' : '/notes/$id';
+    fromChat ? Routes.chatNotePath(id) : Routes.notePath(id);
+
+/// Its address as that is at this moment: a note made here gets its server's id
+/// at any time.
+String _presentPath(String id, bool fromChat) =>
+    NavigationService.presentPath(_path(id, fromChat));
 
 /// Keeps the address of one editor on the note it shows.
 final class NoteEditorAddress {
@@ -45,35 +56,39 @@ final class NoteEditorAddress {
   final AddressedNoteEditor _editor;
   final bool fromChat;
   GoRouter? _waitsOn;
-  String? _next;
+  String? _nextId;
 
   /// The editor goes on in note [id]: its address follows, and back goes where
   /// it went before. Under a page pushed over it, once that is closed.
   void moveTo(String id) {
     final from = _path(_editor.addressId, fromChat);
-    final to = _path(id, fromChat);
-    NavigationService.movedPath(from, to);
+    NavigationService.movedPath(from, _presentPath(id, fromChat));
     _stopWaiting();
-    _next = to;
-    if (_look() || NavigationService.locationUnderPushed != from) return;
+    _nextId = id;
+    if (_look() ||
+        !NavigationService.isAt(NavigationService.locationUnderPushed, from)) {
+      return;
+    }
     _waitsOn = NavigationService.router
       ..routerDelegate.addListener(_look);
   }
 
   bool _look() {
-    final next = _next;
+    final next = _nextId;
     if (next == null ||
-        NavigationService.topMatchedLocation !=
-            _path(_editor.addressId, fromChat)) {
+        !NavigationService.isAt(
+          NavigationService.topMatchedLocation,
+          _path(_editor.addressId, fromChat),
+        )) {
       return false;
     }
     _stopWaiting();
-    NavigationService.router.go(next);
+    NavigationService.router.go(_presentPath(next, fromChat));
     return true;
   }
 
   void _stopWaiting() {
-    _next = null;
+    _nextId = null;
     _waitsOn?.routerDelegate.removeListener(_look);
     _waitsOn = null;
   }
