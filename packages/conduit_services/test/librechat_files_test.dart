@@ -72,7 +72,7 @@ void main() {
       return FakeLibreChatResponse.json({
         'file_id': id?.group(1) ?? 'server-file',
         'filepath': '/uploads/$kind/${id?.group(1)}',
-        'filename': 'synthetic',
+        'filename': RegExp('filename="([^"]+)"').firstMatch(form)?.group(1),
         'type': kind == 'images' ? 'image/png' : 'text/plain',
       });
     }
@@ -236,6 +236,32 @@ void main() {
     check(sent.path).equals('/api/files/images');
     check('${sent.data}').contains('name="width"\r\n\r\n3');
     check('${sent.data}').contains('name="height"\r\n\r\n2');
+  });
+
+  test('a file whose message waits behind an answer keeps its '
+      'name there', () async {
+    final answer = await send(
+      'tide-notes.txt',
+      utf8.encode('Low tide at dusk.'),
+      contentType: 'text/plain',
+    );
+    final sending = services.turns.send(
+      const SendTurn(model: FakeLibreChatChat.model, text: 'When is low tide?'),
+    );
+    await libreChat.streamOpened;
+    libreChat
+      ..created('question', 'When is low tide?')
+      ..text('answer', 'At ');
+    final chatId = (await sending).chatId;
+    final waiting = services.turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: 'And here?',
+        fileIds: [json(answer)['id'] as String],
+      ),
+    );
+    final file = waiting.drafts.single.files.single;
+    check(file.name).equals('tide-notes.txt');
   });
 
   test('a file for another LibreChat account than the one in use is refused, '

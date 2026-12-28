@@ -664,7 +664,7 @@ fn appearance_switches(
     )
 }
 
-/// Settings › Audio: Auto-Playback Response and Auto-Send.
+/// Settings › Voice: Auto-Playback Response and Auto-Send.
 pub fn voice_section(store: &Entity<InterfaceStore>, l10n: &L10n, cx: &App) -> Option<AnyElement> {
     let section = voice_switches(store, l10n, cx)?;
     Some(with_save_error(store, section, l10n, cx))

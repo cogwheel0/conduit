@@ -90,6 +90,39 @@ fn a_channels_words_are_there_again_when_it_is(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_file_for_an_https_address_says_why_in_a_channel_too(cx: &mut TestAppContext) {
+    use crate::stores::composer::ComposerEvent;
+
+    let (_daemon, stores, vcx) = bench(cx);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    let words = vcx.update(|_, cx| cx.l10n().server_takes_files_https_only());
+    let boxes = pane.read_with(vcx, |p, _| {
+        [p.composer_store.clone(), p.thread_store.clone()]
+    });
+    for store in boxes {
+        for (event, said) in [
+            (
+                ComposerEvent::AttachmentFailed {
+                    id: Some(7),
+                    name: "slipway.pdf".into(),
+                    https_only: true,
+                },
+                vec![words.clone()],
+            ),
+            (ComposerEvent::FileGone { id: 7 }, vec![]),
+        ] {
+            store.update(vcx, |_, cx| cx.emit(event));
+            vcx.run_until_parked();
+            let shown: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
+                t.toasts.iter().map(|t| t.message.clone()).collect()
+            });
+            assert_eq!(shown, said);
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn a_thread_a_file_and_an_edit_are_there_again_too(cx: &mut TestAppContext) {
     use crate::stores::composer::Attachment;
 

@@ -515,6 +515,8 @@ void main() {
       await turns.continueAnswer(ref);
     } on RpcError catch (error) {
       outcome = error.args['detail'] ?? error.code;
+      check(error.args['failure']).equals('refused');
+      check(error.args['words']).equals('Synthetic refusal');
     }
     if (outcome == 'accepted') outcome = await end;
     check(outcome).anyOf([

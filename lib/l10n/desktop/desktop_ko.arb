@@ -2160,6 +2160,7 @@
   "desktopAutoPlaybackResponse": "답변 자동 재생",
   "desktopAutoPlaybackResponseDescription": "답변이 끝나면 소리 내어 읽어 줍니다.",
   "desktopSpeechAutoSendDescription": "받아쓰기가 끝나면 바로 메시지를 보냅니다.",
+  "desktopAutoSendElsewhereDescription": "Open WebUI 계정을 사용하지 않는 채팅에서 받아쓰기가 끝나면 바로 메시지를 보냅니다.",
   "desktopFolderAutomationBy": "만든 사람: {name}",
   "desktopContinueResponse": "응답 이어 받기",
   "desktopCloneChat": "채팅 복제",

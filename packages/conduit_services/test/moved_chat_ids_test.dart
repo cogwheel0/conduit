@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -38,6 +39,7 @@ void main() {
   late FakeOwuiAuthServer owui;
   late EventBus events;
   late TurnsService turns;
+  late DirectFilesService files;
   late AccountsService accounts;
   late AuthService auth;
   late ChatsService chats;
@@ -85,11 +87,19 @@ void main() {
     // The turns' own waits (a chat settling before its next turn) on a
     // clock that moves only while a test runs ([steps]): none of real time.
     clock = StepClock();
+    files = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: Directory('${temporary.path}/held')..createSync(),
+    );
+    addTearDown(files.dispose);
     turns = TurnsService(
       runtime.container,
       events,
       now: clock.now,
       pause: clock.pause,
+      directFiles: files,
     );
     addTearDown(turns.dispose);
     accounts = AccountsService(runtime.container, events: events, turns: turns);
@@ -301,6 +311,34 @@ void main() {
       'user',
       'assistant',
     ]);
+  });
+
+  step('a file held for a chat made here goes with a message once the server '
+      'has stored the chat', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final old = await localChat();
+    final note = await files.hold(
+      name: 'heron.txt',
+      bytes: utf8.encode('Herons at dawn.'),
+      model: await turns.modelForTurn(model),
+      chatId: old,
+      chat: (await files.chatOf(old)).chat,
+      contentType: 'text/plain',
+      key: 'file-1',
+    );
+    final now = await move(old);
+
+    final asked = provider.asked('What does the note say?');
+    await turns.send(
+      SendTurn(
+        model: model,
+        text: 'What does the note say?',
+        chatId: now,
+        fileIds: <String>[note.id],
+      ),
+    );
+    expect(jsonEncode(await asked), contains('Herons at dawn.'));
+    await finished(now);
   });
 
   step('a rename and a delete by the old id land on the moved chat', () async {

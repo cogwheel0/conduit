@@ -197,9 +197,17 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
+  "signOutOptionsDescription": "Signing out clears app preferences, accounts, and Direct and Hermes connections from this device. Chats and data on your servers aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
+  },
+  "signOutDeletesChatsHere": "Chats kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsHere": {
+    "description": "First sentences of the question before signing out, of one account or of all: chats that no server has are deleted with it. Shown only when there are such chats."
+  },
+  "signOutDeletesChatsAndNotesHere": "Chats and notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesChatsAndNotesHere": {
+    "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
@@ -1179,6 +1187,22 @@
   "newChat": "New Chat",
   "@newChat": {
     "description": "Action to start a new chat."
+  },
+  "newChatFolder": "New Chats Go To",
+  "@newChatFolder": {
+    "description": "Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder."
+  },
+  "newChatFolderDescription": "New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.",
+  "@newChatFolderDescription": {
+    "description": "Under the New Chats Go To row: what it does, and which chats have no folder."
+  },
+  "newChatFolderUse": "Use for New Chats",
+  "@newChatFolderUse": {
+    "description": "Item of a folder's menu, with a tick when it is on: new chats start in this folder."
+  },
+  "newChatFolderOfChat": "Folder of this chat",
+  "@newChatFolderOfChat": {
+    "description": "Read by screen readers for the menu above the message box of a new chat that names its folder."
   },
   "more": "More",
   "@more": {
@@ -2227,6 +2251,10 @@
   "voiceCallNoticeTranscriptNotSaved": "Part of the call could not be saved to the chat.",
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
+  },
+  "voiceCallNoticeWordsWait": "What you said last waits in the chat. It isn't sent until you send it.",
+  "@voiceCallNoticeWordsWait": {
+    "description": "Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it."
   },
   "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
   "@voiceCallAnsweredByVoice": {

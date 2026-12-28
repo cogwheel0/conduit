@@ -141,15 +141,17 @@ extension _UploadExecution on MediaUploadCoordinator {
         continue;
       }
       unawaited(
-        cancelUploadsForFile(path, givenUp: true)
-            .catchError((Object error, StackTrace stackTrace) {
-              DebugLogger.error(
-                'deleted-chat-attachment-cleanup-failed',
-                scope: 'media/upload',
-                error: error,
-                stackTrace: stackTrace,
-              );
-            }),
+        cancelUploadsForFile(path, givenUp: true).catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          DebugLogger.error(
+            'deleted-chat-attachment-cleanup-failed',
+            scope: 'media/upload',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
       );
     }
   }
@@ -177,9 +179,10 @@ extension _UploadExecution on MediaUploadCoordinator {
 
   /// The chat of the file at [filePath], and its model once one is chosen: with
   /// none, nobody knows where the file goes. Left for another chat, the file
-  /// waits with its own, whatever is chosen there. Throws when it is taken off,
-  /// or its chat goes. [refused]: the [openChatModelStandingProvider] the chat
-  /// has no model with.
+  /// waits with its own, whatever is chosen there: whether that is the open one
+  /// is asked again after each wait. Throws when it is taken off, or its chat
+  /// goes. [refused]: the [openChatModelStandingProvider] the chat has no model
+  /// with.
   Future<({Conversation? chat, Model model})> _modelOnceChosen(
     String filePath,
     UploadAttempt inflight, {
@@ -193,7 +196,7 @@ extension _UploadExecution on MediaUploadCoordinator {
             (refused == null
                     ? _ref.read(selectedModelProvider) != null
                     : _ref.read(openChatModelStandingProvider) != refused) &&
-                !_box.isAside(inflight.attachmentOwner);
+                _box.isInOpenChat(inflight.attachmentOwner);
         // Asking can bring the box up to date, which calls this again.
         if (over && !done.isCompleted) done.complete();
       }
@@ -203,6 +206,7 @@ extension _UploadExecution on MediaUploadCoordinator {
       final heard = [
         _ref.container.listen(selectedModelProvider, (_, _) => look()),
         _ref.container.listen(attachedFilesProvider, (_, _) => look()),
+        _ref.container.listen(activeConversationProvider, (_, _) => look()),
         if (refused != null)
           _ref.container.listen(
             openChatModelStandingProvider,
@@ -220,17 +224,29 @@ extension _UploadExecution on MediaUploadCoordinator {
         inflight.abortRequest = null;
       }
       _throwIfOperationNotActive(filePath, inflight);
+      if (!_box.isInOpenChat(inflight.attachmentOwner)) continue;
       final chat = _ref.read(activeConversationProvider);
       final standing = _ref.read(openChatModelStandingProvider);
       try {
         final model = await _modelWhileShown(chat, inflight);
         _throwIfOperationNotActive(filePath, inflight);
-        if (model != null) return (chat: chat, model: model);
+        if (model != null &&
+            _box.isInOpenChat(inflight.attachmentOwner) &&
+            _isOpen(chat)) {
+          return (chat: chat, model: model);
+        }
       } on ChatBackendNotReadyException catch (error) {
         if (!error.reason.isModelGone) rethrow;
         refused = standing;
       }
     }
+  }
+
+  bool _isOpen(Conversation? chat) {
+    final open = _ref.read(activeConversationProvider);
+    return chat == null || open == null
+        ? identical(chat, open)
+        : conversationScopedId(chat) == conversationScopedId(open);
   }
 
   /// [chatTurnModel] of [chat], the open one; null when it is left before that
@@ -243,7 +259,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     try {
       return await (asked ?? chatTurnModel(_ref, chat));
     } on ChatSendNotSent {
-      if (_box.isAside(inflight.attachmentOwner)) return null;
+      if (!_box.isInOpenChat(inflight.attachmentOwner)) return null;
       rethrow;
     }
   }

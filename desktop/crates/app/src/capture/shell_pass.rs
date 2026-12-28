@@ -57,7 +57,7 @@ fn tab_description(tab: Tab) -> &'static str {
         Tab::Chats => {
             "Settings › Chat: composer, quick actions, message actions, prompts, Advanced."
         }
-        Tab::Audio => "Settings › Audio: calls, speech to text, text to speech, voice provider.",
+        Tab::Audio => "Settings › Voice: calls, speech to text, text to speech, voice provider.",
         Tab::DataControls => {
             "Settings › Data Controls: export, import and account-wide chat actions."
         }

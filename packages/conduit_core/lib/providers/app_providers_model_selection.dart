@@ -1,18 +1,97 @@
 part of 'app_providers.dart';
 
-/// Tracks a pending folder ID for the next new conversation.
+/// The folder the next new chat is made in.
 ///
-/// When a user starts a new chat from within a folder context menu,
-/// this provider holds the folder ID so that the conversation is
-/// automatically placed in that folder upon creation.
+/// It follows [newChatFolderProvider] until one is [set] for this new chat, as
+/// a folder's own page does; [clear] has it follow again.
 @Riverpod(keepAlive: true)
 class PendingFolderId extends _$PendingFolderId {
+  bool _chosen = false;
+  String? _account;
+
+  @override
+  String? build() {
+    final account = ref.watch(settledActiveAccountIdProvider);
+    final folder = ref.watch(newChatFolderProvider);
+    if (_account != null && account != _account) _chosen = false;
+    _account = account;
+    return _chosen ? stateOrNull : folder;
+  }
+
+  /// Whether nothing was chosen for this new chat alone.
+  bool get followsChoice => !_chosen;
+
+  /// Whether it goes in a folder that was chosen for it alone.
+  bool get putElsewhere => state != null && !followsChoice;
+
+  /// Shows the new chat of [folderId]'s own page.
+  void set(String? folderId) {
+    fileIn(folderId);
+    _draftIn(folderId);
+  }
+
+  /// Has the new chat on show go in [folderId], or in none for null. It stays
+  /// the same one, with all that is in its message box.
+  void fileIn(String? folderId) {
+    _chosen = true;
+    state = folderId;
+  }
+
+  /// Shows New Chat, or puts it back where new chats go.
+  void clear() {
+    _chosen = false;
+    state = ref.read(newChatFolderProvider);
+    _draftIn(null);
+  }
+
+  /// The folder [from] has the id [to] now.
+  void renamed(String from, String to) {
+    if (state == from) state = to;
+    if (ref.read(newChatDraftFolderProvider) == from) _draftIn(to);
+  }
+
+  /// Another account is in charge: what was chosen named a folder of the last.
+  void reset() {
+    _chosen = false;
+    ref.invalidateSelf();
+    _draftIn(null);
+  }
+
+  void _draftIn(String? folderId) =>
+      ref.read(newChatDraftFolderProvider.notifier)._show(folderId);
+}
+
+/// The folder whose page shows the new chat, or null for New Chat's own. What
+/// is written in a message box belongs to that place, wherever the chat goes
+/// ([PendingFolderId]).
+class NewChatDraftFolder extends Notifier<String?> {
+  String? _account;
+
+  @override
+  String? build() {
+    final account = ref.watch(settledActiveAccountIdProvider);
+    final same = _account == null || _account == account;
+    _account = account;
+    return same ? stateOrNull : null;
+  }
+
+  void _show(String? folderId) => state = folderId;
+}
+
+final newChatDraftFolderProvider =
+    NotifierProvider<NewChatDraftFolder, String?>(NewChatDraftFolder.new);
+
+/// [PendingFolderId] of a chat session: a window names its new chat's folder
+/// with each request, so none is taken from [newChatFolderProvider].
+class _SessionPendingFolderId extends PendingFolderId {
   @override
   String? build() => null;
 
-  void set(String? folderId) => state = folderId;
+  @override
+  bool get followsChoice => false;
 
-  void clear() => state = null;
+  @override
+  void clear() => set(null);
 }
 
 /// The folder whose draft could not use its saved default models because none

@@ -150,6 +150,7 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
+import '../widgets/new_chat_folder_menu.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -180,7 +181,6 @@ import '../../release_notes/widgets/release_notes_banner.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 
@@ -865,7 +865,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(const {});
 
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModel(ref);
+    unawaited(restoreNewChatModel(ref));
 
     if (_timelineViewportController.hasClients) {
       _timelineViewportController.jumpToLatest();
@@ -961,7 +961,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     // Use shared restore logic which handles settings priority and fallbacks
-    await restoreDefaultModel(ref);
+    await restoreNewChatModel(ref);
   }
 
   Future<void> _checkAndLoadDemoConversation() async {
@@ -4627,15 +4627,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         : l10n.finishDirectSetup;
     final isTemporary = emptyChatStaysOutOfHistory(ref.watch);
 
-    // Check if there's a pending folder for the new chat
-    final pendingFolderId = ref.watch(pendingFolderIdProvider);
-    final folders = ref
-        .watch(foldersProvider)
-        .maybeWhen(data: (list) => list, orElse: () => <Folder>[]);
-    final pendingFolder = pendingFolderId != null
-        ? folders.where((f) => f.id == pendingFolderId).firstOrNull
-        : null;
-
     // Add top padding for the floating app bar and bottom padding for the
     // overlaid composer section.
     final topPadding =
@@ -4687,68 +4678,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 bottomPadding + 2 * opticalLift,
               ),
               children: [
-                if (pendingFolder != null) ...[
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        l10n.newChat,
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: greetingHeight),
+                  child: AnimatedOpacity(
+                    duration: context.motionDuration(
+                      const Duration(milliseconds: 260),
+                    ),
+                    curve: Curves.easeOutCubic,
+                    opacity: _greetingReady ? 1 : 0,
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Text(
+                        _greetingReady ? greetingDisplay : '',
                         style: greetingStyle,
                         textAlign: TextAlign.center,
                       ),
-                      if (isTemporary) ...[
-                        const SizedBox(height: Spacing.md),
-                        temporaryChatNotice,
-                      ],
-                      const SizedBox(height: Spacing.sm),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Platform.isIOS
-                                ? CupertinoIcons.folder_fill
-                                : Icons.folder_rounded,
-                            size: 14,
-                            color: context.conduitTheme.textSecondary,
-                          ),
-                          const SizedBox(width: Spacing.xs),
-                          Text(
-                            pendingFolder.name,
-                            style: AppTypography.small.copyWith(
-                              color: context.conduitTheme.textSecondary,
-                            ),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ] else ...[
-                  ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: greetingHeight),
-                    child: AnimatedOpacity(
-                      duration: context.motionDuration(
-                        const Duration(milliseconds: 260),
-                      ),
-                      curve: Curves.easeOutCubic,
-                      opacity: _greetingReady ? 1 : 0,
-                      child: Align(
-                        alignment: Alignment.center,
-                        child: Text(
-                          _greetingReady ? greetingDisplay : '',
-                          style: greetingStyle,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
                     ),
                   ),
-                  const ReleaseNotesBanner(),
-                  if (isTemporary) ...[
-                    const SizedBox(height: Spacing.md),
-                    temporaryChatNotice,
-                  ],
+                ),
+                const ReleaseNotesBanner(),
+                if (isTemporary) ...[
+                  const SizedBox(height: Spacing.md),
+                  temporaryChatNotice,
                 ],
                 const ServerVersionWarningCard(),
               ],
@@ -4862,6 +4813,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
+              const NewChatFolderMenu(),
               const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(

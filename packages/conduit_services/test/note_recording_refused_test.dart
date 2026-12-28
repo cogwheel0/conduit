@@ -35,7 +35,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/notes_service.dart';
 import 'package:dio/dio.dart'
-    show CancelToken, DioException, RequestOptions, Response;
+    show CancelToken, DioException, Headers, RequestOptions, Response;
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -100,8 +100,8 @@ void main() {
 
     /// What the note's window shows after [act], once the recording failed (or
     /// was sent too often): it lists the recordings again at each change.
-    Future<NoteRecordingState> shownAfter(Future<void> Function() act) async {
-      final shown = Completer<NoteRecordingState>();
+    Future<NoteRecordingDto> shownAfter(Future<void> Function() act) async {
+      final shown = Completer<NoteRecordingDto>();
       final listed = Completer<void>();
       api.answer = listed.future;
       final window = changes.stream.listen((_) async {
@@ -110,24 +110,25 @@ void main() {
         if (api.sent > 0 && !listed.isCompleted) listed.complete();
         if (shown.isCompleted) return;
         if (api.sent > 5 || now.state == NoteRecordingState.failed) {
-          shown.complete(now.state);
+          shown.complete(now);
         }
       });
       await act();
-      final state = await shown.future;
+      final last = await shown.future;
       await window.cancel();
-      return state;
+      return last;
     }
 
     final take = File('${dir.path}/take.m4a')..writeAsBytesSync([0, 1, 2]);
     await notes.recordings('kiln-log');
-    final state = await shownAfter(
+    final refused = await shownAfter(
       () => notes.addRecording(
         NoteRecordingAdd(noteId: 'kiln-log', path: take.path),
       ),
     );
     expect(api.sent, 1);
-    expect(state, NoteRecordingState.failed);
+    expect(refused.state, NoteRecordingState.failed);
+    expect(refused.needsHttps, isFalse);
 
     // Retry sends it once more.
     final id = (await notes.recordings('kiln-log')).recordings.single.id;
@@ -137,19 +138,20 @@ void main() {
     expect(api.sent, 2);
 
     // So does the first listing over another connection to the server, or
-    // coming online after it.
+    // coming online after it. This one sends files on to https.
     api.dispose();
-    api = _RefusingApi();
+    api = _RefusingApi(httpsOnly: true);
     container.invalidate(apiServiceProvider);
     final connectivity = container.read(connectivityStatusProvider.notifier);
     connectivity.state = ConnectivityStatus.offline;
     await notes.recordings('kiln-log');
     expect(api.sent, 0);
-    await shownAfter(() async {
+    final sentOn = await shownAfter(() async {
       connectivity.state = ConnectivityStatus.online;
       await notes.recordings('kiln-log');
     });
     expect(api.sent, 1);
+    expect(sentOn.needsHttps, isTrue);
   });
 }
 
@@ -163,9 +165,10 @@ final class _Connectivity extends ConnectivityStatusNotifier {
   ConnectivityStatus build() => ConnectivityStatus.online;
 }
 
-/// A server that finds each file too large.
+/// A server that finds each file too large or, [httpsOnly], sends it on to its
+/// https address.
 final class _RefusingApi extends ApiService {
-  _RefusingApi()
+  _RefusingApi({this.httpsOnly = false})
     : super(
         serverConfig: const ServerConfig(
           id: 'server-a',
@@ -174,6 +177,8 @@ final class _RefusingApi extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  final bool httpsOnly;
 
   /// How often a file was sent.
   int sent = 0;
@@ -202,11 +207,18 @@ final class _RefusingApi extends ApiService {
   }) async {
     sent++;
     await answer;
-    final options = RequestOptions(path: '/api/v1/files/');
+    final options = RequestOptions(path: 'http://studio.example/api/v1/files/');
+    final status = httpsOnly ? 301 : 413;
     throw DioException.badResponse(
-      statusCode: 413,
+      statusCode: status,
       requestOptions: options,
-      response: Response<void>(requestOptions: options, statusCode: 413),
+      response: Response<void>(
+        requestOptions: options,
+        statusCode: status,
+        headers: Headers.fromMap({
+          if (httpsOnly) 'location': ['https://studio.example/api/v1/files/'],
+        }),
+      ),
     );
   }
 }

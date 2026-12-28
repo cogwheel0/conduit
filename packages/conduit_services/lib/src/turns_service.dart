@@ -44,6 +44,8 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
         chatSendTakesContext;
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show chatFileName;
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/answer_links.dart';
@@ -116,18 +118,16 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
-    show answerErrorText;
+    show answerErrorText, AnswerSource;
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported, tailscaleAlwaysRefusalMessage;
+    show ChatCompletionHttpException, ContinueAnswerNeedsConnection, ContinueAnswerStopped, ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
-    show libreChatRefusalText;
-import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
-    show LibreChatApiException;
+import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
+    show libreChatUploadedFilesProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -2049,6 +2049,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session,
         account: account,
         refuseIfBusy: true,
+        regenerates: true,
         modelId: model.id,
         userMessageId: target.userMessage.id,
         start: (_) => regenerateHistoricalMessageById(
@@ -3175,7 +3176,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(activeConversationProvider),
     );
     final model = turnModelNow(scope, agreed, turn);
-    final sent = Completer<void>();
+    final sent = Completer<void>()..future.ignore(); // Asked for below.
     session.holds++;
     try {
       await _run(
@@ -3397,6 +3398,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String? assistantMessageId,
     bool continues = false,
     bool refuseIfBusy = false,
+    bool regenerates = false,
     bool startsOnceTaken = false,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
@@ -3439,6 +3441,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         compare: compare,
         assistantMessageId: assistantMessageId,
         continues: continues,
+        regenerates: regenerates,
         startsOnceTaken: startsOnceTaken,
         start: start,
       );
@@ -3458,6 +3461,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required bool compare,
     required String? assistantMessageId,
     bool continues = false,
+    bool regenerates = false,
     bool startsOnceTaken = false,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -3466,6 +3470,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     session.linger?.cancel();
     session.ended = null;
+    // The chat's own, now: another can be open, or another account in use, by
+    // the time it fails.
+    final asked = _actOn(session);
+    final source = answerSourceOfTurn(
+      asked,
+      chat: asked.read(activeConversationProvider),
+      modelId: modelId,
+    );
     final pending = _PendingTurn(
       model: modelId,
       userMessageId: userMessageId,
@@ -3558,7 +3570,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             session,
             turn,
             _answerOf(session, turn),
-            failure: _describe(error),
+            failure: failureDetail(error, source: source),
           );
         }
         if (!pending.started.isCompleted && !pending.expired) {
@@ -3577,9 +3589,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
                     debugMessage: 'the app opened another chat',
                   )
                 : toldInAnswer(
-                    _rpcErrorFor(error),
+                    _rpcErrorFor(error, source),
                     failures,
-                    session.scope.isDisposed ? null : session.scope.messages,
+                    // The chat is read from its stored copy, which follows the
+                    // server's: an answer Open WebUI refused to write again
+                    // isn't kept there with its reason.
+                    session.scope.isDisposed ||
+                            regenerates && error is ChatCompletionHttpException
+                        ? null
+                        : session.scope.messages,
                   ),
           );
         }
@@ -5582,6 +5600,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
+    _directFiles?.goesOnAs(fromId, toId);
     // A continuation preparing in the chat: a Stop under the new id finds it.
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;
@@ -6536,7 +6555,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return text.isEmpty ? null : text;
   }
 
-  RpcError _rpcErrorFor(Object error) {
+  RpcError _rpcErrorFor(Object error, AnswerSource source) {
     if (error is EarlierMessagesNotSent) {
       return _notAgreed(error.earlier);
     }
@@ -6610,10 +6629,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'this server cannot continue a stored answer',
       );
     }
-    final detail = _describe(error);
+    final detail = failureDetail(error, source: source);
     return RpcError(
       code: failedOrNotReachedCode(error),
-      args: <String, String>{'detail': detail},
+      args: {'detail': detail, ...answerFailureArgs(error, source: source)},
       debugMessage: detail,
     );
   }

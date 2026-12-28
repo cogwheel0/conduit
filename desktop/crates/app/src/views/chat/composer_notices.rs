@@ -3,7 +3,7 @@
 
 use crate::stores::composer::{ComposerEvent, ComposerStore};
 use crate::views::chat::composer::approval_mode_label;
-use crate::views::chat_pane::send_refusal::or_by_code;
+use crate::views::chat_pane::send_refusal::{attached_file_refusal_text, or_by_code};
 
 /// What a composer notice is about: one file's chip (its id in the
 /// composer `store`), else the notice's kind. A newer notice about the same
@@ -14,8 +14,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::AttachmentFailed { id: Some(id), .. }
         | ComposerEvent::LeftOutForAnotherModel { id, .. }
         | ComposerEvent::DirectFileRefused { id, .. }
+        | ComposerEvent::FileRefused { id, .. }
         | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
-        ComposerEvent::AttachmentFailed { id: None, name } => {
+        ComposerEvent::AttachmentFailed { id: None, name, .. } => {
             return format!("server-file:{store}:{name}");
         }
         ComposerEvent::ToolSignInFailed(_) | ComposerEvent::ToolSignInBegun => "tool-sign-in",
@@ -51,6 +52,9 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
 pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
     let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
     Some(match event {
+        ComposerEvent::AttachmentFailed {
+            https_only: true, ..
+        } => l10n.server_takes_files_https_only(),
         ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
         ComposerEvent::LeftOutForAnotherModel { name, .. } => {
             l10n.desktop_attachment_left_out(name)
@@ -85,6 +89,12 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
             _ => l10n.desktop_attachment_failed(name),
         },
+        ComposerEvent::FileRefused {
+            name,
+            reason,
+            limit,
+            ..
+        } => attached_file_refusal_text(reason, name, *limit, l10n),
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
         ComposerEvent::ModelsNotRead(code, reason) => {
             let plain = l10n.desktop_action_failed();

@@ -432,7 +432,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     {
         let controls = ax(handle, "read-aloud-preview", dir, cx).await;
         pass &= ok(
-            "Settings › Audio's Preview says Stop Speaking while it reads",
+            "Settings › Voice's Preview says Stop Speaking while it reads",
             has(&controls, "Button", "Stop Speaking"),
         );
         cx.update(|cx| {

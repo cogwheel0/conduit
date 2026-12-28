@@ -209,7 +209,10 @@ void main() {
     });
     expectProblem(big, 400, ConduitErrorCodes.invalidParams);
     expect(jsonDecode(big.body! as String)['args'], {
-      'limit': '${HermesFilesService.largestFile}',
+      'reason': 'fileRefused',
+      'refusal': 'fileTooLarge',
+      'name': 'tides.txt',
+      'limit': '16',
     });
   });
 

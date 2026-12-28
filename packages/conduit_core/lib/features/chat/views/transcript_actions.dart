@@ -4,13 +4,14 @@
 library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show AnswerPartKind, ConduitMarkdownPreprocessor, answerParts;
+    show AnswerPartKind, ConduitMarkdownPreprocessor;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
 import '../../terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModelId;
-import '../services/chat_transcript_file.dart' show quotedThinking;
+import '../services/chat_transcript_file.dart'
+    show answerBlocks, quotedThinking;
 
 /// Whether a chat's messages can be deleted here: not a LibreChat chat's,
 /// which LibreChat keeps on its server, so a delete here would not reach it:
@@ -61,35 +62,15 @@ String messageCopyText(List<String?> rowTexts, {bool question = false}) {
 
 /// [messageCopyText] of an answer, with the model's thinking where it stands:
 /// each stretch of it a quote under its label, as an exported chat has it.
-String messageCopyTextWithThinking(List<String?> rowTexts) {
-  final text = _joinedRows(rowTexts);
-  var place = '\u0000thinking\u0000';
-  while (text.contains(place)) {
-    place = '\u0000$place';
-  }
-  // Cleaned as one text: a link may have its address in a later stretch.
-  final words = StringBuffer();
-  final thinking = <String>[];
-  for (final part in answerParts(text)) {
-    switch (part.kind) {
-      case AnswerPartKind.text:
-        words.write(part.source);
-      case AnswerPartKind.thinking:
-        words.write('\n\n$place\n\n');
-        thinking.add(quotedThinking(part));
-      case AnswerPartKind.tool || AnswerPartKind.code:
-    }
-  }
-  final stretches = ConduitMarkdownPreprocessor.sanitizeForClipboard(
-    words.toString(),
-  ).split(place);
-  return [
-    for (final (index, stretch) in stretches.indexed) ...[
-      stretch.trim(),
-      if (index < thinking.length) thinking[index],
-    ],
-  ].where((text) => text.isNotEmpty).join('\n\n');
-}
+String messageCopyTextWithThinking(List<String?> rowTexts) => [
+  for (final block in answerBlocks(
+    _joinedRows(rowTexts),
+    words: (text, _) => ConduitMarkdownPreprocessor.sanitizeForClipboard(text),
+    section: (part) =>
+        part.kind == AnswerPartKind.thinking ? quotedThinking(part) : null,
+  ))
+    if (block.trim() case final text when text.isNotEmpty) text,
+].join('\n\n');
 
 String _joinedRows(List<String?> rowTexts) => rowTexts.length == 1
     ? rowTexts.single ?? ''

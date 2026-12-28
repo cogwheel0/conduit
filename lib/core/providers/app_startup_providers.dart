@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/notes/services/left_note_recordings.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -1219,6 +1220,7 @@ class AppStartupFlow extends _$AppStartupFlow {
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
     _keepAlive(hermesOnScreenReadProvider);
+    _keepAlive(leftNoteRecordingsCleanupProvider);
 
     // The LibreChat chats its server says are answering, which the Chats
     // list spins: replies from another device or from before a relaunch.

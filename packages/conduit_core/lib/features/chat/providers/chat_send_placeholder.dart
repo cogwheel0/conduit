@@ -126,11 +126,12 @@ ChatSendPlaceholderHandle chatSendPlaceholderHandleForTest({
   required String assistantMessageId,
   String? userMessageId,
   required Conversation? owner,
+  bool storing = false,
 }) => ChatSendPlaceholderHandle._(
   userMessageId: userMessageId,
   assistantMessageId: assistantMessageId,
   mutationOwner: captureChatMutationOwner(ref, owner),
-);
+).._storing = storing;
 
 /// Proof that one durable send is committed: its user and assistant rows and
 /// its requestCompletion outbox operation were written in one transaction.
@@ -485,7 +486,7 @@ Future<void> durableSend(
   // explicit override can differ from it: it decides only whether the draft
   // still on screen is this one.
   final draftFolderId = activeAtSendStart == null
-      ? ref.read(pendingFolderIdProvider) as String?
+      ? ref.read(newChatDraftFolderProvider) as String?
       : null;
   final storageFolderId = pendingFolderIdOverride ?? asked.folderId;
 

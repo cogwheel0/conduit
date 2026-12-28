@@ -74,7 +74,9 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace a připojení Direct a Hermes. Uložené konverzace a data na serveru zůstanou beze změny.",
+  "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace, účty a připojení Direct a Hermes. Chaty a data na vašich serverech zůstanou beze změny.",
+  "signOutDeletesChatsHere": "Chaty uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
+  "signOutDeletesChatsAndNotesHere": "Chaty a poznámky uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
   "keepServerDetails": "Zachovat údaje serveru",
   "keepServerDetailsDescription": "Adresa serveru a necitlivá nastavení připojení; tokeny a hlavičky Cookie budou odstraněny",
   "defaultModel": "Výchozí model",
@@ -888,6 +890,10 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "Nové chaty do složky",
+  "newChatFolderDescription": "Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.",
+  "newChatFolderUse": "Použít pro nové chaty",
+  "newChatFolderOfChat": "Složka tohoto chatu",
   "more": "Více",
   "done": "Hotovo",
   "@more": {
@@ -1730,6 +1736,7 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebylo dobře rozumět. Řekněte to prosím znovu.",
   "voiceCallNoticeReplyIncomplete": "Odpověď hlasu byla přerušena.",
   "voiceCallNoticeTranscriptNotSaved": "Část hovoru se nepodařilo uložit do chatu.",
+  "voiceCallNoticeWordsWait": "Vaše poslední slova čekají v chatu. Neodešlou se, dokud je neodešlete.",
   "voiceCallAnsweredByVoice": "Odpověděl hlas. Dotaz nebyl předán modelu {model}.",
   "voiceCallModelMissedWords": "Model {model} tohle nedostal a dál pracuje.",
   "voiceCallStopWork": "Zastavit práci",

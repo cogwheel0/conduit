@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import '../../l10n/app_localizations.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show waitingMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -202,6 +203,7 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),
     pushAttention: readNativePushAttention(read),
+    onlyHere: read(keptOnlyHereProvider),
     messagesWait: readNativeMessagesWait(read),
   );
 }

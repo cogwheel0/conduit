@@ -121,16 +121,23 @@ impl ChatStore {
     }
 
     /// `page` is about to join the stored messages from above: what in it is
-    /// older than the send on its way did not come after that. The page can
-    /// bring the first message there was again, or the new question itself.
+    /// not here did not come after the send on its way. The page can bring the
+    /// first message there was again, or as its last question the new one
+    /// itself: that is told by its words, as the times of a server can be whole
+    /// seconds, or its clock's.
     pub(super) fn older_known(&mut self, page: &[ChatMessageDto]) {
-        let Some(sent_ms) = self.pending.as_ref().map(|p| p.sent_ms) else {
+        let Some(sent) = self.pending.as_ref().map(|p| p.text.trim()) else {
             return;
         };
         let held: HashSet<&str> = self.messages().iter().map(|m| m.id.as_str()).collect();
-        let older: Vec<String> = page
+        let new = page
             .iter()
-            .filter(|m| m.timestamp_ms < sent_ms && !held.contains(m.id.as_str()))
+            .rposition(|m| m.role == "user" && !held.contains(m.id.as_str()))
+            .filter(|last| page[*last].content.trim() == sent)
+            .unwrap_or(page.len());
+        let older: Vec<String> = page[..new]
+            .iter()
+            .filter(|m| !held.contains(m.id.as_str()))
             .map(|m| m.id.clone())
             .collect();
         if let Some(known) = &mut self.sent.known {

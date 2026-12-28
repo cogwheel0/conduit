@@ -229,9 +229,38 @@ final class FakeCallHost implements BridgeCallHost {
   @override
   List<Map<String, String>> chatSnapshot() => snapshot;
 
+  /// The user's words the call has not let go of.
+  final words = <String, String>{};
+  var isOver = false;
+
+  /// Holds each exchange being stored until it completes.
+  Completer<void>? recording;
+
+  /// What the chat throws at whoever asks it for anything, as once its app
+  /// closes.
+  Object? fails;
+
   @override
-  Future<void> recordExchange(RealtimeVoiceExchange exchange) async =>
-      exchanges.add(exchange);
+  void heard(String itemId, String said) => words[itemId] = said;
+
+  @override
+  void letGo(String itemId) {
+    if (fails case final error?) throw error;
+    words.remove(itemId);
+  }
+
+  @override
+  void over() {
+    if (fails case final error?) throw error;
+    isOver = true;
+  }
+
+  @override
+  Future<void> recordExchange(RealtimeVoiceExchange exchange) {
+    if (fails case final error?) throw error;
+    exchanges.add(exchange);
+    return recording?.future ?? Future.value();
+  }
 
   @override
   Future<void> mergeSpeech(
@@ -251,5 +280,8 @@ final class FakeCallHost implements BridgeCallHost {
   }
 
   @override
-  void notice(ChatVoiceModeNotice notice) => notices.add(notice);
+  void notice(ChatVoiceModeNotice notice) {
+    if (fails case final error?) throw error;
+    notices.add(notice);
+  }
 }

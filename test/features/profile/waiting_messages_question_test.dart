@@ -3,6 +3,8 @@ import 'package:conduit/features/profile/widgets/account_actions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/sign_out_options_dialog.dart';
+import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -101,16 +103,24 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  for (final (kept, lost) in [(false, false), (true, false), (false, true)]) {
-    testWidgets('signing out of everything says that they are lost '
-        '(kept: $kept, lost: $lost)', (tester) async {
+  for (final (chats, notes, waits) in [
+    (false, false, false),
+    (true, false, true),
+    (true, true, false),
+  ]) {
+    testWidgets('signing out of everything says first what is only here, then '
+        'what waits (chats: $chats, notes: $notes, waits: $waits)', (
+      tester,
+    ) async {
       late AppLocalizations l10n;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             waitingMessagesProvider.overrideWithValue(
-              () => (kept: kept, lost: lost),
+              () => (kept: waits, lost: false),
             ),
+            deviceChatsExistProvider.overrideWithValue(() async => chats),
+            databaseManagerProvider.overrideWithValue(_Unsent(notes: notes)),
           ],
           child: MaterialApp(
             localizationsDelegates: conduitLocalizationsDelegates,
@@ -129,15 +139,30 @@ void main() {
       );
       await tester.tap(find.text('sign out'));
       await tester.pumpAndSettle();
-      check(find.textContaining(l10n.signOutOptionsDescription)).findsOne();
       check(
-        find
-            .textContaining(l10n.accountsSignOutLosesQueued)
-            .evaluate()
-            .isNotEmpty,
-      ).equals(kept || lost);
+        find.text(
+          [
+            if (notes)
+              l10n.signOutDeletesChatsAndNotesHere
+            else if (chats)
+              l10n.signOutDeletesChatsHere,
+            l10n.signOutOptionsDescription,
+            if (waits) l10n.accountsSignOutLosesQueued,
+          ].join('\n\n'),
+        ),
+      ).findsOne();
     });
   }
+}
+
+final class _Unsent extends DatabaseManager {
+  _Unsent({required this.notes});
+
+  final bool notes;
+
+  @override
+  Future<KeptOnlyHere> neverSent({String? serverId}) async =>
+      (chats: notes, notes: notes);
 }
 
 extension on Subject<Finder> {

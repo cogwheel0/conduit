@@ -4,13 +4,15 @@
 //! another one, until the recording is transcribed or discarded. A notice
 //! the window raised itself stays the window's.
 
+use conduit_daemon::RpcError;
+use conduit_daemon::protocol::{codes, error};
 use conduit_protocol::{
     RecordingDto, RecordingFailure, RecordingFailureRef, RecordingTarget, methods,
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::{DictationStore, Notice};
-use crate::stores::rpc::Rpc;
+use crate::stores::rpc::{Rpc, file_needs_https};
 
 /// The failure the daemon keeps of recording `id` of `draft` now. Asked as this
 /// Mac's recognizer begins: this window may not have listed one that another
@@ -25,6 +27,41 @@ pub(super) async fn noted_now(rpc: &Rpc, draft: &RecordingTarget, id: &str) -> O
             log::warn!("recordings.list: {e}");
             None
         }
+    }
+}
+
+/// What went wrong on this side of the daemon.
+pub(super) fn other(e: impl ToString) -> RpcError {
+    error(codes::INTERNAL, e.to_string())
+}
+
+impl Notice {
+    /// Recording `id`, if it was kept, was not transcribed for `e`.
+    pub(super) fn not_transcribed(id: Option<String>, e: &RpcError) -> Self {
+        Self::failed(id, file_needs_https(e))
+    }
+
+    fn failed(id: Option<String>, needs_https: bool) -> Self {
+        match needs_https {
+            true => Self::NeedsHttps(id),
+            false => Self::TranscriptionFailed(id),
+        }
+    }
+
+    /// The saved recording that was not transcribed.
+    pub(super) fn failed_recording(&self) -> Option<&str> {
+        match self {
+            Self::TranscriptionFailed(id) | Self::NeedsHttps(id) => id.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Whether it goes once a recording is discarded.
+    pub(super) fn of_a_saved_recording(&self) -> bool {
+        matches!(
+            self,
+            Self::TranscriptionFailed(_) | Self::NeedsHttps(_) | Self::DiscardFailed
+        )
     }
 }
 
@@ -80,10 +117,10 @@ impl DictationStore {
         self.dismissed_failures
             .retain(|id| kept.iter().filter(failed).any(|r| r.id == *id));
         // The daemon's notice follows its list; the window's own stands.
-        let daemons = self
-            .daemon_failure
-            .as_ref()
-            .is_some_and(|id| self.notice == Some(Notice::TranscriptionFailed(Some(id.clone()))));
+        let daemons = self.daemon_failure.as_ref().is_some_and(|id| {
+            let said = self.notice.as_ref().and_then(Notice::failed_recording);
+            said == Some(id)
+        });
         if !daemons && (self.notice.is_some() || self.busy.is_some()) {
             return;
         }
@@ -92,12 +129,10 @@ impl DictationStore {
             .iter()
             .filter(failed)
             .filter(|r| !self.dismissed_failures.contains(&r.id))
-            .max_by_key(|r| (r.failure_noted, r.created_at))
-            .map(|r| r.id.clone());
-        self.notice = newest
-            .clone()
-            .map(|id| Notice::TranscriptionFailed(Some(id)));
-        self.daemon_failure = newest;
+            .max_by_key(|r| (r.failure_noted, r.created_at));
+        let notice = newest.map(|r| Notice::failed(Some(r.id.clone()), r.failure_needs_https));
+        self.daemon_failure = newest.map(|r| r.id.clone());
+        self.notice = notice;
     }
 }
 
@@ -339,5 +374,44 @@ mod tests {
         store.update(cx, |s, cx| s.dismiss_notice(cx));
         reread(&store, cx);
         assert_eq!(notice(&store, cx), None, "said again after a dismissal");
+    }
+    /// A recording the server takes at its https address only says that, as
+    /// this window is told, and as another one lists it.
+    #[gpui_kit::test]
+    fn a_failure_for_the_servers_address_says_so(cx: &mut TestAppContext) {
+        let said = Some(Notice::NeedsHttps(Some("a".into())));
+        let refused = RecordingDto {
+            failure_needs_https: true,
+            ..failed("a", 1)
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![recording("a")]));
+        let store = opened(&daemon, cx);
+        let mut error = other("redirected");
+        error.args.insert("httpsOnly".into(), "true".into());
+        daemon.once::<methods::RecordingsTranscribe>(Err(error));
+        store.update(cx, |s, cx| s.transcribe_saved("a", false, cx));
+        cx.run_until_parked();
+        assert_eq!(notice(&store, cx), said);
+
+        daemon.returns::<methods::RecordingsList>(list(vec![refused]));
+        let another = opened(&daemon, cx);
+        assert_eq!(notice(&another, cx), said);
+        // It follows the daemon's list, and stays away once dismissed.
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 2)]));
+        reread(&another, cx);
+        assert_eq!(
+            notice(&another, cx),
+            Some(Notice::TranscriptionFailed(Some("a".into())))
+        );
+        another.update(cx, |s, cx| s.dismiss_notice(cx));
+        reread(&another, cx);
+        assert_eq!(notice(&another, cx), None);
+
+        // Discarded, it is said no more.
+        daemon.returns::<methods::RecordingsDiscard>(list(vec![]));
+        store.update(cx, |s, cx| s.discard("a", cx));
+        cx.run_until_parked();
+        assert_eq!(notice(&store, cx), None);
     }
 }

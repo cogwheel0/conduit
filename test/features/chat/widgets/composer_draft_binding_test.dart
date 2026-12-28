@@ -812,6 +812,8 @@ void main() {
     await tick();
     await binding.applyPrefill(chat, 'Tides', below: true);
     expect(controller.text, 'Tides');
+    await binding.applyPrefill(chat, 'Tides', below: true);
+    expect(controller.text, 'Tides');
     await binding.applyPrefill(chat, 'Lamps', below: true);
     expect(controller.text, 'Tides\n\nLamps');
 

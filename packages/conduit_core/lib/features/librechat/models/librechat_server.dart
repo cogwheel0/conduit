@@ -71,8 +71,12 @@ final class LibreChatServer {
   );
 
   /// This server, an http one, at https on the same host.
-  LibreChatServer atHttps() => LibreChatServer(
-    baseUrl: Uri.parse(baseUrl).replace(scheme: 'https').toString(),
+  LibreChatServer atHttps() =>
+      at(Uri.parse(baseUrl).replace(scheme: 'https').toString());
+
+  /// This server, at [baseUrl].
+  LibreChatServer at(String baseUrl) => LibreChatServer(
+    baseUrl: baseUrl,
     customHeaders: customHeaders,
     allowSelfSignedCertificates: allowSelfSignedCertificates,
     mtlsCertificateChainPem: mtlsCertificateChainPem,
