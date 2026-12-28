@@ -62,6 +62,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 part 'media_upload_queue.dart';
+part 'media_upload_recheck.dart';
 part 'media_upload_native_share.dart';
 part 'media_upload_preparation.dart';
 
@@ -271,6 +272,13 @@ class MediaUploadCoordinator {
       _retireReleasedQueuedAttachments,
     );
     _ref.read(attachedFilesProvider.notifier).onForgotten = _forget;
+    // Through the container: Riverpod pauses the listeners of a provider
+    // nothing listens to.
+    final chosen = _ref.container.listen<Model?>(
+      selectedModelProvider,
+      (_, _) => _recheckSoon(),
+    );
+    _ref.onDispose(chosen.close);
   }
 
   final Ref _ref;
@@ -293,6 +301,10 @@ class MediaUploadCoordinator {
   /// mutating or deleting the replacement attachment.
   final Map<String, int> _pathGenerations = <String, int>{};
   int _nextGeneration = 0;
+
+  /// The model chosen when each failed file that another may take was refused.
+  final Expando<String> _refusedBy = Expando<String>();
+  bool _recheckScheduled = false;
 
   /// The finished row of each file the tray holds, by path. It goes once the
   /// file leaves the tray and is deleted.
@@ -787,24 +799,24 @@ class MediaUploadCoordinator {
       );
       final existing = _ownedAttachment(filePath, inflight);
       if (existing != null && existing.status != FileUploadStatus.completed) {
-        _updateAttachmentIfOwned(
-          filePath,
-          inflight,
-          FileUploadState(
-            file: existing.file,
-            fileName: existing.fileName,
-            fileSize: existing.fileSize,
-            progress: existing.progress,
-            status: FileUploadStatus.failed,
-            fileId: existing.fileId,
-            error: _errorKept(error),
-            refusal: fileRefusalOf(error),
-            refusedForGood: refusedForGood(error),
-            serverReason: uploadServerReason(error),
-            isImage: existing.isImage,
-            base64DataUrl: existing.base64DataUrl,
-          ),
+        final failed = FileUploadState(
+          file: existing.file,
+          fileName: existing.fileName,
+          fileSize: existing.fileSize,
+          progress: existing.progress,
+          status: FileUploadStatus.failed,
+          fileId: existing.fileId,
+          error: _errorKept(error),
+          refusal: fileRefusalOf(error),
+          refusedForGood: refusedForGood(error),
+          serverReason: uploadServerReason(error),
+          isImage: existing.isImage,
+          base64DataUrl: existing.base64DataUrl,
         );
+        if (_isAboutModel(error)) _refusedBy[failed] = inflight.askedWith;
+        _updateAttachmentIfOwned(filePath, inflight, failed);
+        // Another may have been chosen while this one was asked.
+        _recheckSoon();
       }
       // Do not delete an app-owned source when preparation failed before a
       // durable queue/local owner accepted it. The composer already references
@@ -1074,16 +1086,18 @@ class MediaUploadCoordinator {
   /// the server may have the file already.
   Future<void> retryTrayAttachment(FileUploadState file) {
     if (!_inTray(file) || !file.retriesUpload) return Future<void>.value();
-    return _retryUpload(
-      file,
-      replaceWith: (restarted) {
-        _ref
-            .read(attachedFilesProvider.notifier)
-            .updateFileState(file.file.path, restarted, of: file);
-        return _inTray(restarted);
-      },
-    );
+    return _retryInTray(file);
   }
+
+  Future<void> _retryInTray(FileUploadState file) => _retryUpload(
+    file,
+    replaceWith: (restarted) {
+      _ref
+          .read(attachedFilesProvider.notifier)
+          .updateFileState(file.file.path, restarted, of: file);
+      return _inTray(restarted);
+    },
+  );
 
   /// Starts the upload of [failed] anew, for the state [replaceWith] puts in
   /// its place; it doesn't where that file is gone.
@@ -1210,6 +1224,9 @@ final class UploadAttempt {
 
   /// Where the file goes, once that is known: a retry begins with it.
   AttachedFor? attachedFor;
+
+  /// The id of the model chosen when it was asked.
+  String? askedWith;
   AttachmentUploadQueue? _queueOwner;
   String? _queueItemId;
   String? _nativeReceiptKey;
