@@ -10,6 +10,7 @@ use gpui_kit::{App, AsyncApp, Global};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::media::ServerOrigin;
 use crate::stores::navigation::AreaItem;
 use crate::views::chat::markdown::open_web_link;
 use crate::views::{linked_file, panes, shared_link};
@@ -49,13 +50,17 @@ impl Click {
     }
 }
 
-/// The one way a clicked link opens, from every text and button: a shared
-/// chat's here when it is on the user's server; one to a channel of the
-/// account's server, or to a file on it, here too, from words Open WebUI
-/// holds (`server`); any other in the browser.
+/// The one way a clicked link opens, from every text and button: a chat's
+/// here, shared or the account's own, when it is on the user's server; one to
+/// a channel of the account's server or to a file on it, or a path alone to a
+/// chat there, here too from words Open WebUI holds (`server`); any other in
+/// the browser.
 pub fn clicked(url: &str, server: bool, cx: &mut App) {
-    if shared_link::is_shared_chat_link(url) {
+    if shared_link::chat_link(url).is_some() {
         return shared_link::open(url.to_string(), true, cx);
+    }
+    if server && let Some(url) = shared_link::on_server(url, ServerOrigin::active(cx).as_ref()) {
+        return shared_link::open(url, true, cx);
     }
     // Only a link that can be a channel's or a file's is asked about: any other
     // opens at once.
@@ -242,5 +247,32 @@ mod tests {
         let plans = plans.borrow();
         assert_eq!(plans.len(), said.len() + 1, "the last click wins");
         assert!(matches!(plans.last(), Some(Plan::Open { channel_id, .. }) if channel_id == "c2"));
+    }
+
+    /// A path alone to a chat is one on the account's server only in words that
+    /// server holds.
+    #[gpui_kit::test]
+    fn a_short_link_to_a_chat_is_on_the_accounts_server(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        daemon.returns::<methods::ChatsOpenShared>(
+            serde_json::from_value(serde_json::json!({"outcome": "unknown"})).unwrap(),
+        );
+        let server = vcx.update(|_, cx| ServerOrigin::active(cx)).unwrap().url;
+        for (held, link) in [
+            (false, "/c/chat-9"),
+            (true, "/c/chat-9"),
+            (true, "/s/share-1"),
+        ] {
+            vcx.update(|_, cx| clicked(link, held, cx));
+            vcx.run_until_parked();
+        }
+        let asked: Vec<_> = daemon
+            .calls::<methods::ChatsOpenShared>()
+            .iter()
+            .map(|c| c["url"].as_str().unwrap().to_string())
+            .collect();
+        let on = |path| format!("{}{path}", server.trim_end_matches('/'));
+        assert_eq!(asked, [on("/c/chat-9"), on("/s/share-1")]);
     }
 }
