@@ -208,6 +208,14 @@ impl ComposerStore {
         );
     }
 
+    /// [`Self::outside_changed`] without its wait.
+    pub(super) fn save_outside(&mut self, text: &str, cx: &mut Context<Self>) {
+        if !self.aside.as_ref().is_some_and(Aside::unread) {
+            self._draft = None;
+            self.store_with_aside(text, cx);
+        }
+    }
+
     /// Stores the draft put aside, behind `text` from outside when the user
     /// changed that.
     fn store_with_aside(&mut self, text: &str, cx: &mut Context<Self>) {

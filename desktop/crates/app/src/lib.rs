@@ -994,25 +994,13 @@ pub fn run() {
         #[cfg(not(target_os = "macos"))]
         let smoke_on_quit = smoke_in_app.clone();
         cx.on_app_quit(move |cx| {
-            desktop::read_shown_chats_on_quit(cx);
-            if let Some(state) = cx.try_global::<AppState>() {
-                let (connection, settings, layout) = (
-                    state.connection.clone(),
-                    state.settings.clone(),
-                    state.layout.clone(),
-                );
-                layout.read(cx).save_now();
-                settings.read(cx).save();
-                // A section closed or a filter ticked a moment ago.
-                state.stores.sections.read(cx).save_now();
-                let stopped = connection.update(cx, |c, _| c.shutdown());
-                #[cfg(not(target_os = "macos"))]
-                if let Some(report) = &smoke_on_quit {
-                    report.borrow_mut().daemon_stopped(stopped);
-                }
-                #[cfg(target_os = "macos")]
-                let _ = stopped;
+            let stopped = stop_on_quit(cx);
+            #[cfg(not(target_os = "macos"))]
+            if let (Some(report), Some(stopped)) = (&smoke_on_quit, stopped) {
+                report.borrow_mut().daemon_stopped(stopped);
             }
+            #[cfg(target_os = "macos")]
+            let _ = stopped;
             async {}
         })
         .detach();
@@ -1209,6 +1197,20 @@ pub(crate) fn close_window(w: AnyWindowHandle, cx: &mut App) {
     views::settings::window_chrome::closing_window(w, cx);
     windows::closing_setup(w, cx);
     let _ = w.update(cx, |_, window, _| window.remove_window());
+}
+
+/// The app is quitting: what it holds is stored, then the daemon stops, and how
+/// it did ([`stores::connection::ConnectionStore::shutdown`]). None before the
+/// app was set up.
+fn stop_on_quit(cx: &mut App) -> Option<Option<conduit_daemon::supervisor::StopOutcome>> {
+    desktop::store_on_quit(cx);
+    let state = cx.try_global::<AppState>()?;
+    let connection = state.connection.clone();
+    state.layout.read(cx).save_now();
+    state.settings.read(cx).save();
+    // A section closed or a filter ticked a moment ago.
+    state.stores.sections.read(cx).save_now();
+    Some(connection.update(cx, |c, _| c.shutdown()))
 }
 
 /// Quit: Settings' sheets and the pre-quit saves first, then the Admin
