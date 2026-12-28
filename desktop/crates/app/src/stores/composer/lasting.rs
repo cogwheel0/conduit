@@ -85,16 +85,6 @@ impl Lasting {
         }
     }
 
-    /// The drafts read in this run.
-    pub(super) fn drafts(&self) -> impl Iterator<Item = &DraftKey> {
-        self.stored.keys()
-    }
-
-    /// What is stored beside the words of `key`, if it was read.
-    pub(super) fn stored(&self, key: &DraftKey) -> Option<&Vec<DraftItemDto>> {
-        self.stored.get(key)
-    }
-
     pub(super) fn deleted(&mut self, of_it: impl Fn(&DraftKey) -> bool) {
         self.stored.retain(|key, _| !of_it(key));
     }
@@ -148,11 +138,6 @@ fn same_thing(one: &DraftItemDto, other: &DraftItemDto) -> bool {
         (None, None, Some(a), Some(b)) => (a.kind, &a.id) == (b.kind, &b.id),
         _ => false,
     }
-}
-
-pub(super) fn same_things(one: &[DraftItemDto], other: &[DraftItemDto]) -> bool {
-    let mut pairs = one.iter().zip(other);
-    one.len() == other.len() && pairs.all(|(one, other)| same_thing(one, other))
 }
 
 fn of_file(file: DraftFileDto) -> DraftItemDto {

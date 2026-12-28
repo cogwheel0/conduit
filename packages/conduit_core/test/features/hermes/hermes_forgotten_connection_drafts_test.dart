@@ -411,6 +411,27 @@ void main() {
     check(await _scopes(account)).deepEquals({_newChat(_beta)});
   });
 
+  test('nor does an account opened later in that run keep it', () async {
+    await start();
+    final document =
+        jsonDecode(
+              PreferencesStore.getString(PreferenceKeys.hermesConnections)!,
+            )
+            as Map;
+    ((document['connections'] as List).last as Map)['base_url'] = '';
+    final (:container, :account, device: _) = await start(
+      open: false,
+      saved: jsonEncode(document),
+    );
+    await _keep(account, _newChat(_alpha), 'Half a thought');
+    await _keep(account, _newChat(_beta), 'The other one');
+    await container.read(hermesConfigProvider.notifier).signOutDesktop();
+    container.read(_accountIsOpen.notifier).set(true);
+    await _clearGone(container);
+    check(HermesConnectionStore.savedDraftOwners()).isNull();
+    check(await _scopes(account)).deepEquals({_newChat(_beta)});
+  });
+
   test('files in New Chat go with another session key also while it can\'t be '
       'told whose drafts every connection has', () async {
     await start();

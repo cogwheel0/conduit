@@ -63,11 +63,14 @@ final hermesGoneDraftsProvider = Provider<void>((ref) {
     if (storage == null) return;
     try {
       // Rarely anything is left. Only then are the connections loaded for it:
-      // done sooner than the app does, that moves its start around.
+      // done sooner than the app does, that moves its start around. Loaded
+      // already, they know the owners that a change has retired, too.
       final saved = HermesConnectionStore.savedDraftOwners();
-      if (saved == null) return;
+      bool gone(String owner) => ref.read(hermesConfigProvider.exists)
+          ? ref.read(hermesConfigProvider.notifier).draftOwnerGone(owner)
+          : saved != null && !saved.contains(owner);
       final held = await storage.composerDraftsDao.hermesOwners();
-      if (!ref.mounted || saved.containsAll(held)) return;
+      if (!ref.mounted || !held.any(gone)) return;
       final config = ref.read(hermesConfigProvider.notifier);
       await config.inTurn(
         () => clearGoneHermesDrafts(ref, config.draftOwnerGone),

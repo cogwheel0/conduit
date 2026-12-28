@@ -2237,7 +2237,6 @@ impl ComposerStore {
     /// on): its commands, completions and approval mode are read anew.
     pub fn hermes_connection_changed(&mut self, cx: &mut Context<Self>) {
         self.hold_gateway_files_again();
-        self.hermes_drafts_again(cx);
         // Verdicts read of the last connection are not this one's: asked again.
         self.mention_route = None;
         self._mention_route = None;

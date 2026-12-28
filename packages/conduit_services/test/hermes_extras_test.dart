@@ -754,7 +754,7 @@ void main() {
     );
 
     // Sign Out drops what the sign-in recorded, and what is unsent in a chat.
-    // The connection goes by another name then: windows read their drafts again.
+    // The connection goes by another name then.
     final drafts = DraftsService(
       runtime.container,
       temporary: TemporaryChats(),

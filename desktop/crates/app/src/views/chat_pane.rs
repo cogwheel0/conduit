@@ -5987,7 +5987,6 @@ mod tests {
         mod outside_text;
         mod picker;
         mod reading_order;
-        mod signed_out;
         mod waiting_answer;
         use conduit_protocol::methods;
         use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
