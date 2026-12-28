@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -49,10 +50,14 @@ class _Client extends FakeSyncApiClient {
   Completer<void>? hold;
   int asked = 0;
 
+  /// Whether the server can't be reached.
+  bool away = false;
+
   @override
   Future<Map<String, dynamic>?> getNoteRaw(String id) async {
     asked++;
     await hold?.future;
+    if (away) throw const SocketException('not reached');
     return super.getNoteRaw(id);
   }
 }
@@ -62,11 +67,21 @@ final class _NoChats implements RequestCompletionRunner {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final _user = NotifierProvider<_SignedIn, User>(_SignedIn.new);
+
+final class _SignedIn extends Notifier<User> {
+  @override
+  User build() => _ren;
+
+  void to(User user) => state = user;
+}
+
 typedef _Refused = ({
   NotesService notes,
   FakeOpenWebUiServer server,
   _Client client,
   SyncEngine engine,
+  ProviderContainer container,
 });
 
 const _minute = Duration(minutes: 1);
@@ -125,7 +140,7 @@ void main() {
                 ),
                 isAuthenticatedProvider2.overrideWithValue(true),
                 reviewerModeProvider.overrideWithValue(false),
-                currentUserProvider2.overrideWithValue(_ren),
+                currentUserProvider2.overrideWith((ref) => ref.watch(_user)),
                 isOnlineProvider.overrideWithValue(true),
                 workspaceCapabilitiesProvider.overrideWith(
                   (ref) async => throw StateError('offline'),
@@ -158,6 +173,7 @@ void main() {
                 server: server,
                 client: client,
                 engine: engine,
+                container: container,
               ));
             } catch (error, stack) {
               failed = '$error\n$stack';
@@ -187,9 +203,9 @@ void main() {
 
   onRefused('with nothing opened since, they go within a minute, each once '
       'its right is back, and after reads that failed', (it) async {
-    it.client.forbiddenNoteReadIds.addAll(['ropes', 'lamps']);
+    it.client.away = true;
     await Future<void>.delayed(_minute * 3);
-    it.client.forbiddenNoteReadIds.clear();
+    it.client.away = false;
     share(it.server, 'ropes', write: true);
     await Future<void>.delayed(_minute);
     check(there(it.server, 'ropes')).equals('Three ropes');
@@ -202,6 +218,56 @@ void main() {
     final reads = it.client.noteFetchStarts.length;
     await Future<void>.delayed(_minute * 5);
     check(it.client.noteFetchStarts.length).equals(reads);
+  });
+
+  onRefused('they go out as it is opened also when nobody knows whether it may '
+      'be edited', (it) async {
+    await db.notesDao.forgetWriteAccess('ropes');
+    share(it.server, 'ropes', write: true);
+    await it.notes.get('ropes');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(there(it.server, 'ropes')).equals('Three ropes');
+  });
+
+  onRefused('another account asks for its own notes, though the one before is '
+      'still asking', (it) async {
+    await db.notesDao.storeNoteAccessProjection('lamps', readerId: 'bo');
+    final hold = it.client.hold = Completer();
+    final reads = it.client.asked;
+    final first = it.engine.askForHeldNotes();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(it.client.asked - reads).equals(1);
+
+    it.container
+        .read(_user.notifier)
+        .to(
+          const User(
+            id: 'bo',
+            username: 'Bo',
+            email: 'bo@example.test',
+            role: 'user',
+          ),
+        );
+    final second = it.engine.askForHeldNotes();
+    check(identical(it.engine.askForHeldNotes(), second)).isTrue();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(it.client.asked - reads).equals(2);
+    hold.complete();
+    await (first, second).wait;
+  });
+
+  onRefused('a closed service asks for nothing more', (it) async {
+    await it.notes.close();
+    final asked = it.client.asked;
+    for (final write in [true, false]) {
+      for (final id in ['ropes', 'lamps']) {
+        await db.notesDao.storeNoteAccessProjection(id, writeAccess: write);
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    check(await db.notesDao.heldNotes(_ren.id).get()).length.equals(2);
+    await Future<void>.delayed(_minute * 3);
+    check(it.client.asked).equals(asked);
   });
 
   onRefused('opening notes while the right is asked for asks no more', (

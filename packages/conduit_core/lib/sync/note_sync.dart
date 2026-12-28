@@ -102,7 +102,10 @@ class NotePullSync {
   /// coming back moves no date, so the list doesn't tell. Merged, the words are
   /// queued anew. An answer counts only while the note is still held here, for
   /// the account that asked: it may have gone meanwhile, or been taken away.
-  Future<void> readHeld() async {
+  /// One the server refuses that account altogether is no longer its own here,
+  /// until a list has it again; the words stay. [serverAnswers] is
+  /// [NotePushSync]'s.
+  Future<void> readHeld({Future<bool> Function()? serverAnswers}) async {
     final reader = _readerAccountId?.call();
     if (reader == null || reader.isEmpty) return;
     final held = _db.notesDao.heldNotes(reader);
@@ -113,9 +116,18 @@ class NotePullSync {
         await _locks.runExclusive(id, () async {
           if (_readerAccountId?.call() != reader) return;
           if (!(await held.get()).contains(id)) return;
+          if (_readerAccountId?.call() != reader) return;
           await _db.notesDao.mergeServerNote(serverRaw: raw, readerId: reader);
         });
       } on Exception catch (error) {
+        if (error is SyncTerminalException &&
+            error.statusCode == 403 &&
+            await (serverAnswers?.call() ?? Future.value(true))) {
+          await _locks.runExclusive(id, () async {
+            if (_readerAccountId?.call() != reader) return;
+            await _db.notesDao.retireNoteReadEvidence(id, accountId: reader);
+          });
+        }
         DebugLogger.warning(
           'held-note-not-read',
           scope: 'sync/notes',

@@ -65,7 +65,7 @@ final class NotesService {
           ? null
           : NoteAudioUploadStore.withPaths(paths) {
     if (events != null) _announceChanges(events);
-    _followHeldNotes();
+    _held = _followHeldNotes();
   }
 
   final ProviderContainer _container;
@@ -90,7 +90,8 @@ final class NotesService {
   /// next one's notes.
   final Map<String, String?> _seenUnder = <String, String?>{};
 
-  /// Asks for the held notes ([_followHeldNotes]).
+  /// Asks for the held notes ([_followHeldNotes]), until this ends.
+  late final ProviderSubscription<AsyncValue<List<String>>> _held;
   Timer? _heldAsked;
   static const Duration _heldAskedEvery = Duration(minutes: 1);
 
@@ -199,8 +200,8 @@ final class NotesService {
       if (row != null && (row.dirtyTitle || row.dirtyData || row.dirtyPinned)) {
         account.require('note $id was read');
         sendOpenedCopy(_container, row);
-        if (noteRowWriteAccess(row, accountId: access.accountId) ==
-            NoteWriteAccess.denied) {
+        if (noteRowWriteAccess(row, accountId: access.accountId) !=
+            NoteWriteAccess.allowed) {
           _askForHeld();
         }
         return _naming(
@@ -1167,6 +1168,8 @@ final class NotesService {
 
   /// Stops every recordings controller (the daemon is stopping).
   void dispose() {
+    _held.close();
+    _heldAsked?.cancel();
     for (final recorder in _recorders.values) {
       recorder.controller.dispose();
     }
@@ -1197,6 +1200,7 @@ final class NotesService {
 
   Future<void> _drain() async {
     _closing = true;
+    _held.close();
     _heldAsked?.cancel();
     final controllers = [
       for (final recorder in _recorders.values) recorder.controller,
@@ -1235,7 +1239,7 @@ final class NotesService {
   /// While notes hold words that the server refused, asks each [_heldAskedEvery]
   /// whether the right to edit them is back: no event tells, and this host
   /// pulls on no timer.
-  void _followHeldNotes() =>
+  ProviderSubscription<AsyncValue<List<String>>> _followHeldNotes() =>
       _container.listen(heldNotesProvider, fireImmediately: true, (_, next) {
         if (next.value?.isNotEmpty ?? false) {
           _heldAsked ??= Timer.periodic(_heldAskedEvery, (_) => _askForHeld());

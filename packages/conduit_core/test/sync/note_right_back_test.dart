@@ -102,6 +102,9 @@ void main() {
   late IdRemapper remapper;
   late String reader;
 
+  /// Runs once, after the account was asked for.
+  void Function()? asked;
+
   setUp(() {
     server = FakeOpenWebUiServer();
     client = _Client(server);
@@ -109,6 +112,7 @@ void main() {
     locks = NoteLocks();
     remapper = IdRemapper(db);
     reader = _me;
+    asked = null;
   });
   tearDown(() async {
     await remapper.dispose();
@@ -126,15 +130,23 @@ void main() {
     extra: {'user_id': 'owner-1', 'write_access': write},
   );
 
+  NotePullSync pull() => NotePullSync(
+    client: client,
+    db: db,
+    locks: locks,
+    remapper: remapper,
+    readerAccountId: () {
+      final now = reader;
+      final then = asked;
+      asked = null;
+      then?.call();
+      return now;
+    },
+  );
+
   NoteAdapter adapter({Future<void> Function()? refused}) => _Adapter(
     refused: refused,
-    pull: NotePullSync(
-      client: client,
-      db: db,
-      locks: locks,
-      remapper: remapper,
-      readerAccountId: () => reader,
-    ),
+    pull: pull(),
     push: NotePushSync(
       client: client,
       db: db,
@@ -390,6 +402,44 @@ void main() {
     check(await db.outboxDao.pendingForChat(_id)).isEmpty();
   });
 
+  List<String> readers(NoteRow? row) =>
+      noteReadAccounts(decodeJsonMap(row!.rawExtra));
+
+  test('a note the account may not even read any more is no longer its own, '
+      'and its words go out once it is shared again', () async {
+    await refused();
+    client.forbiddenNoteReadIds.add(_id);
+    await pull().readHeld(serverAnswers: () async => false);
+    check(
+      because: 'a proxy refused',
+      readers(await db.notesDao.getNote(_id)),
+    ).deepEquals([_me]);
+
+    await adapter().readHeld();
+    final row = await db.notesDao.getNote(_id);
+    check(readers(row)).isEmpty();
+    check(row!.dirtyData).isTrue();
+
+    client.forbiddenNoteReadIds.clear();
+    share(write: true);
+    await cycle();
+    check(there()).equals('Two ropes. A lamp.');
+    check(readers(await db.notesDao.getNote(_id))).deepEquals([_me]);
+  });
+
+  test('a refusal that comes late leaves the note to the account that asked '
+      'and is gone', () async {
+    await refused();
+    client.forbiddenNoteReadIds.add(_id);
+    await pull().readHeld(
+      serverAnswers: () async {
+        reader = 'user-2';
+        return true;
+      },
+    );
+    check(readers(await db.notesDao.getNote(_id))).deepEquals([_me]);
+  });
+
   group('an answer that comes late counts for nothing once', () {
     Future<NoteRow?> after(Future<void> Function() meanwhile) async {
       await refused();
@@ -400,8 +450,11 @@ void main() {
       return db.notesDao.getNote(_id);
     }
 
-    List<String> readers(NoteRow? row) =>
-        noteReadAccounts(decodeJsonMap(row!.rawExtra));
+    test('another account is signed in while it is looked whether the note is '
+        'still held', () async {
+      final row = await after(() async => asked = () => reader = 'user-2');
+      check(decodeJsonMap(row!.rawExtra)['write_access']).equals(false);
+    });
 
     test('another account is signed in', () async {
       final row = await after(() async => reader = 'user-2');
