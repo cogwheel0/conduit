@@ -4120,9 +4120,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
-      final info = await _queuedInfo(session, ref.messageId);
-      account.require('the queued answer was sent again');
       final actions = _actOn(session).read(queuedCompletionActionsProvider);
+      var info = await _queuedInfoOrNull(session, ref.messageId);
+      if (info == null) {
+        // While its chat's change is being sent an answer behind it shows as
+        // no waiting one.
+        final asked = await actions.untilChangeTried(
+          session.chatId ?? ref.chatId,
+          ref.messageId,
+        );
+        if (!asked) _throwNotQueued();
+        session.scope.container.invalidate(
+          queuedCompletionInfoByMessageProvider,
+        );
+        info = await _queuedInfoOrNull(session, ref.messageId);
+      }
+      account.require('the queued answer was sent again');
+      if (info == null) {
+        // It went along with the change, or goes by itself.
+        return RetryQueuedResult(effortCleared: !ref.withoutReasoningEffort);
+      }
       var cleared = true;
       if (ref.withoutReasoningEffort) {
         cleared = await clearEffortForQueuedRetry(_actOn(session), info);

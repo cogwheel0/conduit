@@ -726,6 +726,42 @@ class QueuedCompletionActions {
 
   final Ref _ref;
 
+  /// Waits for an attempt under way of a change that answer [messageId]'s
+  /// request in [chatId] goes behind: a retry can't bring that attempt forward,
+  /// and what comes of it is retried. An earlier answer is not waited for.
+  /// Returns whether the answer has a request at all.
+  Future<bool> untilChangeTried(String chatId, String messageId) async {
+    final db = _ref.read(appDatabaseProvider);
+    if (db == null) return false;
+    int? requestIn(List<OutboxOp> ops) => ops
+        .where(
+          (op) =>
+              op.kind == OutboxKind.requestCompletion.name &&
+              requestCompletionAnswerIds(op.payload).contains(messageId),
+        )
+        .firstOrNull
+        ?.seq;
+    bool tried(List<OutboxOp> ops) {
+      final request = requestIn(ops);
+      return request == null ||
+          !ops.any(
+            (op) =>
+                op.seq < request &&
+                op.status == OutboxStatus.inFlight &&
+                op.kind != OutboxKind.requestCompletion.name,
+          );
+    }
+
+    final now = await db.outboxDao.chatQueueWithCompletions(chatId);
+    if (requestIn(now) == null) return false;
+    if (!tried(now)) {
+      await db.outboxDao
+          .watchChatQueuesWithCompletions(chatId: chatId)
+          .firstWhere(tried, orElse: () => const []);
+    }
+    return true;
+  }
+
   Future<void> retry(QueuedCompletionInfo info) async {
     final db = _ref.read(appDatabaseProvider);
     if (info.parentGone ||
@@ -734,6 +770,7 @@ class QueuedCompletionActions {
         !info._isCurrent(_ref)) {
       return;
     }
+    await untilChangeTried(info.chatId, info.assistantMessageId);
 
     final result = await _runSessionAtomicMutation<bool>(
       info: info,
@@ -782,6 +819,7 @@ class QueuedCompletionActions {
         !info._isCurrent(_ref)) {
       return;
     }
+    await untilChangeTried(info.chatId, info.assistantMessageId);
 
     final result = await _runSessionAtomicMutation<bool>(
       info: info,

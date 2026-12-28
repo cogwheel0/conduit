@@ -278,6 +278,33 @@ void main() {
     expect(retried, const RetryQueuedResult(effortCleared: false));
   });
 
+  for (final arrives in [true, false]) {
+    test('Retry while the chat\'s change before the answer is being sent, which '
+        '${arrives ? 'arrives' : 'does not arrive'}: the answer goes out, '
+        'once', () async {
+      final answerId = await queuedAnswer();
+      final chats = owui.chats
+        ..dropHeldChats = !arrives
+        ..chatSaveAsked = Completer<void>();
+      final saving = chats.holdChatSaves = Completer<void>();
+      chats.startServer();
+      runtime.reportNetwork(online: true);
+      await clock.during(chats.chatSaveAsked.future);
+
+      final retrying = turns.retryQueued(
+        QueuedTurnRef(chatId: chatId, messageId: answerId),
+      );
+      await pumpEventQueue();
+      chats.holdChatSaves = null;
+      saving.complete();
+
+      expect(await clock.during(retrying), const RetryQueuedResult());
+      await until(() => completed.contains(answerId));
+      expect(chats.completions.where((asked) => asked['id'] == answerId),
+          hasLength(1));
+    });
+  }
+
   test('a plain Retry leaves both efforts as they are', () async {
     final answerId = await queuedAnswer();
 
