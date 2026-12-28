@@ -1236,3 +1236,17 @@ fn the_switch_of_the_setting_keeps_a_text_from_outside(cx: &mut TestAppContext) 
     assert!(!pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
     assert_eq!(text_of(&pane, vcx), SHARED);
 }
+
+/// Temporary switched on under a text from outside: that one is not stored, and
+/// the draft put aside for it, which is not on screen, stays New Chat's.
+#[gpui_kit::test]
+fn the_switch_leaves_the_draft_behind_a_text_from_outside(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let kept = keep_drafts(&daemon);
+    shared_over_a_draft(false, false, &stores, &pane, vcx);
+    pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+    wait_past_saves(vcx);
+    assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
+    assert_eq!(text_of(&pane, vcx), SHARED);
+    assert_eq!(kept.lock().unwrap()[""], DRAFT);
+}

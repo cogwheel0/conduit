@@ -4944,7 +4944,9 @@ impl ComposerStore {
                     .timer(Duration::from_millis(400))
                     .await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.draft.as_ref() == Some(&key) && !s.draft_unknown {
+                    let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
+                    // It can have become a temporary chat's meanwhile.
+                    if kept && s.may_store(&text) {
                         s.save_now(&key, &text, cx);
                         s.draft_saved = text;
                     }
