@@ -25,6 +25,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatSendChatIsOpen;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
@@ -1043,6 +1045,18 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     _ => _buildUserMessage(),
   };
 
+  /// Who wrote this question, where it was not this account: in a chat shared
+  /// with Allow replies, on either side.
+  String? _otherAuthor() {
+    final message = widget.message;
+    if (message is! ChatMessage) return null;
+    return ref.watch(
+      currentUserProvider2.select(
+        (user) => message.otherAuthorName(user?.id, user?.name ?? user?.username),
+      ),
+    );
+  }
+
   Widget _buildUserMessage() {
     final theme = context.conduitTheme;
     final hasImages =
@@ -1088,6 +1102,22 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          if (_otherAuthor() case final author?)
+            Padding(
+              padding: const EdgeInsets.only(
+                bottom: Spacing.xs,
+                left: Spacing.sm,
+                right: Spacing.sm,
+              ),
+              child: Text(
+                author,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.labelSmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
+              ),
+            ),
           // Display images outside and above the text bubble (iMessage style)
           // Prioritize files array over attachmentIds to avoid duplication
           if (attachmentContent != null)

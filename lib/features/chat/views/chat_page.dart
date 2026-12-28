@@ -4944,12 +4944,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   } else {
                     attachedOverlay = null;
                   }
-                  if (isReadOnlySharedConversation(
-                    activeConversation,
-                    composerRef.watch(
-                      currentUserProvider2.select((user) => user?.id),
-                    ),
-                  )) {
+                  final takesReplies = composerRef.watch(
+                    activeConversationTakesRepliesProvider,
+                  );
+                  if (!takesReplies &&
+                      isReadOnlySharedConversation(
+                        activeConversation,
+                        composerRef.watch(
+                          currentUserProvider2.select((user) => user?.id),
+                        ),
+                      )) {
                     return ComposerNoticeArea(
                       child: _buildReadOnlyNotice(context),
                     );
@@ -5011,7 +5015,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       processes: hermesWork.processes,
                     ),
                     onVoiceInput: null,
-                    onVoiceCall: _handleVoiceCall,
+                    // A call stores what is said in it, and nothing of
+                    // another person's chat is stored.
+                    onVoiceCall: takesReplies ? null : _handleVoiceCall,
                     onFileAttachment: _handleFileAttachment,
                     onServerFileAttachment: _handleServerFileAttachment,
                     onImageAttachment: _handleImageAttachment,

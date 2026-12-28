@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -218,6 +219,7 @@ void main() {
             'messages': {
               'q1': {
                 ..._message('q1', parent: null, content: 'Any herons?'),
+                'user': {'id': 'wren', 'name': 'Wren'},
                 'childrenIds': ['a1'],
               },
               'a1': _message('a1', parent: 'q1', content: 'One.', answer: true),
@@ -286,7 +288,23 @@ void main() {
       'replies', () async {
     check(app.container.read(activeConversationReadOnlyProvider)).isTrue();
     check(takesReplies()).isTrue();
+    check(comparisonAvailableIn(app.container.read, null)).isTrue();
+    check(
+      comparisonAvailableIn(
+        app.container.read,
+        app.container.read(activeConversationProvider),
+      ),
+    ).isFalse();
     await nothingKept();
+  });
+
+  test('a question names its author to everybody else', () async {
+    final question = app.container.read(chatMessagesProvider).first;
+    check(question.otherAuthorName('heron-1', 'Heron')).equals('Wren');
+    check(question.otherAuthorName('wren', 'Wren R.')).isNull();
+    // The account's own chat, brought along from another server.
+    check(question.otherAuthorName('heron-1', 'Wren')).isNull();
+    check(question.otherAuthorName(null, null)).isNull();
   });
 
   test('a reply goes to the server at once, after the newest message there, '

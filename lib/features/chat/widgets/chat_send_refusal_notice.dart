@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'assistant_error_text.dart';
 import 'not_sent_notice.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_comparison_widgets.dart';
@@ -46,6 +47,17 @@ void Function(BuildContext context)? chatSendRefusalNotice(
     TemporaryChatRefused() => (context) => showTemporaryChatRefused(
       context,
       error,
+    ),
+    SharedReplyNotSent(refusal: SharedReplyRefusal.notAllowed) => notice(
+      (l10n) => l10n.readOnlySharedChat,
+    ),
+    SharedReplyNotSent(:final reason?) => (context) => AdaptiveSnackBar.show(
+      context,
+      message: assistantErrorText(AppLocalizations.of(context)!, reason),
+      maxLines: AdaptiveSnackBar.foreignWordLines,
+      ownFirst: true,
+      type: AdaptiveSnackBarType.error,
+      whileMeant: whileChatShown(context),
     ),
     LibreChatReplyRunningException() => notice(
       (l10n) => l10n.chatDataControlsResponseRunning,

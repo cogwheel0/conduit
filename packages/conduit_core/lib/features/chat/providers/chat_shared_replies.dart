@@ -14,12 +14,13 @@ bool takesRepliesOf(Conversation? conversation, String? currentUserId) =>
 /// Whether a message in [chat] would go into another person's. Unlike what is
 /// offered ([isReadOnlySharedConversation]), not while the app doesn't know yet
 /// who is signed in: a stored chat is this account's, and its message waits.
-bool _isAnotherPersonsChat(dynamic ref, Conversation? chat) {
-  final userId = (ref.read(currentUserProvider2) as User?)?.id;
-  return isUnlistedChat(chat) ||
-      isSharedLinkChatId(chat?.id) ||
-      userId != null && isReadOnlySharedOwner(chat?.userId, userId);
-}
+bool _isAnotherPersonsChat(dynamic ref, Conversation? chat) =>
+    _isAnothersThan((ref.read(currentUserProvider2) as User?)?.id, chat);
+
+bool _isAnothersThan(String? userId, Conversation? chat) =>
+    isUnlistedChat(chat) ||
+    isSharedLinkChatId(chat?.id) ||
+    userId != null && isReadOnlySharedOwner(chat?.userId, userId);
 
 /// [takesRepliesOf] for the open chat: its message box is there, though the
 /// chat is [activeConversationReadOnlyProvider].
@@ -43,13 +44,14 @@ enum SharedReplyRefusal {
 }
 
 /// A reply that is not in the chat for certain, and was taken off the page: its
-/// words are the message box's again. [cause] is what the server answered.
+/// words are the message box's again. [reason] is why, but for one that isn't
+/// allowed, as an answer's error says it.
 final class SharedReplyNotSent extends ChatSendNotSent {
-  SharedReplyNotSent(this.refusal, [this.cause])
+  SharedReplyNotSent(this.refusal, [this.reason])
     : super('Not sent: ${refusal.name}.');
 
   final SharedReplyRefusal refusal;
-  final Object? cause;
+  final ChatMessageError? reason;
 }
 
 /// A [model] such a chat can be answered by: one of the account's server, which
@@ -96,8 +98,11 @@ Future<void> _replyInSharedChat(
   final Conversation? now;
   try {
     now = await _readSharedChat(owner, chat.id);
-  } catch (error) {
-    throw SharedReplyNotSent(SharedReplyRefusal.unreachable, error);
+  } catch (_) {
+    throw SharedReplyNotSent(
+      SharedReplyRefusal.unreachable,
+      answerErrorFor(AnswerErrorCode.unreachable, _openWebUiSource(ref)),
+    );
   }
   _requireChatStillOpen(ref, owner);
   _showSharedChat(ref, now);
@@ -145,9 +150,10 @@ Future<List<ChatMessage>?> _settleSharedReply(
   required List<ChatMessage> turn,
 }) async {
   final cause = handle.failure!;
+  final reason = chatMessageErrorFor(cause, _openWebUiSource(ref));
   Never notSent(SharedReplyRefusal refusal) {
     discardUncommittedChatSend(ref, handle);
-    throw SharedReplyNotSent(refusal, cause);
+    throw SharedReplyNotSent(refusal, reason);
   }
 
   if (!handle._storing) notSent(_refusalOf(cause));
@@ -187,7 +193,7 @@ Future<List<ChatMessage>?> _settleSharedReply(
     takesRepliesOf(now, userId)
         ? _refusalOf(cause)
         : SharedReplyRefusal.notAllowed,
-    cause,
+    reason,
   );
 }
 
