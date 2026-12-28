@@ -18,6 +18,18 @@ pub(super) const STOP_TAKES_SENDS_PLACE: std::time::Duration =
     std::time::Duration::from_millis(500);
 
 impl ChatComposer {
+    /// A message written here goes out, and is no command the app answers itself.
+    pub fn went_out(&mut self) {
+        self.just_sent = true;
+    }
+
+    /// Another chat is shown, not one the message sent here made: its Stop has
+    /// not taken this Send's place.
+    pub(super) fn forget_sent(&mut self) {
+        self.just_sent = false;
+        self.stop_since = None;
+    }
+
     /// What the round button is now, for a frame: notes when a message sent
     /// from here puts Stop in Send's place. Not a Stop that comes with a chat
     /// whose answer already runs.

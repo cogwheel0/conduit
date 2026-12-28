@@ -4564,12 +4564,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         ok: !failed,
         code: failed ? ConduitErrorCodes.serverError : null,
-        stoppedEmpty:
-            turn.stopped &&
-            !failed &&
-            turn.companions.isEmpty &&
-            turn.text.trim().isEmpty &&
-            (ended.blocks?.blocks.isEmpty ?? true),
+        stoppedEmpty: !failed && _stoppedEmpty(session, turn, answer),
       ),
     );
     final settling = _settleTurn(session, turn, answer, failed: failed);

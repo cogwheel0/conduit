@@ -471,6 +471,7 @@ impl ChatComposer {
                         this.form = None;
                         this.prompt_request += 1;
                         this.panel = None;
+                        this.forget_sent();
                         // Dictation for the last draft (or account) ends
                         // now: its words never reach this one.
                         this.sync_dictation_target(cx);
@@ -1252,7 +1253,6 @@ impl ChatComposer {
         if self.expanded {
             self.set_expanded(false, window, cx);
         }
-        self.just_sent = true;
         cx.emit(ChatComposerEvent::Submit { text, mentions });
         cx.notify();
     }

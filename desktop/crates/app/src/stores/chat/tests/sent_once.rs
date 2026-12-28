@@ -393,3 +393,50 @@ fn a_question_stopped_unsent_stands_there_alone(cx: &mut TestAppContext) {
         });
     }
 }
+
+/// The daemon can end an answer in the step that starts it, and replies to
+/// Regenerate only then: that reply brings back no answer that is over.
+#[gpui_kit::test]
+fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestAppContext) {
+    for (words, left) in [("", vec!["u1"]), ("At noon", vec!["u1", "a2"])] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            user_message_id: "u1".into(),
+            ..accepted(2)
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let reply = daemon.hold::<methods::TurnsRegenerate>();
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        let mut settled = vec![message("u1", "user", "High water?")];
+        if !words.is_empty() {
+            settled.push(message("a2", "assistant", words));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", settled));
+        for event in [
+            Event::TurnStarted(TurnStarted {
+                chat_id: "c1".into(),
+                message_id: "a2".into(),
+                model: "m".into(),
+                companion_ids: vec![],
+                over: vec![],
+                display_names: Default::default(),
+            }),
+            Event::TurnCompleted(TurnCompleted {
+                chat_id: "c1".into(),
+                message_id: "a2".into(),
+                text: words.into(),
+                reasoning: None,
+                usage: None,
+            }),
+        ] {
+            store.update(cx, |s, cx| s.on_event(&event, cx));
+        }
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.is_streaming()));
+        reply.release();
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.is_streaming()));
+        assert_eq!(keys(&store, cx), left);
+    }
+}

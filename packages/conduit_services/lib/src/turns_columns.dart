@@ -221,6 +221,15 @@ extension _TurnColumns on TurnsService {
     _finishCompanion(session, turn, id, answer, again: true);
   }
 
+  /// Whether a Stop left [turn], over with [answer], nothing to show in any of
+  /// its answers, not even why one failed.
+  bool _stoppedEmpty(_ChatSession session, _Turn turn, ChatMessage? answer) =>
+      session.stoppedWordless(turn, answer) &&
+      [
+        turn.told?.end,
+        for (final other in turn.companions.values) other.end,
+      ].every((end) => end?.blocks?.blocks.isEmpty ?? true);
+
   /// Its session ended, and with it each answer still being written: told
   /// with the words it had. One already over was told.
   void _tellExpired(_Turn turn) {

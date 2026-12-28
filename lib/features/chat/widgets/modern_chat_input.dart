@@ -1034,8 +1034,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       case ComposerBusyReturn.send:
         break;
     }
-    // A channel's post brings no answer.
-    _justSent = widget.onPostDraft == null;
     // A project draft that starts with two saved models sends to both, through
     // the same committed-turn path as the Compare command. A host that cannot
     // admit a comparison sends the message the ordinary way.
@@ -1666,7 +1664,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final committed = await send(
       wireText,
       files,
-      (handle) => _draftSendOwner = handle,
+      (handle) {
+        _draftSendOwner = handle;
+        _noteSent(handle);
+      },
     );
     if (committed != null) {
       await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
@@ -5249,15 +5250,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
-  /// A message went out from here, and Stop hasn't come for it yet.
-  bool _justSent = false;
+  /// The message that went out from here, until Stop comes for it: none for a
+  /// command the app answers itself.
+  ChatSendPlaceholderHandle? _justSent;
   bool _stopDrawn = false;
 
-  /// When Stop took Send's place for a message sent from here.
-  DateTime? _sendsPlaceTaken;
+  /// When Stop took Send's place, and for which message.
+  ({DateTime at, ChatSendPlaceholderHandle message})? _sendsPlaceTaken;
 
   /// A finger or a pointer went down on Stop, and its press hasn't come yet.
   bool _pointerOnStop = false;
+
+  void _noteSent(ChatSendPlaceholderHandle message) {
+    _justSent = message;
+    if (_stopDrawn) _noteSendsPlaceTaken();
+  }
 
   /// Notes when Stop comes. Not one that comes with a chat whose answer
   /// already runs.
@@ -5265,23 +5272,32 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!stops) {
       _sendsPlaceTaken = null;
       _pointerOnStop = false;
-      if (refused) _justSent = false;
+      if (refused) _justSent = null;
     } else if (!_stopDrawn) {
-      _sendsPlaceTaken = _justSent ? clock.now() : null;
-      _justSent = false;
+      _noteSendsPlaceTaken();
     }
     _stopDrawn = stops;
   }
 
-  /// Whether a press on Stop now is a second one on Send. A key's is not, nor
-  /// a screen reader's: it activates what it has just named.
+  void _noteSendsPlaceTaken() {
+    final message = _justSent;
+    _justSent = null;
+    _sendsPlaceTaken = message == null
+        ? null
+        : (at: clock.now(), message: message);
+  }
+
+  /// Whether a press on Stop now is a second one on Send, in the chat its
+  /// message went to. A key's is not, nor a screen reader's: it activates what
+  /// it has just named.
   bool _pressMeantForSend() {
     final byPointer = _pointerOnStop;
     _pointerOnStop = false;
-    final since = _sendsPlaceTaken;
+    final taken = _sendsPlaceTaken;
     return byPointer &&
-        since != null &&
-        clock.now().difference(since) < kStopTakesSendsPlace &&
+        taken != null &&
+        clock.now().difference(taken.at) < kStopTakesSendsPlace &&
+        taken.message.ownsActiveChat(ref) &&
         !MediaQuery.accessibleNavigationOf(context);
   }
 

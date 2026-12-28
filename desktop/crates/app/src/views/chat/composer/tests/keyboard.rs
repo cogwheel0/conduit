@@ -72,6 +72,7 @@ fn a_click_as_stop_takes_sends_place_is_not_a_stop(cx: &mut TestAppContext) {
             matches!(seen.take()[..], [ChatComposerEvent::Submit { .. }]),
             "the message went out"
         );
+        view.update(cx, |c, _| c.went_out());
         answers(true, cx);
         click(cx);
         wait(490, cx);

@@ -2369,6 +2369,12 @@ impl ChatStore {
         self.live.as_mut().expect("just set")
     }
 
+    fn is_answering(&self, message_id: &str) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| l.message_id == message_id && l.streaming())
+    }
+
     /// An answer is on its way under `message_id` (a send, edit or
     /// regenerate was accepted); `replaces` is the answer it takes over.
     fn expect_answer(&mut self, message_id: &str, replaces: Option<String>) {
@@ -3685,7 +3691,10 @@ impl ChatStore {
                         }
                     }
                     s.keep_row_key(&accepted.assistant_message_id, &old);
-                    s.expect_answer(&accepted.assistant_message_id, Some(old));
+                    // Over already: this reply comes after its turn's end.
+                    if s.is_answering(&accepted.assistant_message_id) {
+                        s.expect_answer(&accepted.assistant_message_id, Some(old));
+                    }
                     s.rebuild(cx);
                     // A Stop pressed while it was on its way goes out now.
                     if std::mem::take(&mut s.stop_requested) {
@@ -3760,10 +3769,7 @@ impl ChatStore {
                 Ok(accepted) => {
                     // A reply that comes after the turn has ended (or the
                     // answer settled) starts nothing again.
-                    let running = s
-                        .live
-                        .as_ref()
-                        .is_some_and(|l| l.message_id == id && l.streaming());
+                    let running = s.is_answering(&id);
                     if let Some(live) = &mut s.live
                         && live.message_id == id
                     {

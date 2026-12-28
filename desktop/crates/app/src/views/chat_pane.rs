@@ -2232,6 +2232,7 @@ impl ChatPane {
             self.keep_for_failed_files(&text, &mentions, &used, window, cx);
             return;
         };
+        self.composer.update(cx, |c, _| c.went_out());
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())
@@ -7472,6 +7473,7 @@ mod tests {
         mod files;
         mod first_message;
         mod settings;
+        mod stop_after_send;
         mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;

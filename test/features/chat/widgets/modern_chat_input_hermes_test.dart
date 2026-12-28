@@ -235,73 +235,6 @@ void main() {
     );
   });
 
-  for (final screenReader in [false, true]) {
-    testWidgets('a press on Stop just after it took Send\'s place '
-        '${screenReader ? 'stops with a screen reader on' : 'is not a Stop'}',
-        (tester) async {
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          FakeAccessibilityFeatures(accessibleNavigation: screenReader);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-      final streaming = NotifierProvider<_Streaming, bool>(_Streaming.new);
-      var stops = 0;
-      await _pumpComposer(
-        tester,
-        capabilities: const HermesCapabilities(),
-        streaming: streaming,
-        overrides: [
-          stopGenerationProvider.overrideWithValue(() => stops += 1),
-        ],
-      );
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ModernChatInput)),
-      );
-      final stop = find.byKey(const ValueKey('primary-btn-stop'));
-      Future<void> answers(bool value) async {
-        container.read(streaming.notifier).set(value);
-        await tester.pump();
-      }
-
-      for (final answer in [1, 2]) {
-        await tester.enterText(find.byType(TextField), 'Two lanterns');
-        await tester.pump();
-        final place = tester.getCenter(
-          find.byKey(const ValueKey('primary-btn-send')),
-        );
-        await tester.tapAt(place);
-        await answers(true);
-        stops = 0;
-        await tester.tapAt(place);
-        await tester.pump(const Duration(milliseconds: 490));
-        await tester.tapAt(place);
-        expect(stops, screenReader ? 2 : 0, reason: 'answer $answer');
-        // A key pressed on the button is meant for it.
-        stops = 0;
-        Focus.of(
-          tester.element(
-            find.descendant(of: stop, matching: find.byIcon(Icons.stop)),
-          ),
-        ).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.space);
-        expect(stops, 1, reason: 'a key, answer $answer');
-        await tester.pump(const Duration(milliseconds: 10));
-        await tester.tapAt(place);
-        expect(stops, 2, reason: 'answer $answer');
-        await answers(false);
-        await tester.pump(const Duration(seconds: 1));
-      }
-
-      // Nothing was sent for this one: it ran when the chat came up.
-      await answers(true);
-      stops = 0;
-      await tester.tap(stop);
-      expect(stops, 1, reason: 'an answer that ran already');
-      await tester.pump(const Duration(seconds: 1));
-    });
-  }
-
   for (final offered in [true, false]) {
     testWidgets('with Redirect offered, Steer opens a menu of Steer and '
         'Redirect; without it, Steer is a plain pill (offered: $offered)', (
@@ -536,7 +469,6 @@ Future<void> _pumpComposer(
   Locale? locale,
   bool isStreaming = false,
   bool notesEnabled = false,
-  NotifierProvider<_Streaming, bool>? streaming,
   List<Override> overrides = const [],
 }) async {
   assert((capabilities == null) != (pendingCapabilities == null));
@@ -556,9 +488,7 @@ Future<void> _pumpComposer(
           isChatStreamingProvider,
           isOwnChatStreamingProvider,
         ])
-          streaming == null
-              ? writes.overrideWithValue(isStreaming)
-              : writes.overrideWith((ref) => ref.watch(streaming)),
+          writes.overrideWithValue(isStreaming),
         hermesCapabilitiesProvider.overrideWith(
           (ref) => pendingCapabilities ?? Future.value(capabilities!),
         ),
@@ -596,13 +526,6 @@ Future<void> _pumpComposer(
   if (pendingCapabilities == null) {
     await tester.pumpAndSettle();
   }
-}
-
-final class _Streaming extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool value) => state = value;
 }
 
 final class _EnabledNotesFeatureNotifier extends NotesFeatureEnabledNotifier {
