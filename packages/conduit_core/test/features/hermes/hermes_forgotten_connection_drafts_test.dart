@@ -409,6 +409,41 @@ void main() {
     check(await _scopes(account)).deepEquals({_newChat(_beta)});
   });
 
+  test('files in New Chat go with another session key also while it can\'t be '
+      'told whose drafts every connection has', () async {
+    await start();
+    final document =
+        jsonDecode(
+              PreferencesStore.getString(PreferenceKeys.hermesConnections)!,
+            )
+            as Map;
+    ((document['connections'] as List).last as Map)['base_url'] = '';
+    final (:container, account: _, device: _) = await start(
+      saved: jsonEncode(document),
+    );
+    container.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    final items = container.read(draftItemsProvider);
+    await items.settled;
+    container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'n1', displayName: 'Tides');
+    await items.settled;
+    // As the message box does, which takes its files along at once.
+    container.listen(
+      hermesConfigProvider,
+      (_, _) => container.read(contextAttachmentsProvider),
+    );
+    await container.read(hermesConfigProvider.notifier).saveConnection(
+      connectionId: _alpha,
+      baseUrl: _address(_alpha),
+      sessionKeyChanged: true,
+      sessionKey: 'mine',
+    );
+    await items.settled;
+    check(HermesConnectionStore.savedDraftOwners()).isNull();
+    check(container.read(contextAttachmentsProvider)).isEmpty();
+  });
+
   test('files of a Hermes chat left aside go at a sign-out, also after another '
       'key; those of another connection stay', () async {
     final (:container, account: _, :device) = await start();
@@ -441,6 +476,16 @@ void main() {
     await config.setActiveConnection(_alpha);
     await show(_session('s1'));
     check(held()).deepEquals(['Of Alpha']);
+    // Deleted on one of them, it is still there on the other.
+    container
+        .read(draftBoxesProvider)
+        .forget('local:hermes_s1', owner: _ownerOf(container, _alpha));
+    await items.settled;
+    check(held()).isEmpty();
+    check(
+      await _scopes(device),
+    ).deepEquals({'hermes:${_ownerOf(container, _beta)}'});
+    await add('Of Alpha');
 
     await show(_session('s2'));
     await config.saveConnection(

@@ -41,7 +41,7 @@ abstract interface class DraftBoxesWatcher {
   /// A box holds other items than before, or shows another draft.
   void changed();
   void moved(String from, String to);
-  void forgotten(String scopedId);
+  void forgotten(String scopedId, {String? owner});
 
   /// The drafts that [went] takes are not stored any more, nor to be.
   void clearedHermes(bool Function(BoxDraft draft) went);
@@ -201,12 +201,13 @@ class DraftBoxes {
   /// aside.
   bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
 
-  /// The chat [scopedId] is deleted, and so is what waited in its boxes.
-  void forget(String scopedId) {
+  /// The chat [scopedId] is deleted, and so is what waited in its boxes: for a
+  /// Hermes chat only [owner]'s, as another connection can have that id too.
+  void forget(String scopedId, {String? owner}) {
     for (final box in _boxes) {
-      box._forget(scopedId);
+      box._forget(scopedId, owner);
     }
-    watcher?.forgotten(scopedId);
+    watcher?.forgotten(scopedId, owner: owner);
   }
 
   /// What waits in the boxes for a Hermes owner that is [gone] goes, whether or
@@ -430,10 +431,10 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     state = [...items, ...state];
   }
 
-  void _forget(String scopedId) => {
+  void _forget(String scopedId, String? owner) => {
     ..._asideOf(scopedId),
     if (_shown case final shown? when shown.chat == scopedId) shown,
-  }.forEach(_forgetDraft);
+  }.where((draft) => draft.owner == (owner ?? draft.owner)).forEach(_forgetDraft);
 
   void _forgetDraft(BoxDraft draft) {
     final items = [...?_aside.remove(draft)];

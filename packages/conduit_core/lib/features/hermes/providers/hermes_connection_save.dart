@@ -64,24 +64,31 @@ extension HermesConnectionSave on HermesConfigController {
       await _writeProfiles(_replacing(signedIn));
       rethrow;
     }
+    _retireDraftsOf(signedIn);
     return signedIn;
   }
 
   /// [previous], as it was saved before a change that has gone through, is no
-  /// more: what is unsent for its owner goes, unless a connection has it still.
-  Future<void> _clearDraftsOf(
-    HermesConnectionProfile? previous,
-    Ref ref,
-  ) async {
+  /// more. Whether its owner is nobody's any more: from now on it counts as
+  /// gone, so before anything shows the connection as it is now.
+  bool _retireDraftsOf(HermesConnectionProfile? previous) {
     final owner = previous == null
         ? null
         : HermesConnectionStore.draftOwner(previous);
     if (owner == null ||
         _profiles.any((it) => HermesConnectionStore.draftOwner(it) == owner)) {
-      return;
+      return false;
     }
     _retiredDraftOwners.add(owner);
-    await clearGoneHermesDrafts(ref, draftOwnerGone);
+    return true;
+  }
+
+  /// What is unsent for the owner of [previous] goes, unless a connection has it
+  /// still.
+  Future<void> _clearDraftsOf(HermesConnectionProfile? previous, Ref ref) async {
+    if (_retireDraftsOf(previous)) {
+      await clearGoneHermesDrafts(ref, draftOwnerGone);
+    }
   }
 
   /// Whether no saved connection has the drafts of [owner] any more. While one

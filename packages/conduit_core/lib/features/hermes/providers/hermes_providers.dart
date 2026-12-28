@@ -1254,6 +1254,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         }
       }
 
+      _retireDraftsOf(previousProfile);
       if (target.runtime) {
         if (endpointChanged || identityChanged) {
           // Endpoint and secret changes can switch servers, accounts, or
@@ -1418,6 +1419,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
         // Moves the runtime off the deleted connection.
         void leaveDeleted() {
+          _retireDraftsOf(target);
           if (!wasActive) return;
           if (replacement == null) {
             state = HermesConfig(enabled: state.enabled);

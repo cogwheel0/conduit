@@ -237,8 +237,11 @@ class DraftItems implements DraftBoxesWatcher {
   }
 
   @override
-  void forgotten(String scopedId) {
-    final boxes = _draftsOf(scopedId);
+  void forgotten(String scopedId, {String? owner}) {
+    final boxes = [
+      for (final box in _draftsOf(scopedId))
+        if (box.owner == (owner ?? box.owner)) box,
+    ];
     for (final box in boxes) {
       final draft = _drafts.remove(box)?..gone = true;
       final reading = _reading.remove(box)?..over = true;

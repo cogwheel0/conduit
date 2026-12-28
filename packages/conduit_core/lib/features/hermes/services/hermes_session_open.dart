@@ -81,6 +81,9 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   final connection = hermesSessionConnectionIdentity(service, principalId);
   final endpointIdentity = connection.endpointIdentity;
   final connectionIdentity = connection.connectionIdentity;
+  final draftOwner = connectionIdentity == null
+      ? null
+      : configController.draftOwnerOf(connectionIdentity);
   final deleteCommitted =
       await ref.read(hermesSessionsProvider.notifier).delete(sessionId) as bool;
   if (!deleteCommitted) return false;
@@ -113,6 +116,7 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   }
   (ref.read(draftBoxesProvider) as DraftBoxes).forget(
     '$kHermesSessionConversationIdPrefix$sessionId',
+    owner: draftOwner,
   );
 
   final activeConversation = ref.read(activeConversationProvider);
