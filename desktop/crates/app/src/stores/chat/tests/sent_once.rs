@@ -169,8 +169,12 @@ fn older_messages_show_above_the_first_question_edited(cx: &mut TestAppContext) 
     assert_eq!(keys(&store, cx), ["pending", "waiting"]);
 
     let older = stored(3).chat.unwrap().messages[..2].to_vec();
+    // Whole seconds, from a server whose clock is behind.
     let mut new = message("u3", "user", "Low water?");
-    new.timestamp_ms = chrono::Local::now().timestamp_millis();
+    new.timestamp_ms = chrono::Local::now().timestamp() * 1000 - 60_000;
+    // One without a time has that of the read.
+    let mut older = older;
+    older[0].timestamp_ms = chrono::Local::now().timestamp_millis() + 60_000;
     for (first_there_was, has_older) in [(last[0].clone(), true), (new.clone(), false)] {
         daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
             messages: [older.clone(), vec![first_there_was]].concat(),
