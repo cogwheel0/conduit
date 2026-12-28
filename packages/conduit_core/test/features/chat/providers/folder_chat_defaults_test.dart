@@ -984,6 +984,25 @@ void main() {
       }
     });
 
+    test('changes under a New Chat that picked its model, which then takes the '
+        "model of the folder it goes in now, unless it was the user's pick",
+        () async {
+      for (final (picked, takes) in [(null, _modelA), (_modelB, _modelB)]) {
+        modelsGate = Completer()..complete(_offered);
+        final c = await newChat(saved: ['m-b']);
+        c.listen(chatMessagesProvider, (_, _) {});
+        startNewChat(c, modelForNewConversation: _fallback);
+        await takeNewChatFolderModel(c, over: _fallback);
+        check(c.read(selectedModelProvider)).identicalTo(_modelB);
+        if (picked != null) chooseModelByHand(c, picked);
+
+        await c.read(newChatFolderChoiceProvider.notifier).choose('f-2');
+        await settle();
+        check(because: 'picked: $picked', c.read(selectedModelProvider))
+            .identicalTo(takes);
+      }
+    });
+
     test('takes the new chat of a shared text, which is in the message box of '
         'New Chat, on the folder\'s model', () async {
       final c = await newChat(saved: ['m-b']);

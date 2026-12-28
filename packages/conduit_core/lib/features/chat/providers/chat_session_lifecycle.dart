@@ -143,6 +143,8 @@ Future<void> takeNewChatFolderModel(
     return;
   }
   container.read(selectedModelProvider.notifier).set(saved);
+  // The app's pick, not the user's: it changes with the folder.
+  container.read(isManualModelSelectionProvider.notifier).set(false);
 }
 
 /// Has the empty new chat take its model again when the folder it goes in
