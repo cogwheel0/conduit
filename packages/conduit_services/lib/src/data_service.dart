@@ -267,19 +267,21 @@ final class DataService {
           // as a plain failure, not as a chat that changed.
           return const DataActionResult(failure: 'failed');
         }
+        final gone = await shown.session.change(
+          ChatBulkChange.delete,
+          shown: shown.scope!,
+          discardUnsent: request.discardUnsent,
+        );
         return DataActionResult(
-          count: await shown.session.change(
-            ChatBulkChange.delete,
-            shown: shown.scope!,
-            discardUnsent: request.discardUnsent,
-          ),
+          count: gone.changed,
+          deletedIds: gone.removedChatIds,
         );
       });
 
   Future<DataActionResult> _bulk(Object? caller, ChatBulkChange change) => _act(
     caller,
     (shown) async => DataActionResult(
-      count: await shown.session.change(change, shown: shown.scope!),
+      count: (await shown.session.change(change, shown: shown.scope!)).changed,
     ),
   );
 

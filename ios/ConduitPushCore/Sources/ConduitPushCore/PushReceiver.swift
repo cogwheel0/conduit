@@ -81,7 +81,9 @@ public enum PushReceiveOutcome: Equatable {
   case duplicate(PushDelivery)
   /// Not shown with content. `scope` is the subscription's, when the sid is
   /// known, so even the generic notification can be cleared with its account.
-  case reject(PushRejection, scope: String?)
+  /// `ending` is a genuine push the user switched off that still ends its
+  /// chat's wait (`PushPayload.endsWaiting`).
+  case reject(PushRejection, scope: String?, ending: PushPayload? = nil)
 }
 
 /// Decides what a push shows, from the stores alone: no network, only the
@@ -141,7 +143,8 @@ public final class PushReceiver {
 
     let config = configStore.load()
     guard config.allows(payload.kind, scope: record.scope) else {
-      return .reject(.switchedOff, scope: record.scope)
+      return .reject(
+        .switchedOff, scope: record.scope, ending: payload.endsWaiting ? payload : nil)
     }
 
     var presentation = PushPresentation.make(

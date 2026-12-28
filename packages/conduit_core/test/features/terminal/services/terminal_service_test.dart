@@ -10,9 +10,12 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show TerminalFeatureEnabledNotifier, terminalFeatureEnabledProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:dio/dio.dart' show DioException;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, InterceptorsWrapper;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -148,9 +151,8 @@ void main() {
     late ApiService api;
     late TerminalService service;
 
-    setUp(() async {
-      server = await _MachineServer.start();
-      addTearDown(server.close);
+    /// A client that has read nothing of the server yet, its version included.
+    void connect() {
       api = ApiService(
         serverConfig: ServerConfig(
           id: 'owui',
@@ -161,6 +163,12 @@ void main() {
         workerManager: WorkerManager(),
       );
       service = TerminalService(api);
+    }
+
+    setUp(() async {
+      server = await _MachineServer.start();
+      addTearDown(server.close);
+      connect();
     });
 
     Future<List<String>> ask() async => [
@@ -213,6 +221,95 @@ void main() {
       version.answerWith([]);
       await asked;
       expect(server.askedAs, isEmpty);
+    });
+
+    test('is still loading where the first read was given up as the session '
+        'settled, until the next one ends', () async {
+      for (final (settles, status) in [
+        for (final status in [HttpStatus.ok, HttpStatus.internalServerError])
+          for (final settles in [
+            'while the version is read',
+            // As the app does at its start: the request never goes out.
+            'as the request is made',
+            // Its connection goes with the session.
+            'with the request out',
+            // Its token is gone for a moment.
+            'without a token',
+          ])
+            (settles, status),
+      ]) {
+        connect();
+        void settle() => api.updateAuthToken('token-ada-settled');
+        final asMade = settles == 'as the request is made';
+        final noToken = settles == 'without a token';
+        server.machinesStatus = status;
+        final container = ProviderContainer(
+          retry: (_, _) => Duration.zero,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+        final version = server.holdNextConfig();
+        final first = settles == 'with the request out'
+            ? server.holdNext()
+            : null;
+        final shown = <TerminalListState>[];
+        container.listen(
+          terminalAvailableServersProvider,
+          (_, servers) => shown.add(terminalServerListState(servers, null)),
+          fireImmediately: true,
+        );
+        await version.reached;
+        if (first != null) {
+          version.answerWith([]);
+          await first.reached;
+        }
+        final second = server.holdNext();
+        if (noToken) {
+          api.updateAuthToken(null);
+          version.answerWith([]);
+          await pumpEventQueue(times: 200);
+          expect(shown.toSet(), {TerminalListState.loading}, reason: settles);
+          settle();
+        } else if (asMade) {
+          var settled = false;
+          api.dio.interceptors.insert(
+            0,
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                if (!settled && options.path.contains('machines')) {
+                  settled = true;
+                  settle();
+                }
+                handler.next(options);
+              },
+            ),
+          );
+        } else {
+          settle();
+        }
+        if (first != null) {
+          first.drop();
+        } else if (!noToken) {
+          version.answerWith([]);
+        }
+        await second.reached;
+        await pumpEventQueue();
+        expect(
+          shown.toSet(),
+          {TerminalListState.loading},
+          reason: '$settles, $status',
+        );
+
+        second.answerWith(['box']);
+        await container.read(terminalAvailableServersProvider.future);
+        await pumpEventQueue();
+        expect(shown.toSet(), {
+          TerminalListState.loading,
+          status == HttpStatus.ok
+              ? TerminalListState.read
+              : TerminalListState.failed,
+        }, reason: '$settles, $status');
+      }
     });
 
     group('never tells one account of another\'s terminals, when that signs in '
@@ -272,6 +369,152 @@ void main() {
         );
         expect(server.askedAs, isEmpty);
       });
+    });
+
+    test('says where only half of it could be read', () async {
+      server.settings = {
+        'ui': {
+          'terminalServers': [
+            {'url': 'https://own.example', 'name': 'Own', 'enabled': true},
+          ],
+        },
+      };
+      for (final (status, half) in [
+        (HttpStatus.internalServerError, true),
+        (HttpStatus.unauthorized, true),
+        (HttpStatus.forbidden, true),
+        (HttpStatus.notFound, true),
+        (HttpStatus.ok, false),
+      ]) {
+        server.machinesStatus = status;
+        final listed = await service.getAvailableServers();
+        expect(listed is HalfReadTerminalServers, half, reason: '$status');
+        expect([for (final terminal in listed) terminal.name], [
+          'Own',
+          if (status == HttpStatus.ok) 'box',
+        ]);
+      }
+    });
+
+    test('has none of a server without terminals for all who ask, and is not '
+        'known where it failed', () async {
+      for (final (version, status, known) in [
+        // The web client's page.
+        ('0.14.3', null, false),
+        ('0.8.6', null, false),
+        ('0.8.5', null, true),
+        (null, null, true),
+        ('0.14.3', HttpStatus.forbidden, false),
+        (null, HttpStatus.forbidden, false),
+        // Both have the route: it is not the server that says so.
+        ('0.14.3', HttpStatus.notFound, false),
+        ('0.14.3', HttpStatus.methodNotAllowed, false),
+        ('0.8.6', HttpStatus.notFound, false),
+        ('0.8.5', HttpStatus.notFound, true),
+        (null, HttpStatus.notFound, true),
+        (null, HttpStatus.methodNotAllowed, true),
+        ('0.14.3', HttpStatus.internalServerError, false),
+        (null, HttpStatus.internalServerError, false),
+      ]) {
+        server
+          ..version = version
+          ..page = status == null
+          ..machinesStatus = status ?? HttpStatus.ok
+          ..versionReads = 0;
+        connect();
+        final asked = service.getSystemTerminalServers();
+        await expectLater(
+          asked,
+          known
+              ? completion(isEmpty)
+              : throwsA(
+                  status == null ? isA<FormatException>() : isA<DioException>(),
+                ),
+          reason: '$version $status',
+        );
+        expect(server.versionReads, 1, reason: '$version $status');
+      }
+    });
+
+    test('that is refused before the server leaves a coding agent and the tab as '
+        'they were', () async {
+      const agent = Model(id: 'agent:box:codex:gpt-5.1', name: 'Codex');
+      for (final (version, status, gone) in [
+        ('0.14.3', HttpStatus.forbidden, false),
+        ('0.14.3', HttpStatus.notFound, false),
+        (null, HttpStatus.notFound, true),
+      ]) {
+        server
+          ..version = version
+          ..machinesStatus = status;
+        connect();
+        expect(
+          await agentTerminalGone(
+            agent,
+            listed: const AsyncData([]),
+            service: service,
+          ),
+          gone,
+          reason: '$version $status',
+        );
+      }
+
+      server
+        ..version = '0.14.3'
+        ..machinesStatus = HttpStatus.forbidden;
+      connect();
+      for (final before in [false, true]) {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            terminalServiceProvider.overrideWithValue(service),
+            terminalFeatureEnabledProvider.overrideWith(() => _Tab(before)),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(terminalAvailableServersProvider.future);
+        await pumpEventQueue();
+        expect(container.read(terminalTabVisibleProvider), before);
+        expect(container.read(terminalFeatureEnabledProvider), before);
+      }
+    });
+
+    test('is nobody\'s when another account signs in between the two addresses',
+        () async {
+      server
+        ..version = null
+        ..machinesStatus = HttpStatus.internalServerError;
+      // First, or the app's own have made another error of it.
+      api.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onError: (error, handler) {
+            if (error.requestOptions.path.contains('machines')) {
+              api.updateAuthToken('token-bea');
+            }
+            handler.next(error);
+          },
+        ),
+      );
+      await expectLater(
+        service.getAvailableServers(),
+        throwsA(
+          isA<DioException>().having(CancelToken.isCancel, 'cancelled', isTrue),
+        ),
+      );
+    });
+
+    test('of a server of unknown version is looked for at both addresses',
+        () async {
+      server
+        ..version = null
+        ..machinesStatus = HttpStatus.internalServerError;
+      expect(await service.getAvailableServers(), isA<HalfReadTerminalServers>());
+
+      server.olderMachines = ['old box'];
+      final listed = await service.getAvailableServers();
+      expect(listed, isNot(isA<HalfReadTerminalServers>()));
+      expect(listed.single.systemServerId, 'old box');
     });
 
     test('is not read beside a read whose settings failed', () async {
@@ -384,6 +627,18 @@ void main() {
 }
 
 /// A server that lists [machines], but for the reads a test holds.
+final class _Tab extends TerminalFeatureEnabledNotifier {
+  _Tab(this.before);
+
+  final bool before;
+
+  @override
+  bool build() => before;
+
+  @override
+  void setEnabled(bool enabled) => state = enabled;
+}
+
 final class _MachineServer {
   _MachineServer._(this._http);
 
@@ -391,6 +646,16 @@ final class _MachineServer {
   List<String> machines = ['box'];
   bool settingsFail = false;
   int settingsReads = 0;
+  int machinesStatus = HttpStatus.ok;
+  String? version = '0.14.3';
+  int versionReads = 0;
+
+  /// Whether the web client's page answers in place of the terminals.
+  bool page = false;
+
+  /// What an older server's address answers with; null for no such address.
+  List<String>? olderMachines;
+  Map<String, Object?> settings = {'ui': <String, Object?>{}};
 
   /// Completed once a read of the settings was answered.
   final settingsAnswered = Completer<void>();
@@ -425,7 +690,8 @@ final class _MachineServer {
         final held = _heldConfig;
         _heldConfig = null;
         await held?.answer;
-        body = {'version': '0.14.3'};
+        versionReads++;
+        body = {'version': version};
       case '/api/v1/users/user/settings':
         settingsReads++;
         final held = _heldSettings;
@@ -434,20 +700,32 @@ final class _MachineServer {
         if (settingsFail || held != null) {
           status = HttpStatus.internalServerError;
         }
-        body = {'ui': <String, Object?>{}};
+        body = settings;
+      case '/api/v1/terminals/':
+        final older = olderMachines;
+        if (older == null) status = HttpStatus.notFound;
+        body = [
+          for (final id in older ?? const <String>[]) {'id': id, 'name': id},
+        ];
       case '/api/v1/machines/':
         askedAs.add(request.headers.value('authorization'));
+        status = machinesStatus;
         final held = _held;
         _held = null;
+        final answer = await held?.answer;
+        if (held?.dropped ?? false) {
+          (await request.response.detachSocket(writeHeaders: false)).destroy();
+          return;
+        }
         body = [
-          for (final id in await held?.answer ?? machines)
-            {'id': id, 'name': id},
+          for (final id in answer ?? machines) {'id': id, 'name': id},
         ];
     }
+    final html = page && request.uri.path.contains(RegExp('machines|terminals'));
     request.response
-      ..statusCode = status
-      ..headers.contentType = ContentType.json
-      ..write(jsonEncode(body));
+      ..statusCode = html ? HttpStatus.ok : status
+      ..headers.contentType = html ? ContentType.html : ContentType.json
+      ..write(html ? '<!doctype html>' : jsonEncode(body));
     await request.response.close();
     if (request.uri.path.endsWith('/settings') &&
         !settingsAnswered.isCompleted) {
@@ -470,4 +748,12 @@ final class _HeldRead {
 
   void answerWith(List<String> machines) => _answer.complete(machines);
   void fail() => _answer.complete(null);
+
+  /// Its connection breaks without an answer.
+  void drop() {
+    dropped = true;
+    _answer.complete(null);
+  }
+
+  bool dropped = false;
 }

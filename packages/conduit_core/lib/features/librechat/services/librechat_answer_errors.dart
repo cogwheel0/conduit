@@ -28,12 +28,7 @@ ChatMessageError libreChatAnswerError(
   if (tailscaleAlwaysRefusalMessage(error) case final refused?) {
     return ChatMessageError(content: refused);
   }
-  final code = switch (error) {
-    LibreChatSessionExpiredException() => AnswerErrorCode.signedOut,
-    LibreChatBannedException() => AnswerErrorCode.accountBlocked,
-    LibreChatApiException(:final reason?) => reason,
-    _ => null,
-  };
+  final code = libreChatFailureCode(error);
   if (code != null) return answerErrorFor(code, source);
   // Conduit's own words, with nothing of the server's to go by, or a proxy's
   // to a renewal.
@@ -51,6 +46,14 @@ ChatMessageError libreChatAnswerError(
     type: error.code,
   );
 }
+
+/// Why [error] happened, where Conduit knows it without the server's words.
+AnswerErrorCode? libreChatFailureCode(LibreChatApiException error) =>
+    switch (error) {
+      LibreChatSessionExpiredException() => AnswerErrorCode.signedOut,
+      LibreChatBannedException() => AnswerErrorCode.accountBlocked,
+      LibreChatApiException(:final reason) => reason,
+    };
 
 /// Whether [error] says that the LibreChat server was not reached, as
 /// [gotNoAnswer] says it of a request to Open WebUI: a request held back for

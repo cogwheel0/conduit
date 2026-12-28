@@ -220,6 +220,10 @@
   "newFolder": "Новая папка",
   "folderName": "Имя папки",
   "newChat": "Новый чат",
+  "newChatFolder": "Папка для новых чатов",
+  "newChatFolderDescription": "Новые чаты начинаются в этой папке, с её моделью по умолчанию. Временный чат попадает туда, когда вы его сохраняете. У чатов, хранящихся на этом устройстве, чатов Hermes и чатов учётной записи LibreChat папки нет.",
+  "newChatFolderUse": "Использовать для новых чатов",
+  "newChatFolderOfChat": "Папка этого чата",
   "more": "Еще",
   "done": "Готово",
   "clear": "Очистить",
@@ -6161,6 +6165,7 @@
   "appleIntelligenceUnsupported": "Это устройство не поддерживает Apple Intelligence.",
   "appleIntelligenceOff": "Включите Apple Intelligence, чтобы использовать Apple On-Device.",
   "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова.",
+  "serverTakesChangesHttpsOnly": "Этот сервер принимает изменения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "shortcutFocusMessageBox": "Перейти к полю сообщения",
   "shortcutDictate": "Начать или остановить диктовку"

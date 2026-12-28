@@ -150,6 +150,7 @@ import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
+import '../widgets/new_chat_folder_menu.dart';
 import '../widgets/composer_notice_area.dart';
 import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
@@ -180,7 +181,6 @@ import '../../release_notes/widgets/release_notes_banner.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 
@@ -204,7 +204,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart';
 import 'package:conduit_core/features/chat/views/chat_timeline_render_model.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show withShownText;
+    show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show
@@ -865,7 +865,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ref.read(pendingOpenWebUiChatSettingsProvider.notifier).replace(const {});
 
     // Reset to default model for new conversations (fixes #296)
-    restoreDefaultModel(ref);
+    unawaited(restoreNewChatModel(ref));
 
     if (_timelineViewportController.hasClients) {
       _timelineViewportController.jumpToLatest();
@@ -961,7 +961,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     // Use shared restore logic which handles settings priority and fallbacks
-    await restoreDefaultModel(ref);
+    await restoreNewChatModel(ref);
   }
 
   Future<void> _checkAndLoadDemoConversation() async {
@@ -2346,12 +2346,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _handleFileAttachment() async {
     final owner = _captureAttachOwner();
     if (_refuseHermesFilesHere()) return;
-    // Check if selected model supports file upload
-    final fileUploadCapableModels = ref.read(fileUploadCapableModelsProvider);
-    if (fileUploadCapableModels.isEmpty) {
-      if (!mounted) return;
-      return;
-    }
+    if (!composerTakesPickedFiles(ref.read)) return;
 
     if (_nativePageCovers) {
       _presentNativePicker(
@@ -2464,12 +2459,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final owner = _captureAttachOwner();
     if (_refuseHermesFilesHere()) return;
 
-    // Check if selected model supports vision
-    final visionCapableModels = ref.read(visionCapableModelsProvider);
-    if (visionCapableModels.isEmpty) {
-      if (!mounted) return;
-      return;
-    }
+    if (!composerTakesPickedImages(ref.read)) return;
 
     if (_nativePageCovers) {
       _presentNativePicker(
@@ -4348,16 +4338,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // answer split across rows, so copying or reading back only this row's
       // share would hand over a fragment.
       resolveGroupedResponseText: groupIds.length > 1
-          ? () => _joinGroupedResponseText(rowRef, groupIds)
+          ? () => _joinGroupedResponseText(rowRef, groupIds, _shown)
           : null,
       onCopy: () {
         if (groupIds.length > 1) {
-          _copyMessage(_joinGroupedResponseText(rowRef, groupIds));
+          _copyMessage(_joinGroupedResponseText(rowRef, groupIds, _words));
           return;
         }
         final currentMessage = rowRef.read(chatMessageByIdProvider(messageId));
         if (currentMessage != null) {
-          _copyMessage(_shown(currentMessage).content);
+          _copyMessage(_words(currentMessage).content);
         }
       },
       // The whole turn: from this row itself, its earlier ones would be left
@@ -4418,15 +4408,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ///
   /// Read on demand rather than cached with the layout metadata, whose
   /// signature deliberately ignores message content.
-  String _joinGroupedResponseText(WidgetRef rowRef, List<String> groupIds) =>
-      joinGroupedResponseText([
-        for (final id in groupIds)
-          if (rowRef.read(chatMessageByIdProvider(id)) case final message?)
-            _shown(message).content,
-      ]);
+  String _joinGroupedResponseText(
+    WidgetRef rowRef,
+    List<String> groupIds,
+    ChatMessage Function(ChatMessage) as,
+  ) => joinGroupedResponseText([
+    for (final id in groupIds)
+      if (rowRef.read(chatMessageByIdProvider(id)) case final message?)
+        as(message).content,
+  ]);
 
   ChatMessage _shown(ChatMessage message) =>
-      withShownText(message, ref.read(activeConversationProvider)?.id);
+      withThoughts(message, ref.read(activeConversationProvider)?.id);
+
+  ChatMessage _words(ChatMessage message) =>
+      withWordsAlone(message, ref.read(activeConversationProvider)?.id);
 
   void _scheduleMarkdownPrewarm(
     List<ChatMessage> messages, {
@@ -4637,15 +4633,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         : l10n.finishDirectSetup;
     final isTemporary = emptyChatStaysOutOfHistory(ref.watch);
 
-    // Check if there's a pending folder for the new chat
-    final pendingFolderId = ref.watch(pendingFolderIdProvider);
-    final folders = ref
-        .watch(foldersProvider)
-        .maybeWhen(data: (list) => list, orElse: () => <Folder>[]);
-    final pendingFolder = pendingFolderId != null
-        ? folders.where((f) => f.id == pendingFolderId).firstOrNull
-        : null;
-
     // Add top padding for the floating app bar and bottom padding for the
     // overlaid composer section.
     final topPadding =
@@ -4697,68 +4684,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 bottomPadding + 2 * opticalLift,
               ),
               children: [
-                if (pendingFolder != null) ...[
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        l10n.newChat,
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: greetingHeight),
+                  child: AnimatedOpacity(
+                    duration: context.motionDuration(
+                      const Duration(milliseconds: 260),
+                    ),
+                    curve: Curves.easeOutCubic,
+                    opacity: _greetingReady ? 1 : 0,
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Text(
+                        _greetingReady ? greetingDisplay : '',
                         style: greetingStyle,
                         textAlign: TextAlign.center,
                       ),
-                      if (isTemporary) ...[
-                        const SizedBox(height: Spacing.md),
-                        temporaryChatNotice,
-                      ],
-                      const SizedBox(height: Spacing.sm),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Platform.isIOS
-                                ? CupertinoIcons.folder_fill
-                                : Icons.folder_rounded,
-                            size: 14,
-                            color: context.conduitTheme.textSecondary,
-                          ),
-                          const SizedBox(width: Spacing.xs),
-                          Text(
-                            pendingFolder.name,
-                            style: AppTypography.small.copyWith(
-                              color: context.conduitTheme.textSecondary,
-                            ),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ] else ...[
-                  ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: greetingHeight),
-                    child: AnimatedOpacity(
-                      duration: context.motionDuration(
-                        const Duration(milliseconds: 260),
-                      ),
-                      curve: Curves.easeOutCubic,
-                      opacity: _greetingReady ? 1 : 0,
-                      child: Align(
-                        alignment: Alignment.center,
-                        child: Text(
-                          _greetingReady ? greetingDisplay : '',
-                          style: greetingStyle,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
                     ),
                   ),
-                  const ReleaseNotesBanner(),
-                  if (isTemporary) ...[
-                    const SizedBox(height: Spacing.md),
-                    temporaryChatNotice,
-                  ],
+                ),
+                const ReleaseNotesBanner(),
+                if (isTemporary) ...[
+                  const SizedBox(height: Spacing.md),
+                  temporaryChatNotice,
                 ],
                 const ServerVersionWarningCard(),
               ],
@@ -4872,6 +4819,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               OpenWebUiTaskList(
                 keyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
               ),
+              const NewChatFolderMenu(),
               const ComposerAttachments(),
               if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
@@ -5528,7 +5476,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           // by the id it reads by: its response's last row.
           final messages = ref.read(chatMessagesProvider);
           final text = readAloudTextOfMessages(
-            [for (final message in messages) _shown(message)],
+            [for (final message in messages) _words(message)],
             messageIds,
             version: version,
           );

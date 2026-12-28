@@ -6,7 +6,7 @@
 //! last three seconds, which the gaps between words reach while someone
 //! talks and a steady hum never leaves -- and above an absolute floor, so a
 //! dead-silent input never "hears" its own dither. Once speech has been heard, the configured pause of non-speech
-//! ends the dictation (Settings › Audio's silence duration, 0.3–5 s). A
+//! ends the dictation (Settings › Voice's silence duration, 0.3–5 s). A
 //! recognizer that is still producing words counts as speech too
 //! ([`Endpointer::note_words`]), so a quiet talker is not cut off.
 //!

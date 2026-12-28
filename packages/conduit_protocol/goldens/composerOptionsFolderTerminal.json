@@ -23,12 +23,14 @@
   "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
+  "comparedAnswer": false,
   "quickPills": [],
   "voiceCall": false,
   "voiceCallAllowed": true,
   "dictation": true,
   "agentChat": false,
   "ownEffortControl": false,
+  "chatInFolder": false,
   "folderTerminal": {
     "id": "buildbox",
     "name": "Build box"

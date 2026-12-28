@@ -34,6 +34,7 @@ import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart'
     show WorkspaceAccessOwner;
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 
+import '../utils/new_chat_folder_actions.dart';
 import '../../../l10n/app_localizations.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -385,6 +386,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     Folder folder,
     AppLocalizations l10n,
   ) => [
+    ?newChatFolderMenuItem(ref, folder, l10n),
     // Edit Folder / System Prompt are owner operations.
     if (folder.canRenameFolder) ...[
       AdaptivePopupMenuItem<String>(
@@ -430,6 +432,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     _dismissComposerFocus();
 
     switch (action) {
+      case newChatFolderAction:
+        unawaited(switchNewChatFolder(ref, folder.id));
       case 'edit-folder':
         unawaited(covering(_showEditFolderSheet(folder)));
         return;
@@ -936,12 +940,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   });
 
   Future<void> _handleFileAttachment() async {
-    final fileUploadCapableModels = ref.read(
-      chat.fileUploadCapableModelsProvider,
-    );
-    if (fileUploadCapableModels.isEmpty) {
-      return;
-    }
+    if (!composerTakesPickedFiles(ref.read)) return;
 
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {
@@ -1067,10 +1066,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   }
 
   Future<void> _handleImageAttachment({bool fromCamera = false}) async {
-    final visionCapableModels = ref.read(chat.visionCapableModelsProvider);
-    if (visionCapableModels.isEmpty) {
-      return;
-    }
+    if (!composerTakesPickedImages(ref.read)) return;
 
     final fileService = ref.read(fileAttachmentServiceProvider);
     if (fileService == null) {

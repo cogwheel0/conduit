@@ -331,6 +331,39 @@ void waitingChats() {
     expect(told, isEmpty);
   });
 
+  test("a form the core keeps for its chat is told once, one it doesn't keep "
+      'too', () async {
+    for (final (chatId, kept) in [('berth-plan', true), ('temporary:1', false)]) {
+      told.clear();
+      final forms = container.read(openWebUiWaitingFormsProvider.notifier);
+      final prompt = ChatPromptDto(
+        id: 'form-$chatId',
+        chatId: chatId,
+        kind: ChatPromptKind.elicitation,
+        expiresAtMs: 1893456000000,
+      );
+      events.emit(
+        ConduitEventSpecs.chatPromptsChanged,
+        ChatPromptState(chatId: chatId, prompt: prompt),
+        scope: chatId,
+      );
+      // The core keeps it as soon as it shows.
+      if (kept) forms.remember(chatId, DateTime.utc(2100));
+      await pumpEventQueue();
+      expect(told.where((notice) => notice.open), hasLength(1), reason: chatId);
+
+      events.emit(
+        ConduitEventSpecs.chatPromptsChanged,
+        ChatPromptState(chatId: chatId),
+        scope: chatId,
+      );
+      if (kept) forms.forget(chatId);
+      await pumpEventQueue();
+      expect(told.last, told.first.copyWith(open: false), reason: chatId);
+      expect(notifications.waiting, isEmpty, reason: chatId);
+    }
+  });
+
   test("another backend's waiting prompt is left to its own request", () {
     announceWaitingPrompt(
       container,

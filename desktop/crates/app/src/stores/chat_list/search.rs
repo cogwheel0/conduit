@@ -41,6 +41,7 @@ fn hermes_hits(found: &HermesSessionSearchResults) -> Vec<ChatSearchHit> {
         .hits
         .iter()
         .map(|hit| ChatSearchHit {
+            deletable: true,
             chat_id: hit.chat_id.clone(),
             title: hit.title.clone(),
             snippet: hit.snippet.clone(),

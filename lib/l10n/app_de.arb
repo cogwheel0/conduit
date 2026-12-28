@@ -216,6 +216,10 @@
   "newFolder": "Neuer Ordner",
   "folderName": "Ordnername",
   "newChat": "Neuer Chat",
+  "newChatFolder": "Neue Chats ablegen in",
+  "newChatFolderDescription": "Neue Chats beginnen in diesem Ordner, mit seinem Standardmodell. Ein temporärer Chat kommt dorthin, wenn du ihn speicherst. Chats, die auf diesem Gerät bleiben, Hermes-Chats und Chats eines LibreChat-Kontos haben keinen Ordner.",
+  "newChatFolderUse": "Für neue Chats verwenden",
+  "newChatFolderOfChat": "Ordner dieses Chats",
   "more": "Mehr",
   "done": "Fertig",
   "clear": "Leeren",
@@ -6124,6 +6128,7 @@
   "appleIntelligenceUnsupported": "Dieses Gerät unterstützt Apple Intelligence nicht.",
   "appleIntelligenceOff": "Aktiviere Apple Intelligence, um Apple On-Device zu verwenden.",
   "appleOnDeviceNotReady": "Das On-Device-Modell von Apple wird noch geladen oder ist noch nicht bereit.",
+  "serverTakesChangesHttpsOnly": "Dieser Server nimmt Änderungen nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "serverTakesFilesHttpsOnly": "Dieser Server nimmt Dateien nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "shortcutFocusMessageBox": "Zum Nachrichtenfeld",
   "shortcutDictate": "Diktat starten oder beenden"

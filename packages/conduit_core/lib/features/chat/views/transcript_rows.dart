@@ -22,6 +22,7 @@ import '../../../services/chat_completion_transport.dart'
 import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
 import '../../hermes/models/hermes_model.dart' show kHermesModelIdPrefix;
+import '../../hermes/services/hermes_answer_text.dart' show hermesThoughtsOf;
 import '../../librechat/models/librechat_model.dart'
     show isLibreChatLabel, kLibreChatModelIdPrefix;
 import '../../direct_connections/services/direct_adapter_helpers.dart'
@@ -365,6 +366,7 @@ bool canCollapseGroupedAssistantRow(
   return !showModelHeader &&
       !showActionBar &&
       message.content.trim().isEmpty &&
+      hermesThoughtsOf(message.metadata).isEmpty &&
       (message.attachmentIds?.isEmpty ?? true) &&
       (message.files?.isEmpty ?? true) &&
       (message.output?.isEmpty ?? true) &&

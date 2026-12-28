@@ -57,26 +57,41 @@ void main() {
       check(reads).equals(3);
     });
 
-    test('is not a tool call still under way', () {
-      final (outcome, _) = _follow([
-        [
-          ..._before,
-          _saved,
-          {
-            'role': 'assistant',
-            'content': '',
-            'tool_calls': [
-              {
-                'id': 'call-1',
-                'type': 'function',
-                'function': {'name': 'tide_table', 'arguments': '{}'},
-              },
-            ],
-          },
-        ],
-      ], baseline: _before.length);
+    test('is not a tool call still under way, whatever came with it', () {
+      for (final said in ['', 'I look it up.']) {
+        final step = {
+          'role': 'assistant',
+          'content': said,
+          'finish_reason': 'tool_calls',
+          'tool_calls': [
+            {
+              'id': 'call-1',
+              'type': 'function',
+              'function': {'name': 'tide_table', 'arguments': '{}'},
+            },
+          ],
+        };
+        const result = {
+          'role': 'tool',
+          'tool_call_id': 'call-1',
+          'content': '{}',
+        };
+        // Hermes stores the turn row by row, and a look can fall between two.
+        final (pending, _) = _follow([
+          [..._before, _saved, step],
+          [..._before, _saved, step, result],
+        ], baseline: _before.length);
+        check(because: said, pending).isA<HermesQueuedAnswerPending>();
 
-      check(outcome).isA<HermesQueuedAnswerPending>();
+        final (arrived, _) = _follow([
+          [..._before, _saved, step, result],
+          [..._before, _saved, step, result, _answer],
+        ], baseline: _before.length);
+        check(because: said, arrived)
+            .isA<HermesQueuedAnswerArrived>()
+            .has((it) => it.rows.last, 'the last row')
+            .deepEquals(_answer);
+      }
     });
 
     test(

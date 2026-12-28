@@ -18,6 +18,10 @@
 //! * **The thread** beside the timeline has its own list, patched the same
 //!   way by the changes that name its parent.
 //!
+//! Answers and events come by different roads, so a change can be heard
+//! before an answer that was made without it: those heard while one is out
+//! are put in again after it ([`Heard`]).
+//!
 //! Every action is the daemon's (`channels.*`); the store shows the
 //! answer, and a failure becomes a [`ChannelStoreEvent::Failed`] for the
 //! pane to say.
@@ -26,6 +30,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use conduit_daemon::RpcError;
 use conduit_protocol::{
     ChannelAppAction, ChannelAppReplyEvent, ChannelDetails, ChannelFocus, ChannelMessageDto,
     ChannelMessageEdit, ChannelMessageRef, ChannelMessages, ChannelMessagesChanged,
@@ -191,6 +196,31 @@ impl MessageList {
     }
 }
 
+/// The changes heard since a list was last asked for, while its answer is out.
+#[derive(Clone, Debug, Default)]
+struct Heard {
+    out: bool,
+    changes: Vec<ChannelMessagesChanged>,
+}
+
+impl Heard {
+    /// The list is asked for: what was heard until now is in the answer.
+    fn asked(&mut self) {
+        self.out = true;
+        self.changes.clear();
+    }
+
+    fn hear(&mut self, change: &ChannelMessagesChanged) {
+        if self.out {
+            self.changes.push(ChannelMessagesChanged {
+                // The answer says how far it goes back.
+                has_older: None,
+                ..change.clone()
+            });
+        }
+    }
+}
+
 /// The thread open beside the timeline.
 #[derive(Clone, Debug)]
 pub struct Thread {
@@ -204,6 +234,24 @@ pub struct Thread {
     /// Its earlier page failed: asked for again only on Try Again or after
     /// the thread is read afresh.
     pub older_failed: bool,
+    heard: Heard,
+}
+
+impl Thread {
+    /// Applies a change of its messages. False when it asks for all of them
+    /// again.
+    fn apply(&mut self, change: &ChannelMessagesChanged) -> bool {
+        // The message it hangs off changes by itself, and is none of its
+        // replies.
+        if let Some(m) = change.upserts.iter().find(|m| m.id == self.parent_id) {
+            self.parent.upsert(m.clone());
+            return true;
+        }
+        if change.removed.contains(&self.parent_id) {
+            self.parent = MessageList::default();
+        }
+        self.list.apply(change)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -228,7 +276,7 @@ pub enum Failure {
     /// An app's button, with the server's own reason when it gave one.
     AppAction {
         message_id: String,
-        detail: Option<String>,
+        error: RpcError,
     },
 }
 
@@ -263,6 +311,9 @@ pub struct ChannelStore {
     /// Bumped by every fetch of the whole list: a slower, older answer is
     /// dropped.
     generation: u64,
+    /// The newest page is asked for, and not answered yet.
+    fetching: bool,
+    heard: Heard,
     revision: u64,
     _open: Option<Task<()>>,
     _fetch: Option<Task<()>>,
@@ -294,6 +345,8 @@ impl ChannelStore {
             reply_choices: 0,
             pace: TypingPace::default(),
             generation: 0,
+            fetching: false,
+            heard: Heard::default(),
             revision: 0,
             _open: None,
             _fetch: None,
@@ -357,6 +410,8 @@ impl ChannelStore {
     pub fn fetch(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
+        self.fetching = true;
+        self.heard.asked();
         let call = self
             .rpc
             .call::<methods::ChannelsMessages>(&ChannelMessagesQuery {
@@ -371,9 +426,11 @@ impl ChannelStore {
                     if s.generation != generation {
                         return;
                     }
+                    s.fetching = false;
                     match result {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
+                            s.hear_again();
                             s.loaded = true;
                             s.older_failed = false;
                             s.changed(cx);
@@ -398,6 +455,10 @@ impl ChannelStore {
             return;
         }
         self.loading_older = true;
+        // Changes heard since the newest page was asked for still wait for it.
+        if !self.fetching {
+            self.heard.asked();
+        }
         let generation = self.generation;
         let call = self
             .rpc
@@ -417,7 +478,10 @@ impl ChannelStore {
                     match result {
                         // The daemon answers with everything it holds, the new
                         // page included.
-                        Ok(page) => s.list.prepend_older(page.messages, page.has_older),
+                        Ok(page) => {
+                            s.list.prepend_older(page.messages, page.has_older);
+                            s.hear_again();
+                        }
                         Err(e) => {
                             log::warn!("channels.messages (older): {e}");
                             s.older_failed = true;
@@ -429,6 +493,16 @@ impl ChannelStore {
             }),
         );
         self.changed(cx);
+    }
+
+    /// Puts in again what was heard while the answer just taken was out.
+    fn hear_again(&mut self) {
+        for change in &self.heard.changes {
+            self.list.apply(change);
+        }
+        if !self.fetching && !self.loading_older {
+            self.heard = Heard::default();
+        }
     }
 
     /// Try Again on a failed earlier page.
@@ -443,6 +517,9 @@ impl ChannelStore {
             Event::ChannelsMessage(change) if change.channel_id == self.channel_id => {
                 match &change.parent_id {
                     None => {
+                        if self.fetching || self.loading_older {
+                            self.heard.hear(change);
+                        }
                         if self.list.apply(change) {
                             self.forget_gone_replies();
                             self.changed(cx);
@@ -455,16 +532,8 @@ impl ChannelStore {
                         else {
                             return;
                         };
-                        // The message it hangs off changes by itself, and is
-                        // none of its replies.
-                        if let Some(m) = change.upserts.iter().find(|m| &m.id == parent) {
-                            thread.parent.upsert(m.clone());
-                            return self.changed(cx);
-                        }
-                        if change.removed.contains(parent) {
-                            thread.parent = MessageList::default();
-                        }
-                        if thread.list.apply(change) {
+                        thread.heard.hear(change);
+                        if thread.apply(change) {
                             self.changed(cx);
                         } else {
                             self.fetch_thread(cx);
@@ -812,7 +881,7 @@ impl ChannelStore {
                         log::warn!("channels.appAction: {e}");
                         cx.emit(ChannelStoreEvent::Failed(Failure::AppAction {
                             message_id: message_id.clone(),
-                            detail: e.args.get("detail").cloned(),
+                            error: e,
                         }));
                     }
                 }
@@ -854,6 +923,7 @@ impl ChannelStore {
             loading: true,
             loading_older: false,
             older_failed: false,
+            heard: Heard::default(),
         });
         if self.thread.is_some() {
             self.fetch_thread(cx);
@@ -891,6 +961,10 @@ impl ChannelStore {
     }
 
     fn thread_page(&mut self, parent: String, older: bool, cx: &mut Context<Self>) {
+        // It takes the place of a read still out.
+        if let Some(thread) = self.thread.as_mut() {
+            thread.heard.asked();
+        }
         let call = self
             .rpc
             .call::<methods::ChannelsMessages>(&ChannelMessagesQuery {
@@ -907,6 +981,7 @@ impl ChannelStore {
                     };
                     t.loading = false;
                     t.loading_older = false;
+                    let heard = std::mem::take(&mut t.heard);
                     match result {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
@@ -920,6 +995,9 @@ impl ChannelStore {
                             log::warn!("channels.messages (thread): {e}");
                             t.older_failed |= older;
                         }
+                    }
+                    for change in &heard.changes {
+                        t.apply(change);
                     }
                     s.changed(cx);
                 });
@@ -943,6 +1021,9 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
     })
     .detach();
 }
+
+#[cfg(test)]
+mod live_changes;
 
 #[cfg(test)]
 pub mod tests {
@@ -1237,7 +1318,7 @@ pub mod tests {
         refused
             .args
             .insert("detail".into(), "App is not connected".into());
-        daemon.once::<methods::ChannelsAppAction>(Err(refused));
+        daemon.once::<methods::ChannelsAppAction>(Err(refused.clone()));
         let failures: Rc<RefCell<Vec<ChannelStoreEvent>>> = Rc::default();
         cx.update(|cx| {
             let failures = failures.clone();
@@ -1254,7 +1335,7 @@ pub mod tests {
             *failures.borrow(),
             [ChannelStoreEvent::Failed(Failure::AppAction {
                 message_id: "m1".into(),
-                detail: Some("App is not connected".into()),
+                error: refused,
             })]
         );
     }

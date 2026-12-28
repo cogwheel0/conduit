@@ -8,6 +8,7 @@ mod context;
 mod librechat;
 mod limits;
 mod recheck;
+mod switched_off;
 
 /// Where the next message's files go is the core's verdict for the
 /// model it goes to, drawn as given: Open WebUI's own models upload
@@ -268,6 +269,7 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
                 wait: Duration::ZERO,
                 reason: Some("tooManyImages".into()),
                 limit: Some(4),
+                refusal: None,
             })
         })
     });
@@ -288,6 +290,124 @@ fn a_file_the_core_refuses_says_why_and_stays_for_try_again(cx: &mut TestAppCont
         assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
         assert!(s.send_blocked());
     });
+}
+
+/// A file that is itself the trouble says so on its chip and in its notice,
+/// not that it is for another model; from a daemon this build is behind,
+/// that it was not attached.
+#[gpui_kit::test]
+fn a_file_with_something_wrong_says_what(cx: &mut TestAppContext) {
+    use crate::views::chat::composer_notices::composer_notice;
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+    let l10n = crate::l10n::L10n::new("en");
+    for (reason, limit, words) in [
+        (
+            "fileTooLarge",
+            Some("16"),
+            l10n.file_refusal_file_too_large("tides.pdf", 16),
+        ),
+        ("fileEmpty", None, l10n.file_refusal_file_empty("tides.pdf")),
+        (
+            "aLaterReason",
+            None,
+            l10n.desktop_attachment_failed("tides.pdf"),
+        ),
+    ] {
+        let daemon = FakeDaemon::new();
+        core_verdicts(&daemon, true);
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        models_by_chat(&daemon, LISTS);
+        let refusing: Uploader = Arc::new(move |_| {
+            let mut args = serde_json::json!({"reason": "fileRefused", "refusal": reason,
+                "name": "tides.pdf"});
+            if let Some(limit) = limit {
+                args["limit"] = limit.into();
+            }
+            let error: conduit_daemon::RpcError = serde_json::from_value(
+                serde_json::json!({"code": "rpc.invalidParams", "args": args}),
+            )
+            .unwrap();
+            Box::pin(async move { Err(UploadError::from_rpc(&error)) })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(refusing)).with_converter(None));
+        let seen = events(&store, cx);
+        open_chat(&store, "c-direct", cx);
+        store.update(cx, |s, cx| {
+            s.add_text_file("tides.pdf".into(), "High water".into(), cx)
+        });
+        cx.run_until_parked();
+        let said: Vec<String> = (seen.lock().unwrap().iter())
+            .filter_map(|e| composer_notice(&l10n, e))
+            .collect();
+        assert_eq!(said, [words], "{reason}");
+        store.read_with(cx, |s, _| {
+            let a = &s.attachments[0];
+            assert!(matches!(a.refusal(), Some(Refusal::File { .. })));
+            assert!(a.can_retry() && s.send_blocked());
+        });
+    }
+}
+
+/// A file its Hermes gateway refused is not there: Try Again sends it where the
+/// next message goes, to the gateway again or to another model's server.
+#[gpui_kit::test]
+fn a_file_its_gateway_refused_is_tried_where_the_message_goes(cx: &mut TestAppContext) {
+    const AGENT: &str = "hermes:agent:default";
+    const LISTS: &[(&str, &[&str])] = &[("", &["kestrel", AGENT])];
+    for (then, sent) in [
+        (Some(AGENT), UploadTo::HermesGateway),
+        (None, UploadTo::OpenWebUi),
+    ] {
+        let daemon = FakeDaemon::new();
+        hermes_files_options(&daemon, true);
+        models_by_chat(&daemon, LISTS);
+        let asked: Arc<Mutex<Vec<UploadTo>>> = Arc::default();
+        let log = asked.clone();
+        let uploader: Uploader = Arc::new(move |req: UploadRequest| {
+            log.lock().unwrap().push(req.to);
+            let refused = req.to == UploadTo::HermesGateway;
+            Box::pin(async move {
+                if !refused {
+                    return uploaded("owui-tides");
+                }
+                Err(UploadError {
+                    refusal: Some("fileEmpty".into()),
+                    ..UploadError::manual("refused")
+                })
+            })
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        let mention = |id: Option<&str>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                let listed = &s.models.as_ref().unwrap().models;
+                let model = listed.iter().find(|m| Some(m.id.as_str()) == id).cloned();
+                assert_eq!(model.is_some(), id.is_some());
+                s.set_mention(model, cx)
+            });
+            cx.run_until_parked();
+        };
+        mention(Some(AGENT), cx);
+        let tides = a_file("Tides.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), [UploadTo::HermesGateway]);
+
+        mention(then, cx);
+        assert_eq!(asked.lock().unwrap().len(), 1, "only Try Again sends it");
+        store.update(cx, |s, cx| {
+            s.retry_attachment(s.attachments[0].local_id, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(*asked.lock().unwrap(), [UploadTo::HermesGateway, sent]);
+        store.read_with(cx, |s, _| {
+            let refused = matches!(s.attachments[0].refusal(), Some(Refusal::File { .. }));
+            assert_eq!(refused, then.is_some());
+        });
+    }
 }
 
 /// A file the server takes at its https address only is not sent there again
@@ -362,6 +482,7 @@ fn a_chip_that_leaves_or_is_tried_again_says_which(cx: &mut TestAppContext) {
                 wait: Duration::ZERO,
                 reason: Some("documentTooLarge".into()),
                 limit: None,
+                refusal: None,
             })
         })
     });
@@ -649,7 +770,8 @@ fn a_file_added_before_a_folders_model_lands_goes_for_that_model(cx: &mut TestAp
 #[gpui_kit::test]
 fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "owl", DIRECT])];
-    let (_daemon, store, _asked) = routed_store(LISTS, true, cx);
+    let (daemon, store, _asked) = routed_store(LISTS, true, cx);
+    daemon.on::<methods::ComposerOptions>(comparing());
     let seen = events(&store, cx);
     open_chat(&store, "c-owui", cx);
     store.update(cx, |s, cx| {

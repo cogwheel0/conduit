@@ -214,6 +214,10 @@
   "newFolder": "新文件夾",
   "folderName": "文件夾名稱",
   "newChat": "新對話",
+  "newChatFolder": "新聊天存放到",
+  "newChatFolderDescription": "新聊天會在此資料夾中開始，並使用其預設模型。暫時聊天在儲存後會放入此處。保留在此裝置上的聊天、Hermes 聊天以及 LibreChat 帳號的聊天沒有資料夾。",
+  "newChatFolderUse": "用於新聊天",
+  "newChatFolderOfChat": "此聊天的資料夾",
   "more": "更多",
   "done": "完成",
   "clear": "清除",
@@ -6124,6 +6128,7 @@
   "appleIntelligenceUnsupported": "此裝置不支援 Apple Intelligence。",
   "appleIntelligenceOff": "請開啟 Apple Intelligence 以使用 Apple On-Device。",
   "appleOnDeviceNotReady": "Apple 的裝置端模型仍在下載或尚未就緒。",
+  "serverTakesChangesHttpsOnly": "此伺服器只在其 https 位址接收變更。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "shortcutFocusMessageBox": "前往訊息框",
   "shortcutDictate": "開始或停止聽寫"

@@ -3,7 +3,7 @@
 
 use crate::stores::composer::{ComposerEvent, ComposerStore};
 use crate::views::chat::composer::approval_mode_label;
-use crate::views::chat_pane::send_refusal::or_by_code;
+use crate::views::chat_pane::send_refusal::{attached_file_refusal_text, or_by_code};
 
 /// What a composer notice is about: one file's chip (its id in the
 /// composer `store`), else the notice's kind. A newer notice about the same
@@ -14,6 +14,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::AttachmentFailed { id: Some(id), .. }
         | ComposerEvent::LeftOutForAnotherModel { id, .. }
         | ComposerEvent::DirectFileRefused { id, .. }
+        | ComposerEvent::FileRefused { id, .. }
         | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
         ComposerEvent::AttachmentFailed { id: None, name, .. } => {
             return format!("server-file:{store}:{name}");
@@ -25,7 +26,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::FilesRefusedForMessage | ComposerEvent::FilesRefusedForTemporaryChat => {
             "refused-message"
         }
-        ComposerEvent::HeldFilesNotCompared => "not-compared",
+        ComposerEvent::HeldFilesNotCompared | ComposerEvent::ComparisonOff { .. } => "not-compared",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
@@ -69,6 +70,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
         ComposerEvent::FilesRefusedForTemporaryChat => l10n.temporary_chat_not_allowed(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
+        ComposerEvent::ComparisonOff { answers } => l10n.desktop_comparison_off(answers),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
@@ -83,11 +85,18 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
             "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
             "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
+            "uploadsNotAllowed" => l10n.file_refusal_uploads_not_allowed(),
             "noImages" => l10n.file_refusal_model_reads_no_images(),
             "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
             _ => l10n.desktop_attachment_failed(name),
         },
+        ComposerEvent::FileRefused {
+            name,
+            reason,
+            limit,
+            ..
+        } => attached_file_refusal_text(reason, name, *limit, l10n),
         ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
         ComposerEvent::ModelsNotRead(code, reason) => {
             let plain = l10n.desktop_action_failed();

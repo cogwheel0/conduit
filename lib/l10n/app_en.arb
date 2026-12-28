@@ -1188,6 +1188,22 @@
   "@newChat": {
     "description": "Action to start a new chat."
   },
+  "newChatFolder": "New Chats Go To",
+  "@newChatFolder": {
+    "description": "Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder."
+  },
+  "newChatFolderDescription": "New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.",
+  "@newChatFolderDescription": {
+    "description": "Under the New Chats Go To row: what it does, and which chats have no folder."
+  },
+  "newChatFolderUse": "Use for New Chats",
+  "@newChatFolderUse": {
+    "description": "Item of a folder's menu, with a tick when it is on: new chats start in this folder."
+  },
+  "newChatFolderOfChat": "Folder of this chat",
+  "@newChatFolderOfChat": {
+    "description": "Read by screen readers for the menu above the message box of a new chat that names its folder."
+  },
   "more": "More",
   "@more": {
     "description": "Opens additional actions or content."
@@ -4521,11 +4537,11 @@
   },
   "audioSettingsTitle": "Audio",
   "@audioSettingsTitle": {
-    "description": "Title for the audio settings page."
+    "description": "An older name of the Voice settings page (its title is voice): the search in the Mac's Settings finds the page by it too."
   },
   "audioSettingsSubtitle": "Dictation and spoken responses",
   "@audioSettingsSubtitle": {
-    "description": "Subtitle for the audio settings hub tile."
+    "description": "Subtitle for the Voice settings hub tile."
   },
   "accountSettingsTitle": "Account",
   "@accountSettingsTitle": {
@@ -8986,7 +9002,7 @@
   "scheduledTaskScheduleIncomplete": "Complete the schedule.",
   "@scheduledTaskScheduleIncomplete": {"description": "Shown when a weekly schedule has no day or the rule is empty."},
   "scheduledTaskSaveFailed": "Could not save this task.",
-  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails and the server gave no reason."},
+  "@scheduledTaskSaveFailed": {"description": "Shown when saving a scheduled task fails. What the server said can follow on a line of its own."},
   "scheduledTaskRunNow": "Run Now",
   "@scheduledTaskRunNow": {"description": "Button that asks the server to run a scheduled task immediately."},
   "scheduledTaskRunRequested": "Run requested. The server runs it in the background, and the result appears in History when it finishes.",
@@ -15124,6 +15140,10 @@
   "appleOnDeviceNotReady": "Apple's on-device model is still downloading or isn't ready yet.",
   "@appleOnDeviceNotReady": {
     "description": "Why Apple On-Device cannot be used right now: the system is still downloading the model."
+  },
+  "serverTakesChangesHttpsOnly": "This server only takes changes at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesChangesHttpsOnly": {
+    "description": "Why a change was not saved, as of a memory in Settings: the LibreChat server is saved with an http address and takes changes only at its https one. Name the pages as they are called in Settings."
   },
   "serverTakesFilesHttpsOnly": "This server only takes files at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesFilesHttpsOnly": {

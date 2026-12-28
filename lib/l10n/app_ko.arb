@@ -304,6 +304,10 @@
   "newFolder": "새 폴더",
   "folderName": "폴더 이름",
   "newChat": "새 채팅",
+  "newChatFolder": "새 채팅을 넣을 폴더",
+  "newChatFolderDescription": "새 채팅은 이 폴더에서 폴더의 기본 모델로 시작합니다. 임시 채팅은 저장하면 여기로 들어갑니다. 이 기기에 보관되는 채팅, Hermes 채팅, LibreChat 계정의 채팅에는 폴더가 없습니다.",
+  "newChatFolderUse": "새 채팅에 사용",
+  "newChatFolderOfChat": "이 채팅의 폴더",
   "more": "더보기",
   "done": "완료",
   "clear": "지우기",
@@ -5896,6 +5900,7 @@
   "appleIntelligenceUnsupported": "이 기기에서는 Apple Intelligence를 사용할 수 없습니다.",
   "appleIntelligenceOff": "Apple On-Device를 사용하려면 Apple Intelligence를 켜세요.",
   "appleOnDeviceNotReady": "Apple 온디바이스 모델을 아직 다운로드 중이거나 준비되지 않았습니다.",
+  "serverTakesChangesHttpsOnly": "이 서버는 https 주소에서만 변경 내용을 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "serverTakesFilesHttpsOnly": "이 서버는 https 주소에서만 파일을 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "shortcutFocusMessageBox": "메시지 입력란으로 이동",
   "shortcutDictate": "받아쓰기 시작 또는 중지"

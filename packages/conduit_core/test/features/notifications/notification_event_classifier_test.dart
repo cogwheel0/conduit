@@ -203,8 +203,16 @@ void main() {
     });
 
     test('the preview is the reply as plain text', () {
-      for (final (reply, preview) in const [
+      for (final (reply, preview) in [
         // Older servers send the text; current ones only the output items.
+        (
+          {
+            'content':
+                '<details type="reasoning">\n${'plan ' * 1000}\n</details>\n'
+                '**Done.**',
+          },
+          'Done.',
+        ),
         (
           {
             'content':

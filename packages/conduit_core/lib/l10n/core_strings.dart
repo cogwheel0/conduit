@@ -64,6 +64,21 @@ abstract base class CoreStrings {
   /// Option to let the app pick a suitable model automatically.
   String get autoSelect;
 
+  /// New Chats Go To
+  ///
+  /// Row in Settings › Chats: the folder new chats start in. Its value is a folder's name, or No Folder.
+  String get newChatFolder;
+
+  /// New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.
+  ///
+  /// Under the New Chats Go To row: what it does, and which chats have no folder.
+  String get newChatFolderDescription;
+
+  /// No Folder
+  ///
+  /// Option to remove a chat from any folder.
+  String get noFolder;
+
   /// Default Image Generation Model
   ///
   /// Label for choosing the default image generation model.
@@ -1319,6 +1334,11 @@ abstract base class CoreStrings {
   /// Why a voice call can't start: whoever runs the Open WebUI server has switched calls off for this account. Also shown in CarPlay, so keep it short.
   String get voiceCallNotAllowed;
 
+  /// The voice call couldn't continue.
+  ///
+  /// Generic error shown when a voice call fails for a reason with no specific message.
+  String get voiceCallFailed;
+
   /// The model didn't get {name} from earlier in the chat.
   ///
   /// Shown quietly at an answer. An attachment from earlier in the chat was left out of what the model was sent for this answer, because it no longer fit or is no longer on this device. {name} is the file's name.
@@ -1468,6 +1488,15 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get autoSelect => 'Server Provided';
+
+  @override
+  String get newChatFolder => 'New Chats Go To';
+
+  @override
+  String get newChatFolderDescription => 'New chats start in this folder, on its default model. A temporary chat goes there when you save it. Chats kept on this device and Hermes chats have no folder, and neither do chats of a LibreChat account.';
+
+  @override
+  String get noFolder => 'No Folder';
 
   @override
   String get defaultImageGenerationModel => 'Default Image Generation Model';
@@ -2223,6 +2252,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get voiceCallNotAllowed => 'Your account can\'t make voice calls on this server.';
 
   @override
+  String get voiceCallFailed => 'The voice call couldn\'t continue.';
+
+  @override
   String attachmentLeftOut(Object name) => 'The model didn\'t get $name from earlier in the chat.';
 
   @override
@@ -2321,6 +2353,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do složky';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty začínají v této složce s jejím výchozím modelem. Dočasný chat se tam přesune, když ho uložíte. Chaty uložené v tomto zařízení, chaty Hermes a chaty účtu LibreChat složku nemají.';
+
+  @override
+  String get noFolder => 'Žádná složka';
 
   @override
   String get defaultImageGenerationModel => 'Výchozí model generování obrázků';
@@ -3076,6 +3117,9 @@ final class _CoreStringsCs extends CoreStrings {
   String get voiceCallNotAllowed => 'Váš účet nemůže na tomto serveru zahajovat hlasové hovory.';
 
   @override
+  String get voiceCallFailed => 'Hlasový hovor nemohl pokračovat.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Model nedostal soubor $name, který byl v chatu dříve.';
 
   @override
@@ -3174,6 +3218,15 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get autoSelect => 'Serverstandard';
+
+  @override
+  String get newChatFolder => 'Neue Chats ablegen in';
+
+  @override
+  String get newChatFolderDescription => 'Neue Chats beginnen in diesem Ordner, mit seinem Standardmodell. Ein temporärer Chat kommt dorthin, wenn du ihn speicherst. Chats, die auf diesem Gerät bleiben, Hermes-Chats und Chats eines LibreChat-Kontos haben keinen Ordner.';
+
+  @override
+  String get noFolder => 'Kein Ordner';
 
   @override
   String get defaultImageGenerationModel => 'Standardmodell für die Bildgenerierung';
@@ -3929,6 +3982,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get voiceCallNotAllowed => 'Dein Konto darf auf diesem Server keine Sprachanrufe starten.';
 
   @override
+  String get voiceCallFailed => 'Der Sprachanruf konnte nicht fortgesetzt werden.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Das Modell hat $name von weiter oben im Chat nicht erhalten.';
 
   @override
@@ -4027,6 +4083,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get autoSelect => 'Predeterminado del servidor';
+
+  @override
+  String get newChatFolder => 'Los chats nuevos van a';
+
+  @override
+  String get newChatFolderDescription => 'Los chats nuevos empiezan en esta carpeta, con su modelo predeterminado. Un chat temporal va ahí cuando lo guardas. Los chats que se quedan en este dispositivo, los de Hermes y los de una cuenta de LibreChat no tienen carpeta.';
+
+  @override
+  String get noFolder => 'Sin carpeta';
 
   @override
   String get defaultImageGenerationModel => 'Modelo predeterminado de generación de imágenes';
@@ -4782,6 +4847,9 @@ final class _CoreStringsEs extends CoreStrings {
   String get voiceCallNotAllowed => 'Tu cuenta no puede hacer llamadas de voz en este servidor.';
 
   @override
+  String get voiceCallFailed => 'La llamada de voz no pudo continuar.';
+
+  @override
   String attachmentLeftOut(Object name) => 'El modelo no recibió $name, enviado antes en el chat.';
 
   @override
@@ -4880,6 +4948,15 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get autoSelect => 'Fourni par le serveur';
+
+  @override
+  String get newChatFolder => 'Dossier des nouveaux chats';
+
+  @override
+  String get newChatFolderDescription => 'Les nouveaux chats commencent dans ce dossier, avec son modèle par défaut. Un chat temporaire y va quand vous l’enregistrez. Les chats gardés sur cet appareil, ceux d’Hermes et ceux d’un compte LibreChat n’ont pas de dossier.';
+
+  @override
+  String get noFolder => 'Aucun dossier';
 
   @override
   String get defaultImageGenerationModel => 'Modèle de génération d’images par défaut';
@@ -5635,6 +5712,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get voiceCallNotAllowed => 'Votre compte ne peut pas passer d\'appels vocaux sur ce serveur.';
 
   @override
+  String get voiceCallFailed => 'L\'appel vocal n\'a pas pu continuer.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Le modèle n\'a pas reçu $name, joint plus tôt dans le chat.';
 
   @override
@@ -5733,6 +5813,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get autoSelect => 'Predefinito del server';
+
+  @override
+  String get newChatFolder => 'Le nuove chat vanno in';
+
+  @override
+  String get newChatFolderDescription => 'Le nuove chat iniziano in questa cartella, con il suo modello predefinito. Una chat temporanea ci va quando la salvi. Le chat conservate su questo dispositivo, quelle di Hermes e quelle di un account LibreChat non hanno una cartella.';
+
+  @override
+  String get noFolder => 'Nessuna cartella';
 
   @override
   String get defaultImageGenerationModel => 'Modello predefinito per la generazione di immagini';
@@ -6488,6 +6577,9 @@ final class _CoreStringsIt extends CoreStrings {
   String get voiceCallNotAllowed => 'Il tuo account non può fare chiamate vocali su questo server.';
 
   @override
+  String get voiceCallFailed => 'La chiamata vocale non può continuare.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Il modello non ha ricevuto $name, inviato in precedenza nella chat.';
 
   @override
@@ -6586,6 +6678,15 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get autoSelect => 'サーバー提供';
+
+  @override
+  String get newChatFolder => '新しいチャットの保存先';
+
+  @override
+  String get newChatFolderDescription => '新しいチャットはこのフォルダーで、フォルダーの既定のモデルを使って始まります。一時チャットは、保存するとここに入ります。このデバイスに保存されるチャット、Hermesのチャット、LibreChatアカウントのチャットにはフォルダーがありません。';
+
+  @override
+  String get noFolder => 'フォルダーなし';
 
   @override
   String get defaultImageGenerationModel => 'デフォルトの画像生成モデル';
@@ -7341,6 +7442,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get voiceCallNotAllowed => 'このサーバーでは、お使いのアカウントで音声通話はできません。';
 
   @override
+  String get voiceCallFailed => '音声通話を続行できませんでした。';
+
+  @override
   String attachmentLeftOut(Object name) => 'このチャットの前のほうにある $name はモデルに送られませんでした。';
 
   @override
@@ -7439,6 +7543,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get autoSelect => '서버 기본값';
+
+  @override
+  String get newChatFolder => '새 채팅을 넣을 폴더';
+
+  @override
+  String get newChatFolderDescription => '새 채팅은 이 폴더에서 폴더의 기본 모델로 시작합니다. 임시 채팅은 저장하면 여기로 들어갑니다. 이 기기에 보관되는 채팅, Hermes 채팅, LibreChat 계정의 채팅에는 폴더가 없습니다.';
+
+  @override
+  String get noFolder => '폴더 없음';
 
   @override
   String get defaultImageGenerationModel => '기본 이미지 생성 모델';
@@ -8194,6 +8307,9 @@ final class _CoreStringsKo extends CoreStrings {
   String get voiceCallNotAllowed => '이 서버에서는 회원님의 계정으로 음성 통화를 할 수 없습니다.';
 
   @override
+  String get voiceCallFailed => '음성 통화를 계속할 수 없습니다.';
+
+  @override
   String attachmentLeftOut(Object name) => '이 채팅의 앞부분에 있는 $name 파일은 모델에 전달되지 않았습니다.';
 
   @override
@@ -8292,6 +8408,15 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get autoSelect => 'Serverstandaard';
+
+  @override
+  String get newChatFolder => 'Nieuwe chats gaan naar';
+
+  @override
+  String get newChatFolderDescription => 'Nieuwe chats beginnen in deze map, met het standaardmodel ervan. Een tijdelijke chat gaat erheen als je hem bewaart. Chats die op dit apparaat blijven, Hermes-chats en chats van een LibreChat-account hebben geen map.';
+
+  @override
+  String get noFolder => 'Geen map';
 
   @override
   String get defaultImageGenerationModel => 'Standaardmodel voor afbeeldingsgeneratie';
@@ -9047,6 +9172,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get voiceCallNotAllowed => 'Je account kan op deze server geen spraakoproepen starten.';
 
   @override
+  String get voiceCallFailed => 'Het spraakgesprek kon niet worden voortgezet.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Het model heeft $name van eerder in de chat niet gekregen.';
 
   @override
@@ -9145,6 +9273,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get autoSelect => 'Dostarczany przez serwer';
+
+  @override
+  String get newChatFolder => 'Folder nowych czatów';
+
+  @override
+  String get newChatFolderDescription => 'Nowe czaty zaczynają się w tym folderze, z jego domyślnym modelem. Czat tymczasowy trafia tam po zapisaniu. Czaty przechowywane na tym urządzeniu, czaty Hermes i czaty konta LibreChat nie mają folderu.';
+
+  @override
+  String get noFolder => 'Bez folderu';
 
   @override
   String get defaultImageGenerationModel => 'Domyślny model generowania obrazów';
@@ -9900,6 +10037,9 @@ final class _CoreStringsPl extends CoreStrings {
   String get voiceCallNotAllowed => 'Twoje konto nie może wykonywać połączeń głosowych na tym serwerze.';
 
   @override
+  String get voiceCallFailed => 'Nie można kontynuować połączenia głosowego.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Model nie otrzymał pliku $name, wysłanego wcześniej na czacie.';
 
   @override
@@ -9998,6 +10138,15 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get autoSelect => 'По умолчанию сервера';
+
+  @override
+  String get newChatFolder => 'Папка для новых чатов';
+
+  @override
+  String get newChatFolderDescription => 'Новые чаты начинаются в этой папке, с её моделью по умолчанию. Временный чат попадает туда, когда вы его сохраняете. У чатов, хранящихся на этом устройстве, чатов Hermes и чатов учётной записи LibreChat папки нет.';
+
+  @override
+  String get noFolder => 'Без папки';
 
   @override
   String get defaultImageGenerationModel => 'Модель генерации изображений по умолчанию';
@@ -10753,6 +10902,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get voiceCallNotAllowed => 'Ваша учётная запись не может совершать голосовые звонки на этом сервере.';
 
   @override
+  String get voiceCallFailed => 'Не удалось продолжить голосовой вызов.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Модель не получила файл $name, отправленный ранее в чате.';
 
   @override
@@ -10851,6 +11003,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get autoSelect => 'Poskytuje server';
+
+  @override
+  String get newChatFolder => 'Nové chaty do priečinka';
+
+  @override
+  String get newChatFolderDescription => 'Nové chaty sa začínajú v tomto priečinku s jeho predvoleným modelom. Dočasný chat sa tam presunie, keď ho uložíte. Chaty uložené v tomto zariadení, chaty Hermes a chaty účtu LibreChat priečinok nemajú.';
+
+  @override
+  String get noFolder => 'Žiadny priečinok';
 
   @override
   String get defaultImageGenerationModel => 'Predvolený model generovania obrázkov';
@@ -11606,6 +11767,9 @@ final class _CoreStringsSk extends CoreStrings {
   String get voiceCallNotAllowed => 'Váš účet nemôže na tomto serveri začínať hlasové hovory.';
 
   @override
+  String get voiceCallFailed => 'Hlasový hovor nemohol pokračovať.';
+
+  @override
   String attachmentLeftOut(Object name) => 'Model nedostal súbor $name, ktorý bol v chate skôr.';
 
   @override
@@ -11704,6 +11868,15 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get autoSelect => '服务器默认';
+
+  @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天会在此文件夹中开始，并使用其默认模型。临时聊天在保存后会放入此处。保留在此设备上的聊天、Hermes 聊天以及 LibreChat 账户的聊天没有文件夹。';
+
+  @override
+  String get noFolder => '无文件夹';
 
   @override
   String get defaultImageGenerationModel => '默认图像生成模型';
@@ -12459,6 +12632,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get voiceCallNotAllowed => '你的账号无法在此服务器上进行语音通话。';
 
   @override
+  String get voiceCallFailed => '语音通话无法继续。';
+
+  @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';
 
   @override
@@ -12557,6 +12733,15 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get autoSelect => '伺服器預設';
+
+  @override
+  String get newChatFolder => '新聊天存放到';
+
+  @override
+  String get newChatFolderDescription => '新聊天會在此資料夾中開始，並使用其預設模型。暫時聊天在儲存後會放入此處。保留在此裝置上的聊天、Hermes 聊天以及 LibreChat 帳號的聊天沒有資料夾。';
+
+  @override
+  String get noFolder => '無資料夾';
 
   @override
   String get defaultImageGenerationModel => '預設圖像生成模型';
@@ -13310,6 +13495,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get voiceCallNotAllowed => '你的帳號無法在此伺服器上進行語音通話。';
+
+  @override
+  String get voiceCallFailed => '語音通話無法繼續。';
 
   @override
   String attachmentLeftOut(Object name) => '模型未收到此聊天前面的 $name。';

@@ -113,6 +113,24 @@ void main() {
         ),
       ),
     );
+
+    // Without words of its own, the window says why itself.
+    bench.fake.on(
+      'PATCH',
+      '/api/memories/preferences',
+      (_, _) => FakeLibreChatResponse.text('', statusCode: 500),
+    );
+    await expectLater(
+      bench.service.setMemoriesEnabled(
+        const LibreChatMemoryToggle(enabled: true),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.args, 'why', {
+          'failure': 'serverProblem',
+          'name': 'LibreChat',
+        }),
+      ),
+    );
   });
 
   test('a two-step sign-in that a newer one began after puts no account in '

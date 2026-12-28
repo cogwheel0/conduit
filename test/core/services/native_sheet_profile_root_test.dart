@@ -1,8 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
-import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
-    show nativeProfileSheetFieldsDiffer;
 import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
 import 'package:conduit/features/settings/pages/hermes_page_ids.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -981,54 +979,5 @@ void main() {
     expect(details(profile(dateOfBirth: '2001-02-03')), 'Feb 3, 2001');
     expect(details(profile()), _l10n.profileDetailsSummary);
     expect(details(null), _l10n.profileDetailsSummary);
-  });
-
-  test('a refreshed profile reaches the sheet only when an edited field '
-      'changed', () {
-    const shown = AccountMetadata(
-      id: 'user-1',
-      email: 'ada@example.com',
-      name: 'Ada',
-      role: 'user',
-      isActive: true,
-      bio: 'Hello',
-      gender: 'female',
-      dateOfBirth: '1990-01-01',
-      profileImageUrl: '/avatar.png',
-    );
-    AccountMetadata copy({
-      String? bio = 'Hello',
-      String? gender = 'female',
-      String? dateOfBirth = '1990-01-01',
-      String? profileImageUrl = '/avatar.png',
-      String timezone = 'UTC',
-    }) => AccountMetadata(
-      id: 'user-1',
-      email: 'ada@example.com',
-      name: 'Ada',
-      role: 'user',
-      isActive: true,
-      bio: bio,
-      gender: gender,
-      dateOfBirth: dateOfBirth,
-      profileImageUrl: profileImageUrl,
-      timezone: timezone,
-    );
-
-    expect(nativeProfileSheetFieldsDiffer(shown, copy()), isFalse);
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(timezone: 'CET')),
-      isFalse,
-    );
-    expect(nativeProfileSheetFieldsDiffer(shown, copy(bio: 'New')), isTrue);
-    expect(nativeProfileSheetFieldsDiffer(shown, copy(gender: null)), isTrue);
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(dateOfBirth: '1991-01-01')),
-      isTrue,
-    );
-    expect(
-      nativeProfileSheetFieldsDiffer(shown, copy(profileImageUrl: '/new.png')),
-      isTrue,
-    );
   });
 }

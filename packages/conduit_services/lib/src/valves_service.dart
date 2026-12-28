@@ -16,6 +16,7 @@ import 'package:conduit_core/services/settings_service.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'server_said_args.dart';
 import 'account_scope.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
@@ -170,8 +171,8 @@ final class ValvesService {
           },
           args: <String, String>{
             'reason': failure.reason.name,
-            // The server's own words for a rejected value; shown, not logged.
-            'detail': ?failure.detail,
+            // About a rejected value; shown, not logged.
+            ...saidArgs(failure.said),
           },
           debugMessage: 'valves not saved: ${failure.reason.name}',
         );

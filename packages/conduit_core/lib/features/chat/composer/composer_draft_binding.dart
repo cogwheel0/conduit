@@ -11,6 +11,7 @@ import 'composer_draft_store.dart'
         CoveredDraft,
         coverDraft,
         draftHolds,
+        draftSays,
         draftWithMessages,
         draftWithWords,
         joinDrafts,
@@ -191,6 +192,14 @@ class MessageBoxes {
   /// in.
   bool get typedInNewChat => _bindings.any(
     (binding) => binding._beginsNewChat && binding._prefill == null,
+  );
+
+  /// Whether a new chat still holds a text put in from outside, edited or not.
+  bool get holdGiven => _bindings.any(
+    (binding) =>
+        binding._beginsNewChat &&
+        binding._draft?.under != null &&
+        !binding._draft!.sent,
   );
 
   /// Whether one hears words now.
@@ -945,9 +954,13 @@ class ComposerDraftBinding {
     _prefillShown = asked;
     _observe();
     final draft = _draft!;
-    final joined = below && draft.under != null && !draft.sent
+    var joined = below && draft.under != null && !draft.sent
         ? draftWithWords(draft.shown, text)
         : null;
+    // The same words once, while nobody changed them.
+    if (joined != null && draft.putIn && draftSays(draft.shown, text)) {
+      joined = null;
+    }
     _restoring = true;
     try {
       joined == null

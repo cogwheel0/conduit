@@ -256,6 +256,7 @@ impl Daemon for CannedDaemon {
                     })
                     .take(limit)
                     .map(|c| ChatSearchHit {
+                        deletable: c.menu.delete,
                         chat_id: c.id.clone(),
                         title: c.title.clone(),
                         snippet: Some(format!(

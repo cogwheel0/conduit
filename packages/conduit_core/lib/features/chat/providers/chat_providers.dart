@@ -277,6 +277,8 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
     show kHermesStoredPromptMeta;
+import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -317,6 +319,7 @@ import 'package:conduit_core/features/tether/tether_offers.dart'
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';

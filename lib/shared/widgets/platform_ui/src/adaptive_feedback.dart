@@ -44,7 +44,9 @@ class AdaptiveSnackBar {
   /// happens once it has gone by itself, and nothing for iOS's own toast.
   ///
   /// [maxLines] is for a message with words that are not the app's, which can
-  /// be any length: what does not fit is neither shown nor read out.
+  /// be any length: what does not fit is neither shown nor read out. With
+  /// [ownFirst], its first line is a sentence of the app's all the same: that is
+  /// shown whole, and [maxLines] is for the lines after it.
   ///
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
@@ -57,8 +59,10 @@ class AdaptiveSnackBar {
     String? action,
     VoidCallback? onActionPressed,
     int? maxLines,
+    bool ownFirst = false,
     bool Function()? whileMeant,
   }) {
+    if (ownFirst && !message.contains('\n')) maxLines = null;
     // A navigator's own context (kept by callers whose page may be gone by
     // the time they report) sits above that navigator's overlay.
     final contextOverlay = Overlay.maybeOf(context);
@@ -139,6 +143,7 @@ class AdaptiveSnackBar {
             message,
             style: status == null ? null : TextStyle(color: status.onBase),
             maxLines: maxLines,
+            ownFirst: ownFirst,
           ),
         ),
         duration: duration,
@@ -216,6 +221,7 @@ class AdaptiveSnackBar {
       action: action,
       onActionPressed: onActionPressed,
       maxLines: maxLines,
+      ownFirst: ownFirst,
       onDismiss: dismiss,
     );
     // One that may be missed takes the place of another such, and shows under
@@ -433,18 +439,40 @@ class _WhileMeantState extends State<_WhileMeant> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// [message], cut where [maxLines] end. An ellipsis of the text's own would
+/// [message], cut where [maxLines] end, which count after its first line with
+/// [ownFirst]. An ellipsis of the text's own would
 /// leave a screen reader the whole of it.
 class _NoticeText extends StatelessWidget {
-  const _NoticeText(this.message, {this.style, this.maxLines});
+  const _NoticeText(
+    this.message, {
+    this.style,
+    this.maxLines,
+    this.ownFirst = false,
+  });
 
   final String message;
   final TextStyle? style;
   final int? maxLines;
+  final bool ownFirst;
 
   @override
   Widget build(BuildContext context) => maxLines == null
       ? Text(message, style: style)
+      : ownFirst
+      ? MergeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(message.substring(0, message.indexOf('\n')), style: style),
+              _NoticeText(
+                message.substring(message.indexOf('\n') + 1),
+                style: style,
+                maxLines: maxLines,
+              ),
+            ],
+          ),
+        )
       : LayoutBuilder(
           builder: (context, constraints) => Text(
             _shown(context, constraints.maxWidth),
@@ -565,6 +593,7 @@ class _IOSBanner extends StatefulWidget {
     this.action,
     this.onActionPressed,
     this.maxLines,
+    this.ownFirst = false,
   });
 
   final String message;
@@ -573,6 +602,7 @@ class _IOSBanner extends StatefulWidget {
   final String? action;
   final VoidCallback? onActionPressed;
   final int? maxLines;
+  final bool ownFirst;
   final VoidCallback onDismiss;
 
   @override
@@ -711,6 +741,7 @@ class _IOSBannerState extends State<_IOSBanner> {
                               widget.message,
                               style: style,
                               maxLines: widget.maxLines,
+                              ownFirst: widget.ownFirst,
                             ),
                           ),
                         ],

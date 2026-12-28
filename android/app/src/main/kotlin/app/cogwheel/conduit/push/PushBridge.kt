@@ -55,7 +55,7 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
 
     /** A notification tap while the app runs. */
     fun handleNewIntent(intent: Intent) {
-        val tap = PushTaps.read(context, intent) ?: return
+        val tap = PushTaps.take(context, intent, activity.waiting::drop) ?: return
         val api = flutterApi
         if (api == null) {
             PushTaps.stash(tap)
@@ -296,7 +296,8 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
          */
         fun captureLaunchIntent(activity: MainActivity, intent: Intent?, isRecreated: Boolean) {
             if (isRecreated) return
-            PushTaps.read(activity.applicationContext, intent)?.let(PushTaps::stash)
+            PushTaps.take(activity.applicationContext, intent, activity.waiting::drop)
+                ?.let(PushTaps::stash)
         }
     }
 }

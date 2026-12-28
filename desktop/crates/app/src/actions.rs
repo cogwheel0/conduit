@@ -68,7 +68,7 @@ actions!(conduit, [ChatSettings, ToolSettings]);
 // Window › Quick Ask (also the global shortcut and the menu-bar item).
 actions!(conduit, [ToggleQuickAsk]);
 
-// The Dock icon's menu (`desktop::set_dock_menu`): the phone's home-screen
+// The Dock icon's menu (`desktop::dock::set_menu`): the phone's home-screen
 // quick actions, New Chat and Voice Call, and Quick Ask. Handled by the app
 // (`desktop::install`), whichever window is in front, or none.
 actions!(conduit, [DockNewChat, DockVoiceCall, DockQuickAsk]);

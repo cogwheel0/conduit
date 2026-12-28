@@ -342,6 +342,14 @@ Iterable<String> headerSecrets(Iterable<String> headers) => {
   ],
 };
 
+/// What a request to an Open WebUI server carries that no word of its may be
+/// shown or stored with: the session's [token] and what is in the custom
+/// [headers] ([headerSecrets]).
+Set<String> serverSentSecrets(String? token, Map<String, String> headers) => {
+  ?token,
+  ...headerSecrets(headers.values),
+};
+
 final RegExp _schemeCredential = RegExp(
   r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
   caseSensitive: false,

@@ -38,6 +38,84 @@ final class HermesDeltaSegments {
   }
 }
 
+/// A turn's answer as its events write it.
+final class _HermesTurnAnswer {
+  final _deltas = HermesDeltaSegments();
+  final _segments = HermesAnswerSegments();
+  Object? _segment;
+  var _thought = false;
+  var _completed = false;
+
+  /// Takes [event], a reply's text or a tool that ends the text before it.
+  /// Returns whether it was text; [add] gets what of it is new.
+  bool take(
+    HermesDesktopEvent event, {
+    required String Function(String key) value,
+    required void Function(HermesRunEvent) add,
+  }) {
+    final payload = event.payload;
+    switch (event.type) {
+      case 'message.delta':
+        final text = value('delta').isNotEmpty ? value('delta') : value('text');
+        // A session authority closes a segment with a delta without text.
+        if (text.isEmpty) _segments.seal();
+        final segment = payload['segment'];
+        final fresh = _deltas.unseen(
+          turnId: payload['turn_id'],
+          segment: segment,
+          offset: payload['offset'],
+          text: text,
+        );
+        if (fresh == null || fresh.isEmpty) return true;
+        if (segment != _segment) _segments.seal();
+        _segment = segment;
+        _segments.add(fresh);
+        add(HermesTokenDelta(fresh));
+      case 'message.interim':
+        if (payload['already_streamed'] == true) {
+          _segments.seal();
+        } else {
+          final fresh = _segments.interim(value('text'));
+          if (fresh.isNotEmpty) add(HermesTokenDelta(fresh));
+        }
+      case 'reasoning.delta':
+        _thought = true;
+        return false;
+      case 'tool.start' || 'tool.generating':
+        _segments.seal();
+        return false;
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// The last thought, which Hermes gives again at the end ([reasoning]), when
+  /// it streamed none.
+  HermesReasoningDelta? unheardThought(Object? reasoning) =>
+      _thought || reasoning is! String || reasoning.trim().isEmpty
+      ? null
+      : HermesReasoningDelta(
+          reasoning,
+          terminal: true,
+          at: _segments.sealed.length,
+        );
+
+  /// What stays of it when it ends with the copy of an error.
+  String get beforeError => _segments.sealed.trimRight();
+
+  /// The whole answer once Hermes ends it with [output]; null when there is
+  /// nothing to settle. Hermes can go on writing in the same turn, so an end
+  /// without text still settles what came after an earlier one.
+  String? complete(String output) {
+    if (output.isEmpty && !_completed) return null;
+    _completed = true;
+    final whole = _segments.complete(output);
+    _segments.seal();
+    return whole;
+  }
+}
+
 /// Subagent states Hermes reports for a child that did not finish its task.
 /// `interrupted` is a stop, not a failure.
 const Set<String> _failedSubagentStatuses = {'failed', 'error', 'timeout'};
@@ -54,14 +132,6 @@ bool _projectHermesTurnEvent(
   required String Function(Iterable<String> keys) firstValue,
 }) {
   switch (event.type) {
-    case 'message.delta':
-      final delta = value('delta').isNotEmpty ? value('delta') : value('text');
-      if (delta.isNotEmpty) add(HermesTokenDelta(delta));
-    case 'message.interim':
-      if (event.payload['already_streamed'] != true) {
-        final text = value('text');
-        if (text.isNotEmpty) add(HermesTokenDelta(text));
-      }
     case 'thinking.delta':
       break;
     case 'reasoning.delta':

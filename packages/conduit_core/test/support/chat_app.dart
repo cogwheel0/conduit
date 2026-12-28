@@ -324,6 +324,7 @@ class ChatApp {
     List<Override> also = const [],
     required this.online,
     FakeOpenWebUiServer? answering,
+    bool selects = false,
   }) {
     web.server = answering;
     final api = ApiService(
@@ -354,7 +355,7 @@ class ChatApp {
         reviewerModeProvider.overrideWithValue(false),
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWithValue(model1),
+        if (!selects) selectedModelProvider.overrideWithValue(model1),
         modelsProvider.overrideWith(ChatModels.new),
         syncApiClientProvider.overrideWithValue(client),
         isOnlineProvider.overrideWith((ref) => online),

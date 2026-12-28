@@ -1,12 +1,10 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
-import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -167,26 +165,6 @@ final scheduledTasksEntryVisibleProvider = Provider<bool>((ref) {
       ) &&
       ref.watch(automationsAvailableProvider);
 });
-
-/// The server's own explanation for a refused request, such as "Schedule too
-/// frequent. Minimum interval is 3600 seconds.", or null when it gave none.
-/// Never the request body.
-///
-/// The shared error layer keeps the server's wording for a 400 or 422 but
-/// builds a 401, 403 or 404 from the status alone. The task limit is a 403
-/// whose detail the user needs, so the response body is read when the typed
-/// error has no text.
-String? automationErrorDetail(Object error) {
-  if (error is! DioException) return null;
-  final apiError = error.error;
-  final typed = apiError is ApiError
-      ? (apiError.details?.message ?? apiError.message)
-      : null;
-  if (typed != null && typed.isNotEmpty) return typed;
-  final body = error.response?.data;
-  final detail = body is Map ? body['detail'] : null;
-  return detail is String && detail.isNotEmpty ? detail : null;
-}
 
 // A refused or failed load is shown as it is. Riverpod's default would send
 // the same authenticated request again, up to ten times, behind the user's

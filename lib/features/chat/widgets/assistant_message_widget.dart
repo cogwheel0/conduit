@@ -119,7 +119,7 @@ import '../providers/assistant_response_builder_provider.dart';
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show shownAnswerText;
+    show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -576,10 +576,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    return shownAnswerText(
+    return answerWithThoughts(
       stripAssistantContentPlaceholders(raw0),
       chatId: ref.read(activeConversationProvider)?.id,
       model: version?.model ?? widget.message.model,
+      metadata: version == null ? widget.message.metadata : null,
       streaming: version == null && widget.isStreaming,
     );
   }
@@ -1390,7 +1391,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   bool _didMessageContentChange(AssistantMessageWidget oldWidget) {
-    if (oldWidget.message.content != widget.message.content) {
+    if (oldWidget.message.content != widget.message.content ||
+        !identical(
+          oldWidget.message.metadata?[kHermesThoughtsKey],
+          widget.message.metadata?[kHermesThoughtsKey],
+        )) {
       return true;
     }
     return oldWidget.isStreaming != widget.isStreaming;

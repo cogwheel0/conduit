@@ -114,7 +114,7 @@ abstract class DirectVoiceProviderDto with _$DirectVoiceProviderDto {
 }
 
 /// The settings core keeps in `AppSettings` that the phone's Settings pages
-/// expose (Chats, Personalization, Data & Connection, Audio, Voice
+/// expose (Chats, Personalization, Data & Connection, Voice, Voice
 /// Provider), named as core names them so a host reads them by the same
 /// names. Reply to `settings.get` and `settings.set`. `settings.changed`
 /// carries no payload: read them again with `settings.get`.
@@ -159,6 +159,12 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     // Personalization.
     /// The model new chats start with; null picks one automatically.
     String? defaultModel,
+
+    /// The folder new chats start in, by id; null when they start outside
+    /// every folder. One that is gone, or that the account may only read, is
+    /// not named. A window sends it with its new chat (`SendTurn.folderId`):
+    /// the host puts none there by itself.
+    String? newChatFolder,
 
     /// The model OpenRouter generates images with; null is the default.
     String? openRouterImageGenerationModel,
@@ -235,6 +241,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     bool? citationBackground,
     bool? advancedFeaturesEnabled,
     String? defaultModel,
+    String? newChatFolder,
     String? openRouterImageGenerationModel,
     String? socketTransportMode,
     String? voiceCallMode,

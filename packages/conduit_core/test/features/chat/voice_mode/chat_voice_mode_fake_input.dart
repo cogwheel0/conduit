@@ -7,6 +7,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
   int initializeCalls = 0;
   int permissionCalls = 0;
   Completer<bool>? initializeGate;
+
+  /// The answer to the microphone's question, while it is open.
+  Completer<bool>? permissionGate;
   bool permissionsGranted = true;
   bool localSttAvailable = true;
   bool serverSttAvailable = false;
@@ -82,7 +85,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   @override
   Future<bool> checkPermissions() async {
     permissionCalls += 1;
-    return permissionsGranted;
+    return await permissionGate?.future ?? permissionsGranted;
   }
 
   @override
