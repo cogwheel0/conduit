@@ -241,6 +241,18 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       check(because: '$chosen', app.calls.started).equals(chosen ? 0 : 1);
+      if (!chosen) {
+        // Asked for again while it runs, it starts nothing: the chat opens.
+        chats.load();
+        await app.container
+            .read(voiceCallLauncherProvider)
+            .launch(
+              startNewConversation: true,
+              asked: askForFront(app.container.read),
+            );
+        check(app.container.read(conversationSelectionProvider).isLoading)
+            .isTrue();
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -420,12 +432,15 @@ final class _Calls extends ChatVoiceModeController {
   Future<ChatVoiceModeStartResult> start({
     required bool startNewConversation,
     bool Function()? shouldStart,
+    void Function()? onAdmitted,
     Model? admittedModel,
     ChatAccounts? accounts,
     bool? temporary,
     Object? agreed,
     bool holdToTalk = false,
   }) async {
+    if (state.isActive) return ChatVoiceModeStartResult.alreadyActive;
+    onAdmitted?.call();
     onStart?.call();
     if (shouldStart?.call() == false) {
       return ChatVoiceModeStartResult.cancelled;

@@ -81,6 +81,8 @@ class WaitingRequestsTest {
                 screenshot(File(context.filesDir, "assistant_screenshot_1.png")),
             "a screenshot that is gone" to
                 screenshot(File(context.cacheDir, "assistant_screenshot_none.png")),
+            "an empty screen" to
+                Intent().putExtra(AssistantLaunchAction.EXTRA_SCREEN_CONTEXT, ""),
             "a tile that asks for nothing" to
                 Intent().putExtra(AssistantLaunchAction.EXTRA_START_NEW_CHAT, false),
             "an empty quick action" to quickAction(""),

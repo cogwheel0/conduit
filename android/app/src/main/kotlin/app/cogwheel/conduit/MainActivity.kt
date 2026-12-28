@@ -1041,27 +1041,6 @@ class MainActivity : FlutterFragmentActivity() {
         return action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
     }
 
-    @Suppress("DEPRECATION")
-    private fun streamUriFromIntent(intent: Intent): Uri? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun streamUrisFromIntent(intent: Intent): List<Uri> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                ?: emptyList()
-        } else {
-            intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
-                ?.filterIsInstance<Uri>()
-                ?: emptyList()
-        }
-    }
-
     private fun mimeTypeAt(intent: Intent, index: Int): String? {
         return intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
             ?.getOrNull(index)

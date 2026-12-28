@@ -45,11 +45,37 @@ class SharedTextsTest {
     }
 
     @Test
+    fun noMoreIsKeptThanSixTextsOrHalfAMillionCharacters() {
+        val six = (1..6).map { "List $it" }
+        for (text in six + "List 7") texts.keep(share(text))
+        assertEquals(six, texts.startListening())
+
+        texts.reset()
+        val long = "a".repeat(400_000)
+        for (text in listOf(long, long, "Tide list")) texts.keep(share(text))
+        assertEquals(listOf(long, "Tide list"), texts.startListening())
+    }
+
+    @Test
+    fun aShareThatNamesNoFileIsAText() {
+        val none = share("Tide list").putExtra(Intent.EXTRA_STREAM, null as Uri?)
+        val empty = share("Lamp list").setAction(Intent.ACTION_SEND_MULTIPLE)
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList<Uri>())
+        for (intent in listOf(none, empty)) texts.keep(intent)
+        assertEquals(listOf("Tide list", "Lamp list"), texts.startListening())
+    }
+
+    @Test
     fun whatIsNoTextAloneIsLeftAsItIs() {
         for (intent in listOf(
             Intent(Intent.ACTION_MAIN).putExtra(Intent.EXTRA_TEXT, "Tide list"),
             share(" "),
-            share("Tide list").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://files/1"))
+            share("Tide list").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://files/1")),
+            share("Tide list").setAction(Intent.ACTION_SEND_MULTIPLE)
+                .putParcelableArrayListExtra(
+                    Intent.EXTRA_STREAM,
+                    arrayListOf(Uri.parse("content://files/1"))
+                )
         )) {
             assertSame(intent, texts.keep(intent))
         }

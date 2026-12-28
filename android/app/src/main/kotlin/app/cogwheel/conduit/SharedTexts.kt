@@ -1,6 +1,38 @@
 package app.cogwheel.conduit
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Parcelable
+import android.util.Log
+
+/** The one file a share brings, if any: the key alone can be there for nothing. */
+@Suppress("DEPRECATION")
+internal fun streamUriFromIntent(intent: Intent): Uri? {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    } else {
+        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    }
+}
+
+@Suppress("DEPRECATION")
+internal fun streamUrisFromIntent(intent: Intent): List<Uri> {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            ?: emptyList()
+    } else {
+        intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
+            ?.filterIsInstance<Uri>()
+            ?: emptyList()
+    }
+}
+
+/** As many as files of one share. */
+private const val MAX_KEPT_TEXTS = 6
+
+/** Of all together: about what Android lets a single share bring (1 MB). */
+private const val MAX_KEPT_CHARACTERS = 500_000
 
 /**
  * Texts shared before Dart listens. The share plugin keeps the one that starts
@@ -20,8 +52,14 @@ internal class SharedTexts {
             intent.action == Intent.ACTION_SEND_MULTIPLE
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
         if (dartListens || !shares || text.isNullOrEmpty() ||
-            intent.hasExtra(Intent.EXTRA_STREAM)
+            streamUriFromIntent(intent) != null || streamUrisFromIntent(intent).isNotEmpty()
         ) return intent
+        if (kept.size == MAX_KEPT_TEXTS ||
+            kept.sumOf(String::length) + text.length > MAX_KEPT_CHARACTERS
+        ) {
+            Log.w("SharedTexts", "Did not keep a shared text: too many, or too long together")
+            return intent
+        }
         kept.add(text)
         return Intent(intent).apply {
             action = Intent.ACTION_MAIN

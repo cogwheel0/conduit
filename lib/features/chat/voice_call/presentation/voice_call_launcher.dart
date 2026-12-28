@@ -101,16 +101,17 @@ class VoiceCallLauncher {
     // What waits would come up over the call.
     final requests = _ref.read(frontRequestsProvider);
     if (asked == null) requests.ask();
-    if (startNewConversation) {
-      // One still loading would open over the call's new chat.
-      final moved = requests.moving();
-      _ref.read(conversationSelectionProvider.notifier).cancel();
-      moved();
-    }
     final result = await _ref
         .read(chatVoiceModeControllerProvider.notifier)
         .start(
           shouldStart: inSight,
+          onAdmitted: () {
+            if (!startNewConversation) return;
+            // One still loading would open over the call's new chat.
+            final moved = requests.moving();
+            _ref.read(conversationSelectionProvider.notifier).cancel();
+            moved();
+          },
           startNewConversation: startNewConversation,
           admittedModel: eligibility.model!,
           accounts: accounts,

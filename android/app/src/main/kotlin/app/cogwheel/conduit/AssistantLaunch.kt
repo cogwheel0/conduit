@@ -62,7 +62,7 @@ internal data class AssistantLaunchAction(
                                 intent.getBooleanExtra(EXTRA_FOCUS_COMPOSER, false)
                         )
                     )
-                screenContext != null ->
+                !screenContext.isNullOrEmpty() ->
                     AssistantLaunchAction("analyzeScreen", screenContext)
                 screenshotPath != null ->
                     screenshotInCache(screenshotPath, cacheDir)?.let {

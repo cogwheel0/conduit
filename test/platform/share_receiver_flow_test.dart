@@ -34,6 +34,9 @@ void main() {
   late ProviderContainer container;
   late List<String> box;
 
+  /// What was asked of Android, beside the plugin.
+  late List<String> asked;
+
   /// How often a share was put into a chat, or tried to be.
   late int tries;
 
@@ -52,7 +55,9 @@ void main() {
     WidgetTester tester, {
     bool attachments = true,
     List<String> before = const [],
+    Future<void>? staging,
   }) async {
+    asked = [];
     android = StreamController();
     addTearDown(android.close);
     // No file is staged there, only the words shared [before] it listened.
@@ -60,7 +65,12 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger
       ..setMockMethodCallHandler(
         staged,
-        (call) async => call.method == 'takeSharedTexts' ? before : null,
+        (call) async {
+          asked.add(call.method);
+          if (call.method == 'takeSharedTexts') return before;
+          await staging;
+          return null;
+        },
       );
     addTearDown(() => messenger.setMockMethodCallHandler(staged, null));
     ReceiveSharingIntent.setMockValues(
@@ -150,10 +160,17 @@ void main() {
   testWidgets('texts shared before the app listened are all in one new chat', (
     tester,
   ) async {
+    final staging = Completer<void>();
     await start(
       tester,
       before: ['First, the tide list.', 'Second, the lamp list.'],
+      staging: staging.future,
     );
+    // As soon as the app listens, whatever it still looks for: Android keeps
+    // what is shared until then.
+    check(asked).contains('takeSharedTexts');
+    staging.complete();
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     check(container.read(activeConversationProvider)).isNull();
     check(box.last).equals('First, the tide list.\n\nSecond, the lamp list.');

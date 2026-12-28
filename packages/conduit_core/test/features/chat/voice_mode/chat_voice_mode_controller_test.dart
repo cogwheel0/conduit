@@ -899,6 +899,7 @@ void main() {
     );
     addTearDown(container.dispose);
 
+    var admitted = 0;
     final asked = container
         .read(frontRequestsProvider)
         .ask(() => container.read(hermesSessionNavigationEpochProvider));
@@ -908,7 +909,15 @@ void main() {
           startNewConversation: true,
           admittedModel: _model,
           shouldStart: () => asked.stands,
+          onAdmitted: () => admitted++,
         );
+    check(admitted).equals(1);
+    check(
+      await container
+          .read(chatVoiceModeControllerProvider.notifier)
+          .start(startNewConversation: true, onAdmitted: () => admitted++),
+    ).equals(ChatVoiceModeStartResult.alreadyActive);
+    check(admitted).equals(1);
     final resolvedDefault = await container.read(defaultModelProvider.future);
 
     check(result).equals(ChatVoiceModeStartResult.started);

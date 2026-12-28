@@ -668,22 +668,20 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
 
   /// The texts shared to the running app before it listened below. The plugin
   /// gives them to nobody, only the one that started the app.
-  Future<void> takeTextsSharedBefore() async {
+  Future<List<String>> textsSharedBefore() async {
+    if (!_onAndroid) return const [];
     try {
-      final texts = await _androidShareTextChannel.invokeListMethod<String>(
-        'takeSharedTexts',
-      );
-      if (texts == null || texts.isEmpty) return;
-      for (final text in texts) {
-        take(SharedPayload(text: text, isLegacyPluginPayload: true));
-      }
-      unawaited(maybeProcessPending());
+      return await _androidShareTextChannel.invokeListMethod<String>(
+            'takeSharedTexts',
+          ) ??
+          const [];
     } catch (error) {
       DebugLogger.log(
         'ShareReceiver: failed to get the texts shared before',
         scope: 'share/receiver',
         data: {'errorType': error.runtimeType.toString()},
       );
+      return const [];
     }
   }
 
@@ -875,6 +873,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     await Future.delayed(const Duration(milliseconds: 300));
 
+    late final Future<List<String>> before;
     // Handle initial share when app is cold-started via Share
     Future.microtask(() async {
       try {
@@ -890,7 +889,12 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           data: {'errorType': error.runtimeType.toString()},
         );
       }
-      if (_onAndroid) await takeTextsSharedBefore();
+      // After what the app was started with.
+      final texts = await before;
+      for (final text in texts) {
+        take(SharedPayload(text: text, isLegacyPluginPayload: true));
+      }
+      if (texts.isNotEmpty) unawaited(maybeProcessPending());
     });
 
     // Handle subsequent shares while app is alive
@@ -913,6 +917,8 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
             );
           })
         : null;
+    // At once: from here on, Android leaves what is shared to the listener.
+    before = textsSharedBefore();
 
     // Ensure cleanup
     ref.onDispose(() async {
