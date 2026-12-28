@@ -257,7 +257,9 @@ the same body to it. The connector instance is the `sid`.
    hands the reminder to the system, and again, under the same id, once the
    system has it. A push that finds only the first claim alerts whatever the
    time, because the app may have been stopped in between and the reminder
-   may never come; one alert too many is better than none. Otherwise a push
+   may never come; one alert too many is better than none. A reminder that is
+   already due, and so posted at once, is claimed twice before it is posted: a
+   push for it comes at that very moment, and would alert beside it. Otherwise a push
    for that occurrence (step 5) after that time does not alert again, even
    after the reminder was dismissed: iOS lists it quietly in the reminder's
    place, and Android drops it. Nor does one within 5 seconds before that time: the

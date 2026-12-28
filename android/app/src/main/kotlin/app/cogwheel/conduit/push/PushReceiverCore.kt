@@ -38,7 +38,7 @@ interface PushDelivery {
  *    as already claimed. Otherwise, or when Dart does not take it, post. A
  *    quiet one is posted, never handed to Dart, which would alert, and so is
  *    a calendar alert, which may be its start's only one; one in place of
- *    the app's pending reminder then takes the reminder back.
+ *    the app's reminder, planned or pending, then takes the reminder back.
  *
  * Removing an account and changing settings happen on the main thread, so
  * steps 1 and 3 run again there, right before claiming and before posting.
@@ -94,8 +94,8 @@ class PushReceiverCore(
                 // be, since Dart may show nothing in the foreground. The
                 // reminder keeps the start until the push is shown.
                 post(key, scope, payload, content) {
-                    ledger.takeOver(key, claim.localNotificationId)
-                    delivery.cancelLocal(claim.localNotificationId)
+                    val held = ledger.takeOver(key)
+                    setOfNotNull(claim.localNotificationId, held).forEach(delivery::cancelLocal)
                 }
                 return@runOnMain
             }

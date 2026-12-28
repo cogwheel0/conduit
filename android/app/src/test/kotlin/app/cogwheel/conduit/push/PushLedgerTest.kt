@@ -60,12 +60,24 @@ class PushLedgerTest {
         assertEquals(PushClaim.TakesOverPending("7"), later.claimForPush("pushed"))
         // Not shown after all: the next push still alerts, and once only.
         assertEquals(PushClaim.TakesOverPending("7"), later.claimForPush("pushed"))
-        later.takeOver("pushed", "7")
+        later.takeOver("pushed")
         assertEquals(PushClaim.Duplicate, ledger(file).claimForPush("pushed"))
 
         // Opened again, the app reminds under a new id.
         later.handOver("reopened", "9", now)
         assertEquals(PushClaim.Duplicate, ledger(file).claimForPush("reopened"))
+    }
+
+    @Test
+    fun aPushTakesOverTheReminderSetAnewWhileItWasPrepared() {
+        val ledger = ledger(AtomicBytesFile(tempFile("ledger-anew.json")))
+        assertTrue(ledger.claimReminder("k", "7", now + 600_000))
+        assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("k"))
+        // The app, opened again, sets one under a new id meanwhile.
+        ledger.handOver("k", "9", now + 600_000)
+        assertEquals("9", ledger.takeOver("k"))
+        assertFalse(ledger.claimReminder("k", "9", now + 600_000))
+        assertEquals(PushClaim.Duplicate, ledger.claimForPush("k"))
     }
 
     @Test
@@ -87,7 +99,7 @@ class PushLedgerTest {
         assertEquals(PushClaim.TakesOverPending("7"), ledger.claimForPush("pending"))
         // Shown: the app's next claim finds the push alerted, and takes its
         // reminder back.
-        ledger.takeOver("pending", "7")
+        ledger.takeOver("pending")
         assertFalse(ledger.claimReminder("pending", "7", alertsAt))
 
         now = alertsAt
@@ -127,7 +139,7 @@ class PushLedgerTest {
         assertFalse(held.pushDelivered)
 
         // Shown: the push's for good, and not the app's to give back.
-        reread.takeOver(pending, "3")
+        reread.takeOver(pending)
         reread.releaseReminder(pending, "3")
         assertFalse(reread.claimReminder(pending, "3", later))
         assertEquals(PushClaim.Duplicate, ledger(file).claimForPush(pending))

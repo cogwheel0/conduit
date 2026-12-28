@@ -435,6 +435,22 @@ void main() {
       check(h.notifications.delivered).deepEquals(['kept|']);
     });
 
+    test('one kept from before alerts were claimed alerts alone, too, when its '
+        'push comes after it and before the next sync', () async {
+      final h = _Harness()
+        ..claiming = false
+        ..agenda = [_event('kept', startInMinutes: 120)];
+      h.restart();
+      await h.sync();
+      h
+        ..claiming = true
+        ..restart();
+      await h.sync();
+      h.now = _now.add(const Duration(minutes: 110));
+      h.notifications.fireDue(h.now);
+      check(h.ledger.push(_key('kept', 120), h.now)).isFalse();
+    });
+
     test('a push that comes while its reminder is being handed over alerts '
         'alone: the reminder is taken back once scheduled', () async {
       final h = _Harness()..agenda = [_event('a')];
@@ -455,7 +471,8 @@ void main() {
       h.notifications.fireDue(_now.add(const Duration(hours: 1)));
       check(h.notifications.delivered).isEmpty();
 
-      // So does one posted at once, while the system does not have it yet.
+      // One due in a few seconds is posted at once, so it alerts now: a push
+      // meanwhile finds it alerted and stays quiet.
       final soon = _Harness()
         ..now = _now.add(const Duration(minutes: 50, seconds: -3))
         ..agenda = [_event('b')];
@@ -463,11 +480,9 @@ void main() {
       soon.notifications.holdSchedule = posting;
       final posted = soon.sync();
       await soon.notifications.enteredSchedule.future;
-      check(soon.ledger.push(_key('b', 60), soon.now)).isTrue();
+      check(soon.ledger.push(_key('b', 60), soon.now)).isFalse();
       posting.complete();
       await posted;
-      check(soon.notifications.cancelled)
-          .deepEquals([soon.ledger.idOf(_key('b', 60))!]);
       await soon.sync();
       check(soon.notifications.delivered).deepEquals(['b|']);
     });
@@ -1045,6 +1060,39 @@ void main() {
       await withClock(Clock(() => h.now), () => h.scheduler.signedOut(_scope));
       check(h.notifications.keysIn(_scope)).isEmpty();
       check(h.ledger.idOf(_key('later', 60))).isNull();
+    });
+
+    test('a sign-out leaves none behind though nothing can be written '
+        'meanwhile', () async {
+      for (final minutes in [5, 60]) {
+        final h = _Harness()
+          ..agenda = [
+            _event('first', startInMinutes: minutes),
+            _event('second', startInMinutes: 90),
+          ];
+        // Handed over by a sync before, and once more as the sign-out runs.
+        await h.sync();
+        h.agenda = [
+          ...h.agenda,
+          _event('third', startInMinutes: minutes, title: 'Tide'),
+        ];
+        final hold = Completer<void>();
+        h.notifications.holdSchedule = hold;
+        final syncing = h.sync();
+        await pumpEventQueue();
+        final signingOut = PreferencesStore.blockWritesForAppDataClear();
+        try {
+          h.signedIn = [];
+          await h.scheduler.signedOut(null).then((_) {}, onError: (_) {});
+          hold.complete();
+          await syncing.then((_) {}, onError: (_) {});
+        } finally {
+          await signingOut;
+          PreferencesStore.resumeWritesAfterAppDataClear();
+        }
+        check(because: '$minutes', h.notifications.scheduled).isEmpty();
+        check(because: '$minutes', h.notifications.onScreen).isEmpty();
+      }
     });
 
     test('another account signing in during a sync keeps this one\'s '

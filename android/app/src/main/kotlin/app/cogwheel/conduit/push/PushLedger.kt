@@ -78,7 +78,8 @@ class PushLedger internal constructor(
 
     /**
      * Claims [key] for a push. One the app's notification already alerted is
-     * a duplicate; one whose reminder is still pending is the push's to alert.
+     * a duplicate; one whose reminder is only planned, or has not alerted yet,
+     * is the push's to alert.
      */
     @Synchronized
     fun claimForPush(key: String): PushClaim {
@@ -98,16 +99,18 @@ class PushLedger internal constructor(
     }
 
     /**
-     * Records that a push alerted for [key] in place of the app's pending
-     * reminder under [localNotificationId], once it was shown.
+     * Records that a push alerted for [key] in place of the app's reminder,
+     * once it was shown, and returns the id that is under: the app may have
+     * set it anew since the push found it.
      */
     @Synchronized
-    fun takeOver(key: String, localNotificationId: String) {
+    fun takeOver(key: String): String? {
         val entries = load()
-        val existing = entries[key] ?: return
-        if (!existing.heldByApp || existing.localNotificationId != localNotificationId) return
-        entries[key] = Claim(key, existing.claimedAtMillis, localNotificationId, existing.alertsAtMillis, pushDelivered = true)
+        val existing = entries[key]?.takeIf { it.heldByApp } ?: return null
+        val id = existing.localNotificationId
+        entries[key] = Claim(key, existing.claimedAtMillis, id, existing.alertsAtMillis, pushDelivered = true)
         persist(entries)
+        return id
     }
 
     /**

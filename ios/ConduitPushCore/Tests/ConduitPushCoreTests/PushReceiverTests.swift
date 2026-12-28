@@ -316,6 +316,22 @@ final class PushReceiverTests: XCTestCase {
       try ledger.claimReminder(key, localNotificationId: "5", alertsAt: Date().addingTimeInterval(600)))
   }
 
+  /// The app was stopped before the system had its reminder. Opened again while
+  /// the push is prepared, it sets one under a new id.
+  func testAPushTakesOverTheReminderSetAnewWhileItWasPrepared() throws {
+    let (push, key) = try takingOver()
+    let later = Date().addingTimeInterval(600)
+    for _ in 0..<2 {
+      XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "9", alertsAt: later))
+    }
+    var did: [String] = []
+    XCTAssertEqual(
+      receiver.publication(push, removeLocal: { did.append($0) }, take: { { did.append("show") } }), .handedOver)
+    XCTAssertEqual(did, ["1234", "9", "show"])
+    XCTAssertFalse(try ledger.claimReminder(key, localNotificationId: "9", alertsAt: later))
+    XCTAssertEqual(try ledger.claimForPush(key), .duplicate)
+  }
+
   func testAPushOnlyListedInPlaceOfAnAlertedReminderRemovesItsCopy() throws {
     let vector = try TestVectors.cp1Case("owui_calendar")
     try subscribe(vector)
