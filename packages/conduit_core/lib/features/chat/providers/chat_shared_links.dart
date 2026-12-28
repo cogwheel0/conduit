@@ -199,7 +199,8 @@ enum SharedChatRefusal {
 /// session has expired…" to a stranger, "You do not have permission…" and
 /// "We could not find…" to an account. Only the first is acted on; any other
 /// words, or none, read as unavailable. For a share that is gone the server
-/// says "could not find" to a stranger too.
+/// says "could not find" to a stranger too: [readSharedChatLink] asks which
+/// of the two its reader is.
 SharedChatRefusal? sharedChatRefusal(DioException error) =>
     switch (error.response?.statusCode) {
       401 when ApiAuthInterceptor.refusesTheToken(error.response) =>
@@ -269,10 +270,17 @@ Future<SharedChatRead> readSharedChatLink(
   if (api == null || account.kind != SharedLinkAccountKind.inCharge) {
     throw StateError('That link is not on the server in use.');
   }
-  final raw = await api.getSharedChatRaw(
-    link.shareId,
-    authSnapshot: api.captureAuthSnapshot(),
-  );
+  final session = api.captureAuthSnapshot();
+  final Map<String, dynamic> raw;
+  try {
+    raw = await api.getSharedChatRaw(link.shareId, authSnapshot: session);
+  } on DioException catch (error) {
+    if (error.response?.statusCode == 401 &&
+        sharedChatRefusal(error) == SharedChatRefusal.unavailable) {
+      await _throwIfSignedOut(api, session);
+    }
+    rethrow;
+  }
   final id = raw['id'];
   if (raw['write_access'] == true && id is String && id != link.shareId) {
     return SharedChatRead.own(id);
@@ -295,6 +303,18 @@ Future<SharedChatRead> readSharedChatLink(
       ],
     ),
   );
+}
+
+/// Throws the server's refusal of [session], if it refuses it: asked for what
+/// only a session that counts gets. No other failure says anything of it.
+Future<void> _throwIfSignedOut(ApiService api, ApiAuthSnapshot session) async {
+  try {
+    await api
+        .getPinnedChatListRaw(authSnapshot: session)
+        .timeout(const Duration(seconds: 5));
+  } on DioException catch (error) {
+    if (sharedChatRefusal(error) == SharedChatRefusal.signedOut) rethrow;
+  } catch (_) {}
 }
 
 /// Clone Chat on a shared chat: a copy in the account's own chats on the

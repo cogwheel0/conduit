@@ -48,15 +48,22 @@ import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
 import 'support/window.dart';
 
-/// Says when something next waits for a chat's rows.
+/// Says when a message waits for its chat's rows.
 final class _Locks extends ConversationLocks {
-  Completer<void>? nextAsked;
+  static final _waits = Object();
+
+  /// Runs [send], and completes [waits] once it asks for a chat's rows. What
+  /// else asks meanwhile, as a sync does, says nothing of the message.
+  static T watch<T>(Completer<void> waits, T Function() send) =>
+      runZoned(send, zoneValues: {_waits: waits});
 
   @override
   Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
     final done = super.runExclusive(chatId, action);
-    nextAsked?.complete();
-    nextAsked = null;
+    if (Zone.current[_waits] case final Completer<void> waits
+        when !waits.isCompleted) {
+      waits.complete();
+    }
     return done;
   }
 }
@@ -373,8 +380,8 @@ void main() {
     final holding = runtime.container
         .read(chatLocksProvider)
         .runExclusive(chatId, () => rows.future);
-    final waits = locks.nextAsked = Completer<void>();
-    final sending = ask()..ignore();
+    final waits = Completer<void>();
+    final sending = _Locks.watch(waits, ask)..ignore();
     await clock.during(waits.future);
     await endSession();
     return (
@@ -930,8 +937,11 @@ void main() {
         );
     final rows = Completer<void>();
     final holding = locks.runExclusive(chatId, () => rows.future);
-    final asked = locks.nextAsked = Completer<void>();
-    final sending = durableSend(container, 'Do herons fly?', null);
+    final asked = Completer<void>();
+    final sending = _Locks.watch(
+      asked,
+      () => durableSend(container, 'Do herons fly?', null),
+    );
     await asked.future;
     final ended = theEnd();
     final waits = endWaits = Completer<void>();

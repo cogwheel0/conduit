@@ -68,19 +68,17 @@ class _Calm with WidgetsBindingObserver {
     _binding.addObserver(this);
     NavigationService.pageChanges.addListener(_look);
     ThemedSheets.activeSheetListenable.addListener(_look);
-    _settings = _sheets.events.listen((event) {
-      if (event is NativeSheetDismissed) _look();
-    });
+    _nativeSheet.addListener(_look);
     _look();
   }
 
   final bool keyboardDown;
   final _reached = Completer<bool>();
   bool _looking = false;
-  late final StreamSubscription<NativeSheetEvent> _settings;
 
-  /// Its Settings is no route of the app's.
-  static NativeSheetBridge get _sheets => NativeSheetBridge.instance;
+  /// The iPhone's native sheets are no routes of the app's.
+  static ValueListenable<bool> get _nativeSheet =>
+      NativeSheetBridge.instance.covering;
 
   Future<bool> get reached => _reached.future;
 
@@ -99,7 +97,7 @@ class _Calm with WidgetsBindingObserver {
         );
         if (_binding.lifecycleState == AppLifecycleState.resumed &&
             !NavigationService.isUnderPopup &&
-            !_sheets.settingsSheetOpen &&
+            !_nativeSheet.value &&
             !(keyboardDown && keyboard)) {
           _reached.complete(true);
         }
@@ -123,6 +121,6 @@ class _Calm with WidgetsBindingObserver {
     _binding.removeObserver(this);
     NavigationService.pageChanges.removeListener(_look);
     ThemedSheets.activeSheetListenable.removeListener(_look);
-    unawaited(_settings.cancel());
+    _nativeSheet.removeListener(_look);
   }
 }

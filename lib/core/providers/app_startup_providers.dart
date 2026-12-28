@@ -1218,7 +1218,7 @@ class AppStartupFlow extends _$AppStartupFlow {
     // Install the sync engine's pull triggers (CDT-RFC-001 §7.6): app start,
     // auth, foreground, connectivity-regained, and the periodic timer.
     _keepAlive(syncTriggersProvider);
-    _keepAlive(hermesShownSessionsReadProvider);
+    _keepAlive(hermesOnScreenReadProvider);
 
     // The LibreChat chats its server says are answering, which the Chats
     // list spins: replies from another device or from before a relaunch.

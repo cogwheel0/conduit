@@ -2185,6 +2185,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "Možno bola odstránená v inom zariadení.",
   "noteNotOnDevice": "Táto poznámka v tomto zariadení ešte nie je. Otvorte ju po pripojení.",
   "noteRecovered": "Táto poznámka bola odstránená v inom zariadení. Vaše zmeny sa zachovali ako nová poznámka.",
   "madeItemCanvas": "Plátno",

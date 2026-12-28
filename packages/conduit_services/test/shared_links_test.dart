@@ -14,6 +14,8 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
+const _signedOut = {'reason': 'signedOut'};
+
 /// A shared chat's link (`/s/{id}`): shown read-only when its server is the
 /// account in charge's, cloned into the account's own chats on request; for
 /// any other server, nothing is fetched.
@@ -355,15 +357,25 @@ void main() {
     check(owui.chats.shareReads).isEmpty();
   });
 
-  test('a share the account may not read is not found', () async {
-    await signIn();
+  for (final (what, id, ended, args) in [
+    ('that is gone', 'gone-1', false, <String, String>{}),
+    // The server says no more of this one than of the one above.
+    ('that is gone, once the session has ended,', 'gone-1', true, _signedOut),
+    ('there is, once the session has ended,', 'pond-7', true, _signedOut),
+  ]) {
+    test('a share $what is not found, and says which it is', () async {
+      await signIn();
+      shareOf('pond-7');
+      if (ended) owui.revokeSessions();
 
-    await check(chats.openShared(SharedLinkRef(url: '${owui.url}/s/gone-1')))
-        .throws<RpcError>(
-          (it) =>
-              it.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-        );
-  });
+      await check(chats.openShared(SharedLinkRef(url: '${owui.url}/s/$id')))
+          .throws<RpcError>(
+            (it) => it
+              ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+              ..has((e) => e.args, 'args').deepEquals(args),
+          );
+    });
+  }
 
   test(
     "the account's own chat, which its share continues, opens as itself",

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math' show max;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
@@ -12,12 +10,13 @@ import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
+import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart'
+    as core;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart'
     as core;
-import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show normalizeTextForPlainMarkdown;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -27,6 +26,9 @@ import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
+
+export 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart'
+    show kHermesRoomListInterval;
 
 /// The scope a room's `hermes.rooms.changed` goes out under: windows that
 /// show room [roomId] subscribe to it.
@@ -38,10 +40,6 @@ const Duration kHermesRoomWatchInterval = core.kHermesRoomPollInterval;
 /// How often a room nobody shows any more is read while its bots still
 /// work, so its row's working dot and unread mark stay true.
 const Duration kHermesRoomLingerInterval = Duration(seconds: 5);
-
-/// How often the room list is read again while a window lists it: Hermes
-/// pushes nothing, so news in a room nobody has open shows this late.
-const Duration kHermesRoomListInterval = Duration(seconds: 15);
 
 /// Implements `hermes.bots.*` and `hermes.rooms.*` over the core's Bot Mode
 /// and Group Chat providers -- the roster, the room list, and each open
@@ -66,7 +64,6 @@ final class HermesRoomsService implements HermesBotChats {
     this._events, {
     HermesConnectionKey? connection,
   }) : connection = connection ?? HermesConnectionKey(_container) {
-    _seen = _readSeen();
     // Another connection (or none): what was known of the last one goes.
     _connectionWatch = _container.listen<Object?>(hermesApiServiceProvider, (
       previous,
@@ -113,7 +110,6 @@ final class HermesRoomsService implements HermesBotChats {
     }
     _listTimer?.cancel();
     _listTimer = null;
-    _seenWrite?.cancel();
   }
 
   HermesDesktopApiService? get _desktop {
@@ -371,8 +367,8 @@ final class HermesRoomsService implements HermesBotChats {
     }
     for (final room in rooms) {
       _rooms[room.id] = room;
-      _baseline(room);
     }
+    _seen.listed(rooms);
     return HermesRooms(
       available: rooms.isNotEmpty || canCreate,
       canCreate: canCreate,
@@ -394,8 +390,6 @@ final class HermesRoomsService implements HermesBotChats {
 
   HermesRoomDto _roomDto(core.HermesRoom room) {
     final flags = _flags[room.id];
-    final latest = room.latestSeq;
-    final seen = _seen[room.id];
     return HermesRoomDto(
       id: room.id,
       name: room.name,
@@ -404,8 +398,11 @@ final class HermesRoomsService implements HermesBotChats {
       ],
       updatedAtMs: room.updatedAt?.millisecondsSinceEpoch,
       // A room on screen has been read as it is said.
-      unread:
-          !_shown(room.id) && latest != null && seen != null && latest > seen,
+      unread: core.hermesRoomShowsUnread(
+        room,
+        _container.read(core.hermesRoomSeenProvider),
+        shown: _shown(room.id),
+      ),
       working: flags?.working ?? false,
       needsYou: flags?.needsYou ?? false,
     );
@@ -425,98 +422,32 @@ final class HermesRoomsService implements HermesBotChats {
   // Unread
   // ---------------------------------------------------------------------------
 
-  static const String _seenKey = 'desktop_hermes_room_seen_v1';
-
-  /// The newest event this device showed, by room.
-  late Map<String, int> _seen;
-  Timer? _seenWrite;
-
-  static Map<String, int> _readSeen() {
-    try {
-      final raw = PreferencesStore.getString(_seenKey);
-      if (raw == null) return <String, int>{};
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return <String, int>{};
-      return <String, int>{
-        for (final MapEntry(:key, :value) in decoded.entries)
-          if (key is String && value is int) key: value,
-      };
-    } on Object {
-      return <String, int>{};
-    }
-  }
-
-  /// A room first listed here counts as read up to where it is: only what
-  /// is said after reads as new.
-  void _baseline(core.HermesRoom room) {
-    final latest = room.latestSeq;
-    if (latest != null && !_seen.containsKey(room.id)) {
-      _markSeen(room.id, latest);
-    }
-  }
+  /// What this device has seen of each room: the core's, which the app's own
+  /// pages keep too.
+  core.HermesRoomSeen get _seen =>
+      _container.read(core.hermesRoomSeenProvider.notifier);
 
   /// Mark All as Read: every room read up to what the windows were last
   /// shown of it (the list last read, not a fresh one: a message said since
-  /// has not been seen, and reads as news). Kept at once rather than after
-  /// [_markSeen]'s pause, so a relaunch straight after finds it read; a
-  /// write that fails puts back what was kept before, and is refused.
+  /// has not been seen, and reads as news), one at a time (two windows may
+  /// each ask), as [core.HermesRoomSeen.markAll] does it. Refused when the
+  /// marks cannot be kept.
   ///
   /// It belongs to the connection [began] names (the one in use when it is
   /// called, by default): once another is in use, it stops after its next
   /// wait, refused, and asks the new one nothing.
-  ///
-  /// One runs at a time (two windows may each ask): one that waited for
-  /// another marks after that one kept or took back its own, and only as far
-  /// as the rooms were when it was asked for.
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
     final upTo = {
       for (final room in _rooms.values) room.id: ?room.latestSeq,
     };
-    final previous = _marking;
-    final done = Completer<void>();
-    _marking = done.future;
     try {
-      await previous;
-      connection.stillCurrent(key);
-      await _markAllSeen(key, upTo);
-    } finally {
-      done.complete();
-    }
-  }
-
-  Future<void> _marking = Future<void>.value();
-
-  Future<void> _markAllSeen(String key, Map<String, int> upTo) async {
-    // What this marks, and what each was before: a failed write takes back
-    // only these, and none read again meanwhile.
-    final before = <String, int?>{};
-    _readSince.clear();
-    for (final MapEntry(key: id, value: latest) in upTo.entries) {
-      if ((_seen[id] ?? -1) >= latest) continue;
-      before[id] = _seen[id];
-      _seen[id] = latest;
-    }
-    final waiting = _seenWrite?.isActive ?? false;
-    _seenWrite?.cancel();
-    _seenWrite = null;
-    try {
-      await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
-    } on Object {
-      var kept = false;
-      for (final MapEntry(key: id, value: was) in before.entries) {
-        final read = _readSince[id];
-        final back = read == null ? was : max(was ?? read, read);
-        kept |= back != was;
-        if (back == null) {
-          _seen.remove(id);
-        } else {
-          _seen[id] = back;
-        }
-      }
-      // A read meanwhile is kept, and saved as any read is.
-      if (waiting || kept) _writeSeenSoon();
+      await _seen.markAll(
+        upTo,
+        stillWanted: () => connection.stillCurrent(key),
+      );
+    } on core.HermesRoomMarksNotKept {
       throw const RpcError(
         code: ConduitErrorCodes.internal,
         debugMessage: "the rooms' read marks could not be kept",
@@ -524,24 +455,6 @@ final class HermesRoomsService implements HermesBotChats {
     }
     connection.stillCurrent(key);
     await _announceList(fresh: false);
-  }
-
-  /// How far each room was read (shown, or first listed) since Mark All as
-  /// Read began: a failed write takes a room back to this, not further.
-  final Map<String, int> _readSince = <String, int>{};
-
-  void _markSeen(String roomId, int seq) {
-    _readSince[roomId] = max(_readSince[roomId] ?? seq, seq);
-    if ((_seen[roomId] ?? -1) >= seq) return;
-    _seen[roomId] = seq;
-    _writeSeenSoon();
-  }
-
-  void _writeSeenSoon() {
-    _seenWrite?.cancel();
-    _seenWrite = Timer(const Duration(milliseconds: 500), () {
-      unawaited(PreferencesStore.put(_seenKey, jsonEncode(_seen)));
-    });
   }
 
   // ---------------------------------------------------------------------------
@@ -734,7 +647,7 @@ final class HermesRoomsService implements HermesBotChats {
     if (room == null) return;
     if (_shown(watch.roomId)) {
       final latest = room.latestSeq;
-      if (latest != null) _markSeen(room.id, latest);
+      if (latest != null) _seen.shown(room.id, latest);
     }
     final flags = (
       working: _working(state) && !state.gone,

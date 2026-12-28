@@ -924,6 +924,8 @@ void main() {
       'updated_at': at,
     };
     await db.into(db.notes).insert(serverToNoteRow(says('Ridge at dawn', 1)));
+    // The held notes are read as the service begins; what is held is the save.
+    await container.read(heldNotesProvider.future);
     final held = gate.hold(of: 'outbox_ops');
     final saving = notes.save(
       const NoteSave(

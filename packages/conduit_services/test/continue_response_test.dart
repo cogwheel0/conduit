@@ -44,10 +44,11 @@ void main() {
   /// the answer's id: the milestone a test awaits.
   final ends = <String, List<Completer<String>>>{};
 
-  /// For each `chats.changed` naming the chat after its answer's turn has
-  /// ended: its last message's words as stored then, read as the turns
-  /// service reads the stored copy.
-  final told = <Future<String?>>[];
+  /// While a test collects them, for each `chats.changed` naming the chat
+  /// after its answer's turn has ended: its last message's words as stored
+  /// then, read as the turns service reads the stored copy. Read for no other
+  /// test: the read could meet the database closing after it.
+  List<Future<String?>>? told;
   var turnEnded = false;
 
   setUp(() async {
@@ -68,7 +69,7 @@ void main() {
     owui.models = const <String>['kiln-model'];
     events = EventBus();
     ends.clear();
-    told.clear();
+    told = null;
     turnEnded = false;
     events.attach('probe', (envelope) {
       if (envelope.event == ConduitEvents.turnCompleted ||
@@ -78,7 +79,7 @@ void main() {
       if (turnEnded &&
           envelope.event == ConduitEvents.chatsChanged &&
           envelope.payload['chatId'] == chatId) {
-        told.add(
+        told?.add(
           readStoredConversation(
             runtime.container,
             chatId,
@@ -218,7 +219,7 @@ void main() {
       ..answer = 'Then fire it.'
       ..saveContinuationLate = true;
 
-    told.clear();
+    final reading = told = [];
     turnEnded = false;
     final end = ended('glaze-a');
     await turns.continueAnswer(ref);
@@ -227,7 +228,8 @@ void main() {
 
     // Every telling after the turn ended, read at that moment, has the
     // longer answer: none went out with the copy from before it.
-    final reads = await Future.wait(told);
+    told = null;
+    final reads = await Future.wait(reading);
     check(reads).isNotEmpty();
     check(reads).every((it) => it.equals('A day. Then fire it.'));
   });

@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_contract.d
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
-    show hermesReadMarksProvider;
+    show HermesReadMarks, hermesReadMarksProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -141,7 +141,6 @@ final class HermesService {
     _serverGeneration++;
     _transcripts.connectionChanged();
     _known.clear();
-    _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
     _shownAgain.clear();
@@ -623,13 +622,11 @@ final class HermesService {
   /// The session a window's temporary chat asks Hermes in.
   String? Function(String chatId)? sessionAskedIn;
 
-  /// Sessions marked unread while on screen: they keep their dot until
-  /// shown again.
-  final Set<String> _unreadHere = <String>{};
+  /// The sessions whose automatic read is on its way to the gateway.
+  final Set<String> _reading = <String>{};
 
-  /// Each session's automatic read on its way to the gateway: a mark made
-  /// meanwhile waits for it, so the mark is the last write.
-  final Map<String, Future<void>> _reading = <String, Future<void>>{};
+  /// The order of the marks, and those of unread that hold: the core's.
+  HermesReadMarks get _marks => _container.read(hermesReadMarksProvider);
 
   /// [chatId] is what view [view] shows now (null: no chat, or not a
   /// Hermes one). A session coming on screen is read, as Hermes Desktop
@@ -645,8 +642,7 @@ final class HermesService {
     if (before == sessionId) return;
     _shown[view] = sessionId;
     // Shown again: a mark of unread made while it was on screen is spent.
-    _unreadHere.remove(sessionId);
-    _container.read(hermesReadMarksProvider).shownAgain([sessionId]);
+    _marks.shownAgain([sessionId]);
     final known = _known[sessionId];
     if (known != null && _onPage.containsKey(sessionId)) {
       _readOnScreen(known);
@@ -765,14 +761,14 @@ final class HermesService {
     // said of a session.
     if (!identical(_known[session.id], session) ||
         session.unread != true ||
-        _unreadHere.contains(session.id) ||
+        _marks.holdsUnread(session.id) ||
         !_isOnScreen(session.id)) {
       return false;
     }
-    if (!_reading.containsKey(session.id)) {
+    if (_reading.add(session.id)) {
       final generation = _serverGeneration;
       final id = session.id;
-      final read = () async {
+      unawaited(() async {
         try {
           final read = await _sessions().setUnread(
             session,
@@ -790,9 +786,7 @@ final class HermesService {
         } finally {
           _reading.remove(id);
         }
-      }();
-      _reading[id] = read;
-      unawaited(read);
+      }());
     }
     return true;
   }

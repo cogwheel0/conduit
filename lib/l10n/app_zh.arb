@@ -948,6 +948,7 @@
   "voiceInputUnavailable": "语音输入不可用",
   "failedToStartDictation": "启动听写失败",
   "noteNotFound": "未找到笔记",
+  "noteMissingMessage": "它可能已在其他设备上删除。",
   "noteNotOnDevice": "此笔记尚未保存到此设备。请连接后打开。",
   "noteRecovered": "此笔记已在其他设备上删除。你的更改已保留为一条新笔记。",
   "madeItemCanvas": "画布",

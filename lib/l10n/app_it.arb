@@ -948,6 +948,7 @@
   "voiceInputUnavailable": "Input vocale non disponibile",
   "failedToStartDictation": "Impossibile avviare la dettatura",
   "noteNotFound": "Nota non trovata",
+  "noteMissingMessage": "Potrebbe essere stata eliminata su un altro dispositivo.",
   "noteNotOnDevice": "Questa nota non è ancora su questo dispositivo. Connettiti per aprirla.",
   "noteRecovered": "Questa nota è stata eliminata su un altro dispositivo. Le modifiche sono state conservate in una nuova nota.",
   "madeItemCanvas": "Canvas",
