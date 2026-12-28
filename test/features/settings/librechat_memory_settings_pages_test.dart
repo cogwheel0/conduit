@@ -95,7 +95,7 @@ void main() {
     expect(rig.memories.saves.single.value, '');
     expect(
       rig.rows(_work).first.title,
-      'Something went wrong. Please try again.\n'
+      'A change wasn\'t saved.\n'
       'LibreChat says: "A memory needs a value."',
     );
     expect(rig.closed, isEmpty);
