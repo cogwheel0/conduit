@@ -401,6 +401,12 @@ Future<ServerSpeechProvider?> _speechOfSavedModel(
   if (service.isHermes && hermesChatIsElsewhere(container.read, chat)) {
     return null;
   }
+  // Whichever of its models it was, the server speaks: no list is waited for,
+  // which can take long. Only one named like a Direct one may be a
+  // connection's, and only a server not known yet may be by then.
+  if (service.isOpenWebUi && DirectModelId.decode(named) == null) {
+    if (accountSpeech(container.read) case final speech?) return speech;
+  }
   final model = await _model(container, named, of: service);
   return model != null && ModelService.of(model) == service
       ? _speechOfModel(container, model)
@@ -477,11 +483,28 @@ Model? _unlisted(String wanted, [ModelService? of]) =>
     ? null
     : Model(id: wanted, name: wanted);
 
+/// The model [id] of a Direct connection. Only the connections say what they
+/// offer: the servers' list is not waited for.
+Future<Model?> _connectionsModel(ProviderContainer container, String id) async {
+  Model? among(DirectModelDiscoveryState? found) =>
+      found?.models.where((model) => model.id == id).firstOrNull;
+  final known = among(container.read(directModelDiscoveryProvider).value);
+  if (known != null) return known;
+  try {
+    return among(
+      await readSettled(container, directModelDiscoveryProvider.future),
+    );
+  } on Object {
+    return null;
+  }
+}
+
 Future<Model?> _lookUpModel(
   ProviderContainer container,
   String wanted,
   ModelService? of,
 ) async {
+  if (of?.isDirect ?? false) return _connectionsModel(container, wanted);
   final session = container.read(openWebUiAuthSessionEpochProvider);
   List<Model> models;
   try {

@@ -203,6 +203,11 @@ pub fn describe(
                 .find(|a| Some(a.id.as_str()) == target_before.as_deref())
         })
         .is_some_and(|a| a.user.is_none() && !a.has_session);
+    // So does removing one that couldn't be read.
+    let unread = before.is_some_and(|b| {
+        (b.unread_libre_chat_accounts.iter())
+            .any(|a| Some(a.id.as_str()) == target_before.as_deref())
+    });
     Some(match (change, result.outcome) {
         (_, O::BlockedByActiveReply) => return None,
         (_, O::Unknown) => AccountNotice::UnknownOutcome,
@@ -220,7 +225,7 @@ pub fn describe(
             AccountNotice::SwitchedNeedsSignIn { name }
         }
         (AccountChange::Switch { .. }, _) => AccountNotice::SwitchedTo { name },
-        (AccountChange::Remove { .. } | AccountChange::SignOut, _) if never_signed_in => {
+        (AccountChange::Remove { .. } | AccountChange::SignOut, _) if never_signed_in || unread => {
             AccountNotice::AddCancelled { name: next }
         }
         (AccountChange::Remove { .. } | AccountChange::SignOut, O::NeedsSignIn) => match next {
@@ -862,6 +867,27 @@ pub(crate) mod tests {
         l.active_libre_chat_account_id = None;
         store.list = Some(l);
         assert_eq!(store.scope_key(), None);
+    }
+
+    #[test]
+    fn removing_an_account_that_cannot_be_read_signs_out_of_nothing() {
+        let mut before = two();
+        before
+            .unread_libre_chat_accounts
+            .push(conduit_protocol::LibreChatUnreadAccountSummary {
+                id: "librechat-unread:1".into(),
+                host: None,
+            });
+        let remove = AccountChange::Remove {
+            account_id: "librechat-unread:1".into(),
+        };
+        let done = result(AccountChangeOutcome::Done, two());
+        assert_eq!(
+            describe(&remove, Some(&before), &done),
+            Some(AccountNotice::AddCancelled {
+                name: Some("Avery".into())
+            })
+        );
     }
 
     #[test]

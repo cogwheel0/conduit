@@ -1,0 +1,13 @@
+{
+  "accounts": [],
+  "addingAccount": false,
+  "libreChatAccounts": [],
+  "unreadLibreChatAccounts": [
+    {
+      "id": "librechat-unread:5b0f3a7c91de2468"
+    }
+  ],
+  "primary": "openWebUi",
+  "libreChatSession": "none",
+  "inCharge": ""
+}

@@ -303,6 +303,10 @@ final class PreferenceKeys {
   /// Rooms section visibility in the sidebar Hermes tab.
   static const String hermesShowRooms = 'hermes_show_rooms';
 
+  /// Named for the desktop, where it began: kept, so nobody's rooms read as
+  /// new.
+  static const String hermesRoomSeen = 'desktop_hermes_room_seen_v1';
+
   static const String sidebarActiveTab = 'sidebar_active_tab';
   static const String sidebarTabletWidth = 'sidebar_tablet_width_v1';
   static const String serverFeatureAvailability =

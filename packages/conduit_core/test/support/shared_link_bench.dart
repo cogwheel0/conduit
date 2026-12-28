@@ -44,6 +44,10 @@ const _riley = User(
 class SharedLinkServer implements HttpClientAdapter {
   final asked = <String>[];
   ({int status, Object? body})? share;
+
+  /// What the account's pinned chats are answered with, which only a session
+  /// that counts gets.
+  ({int status, Object? body}) pinned = (status: 200, body: const <Object>[]);
   Completer<void>? held;
 
   /// The end of the only addresses that wait for [held]; all of them without.
@@ -64,7 +68,9 @@ class SharedLinkServer implements HttpClientAdapter {
         reason: 'offline',
       );
     }
-    final answer = share ?? (status: 404, body: {'detail': 'Not Found'});
+    final answer = options.uri.path.endsWith('/chats/pinned')
+        ? pinned
+        : share ?? (status: 404, body: {'detail': 'Not Found'});
     return ResponseBody.fromString(
       jsonEncode(answer.body),
       answer.status,

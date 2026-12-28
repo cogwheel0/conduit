@@ -477,6 +477,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'recordingTranscribe': RecordingTranscribe.fromJson,
       'libreChatAccountList': AccountList.fromJson,
       'libreChatAccountSummary': LibreChatAccountSummary.fromJson,
+      'libreChatUnreadAccountSummary': LibreChatUnreadAccountSummary.fromJson,
+      'unreadLibreChatAccountList': AccountList.fromJson,
       'libreChatFeatures': LibreChatFeatures.fromJson,
       'libreChatSsoProviderDto': LibreChatSsoProviderDto.fromJson,
       'libreChatServerDto': LibreChatServerDto.fromJson,

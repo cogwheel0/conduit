@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/socket_health.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show connectionTold;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -352,6 +354,9 @@ void main() {
         expect(posted['model'], 'remote-model');
         expect(posted['temperature'], 0.4);
         expect(posted['stream'], isTrue);
+        expect(container.read(openWebUiRelayedAnswersProvider), {
+          'answer-1': connectionTold(snapshot.records.single.profile),
+        });
 
         expect(acknowledgements, <Object?>[
           const <String, dynamic>{'status': true},
@@ -601,6 +606,7 @@ Map<String, dynamic> _requestEnvelope({
   required int urlIndex,
   required String wireModelId,
 }) => <String, dynamic>{
+  'message_id': 'answer-1',
   'data': <String, dynamic>{
     'type': 'request:chat:completion',
     'data': <String, dynamic>{

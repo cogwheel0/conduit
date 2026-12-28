@@ -516,9 +516,14 @@ final class FakeOwuiAuthServer {
     }
     if (email == null) {
       await request.drain<void>();
+      final refusal = request.method == 'GET'
+          ? chats._shareRefusedToNobody(path)
+          : null;
       // `utils/auth.py`: no token, or one it no longer takes.
       return json(<String, dynamic>{
-        'detail': token == null ? 'Not authenticated' : '401 Unauthorized',
+        'detail':
+            refusal ??
+            (token == null ? 'Not authenticated' : '401 Unauthorized'),
       }, 401);
     }
     // Open WebUI's `routers/utils.py`: 403 while code execution is off,

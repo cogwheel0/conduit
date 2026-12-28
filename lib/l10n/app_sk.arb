@@ -2186,6 +2186,7 @@
   "@noteNotFound": {
     "description": "Error message when a note cannot be found."
   },
+  "noteMissingMessage": "Možno bola odstránená v inom zariadení.",
   "noteNotOnDevice": "Táto poznámka v tomto zariadení ešte nie je. Otvorte ju po pripojení.",
   "noteRecovered": "Táto poznámka bola odstránená v inom zariadení. Vaše zmeny sa zachovali ako nová poznámka.",
   "madeItemCanvas": "Plátno",
@@ -6952,6 +6953,8 @@
   "chatStatusSearching": "Vyhľadávanie",
   "chatStatusQuerying": "Dopytovanie",
   "chatStatusSources": "{count, plural, =0{Nenašli sa žiadne zdroje} one{Načítaný {count} zdroj} few{Načítané {count} zdroje} other{Načítaných {count} zdrojov}}",
+  "chatStatusArguments": "Argumenty",
+  "chatStatusResult": "Výsledok",
   "chatStatusProcessing": "Spracúva sa",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládajte plochu a prehliadač v chatoch.",
@@ -7005,6 +7008,7 @@
   "libreChatTitle": "LibreChat",
   "libreChatBetaLabel": "Beta",
   "libreChatChooserSubtitle": "Prihláste sa na svoj server LibreChat a synchronizujte chaty, agentov a ďalšie.",
+  "libreChatAccountUnread": "Tento účet sa nedá prečítať",
   "libreChatAddAccount": "Pridať účet LibreChat",
   "libreChatFileSearch": "Vyhľadávanie v súboroch",
   "libreChatFileSearchDescription": "Hľadá odpovede v nahraných súboroch.",
