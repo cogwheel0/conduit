@@ -2023,28 +2023,6 @@ final class ChatsService {
         : 'this chat could not be read again: $error',
   );
 
-  /// Hermes chat [chatId]'s messages as [get] shows them: of one a restore or
-  /// undo left stale, only what its gateway answers now.
-  Future<List<core.ChatMessage>> _hermesAnswers(
-    String chatId,
-    String sessionId,
-    HermesService hermes,
-  ) async {
-    final other = await hermes.elsewhere(sessionId);
-    if (turns?.staleHermesRevision(chatId) == null) {
-      return other?.messages ?? await hermes.transcript(sessionId);
-    }
-    if (other != null) throw _staleNotRead(null);
-    try {
-      final read = await hermes.gatewayTranscript(sessionId, reload: true);
-      return read ?? (throw _staleNotRead(null));
-    } on RpcError {
-      rethrow;
-    } on Object catch (error) {
-      throw _staleNotRead(error);
-    }
-  }
-
   /// The text of answer [messageId] in [chatId] (or of the version with
   /// that id), with the model that wrote it: what Read Aloud reads. Read
   /// where `chats.get` reads it: a Hermes session's transcript is Hermes's,
@@ -2080,7 +2058,9 @@ final class ChatsService {
     messages = [for (final message in messages) withShownText(message, chatId)];
     for (final message in messages) {
       if (message.id == messageId) {
-        final whole = wholeAnswerText(messages, parts);
+        final whole = wholeAnswerText({
+          for (final m in messages) m.id: m,
+        }, parts);
         return (content: whole ?? message.content, owner: owner(writerOf(message)));
       }
       for (final version in message.versions) {
@@ -3476,6 +3456,10 @@ final class ChatsService {
       botTitle: answers.botTitle,
       within: within,
     );
+    // An answer of a page may begin in another part of the window.
+    final rowById = within == null
+        ? byId
+        : {for (final row in within) row.id: row, ...byId};
     final ranOut = await _container
         .read(openWebUiRanOutQuestionsProvider.notifier)
         .known(chatId);
@@ -3498,6 +3482,7 @@ final class ChatsService {
           written: written,
           ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
+          wholeText: wholeAnswerText(rowById, places.parts[messages[i].id]),
           regenerateFrom: places.from[messages[i].id],
           timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],

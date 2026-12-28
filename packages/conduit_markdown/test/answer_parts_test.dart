@@ -137,6 +137,20 @@ void main() {
     }
   });
 
+  test('thinking is what can be read of it', () {
+    for (final (stored, holds) in [
+      ('$reasoning\nOne.', true),
+      ('One.\n<think>Hm.', true),
+      ('One.', false),
+      ('<think> </think>One.', false),
+      ('<details type="reasoning">\n<summary>Hm</summary>\n</details>', false),
+      ('Write `<think>` and `</think>`.', false),
+      ('<details type="tool_calls" name="clock">\n</details>\nOne.', false),
+    ]) {
+      expect(hasThinking(stored), holds, reason: stored);
+    }
+  });
+
   test('each section says what it is and holds', () {
     final parts = answerParts(
       '$reasoning\nOne.\n'

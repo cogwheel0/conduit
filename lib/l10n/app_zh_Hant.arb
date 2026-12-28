@@ -295,6 +295,7 @@
   "imageGeneration": "圖像生成",
   "imageGenerationDescription": "從您的提示創建圖像。",
   "copy": "複製",
+  "copyWithThinking": "複製並包含思考",
   "ttsSkipBackward": "倒退15秒",
   "ttsSkipForward": "快轉15秒",
   "ttsListen": "收聽",

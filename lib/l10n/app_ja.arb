@@ -1150,6 +1150,7 @@
   "@copy": {
     "description": "Action to copy text to clipboard."
   },
+  "copyWithThinking": "思考を含めてコピー",
   "ttsSkipBackward": "15秒戻る",
   "ttsSkipForward": "15秒進む",
   "ttsListen": "聞く",

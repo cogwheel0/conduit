@@ -295,6 +295,7 @@
   "imageGeneration": "Afbeeldingsgeneratie",
   "imageGenerationDescription": "Maak afbeeldingen van je prompts.",
   "copy": "Kopiëren",
+  "copyWithThinking": "Kopiëren met redenering",
   "ttsSkipBackward": "15 seconden terug",
   "ttsSkipForward": "15 seconden vooruit",
   "ttsListen": "Luisteren",

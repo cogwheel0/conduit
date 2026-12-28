@@ -301,6 +301,7 @@
   "imageGeneration": "Генерация изображений",
   "imageGenerationDescription": "Создавайте изображения из ваших запросов.",
   "copy": "Копировать",
+  "copyWithThinking": "Копировать с рассуждениями",
   "ttsSkipBackward": "Назад на 15 секунд",
   "ttsSkipForward": "Вперёд на 15 секунд",
   "ttsListen": "Прослушать",
