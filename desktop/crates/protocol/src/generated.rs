@@ -276,6 +276,18 @@ fn default_libre_chat_account_summary_tailscale_routing() -> String {
     "auto".to_owned()
 }
 
+/// A saved LibreChat account that cannot be read. It cannot be used, but its
+/// server may still be held to Tailscale, so it is listed and
+/// `accounts.remove` takes its `id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatUnreadAccountSummary {
+    pub id: String,
+    /// Its server's host, when it still says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
 /// Reply to `accounts.list`, and part of every account change's reply.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +307,9 @@ pub struct AccountList {
     /// The saved LibreChat accounts.
     #[serde(default)]
     pub libre_chat_accounts: Vec<LibreChatAccountSummary>,
+    /// Those saved that cannot be read.
+    #[serde(default)]
+    pub unread_libre_chat_accounts: Vec<LibreChatUnreadAccountSummary>,
     /// Who owns the chats. With `PrimaryAccount.libreChat` the window
     /// routes on `libreChatSession`, not on `auth.status`.
     #[serde(default = "default_account_list_primary")]
@@ -322,6 +337,7 @@ impl Default for AccountList {
             active_account_id: None,
             adding_account: Default::default(),
             libre_chat_accounts: Default::default(),
+            unread_libre_chat_accounts: Default::default(),
             primary: default_account_list_primary(),
             active_libre_chat_account_id: None,
             libre_chat_session: default_account_list_libre_chat_session(),
@@ -3561,6 +3577,10 @@ pub enum StatusPhrase {
     /// not be sent again.
     #[serde(rename = "hermesSavedMessage")]
     HermesSavedMessage,
+    /// "Failed write_file", with `MessageStatusDto.tool`. The description goes on
+    /// with ": " and the error, for a window that doesn't draw the details.
+    #[serde(rename = "hermesToolFailed")]
+    HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -3579,6 +3599,9 @@ pub struct MessageStatusDto {
     /// which, for the window to word in its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
+    /// The tool `hermesToolFailed` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
@@ -33094,6 +33117,7 @@ pub mod conformance {
         "LibreChatSsoPlan",
         "LibreChatSsoProviderDto",
         "LibreChatSsoStart",
+        "LibreChatUnreadAccountSummary",
         "LibreChatVerify",
         "LocationCommand",
         "LocationReport",
@@ -33998,6 +34022,9 @@ pub mod conformance {
             "LibreChatSsoPlan" => roundtrip::<super::LibreChatSsoPlan>(json),
             "LibreChatSsoProviderDto" => roundtrip::<super::LibreChatSsoProviderDto>(json),
             "LibreChatSsoStart" => roundtrip::<super::LibreChatSsoStart>(json),
+            "LibreChatUnreadAccountSummary" => {
+                roundtrip::<super::LibreChatUnreadAccountSummary>(json)
+            }
             "LibreChatVerify" => roundtrip::<super::LibreChatVerify>(json),
             "LocationCommand" => roundtrip::<super::LocationCommand>(json),
             "LocationReport" => roundtrip::<super::LocationReport>(json),
@@ -34393,7 +34420,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
     0x2d334161a660, // dto AccountChangeResult
-    0xc79a703fff57, // dto AccountList
+    0xdcad0105f01e, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
     0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -34901,6 +34928,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
     0xd90f04dcab1d, // dto LibreChatSsoStart
+    0xc28f5f1b6dbd, // dto LibreChatUnreadAccountSummary
     0x40ecc8f20c5c, // dto LibreChatVerify
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
@@ -34944,7 +34972,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9021171d04b4, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
-    0x78476b972057, // dto MessageStatusDto
+    0xb33bfeb4a4c0, // dto MessageStatusDto
     0xd8795b8c4dc1, // dto MessagesDeleted
     0x0398210f1c51, // dto ModelControlDto
     0xaa6b02eb6b77, // dto ModelControlList
@@ -35390,7 +35418,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x7cc18b4bf8cf, // enum StatusPhrase
+    0xc77ca7a6fdd3, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

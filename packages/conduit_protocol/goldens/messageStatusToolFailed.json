@@ -1,0 +1,10 @@
+{
+  "description": "Failed write_file: No room",
+  "phrase": "hermesToolFailed",
+  "tool": "write_file",
+  "action": "hermes_tool_write_file",
+  "done": true,
+  "queries": [],
+  "links": [],
+  "details": []
+}

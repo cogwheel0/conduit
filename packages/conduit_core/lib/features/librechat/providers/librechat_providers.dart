@@ -117,13 +117,12 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }
 
   Future<LibreChatRegistry> _update(
-    LibreChatRegistry? Function(LibreChatRegistry current) change, {
-    Object? Function(Object? stored)? keepUnread,
-  }) async {
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
+  ) async {
     if (_appDataClearBlocked) {
       throw StateError('LibreChat accounts are being cleared.');
     }
-    final next = await _store.update(change, keepUnread: keepUnread);
+    final next = await _store.update(change);
     if (!_appDataClearBlocked) state = AsyncData(next);
     return next;
   }
@@ -166,8 +165,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
   /// [mayWrite], asked just before this writes and given the accounts it
-  /// changes, says no: then nothing is written. An account that could not be
-  /// read stays stored as it is, and follows when it is on that server.
+  /// changes, says no: then nothing is written.
   Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
@@ -176,15 +174,6 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
     (current) => (mayWrite?.call(current) ?? true)
         ? current.withRouting(baseUrl, routing)
         : null,
-    keepUnread: (stored) => switch (stored) {
-      {'server': final Map<Object?, Object?> server}
-          when server['baseUrl'] == baseUrl =>
-        {
-          ...stored,
-          'server': {...server, 'tailscaleRouting': routing.storageValue},
-        },
-      _ => stored,
-    },
   );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
@@ -203,6 +192,11 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   Future<void> remove(String accountId) =>
       _update((current) => current.remove(accountId));
+
+  /// Forgets the entry [unreadId] that could not be read
+  /// ([LibreChatUnreadAccount.id]).
+  Future<void> removeUnread(String unreadId) =>
+      _update((current) => current.removeUnread(unreadId));
 
   /// Forgets every LibreChat account and session.
   Future<void> clear() async {
@@ -619,44 +613,73 @@ final class LibreChatAccounts {
         _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
       _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     }
-    await _accountChanges.synchronized(() async {
-      final registry = await _ref.read(libreChatRegistryProvider.future);
-      final account = registry.byId(accountId);
-      var session = await _store.sessionStore(accountId).read();
-      // The session in use ends first: a renewal or cookie it is still
-      // saving lands before the clear, and none it makes later reaches the
-      // store. It can be newer than what is stored.
-      final live = _ref.read(libreChatSessionProvider).asData?.value;
-      if (live is LibreChatSignedInState && live.account.id == accountId) {
-        session = live.handle.current ?? session;
-        await live.handle.end();
-      }
-      // So does one switched away from, which can still be saving: what it
-      // is writing lands first, and nothing it writes later is kept.
-      await _store.retireSessionStores(accountId);
-      // Through a store handed out now: the one read above is retired.
-      await _store.sessionStore(accountId).clear();
-      // Nothing here knows the session from now on: asked also when the
-      // account can't be removed, which a later try could not make up for.
-      if (account != null && session != null) _endOnServer(account, session);
-      await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
-      // Its replies' notifications name its chats: they go with it.
-      _scopeEnded(NotificationScope.libreChat(accountId).value);
-      try {
-        await _ref.read(libreChatDatabaseManagerProvider).deleteFor(accountId);
-      } catch (error) {
-        DebugLogger.warning(
-          'database-delete-failed',
-          scope: 'librechat/accounts',
-          data: {'error': error.runtimeType.toString()},
-        );
-        await _holdLeftoverDatabases(
-          keepSavedAccounts: true,
-          fallback: {libreChatDatabaseFileName(accountId)},
-        );
-      }
-    });
+    await _accountChanges.synchronized(() => _forget(accountId));
   }
+
+  /// [signOut]'s work, inside [_accountChanges].
+  Future<void> _forget(String accountId) async {
+    final registry = await _ref.read(libreChatRegistryProvider.future);
+    final account = registry.byId(accountId);
+    var session = await _store.sessionStore(accountId).read();
+    // The session in use ends first: a renewal or cookie it is still
+    // saving lands before the clear, and none it makes later reaches the
+    // store. It can be newer than what is stored.
+    final live = _ref.read(libreChatSessionProvider).asData?.value;
+    if (live is LibreChatSignedInState && live.account.id == accountId) {
+      session = live.handle.current ?? session;
+      await live.handle.end();
+    }
+    // So does one switched away from, which can still be saving: what it
+    // is writing lands first, and nothing it writes later is kept.
+    await _store.retireSessionStores(accountId);
+    // Through a store handed out now: the one read above is retired.
+    await _store.sessionStore(accountId).clear();
+    // Nothing here knows the session from now on: asked also when the
+    // account can't be removed, which a later try could not make up for.
+    if (account != null && session != null) _endOnServer(account, session);
+    await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
+    // Its replies' notifications name its chats: they go with it.
+    _scopeEnded(NotificationScope.libreChat(accountId).value);
+    try {
+      await _ref.read(libreChatDatabaseManagerProvider).deleteFor(accountId);
+    } catch (error) {
+      DebugLogger.warning(
+        'database-delete-failed',
+        scope: 'librechat/accounts',
+        data: {'error': error.runtimeType.toString()},
+      );
+      await _holdLeftoverDatabases(
+        keepSavedAccounts: true,
+        fallback: {libreChatDatabaseFileName(accountId)},
+      );
+    }
+  }
+
+  /// Removes the saved entry [unreadId] that could not be read, and what this
+  /// device keeps for the account it was. Its server is not told: the entry
+  /// does not say how to reach it. The entry goes first, so its server is no
+  /// longer held whatever follows.
+  Future<void> removeUnread(String unreadId) =>
+      _accountChanges.synchronized(() async {
+        // As it is now: a sign-in to that account, saved while this waited,
+        // has taken the entry's place, and stays.
+        final registry = await _ref.read(libreChatRegistryProvider.future);
+        final entry = registry.unread
+            .where((entry) => entry.id == unreadId)
+            .firstOrNull;
+        if (entry == null) return;
+        await _ref
+            .read(libreChatRegistryProvider.notifier)
+            .removeUnread(unreadId);
+        final accountId = entry.accountId;
+        if (accountId == null || registry.byId(accountId) != null) return;
+        if (registry.unread.any(
+          (other) => other.id != unreadId && other.accountId == accountId,
+        )) {
+          return;
+        }
+        await _forget(accountId);
+      });
 
   /// Has [account]'s server end [session], without waiting for it.
   void _endOnServer(LibreChatAccount account, LibreChatSession session) {
@@ -686,8 +709,14 @@ final class LibreChatAccounts {
       final kept = {
         for (final account in registry.accounts)
           libreChatDatabaseFileName(account.id),
+        for (final entry in registry.unread)
+          if (entry.accountId case final id?) libreChatDatabaseFileName(id),
       };
-      leftover = (await manager.serverDatabaseFileNames()).difference(kept);
+      // One that names no id leaves unknown which database is its own: then
+      // only the one asked about goes.
+      if (registry.unread.every((entry) => entry.accountId != null)) {
+        leftover = (await manager.serverDatabaseFileNames()).difference(kept);
+      }
     } catch (_) {}
     if (leftover != null && leftover.isEmpty) return;
     try {

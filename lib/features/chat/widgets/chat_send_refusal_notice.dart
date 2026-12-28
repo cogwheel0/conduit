@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'not_sent_notice.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_comparison_widgets.dart';
 import 'hermes_files_refused_notice.dart';
@@ -25,6 +26,7 @@ void Function(BuildContext context)? chatSendRefusalNotice(
         context,
         message: message(AppLocalizations.of(context)!),
         type: AdaptiveSnackBarType.error,
+        whileMeant: whileChatShown(context),
       );
   return switch (error) {
     ChatBackendNotReadyException(:final reason) => (

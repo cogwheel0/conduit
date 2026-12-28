@@ -24,7 +24,12 @@ class FlutterUiRequests implements UiRequestPort {
   const FlutterUiRequests();
 
   @override
-  void notify(UiNoticeLevel level, String message) {
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) {
     if (message.isEmpty) return;
     final ctx = NavigationService.context;
     if (ctx == null) return;
@@ -39,6 +44,8 @@ class FlutterUiRequests implements UiRequestPort {
         UiNoticeLevel.info => AdaptiveSnackBarType.info,
       },
       duration: const Duration(seconds: 4),
+      maxLines: foreignWords ? AdaptiveSnackBar.foreignWordLines : null,
+      whileMeant: whileMeant,
     );
   }
 

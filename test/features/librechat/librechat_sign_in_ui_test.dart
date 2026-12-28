@@ -376,6 +376,29 @@ void main() {
       );
     });
 
+    test('one that cannot be read says so, with its host and Remove, '
+        'LibreChat off too', () {
+      final entry = LibreChatUnreadAccount(const {
+        'server': {'baseUrl': 'https://tide.example.com/lc'},
+      });
+      final items = [
+        for (final section in buildNativeAccountsDetail(
+          l10n,
+          accounts: const [],
+          hermesConnections: const [],
+          hermesInUseId: null,
+          directProfiles: const [],
+          libreChatUnread: [entry],
+        ).sections)
+          ...section.items,
+      ];
+      final at = items.indexWhere((item) => item.id == entry.id);
+      check(items[at].subtitle).equals('LibreChat · tide.example.com');
+      check(items[at + 1])
+        ..has((it) => it.actionValue, 'value').equals(entry.id)
+        ..has((it) => it.confirmMessage, 'question').isNotNull();
+    });
+
     test('the account in charge is checked; signed out, it can be '
         'switched to again', () {
       final inUse = libreChatRows(

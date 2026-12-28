@@ -655,6 +655,40 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
   }
 }
 
+/// A saved LibreChat account that cannot be read. It cannot be used, but its
+/// server may still be held to Tailscale, so it is listed and
+/// `accounts.remove` takes its [id].
+public struct LibreChatUnreadAccountSummary: Codable, Equatable, Sendable {
+  public var id: String
+  /// Its server's host, when it still says so.
+  public var host: String?
+
+  public init(
+    id: String,
+    host: String? = nil
+  ) {
+    self.id = id
+    self.host = host
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case host
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.host = try container.decodeIfPresent(String.self, forKey: .host)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.host, forKey: .host)
+  }
+}
+
 /// Reply to `accounts.list`, and part of every account change's reply.
 public struct AccountList: Codable, Equatable, Sendable {
   public var accounts: [AccountSummary]
@@ -668,6 +702,8 @@ public struct AccountList: Codable, Equatable, Sendable {
   public var addingAccount: Bool
   /// The saved LibreChat accounts.
   public var libreChatAccounts: [LibreChatAccountSummary]
+  /// Those saved that cannot be read.
+  public var unreadLibreChatAccounts: [LibreChatUnreadAccountSummary]
   /// Who owns the chats. With [PrimaryAccount.libreChat] the window
   /// routes on [libreChatSession], not on `auth.status`.
   public var primary: PrimaryAccount
@@ -688,6 +724,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     activeAccountId: String? = nil,
     addingAccount: Bool = false,
     libreChatAccounts: [LibreChatAccountSummary] = [],
+    unreadLibreChatAccounts: [LibreChatUnreadAccountSummary] = [],
     primary: PrimaryAccount = .openWebUi,
     activeLibreChatAccountId: String? = nil,
     libreChatSession: LibreChatSessionPhase = .none,
@@ -697,6 +734,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     self.activeAccountId = activeAccountId
     self.addingAccount = addingAccount
     self.libreChatAccounts = libreChatAccounts
+    self.unreadLibreChatAccounts = unreadLibreChatAccounts
     self.primary = primary
     self.activeLibreChatAccountId = activeLibreChatAccountId
     self.libreChatSession = libreChatSession
@@ -708,6 +746,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     case activeAccountId
     case addingAccount
     case libreChatAccounts
+    case unreadLibreChatAccounts
     case primary
     case activeLibreChatAccountId
     case libreChatSession
@@ -720,6 +759,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     self.activeAccountId = try container.decodeIfPresent(String.self, forKey: .activeAccountId)
     self.addingAccount = try container.decodeIfPresent(Bool.self, forKey: .addingAccount) ?? false
     self.libreChatAccounts = try container.decodeIfPresent([LibreChatAccountSummary].self, forKey: .libreChatAccounts) ?? []
+    self.unreadLibreChatAccounts = try container.decodeIfPresent([LibreChatUnreadAccountSummary].self, forKey: .unreadLibreChatAccounts) ?? []
     self.primary = try container.decodeIfPresent(PrimaryAccount.self, forKey: .primary) ?? .openWebUi
     self.activeLibreChatAccountId = try container.decodeIfPresent(String.self, forKey: .activeLibreChatAccountId)
     self.libreChatSession = try container.decodeIfPresent(LibreChatSessionPhase.self, forKey: .libreChatSession) ?? .none
@@ -732,6 +772,7 @@ public struct AccountList: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.activeAccountId, forKey: .activeAccountId)
     try container.encode(self.addingAccount, forKey: .addingAccount)
     try container.encode(self.libreChatAccounts, forKey: .libreChatAccounts)
+    try container.encode(self.unreadLibreChatAccounts, forKey: .unreadLibreChatAccounts)
     try container.encode(self.primary, forKey: .primary)
     try container.encodeIfPresent(self.activeLibreChatAccountId, forKey: .activeLibreChatAccountId)
     try container.encode(self.libreChatSession, forKey: .libreChatSession)
@@ -7831,6 +7872,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// Hermes saved the message during a restart and runs it later: it must
   /// not be sent again.
   case hermesSavedMessage
+  /// "Failed write_file", with [MessageStatusDto.tool]. The description goes on
+  /// with ": " and the error, for a window that doesn't draw the details.
+  case hermesToolFailed
   case processing
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
@@ -7842,6 +7886,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "querying": self = .querying
     case "sourcesRetrieved": self = .sourcesRetrieved
     case "hermesSavedMessage": self = .hermesSavedMessage
+    case "hermesToolFailed": self = .hermesToolFailed
     case "processing": self = .processing
     default: self = .unknown(rawValue)
     }
@@ -7855,6 +7900,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .querying: return "querying"
     case .sourcesRetrieved: return "sourcesRetrieved"
     case .hermesSavedMessage: return "hermesSavedMessage"
+    case .hermesToolFailed: return "hermesToolFailed"
     case .processing: return "processing"
     case .unknown(let raw): return raw
     }
@@ -7877,6 +7923,8 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   /// When [description] is core's own wording rather than Open WebUI's:
   /// which, for the window to word in its own language.
   public var phrase: StatusPhrase?
+  /// The tool `hermesToolFailed` names.
+  public var tool: String?
   /// How many sources `sourcesRetrieved` found.
   public var count: Int?
   /// What `knowledgeSearch` searched for.
@@ -7897,6 +7945,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   public init(
     description: String,
     phrase: StatusPhrase? = nil,
+    tool: String? = nil,
     count: Int? = nil,
     query: String? = nil,
     action: String? = nil,
@@ -7907,6 +7956,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   ) {
     self.description = description
     self.phrase = phrase
+    self.tool = tool
     self.count = count
     self.query = query
     self.action = action
@@ -7919,6 +7969,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case description
     case phrase
+    case tool
     case count
     case query
     case action
@@ -7932,6 +7983,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.description = try container.decode(String.self, forKey: .description)
     self.phrase = try container.decodeIfPresent(StatusPhrase.self, forKey: .phrase)
+    self.tool = try container.decodeIfPresent(String.self, forKey: .tool)
     self.count = try container.decodeIfPresent(Int.self, forKey: .count)
     self.query = try container.decodeIfPresent(String.self, forKey: .query)
     self.action = try container.decodeIfPresent(String.self, forKey: .action)
@@ -7945,6 +7997,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.description, forKey: .description)
     try container.encodeIfPresent(self.phrase, forKey: .phrase)
+    try container.encodeIfPresent(self.tool, forKey: .tool)
     try container.encodeIfPresent(self.count, forKey: .count)
     try container.encodeIfPresent(self.query, forKey: .query)
     try container.encodeIfPresent(self.action, forKey: .action)
@@ -58924,6 +58977,7 @@ public enum Conformance {
     "LibreChatSsoPlan",
     "LibreChatSsoProviderDto",
     "LibreChatSsoStart",
+    "LibreChatUnreadAccountSummary",
     "LibreChatVerify",
     "LocationCommand",
     "LocationReport",
@@ -59810,6 +59864,7 @@ public enum Conformance {
     case "LibreChatSsoPlan": return try json.roundTrip(LibreChatSsoPlan.self)
     case "LibreChatSsoProviderDto": return try json.roundTrip(LibreChatSsoProviderDto.self)
     case "LibreChatSsoStart": return try json.roundTrip(LibreChatSsoStart.self)
+    case "LibreChatUnreadAccountSummary": return try json.roundTrip(LibreChatUnreadAccountSummary.self)
     case "LibreChatVerify": return try json.roundTrip(LibreChatVerify.self)
     case "LocationCommand": return try json.roundTrip(LocationCommand.self)
     case "LocationReport": return try json.roundTrip(LocationReport.self)
@@ -60201,7 +60256,7 @@ let wireEntries: [UInt64] = [
   0x0cbe958e6070, // dto AccessState
   0x38687c4836d7, // dto AccountChangeRef
   0x2d334161a660, // dto AccountChangeResult
-  0xc79a703fff57, // dto AccountList
+  0xdcad0105f01e, // dto AccountList
   0xee3fa8323be5, // dto AccountRef
   0x3f417d25611d, // dto AccountSecurityDto
   0x4d2a2b43fa27, // dto AccountSettingsDto
@@ -60709,6 +60764,7 @@ let wireEntries: [UInt64] = [
   0xb3117515a1a8, // dto LibreChatSsoPlan
   0xdc3299787ba3, // dto LibreChatSsoProviderDto
   0xd90f04dcab1d, // dto LibreChatSsoStart
+  0xc28f5f1b6dbd, // dto LibreChatUnreadAccountSummary
   0x40ecc8f20c5c, // dto LibreChatVerify
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
@@ -60752,7 +60808,7 @@ let wireEntries: [UInt64] = [
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
-  0x78476b972057, // dto MessageStatusDto
+  0xb33bfeb4a4c0, // dto MessageStatusDto
   0xd8795b8c4dc1, // dto MessagesDeleted
   0x0398210f1c51, // dto ModelControlDto
   0xaa6b02eb6b77, // dto ModelControlList
@@ -61198,7 +61254,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0x7cc18b4bf8cf, // enum StatusPhrase
+  0xc77ca7a6fdd3, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen

@@ -257,6 +257,7 @@ extension _NativeRecognition on VoiceCapture {
 
   void _scheduleNativeDictationSettle() {
     _nativeDictationSettleTimer?.cancel();
+    if (listensThroughPauses) return;
     _nativeDictationSettleTimer = Timer(
       VoiceCapture._nativeDictationFinalSettleDelay,
       () {

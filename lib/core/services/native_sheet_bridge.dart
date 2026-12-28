@@ -206,7 +206,7 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
 
   /// Whether a native sheet lies over the app's window ([NativeSheetCover]).
   ValueListenable<bool> get covering => _cover;
-  final _cover = NativeSheetCover();
+  final _cover = NativeSheetCover.instance;
 
   Future<bool> presentProfileMenu(NativeProfileSheetConfig config) async {
     if (!_isIOS) return false;

@@ -18,7 +18,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// Why a sharing operation did not complete.
 enum ResourceAccessFailure {
   /// The account or server changed after the sheet opened. Nothing was
-  /// written, and nothing read afterwards was applied.
+  /// written, but for [ResourceAccessException.sent], and nothing read
+  /// afterwards was applied.
   sessionChanged,
 
   /// The server answered 403: the account may not see or change this access,
@@ -38,9 +39,13 @@ enum ResourceAccessFailure {
 }
 
 class ResourceAccessException implements Exception {
-  const ResourceAccessException(this.failure);
+  const ResourceAccessException(this.failure, {this.sent = false});
 
   final ResourceAccessFailure failure;
+
+  /// Whether a change had been sent: with [ResourceAccessFailure
+  /// .sessionChanged], nobody knows then whether it was saved.
+  final bool sent;
 
   @override
   String toString() => 'ResourceAccessException(${failure.name})';
@@ -180,37 +185,45 @@ final class ResourceAccessController {
       await _guard(() => _write(body));
     } on DioException catch (error) {
       if (!openWebUiChangeMayBeMade(error)) rethrow;
-      _ensureCurrent();
+      _ensureCurrent(sent: true);
       throw const ResourceAccessException(ResourceAccessFailure.notConfirmed);
     }
     // The write happened. Whatever is read next belongs to a session that no
     // longer exists if the account changed meanwhile, so it is dropped.
-    _ensureCurrent();
+    _ensureCurrent(sent: true);
     final ResourceAccessSnapshot fresh;
     try {
       fresh = await _guard(_read);
     } catch (error) {
       if (error case ResourceAccessException(
-        failure: ResourceAccessFailure.sessionChanged,
+        failure: final failure && ResourceAccessFailure.sessionChanged,
       )) {
-        rethrow;
+        throw ResourceAccessException(failure, sent: true);
       }
       // Refused, not reached, or a proxy's page: the write was made, and what
       // it kept is not known.
-      _ensureCurrent();
+      _ensureCurrent(sent: true);
       throw const ResourceAccessException(ResourceAccessFailure.notConfirmed);
     }
-    _ensureCurrent();
-    await _onSaved?.call(fresh);
+    _ensureCurrent(sent: true);
+    try {
+      await _onSaved?.call(fresh);
+    } on ResourceAccessException {
+      _ensureCurrent(sent: true);
+      rethrow;
+    }
     // Hydration may have waited for a lock; an answer that outlived its
     // session is refused, not reported as saved.
-    _ensureCurrent();
+    _ensureCurrent(sent: true);
     return fresh;
   }
 
-  void _ensureCurrent() {
+  void _ensureCurrent({bool sent = false}) {
     if (!_isCurrent()) {
-      throw const ResourceAccessException(ResourceAccessFailure.sessionChanged);
+      throw ResourceAccessException(
+        ResourceAccessFailure.sessionChanged,
+        sent: sent,
+      );
     }
   }
 

@@ -39,7 +39,7 @@ use conduit_daemon::RpcError;
 use conduit_daemon::protocol::{RpcErrorExt as _, codes};
 use conduit_protocol::{
     AppSettingsDto, ChatFileDto, ComposerMentionDto, ComposerOptions, ComposerSearch,
-    ContextAttachmentDto, ContextSuggestion, DraftRef, DraftSave, FetchUrl, FetchedUrl,
+    ContextAttachmentDto, ContextSuggestion, DraftRef, DraftSave, ErrorCode, FetchUrl, FetchedUrl,
     KnowledgeSummary, LibreChatComposer, LibreChatComposerTarget, MentionList, ModelList,
     ModelSummary, NoParams, PromptSummary, RenderPrompt, RenderedPrompt, SelectModel, ServerFile,
     ServerFileList, SkillSummary, UploadedFile, methods,
@@ -201,6 +201,9 @@ pub struct UploadError {
     pub limit: Option<u64>,
 }
 
+/// [`UploadError::reason`] where the model the file is for is no longer there.
+const MODEL_GONE: &str = "modelGone";
+
 impl UploadError {
     /// A failure with nothing to retry automatically.
     pub fn manual(message: impl Into<String>) -> Self {
@@ -231,7 +234,11 @@ impl UploadError {
             message: e.to_string(),
             retry,
             wait,
-            reason: e.args.get("reason").cloned(),
+            // A model that is gone is only named (`args.model`).
+            reason: (e.args.get("reason").cloned()).or_else(|| {
+                (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
+                    .then(|| MODEL_GONE.into())
+            }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
         }
     }
@@ -543,6 +550,9 @@ pub struct Attachment {
     /// Refused for the message's limits (too many, or too large together):
     /// tried again when another file is removed.
     over_limit: bool,
+    /// The Direct (or Apple) model that does not read it: tried again for
+    /// another of those ([`ComposerStore::check_refused_again`]).
+    refused_by: Option<String>,
 }
 
 /// The model, the chat (none for a new one) and the daemon session a file
@@ -599,6 +609,7 @@ impl Attachment {
             held_for: None,
             added_for: None,
             over_limit: false,
+            refused_by: None,
         }
     }
 
@@ -3343,6 +3354,7 @@ impl ComposerStore {
         for (id, bytes) in held {
             self.upload(id, bytes, cx);
         }
+        self.check_refused_again(cx);
         // A file restored, left out or held again shows so, whatever called.
         cx.notify();
     }
@@ -3584,6 +3596,7 @@ impl ComposerStore {
             held_for: None,
             added_for,
             over_limit: false,
+            refused_by: None,
         });
         id
     }
@@ -3719,6 +3732,7 @@ impl ComposerStore {
         let resized = a.size != total;
         a.size = total;
         a.refused = None;
+        a.refused_by = None;
         a.state = UploadState::Uploading { sent: 0, total };
         if a.image.is_none()
             && let Some(format) = a.content_type.as_deref().and_then(format_for_mime)
@@ -3997,6 +4011,12 @@ impl ComposerStore {
                 .detach();
                 cx.notify();
             }
+            // Not about the file: another model may take it.
+            (_, bytes) if e.reason.as_deref() == Some(MODEL_GONE) => {
+                a.refused_by = a.held_for.as_ref().map(|(model, ..)| model.clone());
+                self.fail(id, e.message, bytes.is_some(), cx);
+                self.check_refused_again(cx);
+            }
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
@@ -4026,6 +4046,13 @@ impl ComposerStore {
                 // so, the notice says what to do).
                 a.refused = Some(Refusal::NotYetForModel);
                 a.over_limit = over_limit;
+                // About the model, not the file or how many there are.
+                a.refused_by = matches!(
+                    e.reason.as_deref(),
+                    Some("noImages" | "unsupportedDocument")
+                )
+                .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
+                .flatten();
                 let frees = !a.over_limit;
                 a.state = UploadState::Failed {
                     error: e.message,
@@ -4041,6 +4068,8 @@ impl ComposerStore {
                 if frees {
                     self.make_room(cx);
                 }
+                // Another may have been chosen while this one was asked.
+                self.check_refused_again(cx);
                 cx.notify();
             }
             (_, bytes) => self.fail(id, e.message, bytes.is_some(), cx),
@@ -4126,6 +4155,28 @@ impl ComposerStore {
             // Tried again: what was said of its refusal no longer holds.
             cx.emit(ComposerEvent::FileGone { id });
             self.upload(id, bytes, cx);
+        }
+    }
+
+    /// Tries each file a Direct (or Apple) model does not read again, once the
+    /// message goes to another of those: it stays on this computer. Only Try
+    /// Again sends one to a server.
+    fn check_refused_again(&mut self, cx: &mut Context<Self>) {
+        if self.files() != Files::Device {
+            return;
+        }
+        let Some((model, ..)) = self.held_for_now() else {
+            return;
+        };
+        let again: Vec<u64> = self
+            .attachments
+            .iter()
+            .filter(|a| a.to == Some(UploadTo::Device) && a.can_retry())
+            .filter(|a| a.refused_by.as_ref().is_some_and(|by| *by != model))
+            .map(|a| a.local_id)
+            .collect();
+        for id in again {
+            self.retry_attachment(id, cx);
         }
     }
 
@@ -4944,7 +4995,9 @@ impl ComposerStore {
                     .timer(Duration::from_millis(400))
                     .await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.draft.as_ref() == Some(&key) && !s.draft_unknown {
+                    let kept = s.draft.as_ref() == Some(&key) && !s.draft_unknown;
+                    // It can have become a temporary chat's meanwhile.
+                    if kept && s.may_store(&text) {
                         s.save_now(&key, &text, cx);
                         s.draft_saved = text;
                     }
