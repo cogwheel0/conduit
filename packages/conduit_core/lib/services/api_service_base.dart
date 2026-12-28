@@ -1292,7 +1292,7 @@ abstract class _ApiServiceBase {
   /// way while this client knows no memory default, as on a first launch
   /// with no saved config.
   Future<void> _awaitBackendConfigReadIfUnknown() async {
-    final waited = clock.stopwatch()..start();
+    final waited = steadyStopwatch()..start();
     while (_memoryDefault == null && _backendConfigReads.isNotEmpty) {
       final left = const Duration(seconds: 5) - waited.elapsed;
       if (left <= Duration.zero) return;

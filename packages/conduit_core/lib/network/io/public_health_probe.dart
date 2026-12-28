@@ -27,6 +27,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 import 'package:meta/meta.dart';
 
 const int maximumPublicHealthRedirects = 5;
@@ -39,7 +40,7 @@ const Set<int> publicHealthRedirectStatusCodes = {
 };
 
 final class PublicHealthDeadline {
-  PublicHealthDeadline(this.budget) : _clock = Stopwatch()..start();
+  PublicHealthDeadline(this.budget) : _clock = steadyStopwatch()..start();
 
   final Duration budget;
   final Stopwatch _clock;
