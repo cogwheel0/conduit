@@ -7,7 +7,10 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
+    show hermesMarkAllReadProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../core/services/haptic_service.dart';
@@ -184,6 +187,13 @@ class HermesRoomTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final selected = ref.watch(hermesOpenRoomProvider) == room.id;
+    final unread =
+        !ref.watch(hermesMarkAllReadProvider) &&
+        hermesRoomShowsUnread(
+          room,
+          ref.watch(hermesRoomSeenProvider),
+          shown: selected,
+        );
     final updated = room.updatedAt;
     final subtitle = [
       l10n.hermesRoomBotCount(room.members.length),
@@ -193,12 +203,17 @@ class HermesRoomTile extends ConsumerWidget {
     return ChatStyleSidebarTile(
       key: ValueKey<String>('hermes-room-tile-${room.id}'),
       selected: selected,
-      semanticLabel: '${room.name}. $subtitle',
+      semanticLabel: [
+        room.name,
+        if (unread) l10n.chatUnreadState,
+        subtitle,
+      ].join('. '),
       onTap: () => openHermesRoom(context, room.id),
       child: SidebarListTileContent(
         title: room.name,
         subtitle: subtitle,
         selected: selected,
+        unread: unread,
         leading: HermesRoomAvatarStack(members: room.members),
       ),
     );

@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -13,6 +17,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show shownHermesSessionsProvider, shownTemporaryChatsProvider;
 import 'package:conduit_core/services/settings_service.dart'
     show AppSettings, appSettingsProvider;
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -102,11 +107,30 @@ final class _InUse extends Notifier<_Gateway> {
   void use(_Gateway gateway) => state = gateway;
 }
 
+/// The room on screen, read as a test says.
+final class _Room extends HermesRoomController {
+  _Room() : super('open');
+
+  @override
+  HermesRoomView build() => const HermesRoomView();
+
+  void reads(HermesRoom room) => state = HermesRoomView(
+    snapshot: HermesRoomState(room: room, context: const HermesRoomContext()),
+    loaded: true,
+  );
+}
+
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 
+  const seenKey = 'desktop_hermes_room_seen_v1';
+  HermesRoom room(String id, int? latest) =>
+      HermesRoom(id: id, name: 'Synthetic $id', latestSeq: latest);
+
   late NotifierProvider<_InUse, _Gateway> inUse;
+  var rooms = <HermesRoom>[];
+  setUp(() => rooms = []);
   ProviderContainer start(
     _Gateway gateway, {
     bool showScheduled = true,
@@ -118,6 +142,8 @@ void main() {
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
         if (asking != null)
           openTemporaryChatHermesSessionProvider.overrideWithValue(asking),
+        hermesRoomsProvider.overrideWith((ref) async => rooms),
+        hermesRoomProvider.overrideWith2((_) => _Room()),
         appSettingsProvider.overrideWithValue(
           AppSettings(hermesShowScheduledSessions: showScheduled),
         ),
@@ -172,6 +198,39 @@ void main() {
           .deepEquals([('first', false), ('second', false), ('second', true)]);
       check(await listed(container))
           .deepEquals({'first': false, 'second': true});
+    });
+
+    test('reads a session that the person could not mark meanwhile, but '
+        'none marked since then', () async {
+      for (final again in [false, true]) {
+        final gateway = _Gateway({'first': true, 'second': true})
+          ..hold = Completer<void>();
+        final container = start(gateway);
+        await listed(container);
+        final running = container
+            .read(hermesMarkAllReadProvider.notifier)
+            .run();
+        await pumpEventQueue();
+        final held = gateway.hold!;
+
+        final failing = gateway.hold = Completer<void>();
+        gateway.refuses.add('second');
+        final failed = check(setUnread(container, 'second', true))
+            .throws<StateError>();
+        await pumpEventQueue();
+        final since = again ? setUnread(container, 'second', true) : null;
+        failing.complete();
+        await failed;
+        gateway.refuses.clear();
+        gateway.hold = null;
+        await since;
+        held.complete();
+        check(await running).equals(0);
+        check(
+          because: 'marked again: $again',
+          gateway.unread,
+        ).deepEquals({'first': false, 'second': again});
+      }
     });
 
     test('reads a session whose mark of unread was still on its way', () async {
@@ -294,6 +353,38 @@ void main() {
       check(container.read(hermesMarkAllReadProvider)).isFalse();
     });
 
+    test('reads the rooms first, as far as they were listed', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({seenKey: '{"dock":4,"pier":9}'}),
+      );
+      rooms = [room('dock', 7), room('pier', 9), room('new', null)];
+      final gateway = _Gateway({'news': true})..hold = Completer<void>();
+      final container = start(gateway);
+      await container.read(hermesRoomsProvider.future);
+      final running = container.read(hermesMarkAllReadProvider.notifier).run();
+      await pumpEventQueue();
+      check(gateway.marks).length.equals(1);
+      check(PreferencesStore.getString(seenKey)).equals('{"dock":7,"pier":9}');
+      gateway.hold!.complete();
+      check(await running).equals(0);
+    });
+
+    test('asks nothing of the gateway when the rooms cannot be kept', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({seenKey: '{"dock":4}'}),
+        writeInterceptor: (_, key, _) async => key == seenKey ? false : null,
+      );
+      rooms = [room('dock', 7)];
+      final gateway = _Gateway({'news': true});
+      final container = start(gateway);
+      await container.read(hermesRoomsProvider.future);
+      await check(container.read(hermesMarkAllReadProvider.notifier).run())
+          .throws<HermesRoomMarksNotKept>();
+      check(gateway.marks).isEmpty();
+      check(container.read(hermesRoomSeenProvider)).deepEquals({'dock': 4});
+      check(container.read(hermesMarkAllReadProvider)).isFalse();
+    });
+
     test('is offered where read state is kept, with something to read', () {
       bool? offer(List<bool?> unread) => hermesMarkAllReadOffer([
         for (final news in unread)
@@ -302,6 +393,14 @@ void main() {
       check(offer([null, null])).isNull();
       check(offer([null, false])).equals(false);
       check(offer([false, true])).equals(true);
+
+      bool? roomOffer(int latest) => hermesMarkAllReadOffer(
+        const [],
+        rooms: [room('dock', latest)],
+        seen: const {'dock': 4},
+      );
+      check(roomOffer(4)).equals(false);
+      check(roomOffer(5)).equals(true);
     });
   });
 
@@ -420,6 +519,28 @@ void main() {
       check(await listed(container)).deepEquals({'open': true});
     });
 
+    test('shown again while its mark of unread is on its way, is '
+        'read', () async {
+      final gateway = _Gateway({'open': false});
+      final container = start(gateway)
+        ..listen(hermesShownSessionsReadProvider, (_, _) {});
+      await listed(container);
+      final shown = container.read(shownHermesSessionsProvider.notifier)
+        ..show('page', 'open');
+      final held = gateway.hold = Completer<void>();
+      final marking = setUnread(container, 'open', true);
+      await pumpEventQueue();
+      shown
+        ..show('page', null)
+        ..show('page', 'open');
+      gateway.hold = null;
+      held.complete();
+      await marking;
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('open', true), ('open', false)]);
+      check(await listed(container)).deepEquals({'open': false});
+    });
+
     test('is read again on a reply once the person marked it read, or could '
         'not mark it unread', () async {
       for (final refused in [false, true]) {
@@ -487,6 +608,63 @@ void main() {
         await pumpEventQueue();
       }
       check(gateway.marks).length.equals(1);
+    });
+  });
+
+  group('what was seen of a room', () {
+    bool unread(ProviderContainer container, HermesRoom room) =>
+        hermesRoomShowsUnread(
+          room,
+          container.read(hermesRoomSeenProvider),
+          shown: container.read(hermesOpenRoomProvider) == room.id,
+        );
+
+    test('is what the Mac app kept before, and stays across a start', () {
+      fakeAsync((async) {
+        PreferencesStore.debugOverride(
+          InMemoryKeyValueStore({seenKey: '{"dock": 4, "pier": 9}'}),
+        );
+        final first = start(_Gateway({}));
+        check(unread(first, room('dock', 7))).isTrue();
+        check(unread(first, room('pier', 9))).isFalse();
+        first.read(hermesRoomSeenProvider.notifier).shown('dock', 7);
+        async.elapse(const Duration(seconds: 1));
+        first.dispose();
+
+        final second = start(_Gateway({}));
+        check(unread(second, room('dock', 7))).isFalse();
+        check(unread(second, room('dock', 8))).isTrue();
+      });
+    });
+
+    test('begins where a room is first listed, and follows the one on '
+        'screen', () async {
+      rooms = [room('open', 4), room('dock', 2)];
+      final container = start(_Gateway({}))
+        ..listen(hermesOnScreenReadProvider, (_, _) {})
+        ..listen(hermesRoomsProvider, (_, _) {});
+      Future<void> list(List<HermesRoom> now) async {
+        rooms = now;
+        container.invalidate(hermesRoomsProvider);
+        await container.read(hermesRoomsProvider.future);
+        await pumpEventQueue();
+      }
+
+      await list(rooms);
+      check(unread(container, room('open', 4))).isFalse();
+      await list([room('open', 6), room('dock', 3)]);
+      check([for (final it in rooms) unread(container, it)])
+          .deepEquals([true, true]);
+
+      container.read(hermesOpenRoomProvider.notifier).set('open');
+      await pumpEventQueue();
+      (container.read(hermesRoomProvider('open').notifier) as _Room).reads(
+        room('open', 6),
+      );
+      await pumpEventQueue();
+      container.read(hermesOpenRoomProvider.notifier).clear('open');
+      check([for (final it in rooms) unread(container, it)])
+          .deepEquals([false, true]);
     });
   });
 }

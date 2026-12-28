@@ -32,6 +32,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -300,7 +301,20 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           if (!session.pinned) session,
       ];
       // Over the conversations, or over what there is of them.
-      final anyUnread = hermesMarkAllReadOffer([...sessions, ...archived]);
+      final anyUnread = hermesMarkAllReadOffer(
+        [...sessions, ...archived],
+        // A gateway without rooms is not asked for them.
+        rooms:
+            hermesStillRead(
+                  service,
+                  ref.watch(hermesRoomCapabilitiesProvider),
+                ) ==
+                null
+            ? const []
+            : hermesStillRead(service, ref.watch(hermesRoomsProvider)) ??
+                  const [],
+        seen: ref.watch(hermesRoomSeenProvider),
+      );
       final menu = anyUnread == null
           ? null
           : _SessionsMenu(anyUnread: anyUnread);
@@ -663,8 +677,8 @@ class _HiddenScheduledRuns extends StatelessWidget {
   }
 }
 
-/// The conversations' menu, where the gateway keeps read state: Mark All as
-/// Read, for every session, archived ones too.
+/// The conversations' menu, where there is read state: Mark All as Read, for
+/// every room and every session, archived ones too.
 class _SessionsMenu extends ConsumerWidget {
   const _SessionsMenu({required this.anyUnread});
 

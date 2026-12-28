@@ -7,6 +7,7 @@ import 'package:conduit/features/hermes/views/hermes_room_page.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
+import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -26,6 +27,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -307,6 +309,41 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('hermes-rooms-header')));
       await tester.pump();
       expect(find.text('Daily standup'), findsNothing);
+    });
+
+    testWidgets('a room with news has its dot, but not while it is open', (
+      tester,
+    ) async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({'desktop_hermes_room_seen_v1': '{"news":4}'}),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final semantics = tester.ensureSemantics();
+      await pumpSection(
+        tester,
+        capabilities: const HermesRoomCapabilities(driver: true),
+        rooms: const [
+          HermesRoom(id: 'news', name: 'Harbour watch', latestSeq: 5),
+          HermesRoom(id: 'quiet', name: 'Rope store'),
+        ],
+      );
+      final dot = find.byType(SidebarUnreadDot);
+      expect(dot, findsOneWidget);
+      expect(
+        find.ancestor(of: dot, matching: find.byType(HermesRoomTile)),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Harbour watch\. Unread\. ')),
+        findsOneWidget,
+      );
+
+      ProviderScope.containerOf(
+        tester.element(find.byType(HermesRoomsSection)),
+      ).read(hermesOpenRoomProvider.notifier).set('news');
+      await tester.pump();
+      expect(dot, findsNothing);
+      semantics.dispose();
     });
 
     testWidgets('is absent without rooms to show or bots to seat', (
