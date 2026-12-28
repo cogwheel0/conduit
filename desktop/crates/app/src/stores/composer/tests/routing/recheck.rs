@@ -13,6 +13,22 @@ fn store_refusing(
     gate: Option<futures::channel::oneshot::Receiver<()>>,
     cx: &mut TestAppContext,
 ) -> (FakeDaemon, Entity<ComposerStore>, Asked) {
+    let refusal = UploadError {
+        message: reason.into(),
+        retry: Retry::Manual,
+        wait: Duration::ZERO,
+        reason: Some(reason.into()),
+        limit: None,
+    };
+    store_failing(refusal, gate, cx)
+}
+
+/// [`store_refusing`] with the whole error.
+fn store_failing(
+    error: UploadError,
+    gate: Option<futures::channel::oneshot::Receiver<()>>,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerStore>, Asked) {
     let daemon = FakeDaemon::new();
     core_verdicts(&daemon, true);
     daemon.returns::<methods::DraftsGet>(Draft::default());
@@ -24,6 +40,7 @@ fn store_refusing(
         let model = req.direct.map(|d| d.model);
         log.lock().unwrap().push((req.to, model.clone()));
         let gate = gate.lock().unwrap().take();
+        let error = error.clone();
         Box::pin(async move {
             if let Some(gate) = gate {
                 let _ = gate.await;
@@ -31,13 +48,7 @@ fn store_refusing(
             if model.as_deref() != Some(DIRECT) {
                 return uploaded("direct-local:held-river");
             }
-            Err(UploadError {
-                message: reason.into(),
-                retry: Retry::Manual,
-                wait: Duration::ZERO,
-                reason: Some(reason.into()),
-                limit: None,
-            })
+            Err(error)
         })
     });
     let rpc = daemon.rpc();
@@ -73,6 +84,27 @@ fn a_file_a_direct_model_does_not_read_is_tried_for_the_next_one(cx: &mut TestAp
             "{reason}"
         );
     }
+}
+
+/// A Direct model that is gone is no refusal of the file: the daemon names the
+/// model and gives no reason, and the file is one that could not be attached.
+#[gpui_kit::test]
+fn a_file_for_a_model_that_is_gone_is_tried_for_the_next_one(cx: &mut TestAppContext) {
+    let mut gone =
+        conduit_daemon::protocol::error("resource.notFound", "that model is not available");
+    gone.args.insert("model".into(), DIRECT.into());
+    let (_daemon, store, asked) = store_failing(UploadError::from_rpc(&gone), None, cx);
+    store.read_with(cx, |s, _| {
+        assert!(s.attachments[0].can_retry());
+        assert_eq!(s.attachments[0].refusal(), None);
+    });
+    mention(&store, APPLE, cx);
+    cx.run_until_parked();
+    assert!(done(&store, cx));
+    assert_eq!(
+        asked.lock().unwrap()[1..],
+        [(UploadTo::Device, Some(APPLE.to_string()))]
+    );
 }
 
 /// Only Try Again sends a file kept on this computer to a server; a Direct

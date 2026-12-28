@@ -6,8 +6,10 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -32,12 +34,28 @@ final class _OpenChat extends ActiveConversationNotifier {
   Conversation? build() => null;
 }
 
+final class _Models extends Models {
+  _Models(this.listed);
+
+  final List<Model> Function() listed;
+
+  @override
+  Future<List<Model>> build() async => listed();
+}
+
+final class _Discovery extends DirectModelDiscoveryController {
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState(models: const []);
+}
+
 void main() {
   late Directory folder;
   late ProviderContainer container;
   late Provider<MediaUploadCoordinator> uploads;
   late Model blind;
   late Model sighted;
+  late Completer<Model?> standIn;
   late List<String> sent;
   Future<String?> Function() encode = () async => _picture;
 
@@ -45,6 +63,7 @@ void main() {
     folder = Directory.systemTemp.createTempSync('refused-files');
     encode = () async => _picture;
     sent = [];
+    standIn = Completer();
     final database = AppDatabase(NativeDatabase.memory());
     final queue = AttachmentUploadQueue();
     await queue.initialize(
@@ -84,6 +103,9 @@ void main() {
         activeServerProvider.overrideWith((ref) async => null),
         selectedModelProvider.overrideWith(_Selected.new),
         activeConversationProvider.overrideWith(_OpenChat.new),
+        modelsProvider.overrideWith(() => _Models(() => [blind, sighted])),
+        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        defaultModelProvider.overrideWith((ref) => standIn.future),
         directModelRegistryProvider.overrideWithValue(registry),
         attachmentUploadQueueProvider.overrideWithValue(queue),
       ],
@@ -144,6 +166,46 @@ void main() {
       ..has((file) => file.status, 'status').equals(FileUploadStatus.completed)
       ..has((file) => file.fileId, 'id').equals(_picture);
     check(sent).isEmpty();
+  });
+
+  test('a file is refused by the model its chat turned out to have, not by the '
+      'one chosen before that was known', () async {
+    for (final before in [null, sighted]) {
+      standIn = Completer();
+      container.invalidate(defaultModelProvider);
+      if (before != null) choose(before);
+      final date = DateTime(2026);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            annotateConversationStorage(
+              Conversation(
+                id: 'river-${before?.id}',
+                title: 'River',
+                createdAt: date,
+                updatedAt: date,
+                model: DirectModelId.encode('local', 'gone'),
+              ),
+              ChatStorageKind.directLocal,
+            ),
+          );
+      final refused = attach('river.png');
+      await pumpEventQueue();
+      standIn.complete(blind);
+      await refused;
+      check(container.read(selectedModelProvider)).equals(blind);
+      check(only().refusal?.reason)
+          .equals(FileRefusalReason.modelReadsNoImages);
+
+      applyChatModelPick(
+        container,
+        sighted,
+        target: captureChatModelPickTarget(container),
+      );
+      await settle();
+      check(because: 'before: ${before?.name}', only().fileId).equals(_picture);
+      container.read(attachedFilesProvider.notifier).clearAll();
+    }
   });
 
   test('a model of a server gets no file kept for one of this device, and the '

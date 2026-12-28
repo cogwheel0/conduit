@@ -302,7 +302,7 @@ class MediaUploadCoordinator {
   final Map<String, int> _pathGenerations = <String, int>{};
   int _nextGeneration = 0;
 
-  /// The model chosen when each failed file that another may take was refused.
+  /// The model that refused each failed file that another may take.
   final Expando<String> _refusedBy = Expando<String>();
   bool _recheckScheduled = false;
 
@@ -813,7 +813,7 @@ class MediaUploadCoordinator {
           isImage: existing.isImage,
           base64DataUrl: existing.base64DataUrl,
         );
-        if (_isAboutModel(error)) _refusedBy[failed] = inflight.askedWith;
+        if (_isAboutModel(error)) _refusedBy[failed] = inflight.askedOf;
         _updateAttachmentIfOwned(filePath, inflight, failed);
         // Another may have been chosen while this one was asked.
         _recheckSoon();
@@ -1225,8 +1225,8 @@ final class UploadAttempt {
   /// Where the file goes, once that is known: a retry begins with it.
   AttachedFor? attachedFor;
 
-  /// The id of the model chosen when it was asked.
-  String? askedWith;
+  /// The id of the model that is to read it, once that is known.
+  String? askedOf;
   AttachmentUploadQueue? _queueOwner;
   String? _queueItemId;
   String? _nativeReceiptKey;

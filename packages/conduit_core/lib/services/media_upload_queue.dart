@@ -211,7 +211,6 @@ extension _UploadExecution on MediaUploadCoordinator {
         inflight.abortRequest = null;
       }
       _throwIfOperationNotActive(filePath, inflight);
-      inflight.askedWith = _ref.read(selectedModelProvider)?.id;
       final chat = _ref.read(activeConversationProvider);
       final model = await _modelWhileShown(chat, inflight);
       _throwIfOperationNotActive(filePath, inflight);
@@ -253,7 +252,6 @@ extension _UploadExecution on MediaUploadCoordinator {
     final lowerName = fileName.toLowerCase();
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
-    inflight.askedWith = _ref.read(selectedModelProvider)?.id;
     // The model decides where the file goes: that of the chat it was added in.
     final left = _box.leftIn(inflight.attachmentOwner);
     var chat = left == null ? _ref.read(activeConversationProvider) : left.chat;
@@ -278,6 +276,7 @@ extension _UploadExecution on MediaUploadCoordinator {
     final chosen = waits ? await _modelOnceChosen(filePath, inflight) : null;
     if (chosen != null) chat = chosen.chat;
     final selectedModel = chosen?.model ?? known;
+    inflight.askedOf = selectedModel?.id;
     final place = attachedForNow(_ref.read, selectedModel);
     if ((inflight.attachedFor ??= place) != place) {
       throw OtherModelFileException(fileName);

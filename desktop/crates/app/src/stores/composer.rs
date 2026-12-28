@@ -39,7 +39,7 @@ use conduit_daemon::RpcError;
 use conduit_daemon::protocol::{RpcErrorExt as _, codes};
 use conduit_protocol::{
     AppSettingsDto, ChatFileDto, ComposerMentionDto, ComposerOptions, ComposerSearch,
-    ContextAttachmentDto, ContextSuggestion, DraftRef, DraftSave, FetchUrl, FetchedUrl,
+    ContextAttachmentDto, ContextSuggestion, DraftRef, DraftSave, ErrorCode, FetchUrl, FetchedUrl,
     KnowledgeSummary, LibreChatComposer, LibreChatComposerTarget, MentionList, ModelList,
     ModelSummary, NoParams, PromptSummary, RenderPrompt, RenderedPrompt, SelectModel, ServerFile,
     ServerFileList, SkillSummary, UploadedFile, methods,
@@ -201,6 +201,9 @@ pub struct UploadError {
     pub limit: Option<u64>,
 }
 
+/// [`UploadError::reason`] where the model the file is for is no longer there.
+const MODEL_GONE: &str = "modelGone";
+
 impl UploadError {
     /// A failure with nothing to retry automatically.
     pub fn manual(message: impl Into<String>) -> Self {
@@ -231,7 +234,11 @@ impl UploadError {
             message: e.to_string(),
             retry,
             wait,
-            reason: e.args.get("reason").cloned(),
+            // A model that is gone is only named (`args.model`).
+            reason: (e.args.get("reason").cloned()).or_else(|| {
+                (e.code == ErrorCode::NotFound && e.args.contains_key("model"))
+                    .then(|| MODEL_GONE.into())
+            }),
             limit: e.args.get("limit").and_then(|l| l.parse().ok()),
         }
     }
@@ -4000,6 +4007,12 @@ impl ComposerStore {
                 })
                 .detach();
                 cx.notify();
+            }
+            // Not about the file: another model may take it.
+            (_, bytes) if e.reason.as_deref() == Some(MODEL_GONE) => {
+                a.refused_by = a.held_for.as_ref().map(|(model, ..)| model.clone());
+                self.fail(id, e.message, bytes.is_some(), cx);
+                self.check_refused_again(cx);
             }
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
