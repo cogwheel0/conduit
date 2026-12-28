@@ -200,6 +200,12 @@ final class LibreChatUnreadAccount {
     _ => null,
   };
 
+  /// Its server, when that can still be read.
+  LibreChatServer? get server => switch (stored) {
+    {'server': final server} => LibreChatServer.fromJson(server),
+    _ => null,
+  };
+
   /// This entry, reaching its server by [routing] when that is the one at
   /// [baseUrl].
   LibreChatUnreadAccount withRouting(
@@ -257,11 +263,11 @@ final class LibreChatRegistry {
       accounts.where((account) => account.id == id).firstOrNull;
 
   /// The server at [baseUrl] with the settings its saved accounts reach it
-  /// by; null when no account is on it.
-  LibreChatServer? savedServerAt(String baseUrl) => accounts
-      .where((account) => account.server.baseUrl == baseUrl)
-      .firstOrNull
-      ?.server;
+  /// by, those that cannot be read last; null when no account is on it.
+  LibreChatServer? savedServerAt(String baseUrl) => [
+    for (final account in accounts) account.server,
+    for (final entry in unread) ?entry.server,
+  ].where((server) => server.baseUrl == baseUrl).firstOrNull;
 
   /// The routing saved for the server a sign-in at [baseUrl] goes to: the one
   /// at that address, else, for an http address on the default port, the one at

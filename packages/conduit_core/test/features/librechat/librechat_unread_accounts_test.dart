@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -161,18 +162,97 @@ void main() {
         .isFalse();
   });
 
-  test('removing one leaves a readable account of the same id signed in',
-      () async {
-    await save([_account('tern').toJson(), _tern]);
-    final session = '${SecureLibreChatSessionStore.keyPrefix}librechat:tern';
-    await secure.write(key: session, value: '{}');
-    final unread = (await registry()).unread.single;
+  test(
+    'a sign-in at the server of one goes by the settings it holds',
+    () async {
+      await save([
+        {
+          ..._tern,
+          'server': {
+            ..._tern['server']! as Map,
+            'customHeaders': {'X-Gate': 'tide'},
+          },
+        },
+      ]);
 
-    await container.read(libreChatAccountsProvider).removeUnread(unread.id);
+      final asked = (await registry()).asSaved(
+        const LibreChatServer(baseUrl: 'https://tide.example.com'),
+      );
 
-    check((await registry()).accounts.single.id).equals('librechat:tern');
-    check(await secure.read(key: session)).isNotNull();
-  });
+      check(asked.tailscaleRouting).equals(ServerTailscaleRouting.always);
+      check(asked.customHeaders).deepEquals({'X-Gate': 'tide'});
+    },
+  );
+
+  for (final (name, other) in [
+    ('a readable account', _account('tern').toJson()),
+    ('another that cannot be read', {'id': 'librechat:tern'}),
+  ]) {
+    test('removing one leaves what $name of the same id has', () async {
+      await save([other, _tern]);
+      final session = '${SecureLibreChatSessionStore.keyPrefix}librechat:tern';
+      await secure.write(key: session, value: '{}');
+      final unread = (await registry()).unread.last;
+
+      await container.read(libreChatAccountsProvider).removeUnread(unread.id);
+
+      check(await stored()).length.equals(1);
+      check(await secure.read(key: session)).isNotNull();
+    });
+  }
+
+  for (final signInFirst in [true, false]) {
+    test('removing one as its account is signed in to again leaves the new '
+        'sign-in, which is saved ${signInFirst ? 'first' : 'after'}', () async {
+      const server = LibreChatServer(baseUrl: 'https://tide.example.com');
+      final id = LibreChatAccount.idFor(server.baseUrl, 'tern');
+      await save([
+        {..._tern, 'id': id},
+      ]);
+      final unread = (await registry()).unread.single;
+      final accounts = container.read(libreChatAccountsProvider);
+      final chats = File(
+        '${directory.path}/${libreChatDatabaseFileName(id)}.sqlite',
+      );
+      await chats.create();
+      late Future<void> removed;
+      var asked = 0;
+      if (!signInFirst) removed = accounts.removeUnread(unread.id);
+      await accounts.saveSignedIn(
+        server: server,
+        activate: false,
+        stillCurrent: () {
+          // The third time it is asked, it has the accounts to itself.
+          if (++asked == 3 && signInFirst) {
+            removed = accounts.removeUnread(unread.id);
+          }
+          return true;
+        },
+        session: const LibreChatSession(
+          accessToken: 'new',
+          user: LibreChatUser(id: 'tern'),
+        ),
+      );
+
+      await removed;
+
+      final now = await registry();
+      check(now.unread).isEmpty();
+      check(now.accounts.map((it) => it.id)).deepEquals([id]);
+      final session = await container
+          .read(libreChatRegistryStoreProvider)
+          .sessionStore(id)
+          .read();
+      check(session?.accessToken).equals('new');
+      // What the old entry left goes with it, only when it goes first.
+      check(chats.existsSync()).equals(signInFirst);
+      check(now.accounts.single.server.tailscaleRouting).equals(
+        signInFirst
+            ? ServerTailscaleRouting.always
+            : ServerTailscaleRouting.auto,
+      );
+    });
+  }
 
   for (final id in ['librechat:tern', null]) {
     test('a sign-out that cannot delete its chats leaves those of an account '
