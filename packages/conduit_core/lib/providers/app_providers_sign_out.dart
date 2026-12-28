@@ -95,12 +95,13 @@ final class SignOutCoordinator {
     }
     final over = Completer<void>();
     _ref.read(endVoiceCallsProvider)(over: over.future);
-    forgetWaitingMessages(_ref.container);
+    _ref.read(fullSignOutsProvider).begin();
     late final Future<SignOutRequestResult> operation;
     operation = _signOut(keepServerDetails: keepServerDetails)
         .then((_) => SignOutRequestResult.completed)
         .whenComplete(() {
           over.complete();
+          fullSignOutOver(_ref.container);
           if (identical(_activeSignOut, operation)) {
             _activeSignOut = null;
             _activeKeepServerDetails = null;
@@ -220,6 +221,7 @@ final class SignOutCoordinator {
         case FullAppDataClearOutcome.cleared ||
             FullAppDataClearOutcome.localDataClearedSessionCleanupIncomplete:
           directRuns.commitAppDataClear();
+          forgetWaitingMessages(_ref.container);
           // Signed out for good: every account's notifications go now, so a
           // purge below that fails can't leave their previews on screen.
           notifyHostSignedOut(_ref, null);
@@ -250,6 +252,7 @@ final class SignOutCoordinator {
           _resetProvidersAfterFullAppDataClear(_ref);
         case FullAppDataClearOutcome.incomplete:
           directRuns.commitAppDataClear();
+          forgetWaitingMessages(_ref.container);
           await Future.wait<void>([
             directProfiles.blockMutationsForAppDataClear(),
             directMcpServers.blockMutationsForAppDataClear(),

@@ -312,6 +312,37 @@ void main() {
     check(app.read(activeChatDraftQueueProvider)).isNull();
   });
 
+  test("in the app's own chat, it is there again after a sign-out of "
+      'everything that gave way to signing in', () async {
+    final app = runtime.container;
+    await ask();
+    app.read(chatDraftQueueProvider.notifier).enqueue('And the lid?');
+    await sessionEnds();
+    final signingOut = app
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: true);
+    await until(
+      app,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.loading,
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await signingOut;
+    await inCharge(ada);
+    await openChat();
+    check([
+      for (final queue in app.read(chatDraftQueueProvider))
+        (
+          queue.account ==
+              chatDraftQueueAccount(app.read, ChatDraftQueueChat.openWebUi),
+          queue.admissionFailed,
+          [for (final draft in queue.drafts) draft.text].join(),
+        ),
+    ]).deepEquals([(true, true, 'And the lid?')]);
+  });
+
   test("in a window's chat, too", () async {
     await turns.send(
       const SendTurn(

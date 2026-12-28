@@ -150,7 +150,6 @@ final class ChatDraftQueue {
       ChatMutationOwnerToken token,
     })?
     owner,
-    Object? Function()? person,
     bool? temporary,
     List<QueuedChatDraft>? drafts,
     ChatDraftQueuePhase? phase,
@@ -165,7 +164,7 @@ final class ChatDraftQueue {
     bool? answerUnseen,
   }) => ChatDraftQueue._(
     id: id,
-    person: person == null ? this.person : person(),
+    person: person,
     chatId: chatId ?? this.chatId,
     database: owner == null ? database : owner.token.openWebUiDatabase,
     api: owner == null ? api : owner.token.openWebUiApi,

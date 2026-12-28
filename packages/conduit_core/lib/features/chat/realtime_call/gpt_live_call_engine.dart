@@ -59,6 +59,9 @@ final class _Fragment {
   /// When its latest words were heard.
   DateTime at;
   var ended = false;
+
+  /// How much of [text] a request has taken, or a turn before that request.
+  var owned = 0;
 }
 
 /// A call whose voice is OpenAI's GPT-Live, opened by a Hermes gateway that
@@ -331,12 +334,12 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _follow({required bool user, required bool begins}) {
     if (user && begins && _fragments.isNotEmpty && !_fragments.last.user) {
       // The voice has answered what came before, or said something else.
-      _wentToNobody ? _letGoUnasked() : _unaskedTurn++;
+      if (_wentToNobody) _letGoUnasked();
+      _unaskedTurn++;
     }
     if (!user) {
       // What it was already saying goes on first.
       if (begins) _resultWaits = false;
-      _asked = '';
     } else if (begins) {
       _spoken++;
       _wentToNobody = !_resultWaits && !_works;
@@ -344,29 +347,34 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     _awaitQuiet();
   }
 
-  /// The user's words that no request has and the voice has not answered, for
-  /// the host: a turn of theirs each, by [_unasked] as it was.
-  final _unaskedTurns = <String>{};
+  /// The turn of the user's words that no request has and the voice has not
+  /// answered, for the host: each turn is let go of by itself.
   var _unaskedTurn = 0;
   String get _unasked => 'unasked-$_unaskedTurn';
 
-  void _letGoUnasked() {
-    _unaskedTurns
-      ..forEach(_host.letGo)
-      ..clear();
+  /// The voice has answered the latest turn itself.
+  void _letGoUnasked() => _host.letGo(_unasked);
+
+  /// However long ago they were said: the chat is owed them.
+  void _hearUnasked() {
+    final words = [
+      for (final fragment in _latestTurn(_fragments))
+        fragment.text.substring(fragment.owned).trim(),
+    ].where((words) => words.isNotEmpty).join(' ');
+    words.isEmpty ? _host.letGo(_unasked) : _host.heard(_unasked, words);
   }
 
-  /// What the latest request took of them.
-  var _asked = '';
-
-  void _hearUnasked() {
-    final words = _latestRequest();
-    final rest = words.startsWith(_asked)
-        ? words.substring(_asked.length).trim()
-        : words;
-    if (rest.isEmpty) return;
-    _unaskedTurns.add(_unasked);
-    _host.heard(_unasked, rest);
+  /// The latest request takes its words; those said too long before it for it
+  /// to have them stay owed.
+  void _takeRequest() {
+    for (final fragment in _latestTurn(_recent())) {
+      fragment.owned = fragment.text.length;
+    }
+    _hearUnasked();
+    for (final fragment in _latestTurn(_fragments)) {
+      fragment.owned = fragment.text.length;
+    }
+    _unaskedTurn++;
   }
 
   void _awaitQuiet() {
@@ -391,17 +399,18 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
 
   /// The user's latest words: what they said, in the last few minutes, since
   /// the voice last spoke.
-  String _latestRequest() {
-    final words = <String>[];
-    for (final fragment in _recent().reversed) {
-      if (!fragment.user) {
-        if (words.isNotEmpty) break;
-        continue;
-      }
-      words.insert(0, fragment.text.trim());
-    }
-    return words.join(' ').trim();
-  }
+  String _latestRequest() =>
+      [for (final fragment in _latestTurn(_recent())) fragment.text.trim()]
+          .join(' ')
+          .trim();
+
+  /// What the user said last of [fragments], until the voice spoke before it.
+  static Iterable<_Fragment> _latestTurn(List<_Fragment> fragments) => fragments
+      .reversed
+      .skipWhile((fragment) => !fragment.user)
+      .takeWhile((fragment) => fragment.user)
+      .toList()
+      .reversed;
 
   /// The spoken conversation of the last few minutes, as Hermes reads it.
   String _recentConversation() {
@@ -430,8 +439,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (_ended) return;
     _wentToNobody = false;
     final request = _latestRequest();
-    _asked = request;
-    if (_unaskedTurns.remove(_unasked)) _host.letGo(_unasked);
+    _takeRequest();
     if (request.isNotEmpty) _host.heard(delegationId, request);
     final previous = _running;
     final delegation = _running = _Delegation(delegationId, _spoken);

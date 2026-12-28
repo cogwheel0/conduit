@@ -115,7 +115,8 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endVoiceCallsProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show forgetWaitingMessages;
+    show forgetWaitingMessages, fullSignOutOver;
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMutationOwnerToken,

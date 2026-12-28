@@ -209,7 +209,7 @@ void main() {
     await connecting;
   }
 
-  setUp(() async {
+  void make() {
     media = _Media();
     host = _Host();
     opened = [];
@@ -217,6 +217,7 @@ void main() {
       media: media,
       host: host,
       callId: 'call',
+      clock: () => clock.now(),
       // These tests end calls without the session confirming it.
       closeTimeout: const Duration(milliseconds: 20),
       history: const [
@@ -233,7 +234,9 @@ void main() {
         return 'v=0\r\nanswer\r\n';
       },
     );
-  });
+  }
+
+  setUp(make);
 
   void says(String text) =>
       media.receive({'type': 'session.input_transcript.delta', 'delta': text});
@@ -352,6 +355,8 @@ void main() {
 
   group('the host knows the user\'s words from hearing them, each once,', () {
     void live(void Function(FakeAsync time) body) => fakeAsync((time) {
+      // Its futures, too, are to complete in the fake time.
+      make();
       unawaited(start());
       time.elapse(const Duration(milliseconds: 1));
       body(time);
@@ -385,6 +390,29 @@ void main() {
         says('Please');
         time.flushMicrotasks();
         check(words()).deepEquals(['Plan my day Please']);
+        // Longer than the voice's own context goes back.
+        time.elapse(const Duration(minutes: 6));
+        says('It is late');
+        time.flushMicrotasks();
+        check(words()).deepEquals(['Plan my day Please It is late']);
+      });
+    });
+
+    test('also those that a request leaves out, as they were said too long '
+        'before it', () {
+      live((time) {
+        says('Plan my day');
+        time.elapse(const Duration(minutes: 6));
+        says('Water the reeds');
+        delegates('del-1');
+        time.flushMicrotasks();
+        check(host.words.values)
+            .deepEquals(['Plan my day', 'Water the reeds']);
+        check(host.words['del-1']).equals('Water the reeds');
+        says('And the moss');
+        time.flushMicrotasks();
+        check(words())
+            .deepEquals(['Plan my day', 'Water the reeds', 'And the moss']);
       });
     });
 
@@ -409,23 +437,38 @@ void main() {
       });
     });
 
-    test('though the voice says a result meanwhile, which answers others',
-        () async {
-      await start();
-      says('Plan my day');
-      delegates('del-1');
-      await pumpEventQueue();
-      says('And the evening');
-      await pumpEventQueue();
-      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym.');
-      await pumpEventQueue();
-      voiceSays('Gym at seven.');
-      says('Thanks');
-      await pumpEventQueue();
-      check(words())
-        ..contains('And the evening')
-        ..contains('Thanks');
-      await engine.end();
+    test('though the voice says a result meanwhile, which answers others, and '
+        'answers later ones itself', () {
+      live((time) {
+        says('Plan my day');
+        delegates('del-1');
+        time.flushMicrotasks();
+        says('And the evening');
+        time.flushMicrotasks();
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym.');
+        time.flushMicrotasks();
+        voiceSays('Gym at seven.');
+        says('Thanks');
+        time.flushMicrotasks();
+        check(words())
+          ..contains('And the evening')
+          ..contains('Thanks');
+        voiceSays('You are welcome.');
+        time.elapse(quiet);
+        check(engine.state.ownReply).isTrue();
+        check(words())
+          ..contains('And the evening')
+          ..not((it) => it.contains('Thanks'));
+        // Said on after that answer: the same turns go.
+        says('Good night');
+        voiceSays('Good night.');
+        says('Bye');
+        time.flushMicrotasks();
+        check(words())
+          ..contains('And the evening')
+          ..contains('Bye')
+          ..not((it) => it.contains('Good night'));
+      });
     });
   });
 

@@ -35,7 +35,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
-    show waitingMessagesProvider;
+    show forgetWaitingMessages, waitingMessagesProvider;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
@@ -510,6 +510,19 @@ void main() {
       q.queue.retryAdmission();
       await q.sentOnce;
       check(q.sent).deepEquals(['Mine']);
+    });
+
+    test('what waits for LibreChat does not come back with its account after a '
+        'sign-out of everything', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      q.queue.enqueue('Mine');
+      forgetWaitingMessages(q.container);
+      q.libreChatAccount.use(null);
+      await q.settled();
+      q.libreChatAccount.use(_account('lc-acct'));
+      await q.settled();
+      check(q.active).isNull();
+      check(q.sent).isEmpty();
     });
 
     for (final name in ['a Direct model in an Open WebUI chat', 'LibreChat']) {

@@ -183,20 +183,24 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
     return true;
   }
 
-  /// The user signs out: what waits does not come back with the account.
-  void forgetAccount() {
-    state = [
-      for (final queue in state)
-        if (queue.person == null)
-          queue
-        else
-          queue._copyWith(person: () => null),
-    ];
+  /// Every account is signed out of: what waits in their chats goes, and does
+  /// not come back with one that is signed in to again.
+  void forgetAccounts() {
+    for (final queue in [...state]) {
+      if (queue.kind == ChatDraftQueueChat.openWebUi ||
+          queue.kind == ChatDraftQueueChat.libreChat) {
+        _commit(queue.id, [for (final draft in queue.drafts) draft.id]);
+      }
+    }
   }
+
+  /// A sign-out of everything was given up: what waits comes back after all.
+  void accountsStay() => _scheduleDrain();
 
   /// Whose session had ended, and who has signed in there again, has what
   /// waited: it goes once they ask for it.
   void _comeBack() {
+    if (ref.read(fullSignOutsProvider).isUnderWay) return;
     const kind = ChatDraftQueueChat.openWebUi;
     final person = _personOf(ref.read, kind);
     if (person == null || ref.read(appDatabaseProvider) == null) return;

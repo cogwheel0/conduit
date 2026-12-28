@@ -21,6 +21,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show uiRequestPortProvider;
@@ -163,15 +164,23 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     final queue = deleted || chat == null
         ? null
         : _ref.container.read(chatDraftQueueProvider.notifier);
+    final signOuts = _ref.read(fullSignOutsProvider);
+    final before = signOuts.through;
     final leaving = _words.leave(
       keep: deleted
           ? null
-          : (words) => queue != null && queue.waitIn(chat!, words),
-      tell: ({required kept}) => place?.person.notify(
-        UiNoticeLevel.warning,
-        kept
-            ? place.strings.voiceCallNoticeWordsWait
-            : place.strings.voiceCallNoticeTranscriptNotSaved,
+          : (words) =>
+                queue != null &&
+                signOuts.through == before &&
+                queue.waitIn(chat!, words),
+      tell: ({required kept}) => signOuts.unlessThrough(
+        before,
+        () => place?.person.notify(
+          UiNoticeLevel.warning,
+          kept
+              ? place.strings.voiceCallNoticeWordsWait
+              : place.strings.voiceCallNoticeTranscriptNotSaved,
+        ),
       ),
     );
     final handedOver = _ref.read(callWordsHandedOverProvider)..add(leaving);

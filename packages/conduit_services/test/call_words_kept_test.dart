@@ -186,6 +186,10 @@ void main() {
         final (:ada, :bob, chat: _, :call) = await heard();
         writes.fails = !stored;
         final held = writes.until = Completer<void>();
+        addTearDown(() {
+          writes.until = null;
+          if (!held.isCompleted) held.complete();
+        });
         send(call).ignore();
         await writes.reached.future;
         // Agreed to: an answer is running.

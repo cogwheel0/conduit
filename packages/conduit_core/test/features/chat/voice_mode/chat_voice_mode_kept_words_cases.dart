@@ -211,6 +211,66 @@ void _keptWordsCases() {
       });
   });
 
+  for (final (where, inScope) in [('the app', false), ('a window', true)]) {
+    for (final (outcome, through) in [('goes through', true), ('is given up', false)]) {
+      test('what fails to be stored while the user signs out of everything, '
+          'after the session had ended, ${through ? 'is not told' : 'is told'} once that $outcome, '
+          'in $where', () async {
+        final sending = Completer<void>();
+        final call = await talking(
+          sends: () => sending.future,
+          inScope: inScope,
+        );
+        call.shows = (ref) => chatSendPlaceholderHandleForTest(
+          ref: ref,
+          userMessageId: 'question',
+          assistantMessageId: 'answer',
+          owner: _chatIn(ChatStorageKind.openWebUi),
+          storing: true,
+        );
+        await say(call, 'one', 'How deep is the pond?');
+        await reply(call, 'one');
+        call.publish(signedOut);
+        await pumpEventQueue();
+        call.container.read(fullSignOutsProvider).begin();
+        sending.completeError(StateError('The disk is full.'));
+        await pumpEventQueue();
+        check(call.person.told).isEmpty();
+        if (through) forgetWaitingMessages(call.container);
+        fullSignOutOver(call.container);
+        await pumpEventQueue();
+        check(call.person.told)
+            .deepEquals([if (!through) inScope ? lost : waits]);
+        check(waiting(call)).deepEquals({
+          if (!through && !inScope) 'reeds': ['How deep is the pond?'],
+        });
+      });
+    }
+    test('what fails to be stored once the user has signed out of everything, '
+        'after the session had ended, is neither kept nor told in $where',
+        () async {
+      final sending = Completer<void>();
+      final call = await talking(sends: () => sending.future, inScope: inScope);
+      call.shows = (ref) => chatSendPlaceholderHandleForTest(
+        ref: ref,
+        userMessageId: 'question',
+        assistantMessageId: 'answer',
+        owner: _chatIn(ChatStorageKind.openWebUi),
+        storing: true,
+      );
+      await say(call, 'one', 'How deep is the pond?');
+      await reply(call, 'one');
+      call.publish(signedOut);
+      await pumpEventQueue();
+      check(call.person.told).isEmpty();
+      forgetWaitingMessages(call.container);
+      sending.completeError(StateError('The disk is full.'));
+      await pumpEventQueue();
+      check(call.person.told).isEmpty();
+      check(waiting(call)).isEmpty();
+    });
+  }
+
   for (final stored in [true, false]) {
     test(
       'a message on its way is ${stored ? 'left alone once the chat has it' : 'taken back, and its words kept'}',
