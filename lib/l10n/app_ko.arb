@@ -580,6 +580,7 @@
   "voiceCallNoticeTranscriptionFailed": "잘 알아듣지 못했습니다. 다시 말씀해 주세요.",
   "voiceCallNoticeReplyIncomplete": "음성 답변이 중간에 끊겼습니다.",
   "voiceCallNoticeTranscriptNotSaved": "통화 일부를 채팅에 저장하지 못했습니다.",
+  "voiceCallNoticeWordsWait": "마지막으로 한 말이 채팅에서 대기 중입니다. 직접 보낼 때까지 전송되지 않습니다.",
   "voiceCallAnsweredByVoice": "음성이 답했습니다. {model}에는 묻지 않았습니다.",
   "voiceCallModelMissedWords": "{model}에 전달되지 않았습니다. 작업은 계속됩니다.",
   "voiceCallStopWork": "작업 중지",

@@ -1378,6 +1378,16 @@ abstract base class CoreStrings {
   ///
   /// On the sign-in page of an Open WebUI server saved with http that redirects to https, in place of the fields for a password, with a button Use https below. Also why a sign-in to a LibreChat server failed. {address} is the full https address.
   String signInHttpsNeeded(Object address);
+
+  /// Part of the call could not be saved to the chat.
+  ///
+  /// Toast in a realtime call when what was said could not be saved.
+  String get voiceCallNoticeTranscriptNotSaved;
+
+  /// What you said last waits in the chat. It isn't sent until you send it.
+  ///
+  /// Toast when a realtime call was cut off as its account was left or its session ended: what the user said last and is not in the chat waits there as an unsent message, or in its message box. Only Send sends it.
+  String get voiceCallNoticeWordsWait;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2192,6 +2202,12 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'This server sends the app on to $address. A password can only be used there, where it is encrypted on the way.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'What you said last waits in the chat. It isn\'t sent until you send it.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -3006,6 +3022,12 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server přesměruje aplikaci na $address. Heslo lze použít jen tam, kde se přenáší šifrovaně.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vaše poslední slova čekají v chatu. Neodešlou se, dokud je neodešlete.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -3820,6 +3842,12 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Dieser Server leitet die App an $address weiter. Ein Passwort lässt sich nur dort verwenden, wo es verschlüsselt übertragen wird.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Was du zuletzt gesagt hast, wartet im Chat. Es wird erst gesendet, wenn du es sendest.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -4634,6 +4662,12 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Este servidor redirige la app a $address. Solo ahí se puede usar una contraseña, que viaja cifrada.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Lo último que dijiste espera en el chat. No se envía hasta que lo envíes.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5448,6 +5482,12 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ce serveur redirige l\'application vers $address. Un mot de passe ne peut être utilisé que là, où il est chiffré pendant le transfert.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vos dernières paroles attendent dans le chat. Elles ne partiront que lorsque vous les enverrez.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -6262,6 +6302,12 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Questo server reindirizza l\'app a $address. Una password si può usare solo lì, dove viaggia crittografata.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Le tue ultime parole aspettano nella chat. Non vengono inviate finché non le invii.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -7076,6 +7122,12 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'このサーバーはアプリを $address に転送します。パスワードは、暗号化されて送信されるこのアドレスでのみ使用できます。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '最後の言葉はチャットで待機しています。送信するまで送られません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -7890,6 +7942,12 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '이 서버는 앱을 $address 주소로 연결합니다. 비밀번호는 암호화되어 전송되는 이 주소에서만 사용할 수 있습니다.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
+
+  @override
+  String get voiceCallNoticeWordsWait => '마지막으로 한 말이 채팅에서 대기 중입니다. 직접 보낼 때까지 전송되지 않습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -8704,6 +8762,12 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Deze server stuurt de app door naar $address. Een wachtwoord kun je alleen daar gebruiken, waar het versleuteld over het netwerk gaat.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Wat je het laatst zei, wacht in de chat. Het wordt pas verstuurd als je het verstuurt.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -9518,6 +9582,12 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Ten serwer przekierowuje aplikację na adres $address. Hasła można użyć tylko tam, gdzie jest przesyłane w postaci zaszyfrowanej.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Twoje ostatnie słowa czekają na czacie. Nie zostaną wysłane, dopóki ich nie wyślesz.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -10332,6 +10402,12 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Этот сервер перенаправляет приложение на адрес $address. Пароль можно использовать только там, где он передаётся в зашифрованном виде.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Ваши последние слова ждут в чате. Они не отправятся, пока вы их не отправите.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -11146,6 +11222,12 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => 'Tento server presmeruje aplikáciu na $address. Heslo možno použiť len tam, kde sa prenáša šifrovane.';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
+
+  @override
+  String get voiceCallNoticeWordsWait => 'Vaše posledné slová čakajú v čete. Neodošlú sa, kým ich neodošlete.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -11960,6 +12042,12 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此服务器会将应用转到 $address。密码只能在该地址使用，并会加密传输。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '您最后说的话正在聊天中等待，在您发送之前不会发出。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -12774,4 +12862,10 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String signInHttpsNeeded(Object address) => '此伺服器會將應用程式轉到 $address。密碼只能在該位址使用，並會加密傳輸。';
+
+  @override
+  String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';
+
+  @override
+  String get voiceCallNoticeWordsWait => '您最後說的話正在聊天中等待，在您傳送之前不會送出。';
 }

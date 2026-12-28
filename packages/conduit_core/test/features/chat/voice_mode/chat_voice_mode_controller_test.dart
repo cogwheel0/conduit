@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transpo
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart' show stopAnswerWait;
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -48,10 +49,14 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show forgetWaitingMessages, fullSignOutOver;
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -83,6 +88,7 @@ part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_fake_input.dart';
 part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_hold_cases.dart';
+part 'chat_voice_mode_kept_words_cases.dart';
 part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
@@ -1995,6 +2001,7 @@ void main() {
   _muteTests();
   group('the account a call is in', _accountCases);
   group('a call that should end', _accountEndCases);
+  group('words said to a voice as the account goes', _keptWordsCases);
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [

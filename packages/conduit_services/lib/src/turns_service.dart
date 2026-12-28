@@ -3175,7 +3175,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(activeConversationProvider),
     );
     final model = turnModelNow(scope, agreed, turn);
-    final sent = Completer<void>();
+    final sent = Completer<void>()..future.ignore(); // Asked for below.
     session.holds++;
     try {
       await _run(

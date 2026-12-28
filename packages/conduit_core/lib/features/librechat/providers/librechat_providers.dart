@@ -611,7 +611,10 @@ final class LibreChatAccounts {
   Future<void> signOut(String accountId) async {
     if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
         _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
-      _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+      _ref.read(endAccountCallsProvider)(
+        AccountChange.chatsAccount,
+        deletes: true,
+      );
     }
     await _accountChanges.synchronized(() => _forget(accountId));
   }

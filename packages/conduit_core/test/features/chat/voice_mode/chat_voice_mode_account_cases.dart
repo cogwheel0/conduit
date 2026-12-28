@@ -86,6 +86,19 @@ final class _LibreChat extends LibreChatSessionController {
   void end() => state = const AsyncData(LibreChatNeedsSignIn(_account));
 }
 
+/// Keeps what the app tells the person.
+final class _Person extends NullUiRequestPort {
+  final told = <String>[];
+
+  @override
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) => told.add(message);
+}
+
 enum _CallKind { ordinary, realtime, gptLive }
 
 /// A call under a signed-in Open WebUI account (or, with [kind], a LibreChat
@@ -98,6 +111,8 @@ final class _AccountCall {
     this.certifies = true,
     this.token = 'token-heron',
     this.chats,
+    this.sends,
+    this.inScope = false,
   }) : primary = NotifierProvider(() => _Primary(kind)) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
@@ -110,6 +125,16 @@ final class _AccountCall {
   final bool certifies;
   final String token;
   final ChatDatabaseRepository? chats;
+
+  /// How a message goes out; at once without it.
+  final Future<void> Function()? sends;
+
+  /// The message each send shows, once it does.
+  ChatSendPlaceholderHandle Function(dynamic ref)? shows;
+
+  /// In a chat scope, whose queue goes with its account.
+  final bool inScope;
+  final person = _Person();
   final NotifierProvider<_Primary, PrimaryAccountRef> primary;
   final callKit = _AvailableCallKitService();
   final background = _FakeChatVoiceBackgroundCoordinator();
@@ -133,6 +158,8 @@ final class _AccountCall {
       apiServiceProvider.overrideWithValue(null),
       libreChatSessionProvider.overrideWith(_LibreChat.new),
       appDatabaseProvider.overrideWithValue(null),
+      uiRequestPortProvider.overrideWithValue(person),
+      if (inScope) queueOutlivesAccountProvider.overrideWithValue(false),
       if (chats case final chats?)
         chatDatabaseRepositoryProvider.overrideWithValue(chats),
       socketServiceProvider.overrideWithValue(null),
@@ -189,6 +216,10 @@ final class _AccountCall {
         agreed,
       }) async {
         sent.add(text);
+        if (shows?.call(ref) case final shown?) {
+          onAssistantPlaceholderCreated?.call(shown);
+        }
+        await sends?.call();
       }),
     ],
   );

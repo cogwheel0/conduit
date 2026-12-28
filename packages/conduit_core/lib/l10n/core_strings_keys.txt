@@ -308,3 +308,5 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+voiceCallNoticeTranscriptNotSaved
+voiceCallNoticeWordsWait

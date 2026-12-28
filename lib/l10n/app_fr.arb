@@ -470,6 +470,7 @@
   "voiceCallNoticeTranscriptionFailed": "C'était difficile à comprendre. Veuillez répéter.",
   "voiceCallNoticeReplyIncomplete": "La réponse de la voix a été interrompue.",
   "voiceCallNoticeTranscriptNotSaved": "Une partie de l'appel n'a pas pu être enregistrée dans le chat.",
+  "voiceCallNoticeWordsWait": "Vos dernières paroles attendent dans le chat. Elles ne partiront que lorsque vous les enverrez.",
   "voiceCallAnsweredByVoice": "Réponse de la voix. La question n'a pas été transmise à {model}.",
   "voiceCallModelMissedWords": "{model} n'a pas reçu ceci et continue son travail.",
   "voiceCallStopWork": "Arrêter le travail",

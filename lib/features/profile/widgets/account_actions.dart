@@ -283,7 +283,8 @@ Future<bool> confirmLeavingActiveAccount(
     return false;
   }
   try {
-    // Before a reply is stopped: failing, it leaves everything as it is.
+    // Before a reply is stopped: failing, it leaves everything as it is, but
+    // for a call, which is over by then and whose words wait.
     await container.read(keepWaitingMessagesProvider)();
   } catch (error, stackTrace) {
     DebugLogger.error(
