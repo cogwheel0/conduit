@@ -548,6 +548,21 @@ void main() {
     expect(gateway.restCalls.where((c) => c.$1 == 'PUT'), hasLength(puts));
   });
 
+  test('a Hermes without a catalog says so, one with every server added '
+      'does not', () async {
+    var entries = <Object>[];
+    gateway.rest['GET /api/mcp/catalog'] = (_, _) => (
+      200,
+      {'entries': entries, 'diagnostics': <Object>[]},
+    );
+    expect(await admin.mcpCatalog(), const HermesMcpCatalog(removed: true));
+
+    entries = [
+      {'name': 'tide-site', 'transport': 'http', 'installed': true},
+    ];
+    expect(await admin.mcpCatalog(), const HermesMcpCatalog());
+  });
+
   test('a catalog entry says what adding it runs on Hermes\'s computer', () async {
     gateway.rest['GET /api/mcp/catalog'] = (_, _) => (
       200,
