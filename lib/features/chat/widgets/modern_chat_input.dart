@@ -3613,7 +3613,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return _nativeKeyboardAttachmentActions(
       l10n: l10n,
       webSearchAvailable: r(webSearchAvailableProvider),
-      webSearchEnabled: r(webSearchEnabledProvider),
+      webSearchEnabled: r(composerWebSearchProvider),
       imageGenerationAvailable: r(imageGenerationAvailableProvider),
       imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
@@ -3949,7 +3949,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.watch(openRouterImageListNeededProvider);
     for (final offered in <ProviderListenable<Object?>>[
       webSearchAvailableProvider,
-      webSearchEnabledProvider,
+      composerWebSearchProvider,
       imageGenerationAvailableProvider,
       imageGenerationEnabledProvider,
       codeInterpreterOfferProvider,
@@ -4013,7 +4013,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
     final hasDraft = _hasText || hasFiles;
 
-    final webSearchEnabled = ref.watch(webSearchEnabledProvider);
+    final webSearchEnabled = ref.watch(composerWebSearchProvider);
     final webSearchAvailable = ref.watch(webSearchAvailableProvider);
     final imageGenEnabled = ref.watch(imageGenerationEnabledProvider);
     final imageGenAvailable = ref.watch(imageGenerationAvailableProvider);

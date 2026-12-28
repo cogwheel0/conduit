@@ -352,7 +352,7 @@ class _ComposerAttachmentKeyboardState
     final webSearchAvailable =
         !widget.localAttachmentsOnly && ref.watch(webSearchAvailableProvider);
     final webSearchEnabled =
-        !widget.localAttachmentsOnly && ref.watch(webSearchEnabledProvider);
+        !widget.localAttachmentsOnly && ref.watch(composerWebSearchProvider);
     final imageGenAvailable =
         !widget.localAttachmentsOnly &&
         ref.watch(imageGenerationAvailableProvider);

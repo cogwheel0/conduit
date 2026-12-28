@@ -877,7 +877,7 @@ void toggleComposerOverflowSelection(WidgetRef ref, String actionId) {
 bool? composerOverflowSelectionState(WidgetRef ref, String actionId) {
   switch (actionId) {
     case ComposerOverflowActionIds.webSearch:
-      return ref.read(webSearchEnabledProvider);
+      return ref.read(composerWebSearchProvider);
     case ComposerOverflowActionIds.imageGeneration:
       return ref.read(imageGenerationEnabledProvider);
     case ComposerOverflowActionIds.codeInterpreter:

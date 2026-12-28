@@ -3,6 +3,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,8 @@ void main() {
   testWidgets('removing the last MCP tool restores provider-hosted search', (
     tester,
   ) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     final registry = DirectModelRegistry();
     final model = registry.replaceProfileModels(
       DirectConnectionProfile(
@@ -75,11 +79,22 @@ void main() {
         ),
       ),
     );
-    ref.read(webSearchEnabledProvider.notifier).set(true);
+    await ref.read(webSearchEnabledProvider.notifier).setFromComposer(true);
     final action = ComposerOverflowActionIds.tool('local_mcp:home');
     setComposerOverflowSelection(ref, actionId: action, selected: true);
     expect(ref.read(webSearchEnabledProvider), isFalse);
     setComposerOverflowSelection(ref, actionId: action, selected: false);
     expect(ref.read(webSearchEnabledProvider), isTrue);
+
+    setComposerOverflowSelection(ref, actionId: action, selected: true);
+    expect(ref.read(webSearchEnabledProvider), isFalse);
+    expect(ref.read(composerWebSearchProvider), isTrue);
+    toggleComposerOverflowSelection(ref, ComposerOverflowActionIds.webSearch);
+    await tester.pump();
+    expect(ref.read(composerWebSearchProvider), isFalse);
+    expect(ref.read(selectedToolIdsProvider), ['local_mcp:home']);
+    expect(PreferencesStore.getBool(PreferencesStore.keys().single), isFalse);
+    setComposerOverflowSelection(ref, actionId: action, selected: false);
+    expect(ref.read(webSearchEnabledProvider), isFalse);
   });
 }

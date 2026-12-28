@@ -146,6 +146,16 @@ void main() {
     final selection =
         container.read(selectedModelProvider.notifier) as _Selection;
     final search = webSearchEnabledProvider;
+    const server = Model(
+      id: 'server',
+      name: 'Server',
+      metadata: {
+        'defaultFeatureIds': ['web_search'],
+      },
+    );
+    selection.choose(server);
+    check(container.read(search)).isTrue();
+    await container.read(search.notifier).setFromComposer(false);
     selection.choose(models.last);
     await container.read(search.notifier).setFromComposer(false);
     final key = '${PreferenceKeys.directWebSearchPrefix}${models.last.id}';
@@ -155,6 +165,11 @@ void main() {
     await container.read(search.notifier).setFromComposer(true);
     selection.choose(models.last);
     check(container.read(search)).isFalse();
+    selection.choose(models.first);
+    check(container.read(search)).isTrue();
+    selection.choose(server);
+    check(container.read(search)).isFalse();
+    check(container.read(composerWebSearchProvider)).isFalse();
     selection.choose(models.first);
     check(container.read(search)).isTrue();
   });

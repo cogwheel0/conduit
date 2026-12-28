@@ -12,6 +12,14 @@ final webSearchEnabledProvider =
       WebSearchEnabledNotifier.new,
     );
 
+// The composer edits the choice even when a temporary tool conflict
+// prevents the current request from using it.
+final composerWebSearchProvider = Provider<bool>(_composerWebSearch);
+
+bool _composerWebSearch(Ref ref) =>
+    ref.watch(webSearchEnabledProvider) ||
+    ref.watch(webSearchEnabledProvider.notifier)._pausedChoice;
+
 // Image generation enabled state - behaves like web search
 final imageGenerationEnabledProvider =
     NotifierProvider<ImageGenerationEnabledNotifier, bool>(
@@ -417,7 +425,9 @@ class AvailableToolsNotifier extends Notifier<List<String>> {
 class WebSearchEnabledNotifier extends Notifier<bool> {
   /// The user's choice in this chat, or null while it follows the default.
   /// The notifier outlives a model switch, which rebuilds it.
-  bool? _picked;
+  bool? _directPick;
+  bool? _serverPick;
+  bool _pausedChoice = false;
   String? _directKey;
   bool _blockedByMcp = false;
   Object? _session;
@@ -427,10 +437,14 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     // Another chat or account starts from the default again.
     final session = ref.watch(chatPicksSessionProvider);
     final key = _directWebSearchKey(ref);
-    if (!identical(session, _session) || key != _directKey) {
+    if (!identical(session, _session)) {
       _session = session;
+      _serverPick = null;
+      _directPick = null;
+    }
+    if (key != _directKey) {
       _directKey = key;
-      _picked = null;
+      _directPick = null;
     }
     // Watched even while the user's choice holds, so a later reset follows
     // the model again.
@@ -446,12 +460,20 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
         ref
             .watch(selectedToolIdsProvider)
             .any((id) => id.startsWith(kDirectMcpToolIdPrefix));
+    final choice = key == null
+        ? _serverPick ?? fallback
+        : _directPick ?? saved ?? fallback;
+    _pausedChoice = _blockedByMcp && choice;
     if (_blockedByMcp) return false;
-    if (_picked != null) return _picked!;
-    if (saved != true) return saved ?? fallback;
+    if (saved != true || _directPick != null) return choice;
     return mode == DirectWebSearchMode.onDevice ||
         mode == DirectWebSearchMode.providerHosted;
   }
+
+  // A paused On and an explicit Off both send false. Let the composer
+  // provider recompute and filter unchanged choices itself.
+  @override
+  bool updateShouldNotify(bool previous, bool next) => true;
 
   /// A comparison belongs to Open WebUI even if the composer has since
   /// switched to a device model with its own Web Search choice.
@@ -480,7 +502,12 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   }
 
   void set(bool value) {
-    _picked = value;
+    if (_directKey == null) {
+      _serverPick = value;
+    } else {
+      _directPick = value;
+    }
+    _pausedChoice = _blockedByMcp && value;
     state = value && !_blockedByMcp;
   }
 

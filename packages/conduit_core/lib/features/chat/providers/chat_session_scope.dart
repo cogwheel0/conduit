@@ -221,6 +221,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   prefilledInputTextProvider.overrideWith(PrefilledInputText.new),
   availableToolsProvider.overrideWith(AvailableToolsNotifier.new),
   webSearchEnabledProvider.overrideWith(WebSearchEnabledNotifier.new),
+  composerWebSearchProvider.overrideWith(_composerWebSearch),
   imageGenerationEnabledProvider.overrideWith(
     ImageGenerationEnabledNotifier.new,
   ),
