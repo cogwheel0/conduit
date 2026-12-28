@@ -91,6 +91,8 @@ String voiceModeNoticeText(AppLocalizations l10n, ChatVoiceModeNotice notice) =>
       ChatVoiceModeNotice.transcriptionFailed =>
         l10n.voiceCallNoticeTranscriptionFailed,
       ChatVoiceModeNotice.replyIncomplete => l10n.voiceCallNoticeReplyIncomplete,
+      ChatVoiceModeNotice.nothingHeard => l10n.voiceCallNoticeNothingHeard,
+      ChatVoiceModeNotice.holdTooLong => l10n.voiceCallNoticeHoldTooLong,
       ChatVoiceModeNotice.transcriptNotSaved =>
         l10n.voiceCallNoticeTranscriptNotSaved,
     };
