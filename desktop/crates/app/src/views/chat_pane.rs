@@ -1804,6 +1804,9 @@ impl ChatPane {
     /// there until it is back.
     pub fn window_closing(&mut self, cx: &mut Context<Self>) {
         self.window_shown = false;
+        let typed = self.composer.read(cx).text(cx);
+        self.composer_store
+            .update(cx, |c, cx| c.save_typed(&typed, cx));
         self.leave_chat(cx);
         self.report_shown(cx);
     }
