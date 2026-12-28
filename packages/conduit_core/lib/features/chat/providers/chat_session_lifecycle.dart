@@ -85,6 +85,14 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();
 }
 
+/// [startNewChat] by the app itself, for something asked for from outside it:
+/// what waits for the front takes that for no choice of the user's.
+void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
+  final moved = ref.read(frontRequestsProvider).moving();
+  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  moved();
+}
+
 /// Starts a new chat pinned to the Hermes agent model. Unlike [startNewChat],
 /// this does NOT reset to the default model (which would race past and clobber
 /// the Hermes selection); it resolves and selects the Hermes model explicitly.

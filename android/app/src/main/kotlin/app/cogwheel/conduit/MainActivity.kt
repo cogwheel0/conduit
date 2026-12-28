@@ -322,6 +322,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val maxSharedFileCount = 6
     private var methodChannel: MethodChannel? = null
     internal val waiting = WaitingRequests()
+    private val sharedTexts = SharedTexts()
     private val keyboardShortcuts = KeyboardShortcuts()
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
@@ -398,8 +399,10 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             SHARE_TEXT_CHANNEL
         )
+        sharedTexts.reset()
         shareChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "takeSharedTexts" -> result.success(sharedTexts.startListening())
                 "takePendingMultipleShareText" -> {
                     result.success(takePendingMultipleShareText())
                 }
@@ -534,7 +537,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val sanitizedIntent = sanitizeLaunchIntent(intent, isRecreated = false) ?: intent
         setIntent(sanitizedIntent)
-        super.onNewIntent(sanitizedIntent)
+        super.onNewIntent(sharedTexts.keep(sanitizedIntent))
         if (::pushBridge.isInitialized) {
             pushBridge.handleNewIntent(sanitizedIntent)
         } else {
@@ -544,8 +547,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun sanitizeLaunchIntent(intent: Intent?, isRecreated: Boolean): Intent? {
-        if (!isRecreated) waiting.opened(intent)
         val launch = waiting.links.keep(intent, isRecreated)
+        if (!isRecreated) waiting.opened(launch)
         return sanitizeShareIntent(sanitizeHistoryHomeWidgetIntent(launch))
     }
 

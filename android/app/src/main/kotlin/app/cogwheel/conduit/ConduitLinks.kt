@@ -7,7 +7,7 @@ import io.flutter.plugin.common.MethodChannel
 private const val CONDUIT_SCHEME = "conduit"
 
 /** What a link may open. The manifest's filter names the same. */
-private val LINK_HOSTS = setOf("chat", "new")
+internal val LINK_HOSTS = setOf("chat", "new")
 
 /**
  * Hands Dart the `conduit://` links Android opens the app with, as they were

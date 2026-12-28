@@ -666,6 +666,27 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
     unawaited(maybeProcessPending());
   }
 
+  /// The texts shared to the running app before it listened below. The plugin
+  /// gives them to nobody, only the one that started the app.
+  Future<void> takeTextsSharedBefore() async {
+    try {
+      final texts = await _androidShareTextChannel.invokeListMethod<String>(
+        'takeSharedTexts',
+      );
+      if (texts == null || texts.isEmpty) return;
+      for (final text in texts) {
+        take(SharedPayload(text: text, isLegacyPluginPayload: true));
+      }
+      unawaited(maybeProcessPending());
+    } catch (error) {
+      DebugLogger.log(
+        'ShareReceiver: failed to get the texts shared before',
+        scope: 'share/receiver',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   Future<bool> setPendingFromNativeShareImportPayload() async {
     final payload = await takePendingNativeShareImportPayload();
     if (payload == null) return false;
@@ -869,6 +890,7 @@ final shareReceiverInitializerProvider = Provider<void>((ref) {
           data: {'errorType': error.runtimeType.toString()},
         );
       }
+      if (_onAndroid) await takeTextsSharedBefore();
     });
 
     // Handle subsequent shares while app is alive

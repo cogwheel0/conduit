@@ -286,6 +286,7 @@ class AndroidAssistantHandler {
         stackTrace: stackTrace,
       );
       if (error is VoiceCallStartException && error.chatCovered) return;
+      if (gaveWay(_ref.read, request)) return;
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;

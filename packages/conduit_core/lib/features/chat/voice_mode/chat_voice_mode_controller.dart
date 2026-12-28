@@ -713,7 +713,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             cancelIfRequested();
             _startElapsedTimer(startToken);
             if (startNewConversation) {
-              startNewChat(ref, modelForNewConversation: model);
+              startNewChatUnchosen(ref, modelForNewConversation: model);
             }
             // Both directions at once, on the voice-chat route that cancels
             // echo.
@@ -757,7 +757,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           void begin() {
             cancelIfRequested();
             if (startNewConversation) {
-              startNewChat(ref, modelForNewConversation: model);
+              startNewChatUnchosen(ref, modelForNewConversation: model);
             } else {
               takeAgreedEarlierMessages(ref, agreed);
             }

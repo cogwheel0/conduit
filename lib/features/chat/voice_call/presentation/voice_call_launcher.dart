@@ -6,6 +6,7 @@ import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../../shared/services/navigation_service.dart';
+import '../../../navigation/providers/conversation_selection_provider.dart';
 import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
@@ -98,7 +99,14 @@ class VoiceCallLauncher {
     bool inSight() =>
         !overtaken() && !(covered = !NavigationService.closeOverChat());
     // What waits would come up over the call.
-    if (asked == null) _ref.read(frontRequestsProvider).ask();
+    final requests = _ref.read(frontRequestsProvider);
+    if (asked == null) requests.ask();
+    if (startNewConversation) {
+      // One still loading would open over the call's new chat.
+      final moved = requests.moving();
+      _ref.read(conversationSelectionProvider.notifier).cancel();
+      moved();
+    }
     final result = await _ref
         .read(chatVoiceModeControllerProvider.notifier)
         .start(

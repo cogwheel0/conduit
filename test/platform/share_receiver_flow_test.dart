@@ -48,13 +48,20 @@ void main() {
   });
 
   /// The app in an open chat, listening for shares.
-  Future<void> start(WidgetTester tester, {bool attachments = true}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    bool attachments = true,
+    List<String> before = const [],
+  }) async {
     android = StreamController();
     addTearDown(android.close);
-    // Nothing is staged there: shared words come by the plugin alone.
+    // No file is staged there, only the words shared [before] it listened.
     const staged = MethodChannel('conduit/share_receiver_text');
     final messenger = tester.binding.defaultBinaryMessenger
-      ..setMockMethodCallHandler(staged, (_) async => null);
+      ..setMockMethodCallHandler(
+        staged,
+        (call) async => call.method == 'takeSharedTexts' ? before : null,
+      );
     addTearDown(() => messenger.setMockMethodCallHandler(staged, null));
     ReceiveSharingIntent.setMockValues(
       initialMedia: const [],
@@ -138,6 +145,18 @@ void main() {
     await share(tester, 'Third, the net list.');
     await tester.pump(const Duration(seconds: 1));
     check(box.last).equals('Third, the net list.');
+  });
+
+  testWidgets('texts shared before the app listened are all in one new chat', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      before: ['First, the tide list.', 'Second, the lamp list.'],
+    );
+    await tester.pump(const Duration(seconds: 1));
+    check(container.read(activeConversationProvider)).isNull();
+    check(box.last).equals('First, the tide list.\n\nSecond, the lamp list.');
   });
 
   testWidgets('a share that has to be tried again keeps its place meanwhile', (

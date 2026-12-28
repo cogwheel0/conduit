@@ -321,6 +321,11 @@ void main() {
     check(selection.asked).deepEquals(['c1']);
     // A new chat for the widget asks for the keyboard.
     check(container.read(inputFocusTriggerProvider)).equals(0);
+    // Nor is the call that nobody waits for any more talked about.
+    expect(
+      find.text('No microphone.'),
+      findsNothing,
+    );
   });
 
   testWidgets('an address nobody takes takes nobody\'s place', (tester) async {

@@ -42,6 +42,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -864,7 +865,8 @@ void main() {
         .equals(ChatVoiceModeStartResult.cancelled);
   });
 
-  test('new voice conversation preserves an admitted model after selection changes', () async {
+  test('new voice conversation preserves an admitted model after selection '
+      "changes, and is no choice of the user's that ends it", () async {
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
       overrides: [
@@ -897,9 +899,16 @@ void main() {
     );
     addTearDown(container.dispose);
 
+    final asked = container
+        .read(frontRequestsProvider)
+        .ask(() => container.read(hermesSessionNavigationEpochProvider));
     final result = await container
         .read(chatVoiceModeControllerProvider.notifier)
-        .start(startNewConversation: true, admittedModel: _model);
+        .start(
+          startNewConversation: true,
+          admittedModel: _model,
+          shouldStart: () => asked.stands,
+        );
     final resolvedDefault = await container.read(defaultModelProvider.future);
 
     check(result).equals(ChatVoiceModeStartResult.started);

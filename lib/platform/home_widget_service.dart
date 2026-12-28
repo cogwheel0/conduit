@@ -298,13 +298,14 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
       );
       if (error is VoiceCallStartException && error.chatCovered) return;
       // Fall back to opening chat with focus
-      await ref
+      final chat = await ref
           .read(appIntentCoordinatorProvider.notifier)
           .openChatFromExternal(
             asked: asked,
             focusComposer: true,
             resetChat: true,
           );
+      if (chat == null) return;
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
       sayVoiceCallNotStarted(context, error);

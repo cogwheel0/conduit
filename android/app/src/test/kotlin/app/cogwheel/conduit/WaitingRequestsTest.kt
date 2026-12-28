@@ -32,9 +32,8 @@ class WaitingRequestsTest {
         waiting.assistant.reset()
         waiting.drop()
         comes()
-        val copy = intent?.let(::Intent)
-        waiting.opened(copy)
-        val left = waiting.links.keep(copy, isRecreated = false)
+        val left = waiting.links.keep(intent?.let(::Intent), isRecreated = false)
+        waiting.opened(left)
         PushTaps.take(context, left, waiting::drop)?.let { PushTaps.stash(it.copy(scope = "new")) }
         left?.let { AssistantLaunchAction.take(it, context.cacheDir) }
             ?.let(waiting.assistant::offer)
@@ -62,9 +61,10 @@ class WaitingRequestsTest {
                 PushTaps.pendingIntent(context, "tag", "owui:acct-1", "{}")
             ).savedIntent,
             "a local notification" to Intent("SELECT_NOTIFICATION"),
-            "the widget" to Intent("es.antonborri.home_widget.action.LAUNCH"),
-            "a quick action" to
-                Intent(Intent.ACTION_RUN).putExtra("some unique action key", "new_chat")
+            "the widget" to widget(null),
+            "the widget's microphone" to widget("conduit://mic?homeWidget=true"),
+            "a widget's link" to widget("conduit://chat/c2"),
+            "a quick action" to quickAction("conduit_new_chat")
         )) {
             assertEquals(what, emptyList<String>(), waitingAfter(intent))
         }
@@ -83,8 +83,12 @@ class WaitingRequestsTest {
                 screenshot(File(context.cacheDir, "assistant_screenshot_none.png")),
             "a tile that asks for nothing" to
                 Intent().putExtra(AssistantLaunchAction.EXTRA_START_NEW_CHAT, false),
-            "an empty quick action" to
-                Intent(Intent.ACTION_RUN).putExtra("some unique action key", ""),
+            "an empty quick action" to quickAction(""),
+            "a quick action nobody knows" to quickAction("conduit_settings"),
+            "a quick action's mark on a link that opens nothing" to
+                quickAction("conduit_new_chat").setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("conduit://settings")),
+            "a widget's address nobody knows" to widget("conduit://settings?homeWidget=true"),
             // Dart asks for what is shared after all of these.
             "a share" to
                 Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Tide list")
@@ -92,6 +96,12 @@ class WaitingRequestsTest {
             assertEquals(what, all, waitingAfter(intent))
         }
     }
+
+    private fun widget(address: String?) =
+        Intent("es.antonborri.home_widget.action.LAUNCH", address?.let(Uri::parse))
+
+    private fun quickAction(type: String) =
+        Intent(Intent.ACTION_RUN).putExtra("some unique action key", type)
 
     private fun push() = Intent(PushTaps.ACTION)
         .putExtra(PushTaps.EXTRA_SCOPE, "owui:acct-1")
