@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery;
 
 import '../../../database/app_database.dart';
 import 'composer_recording_store.dart';
@@ -153,6 +154,39 @@ class ComposerDraftStore {
     );
   }
 
+  /// What the draft holds beside its words, each as `StoredComposerItem.encode`
+  /// gave it.
+  Future<List<String>> readItems(String scope, String chatId) async {
+    await _pending;
+    return _database.composerItemsDao.read(scope, chatId);
+  }
+
+  Future<void> saveItems(String scope, String chatId, List<String> items) =>
+      _queue(() => _database.composerItemsDao.replace(scope, chatId, items));
+
+  /// Runs [work], which ends before the account's storage is closed: what is
+  /// made ready to be stored counts, too.
+  Future<void> whileOpen(Future<void> Function() work) =>
+      _database.trackComposerDraftWrite(work);
+
+  /// [saveItems] within [whileOpen], also when the storage waits to be closed.
+  Future<void> putItems(String scope, String chatId, List<String> items) =>
+      _inTurn(() => _database.composerItemsDao.replace(scope, chatId, items));
+
+  /// Done once a chat of this account is stored, changed or deleted.
+  Future<void> get chatsChanged => _database
+      .tableUpdates(TableUpdateQuery.onTable(_database.chats))
+      .first;
+
+  /// Whether the chat [chatId] is stored, under this id or its later one.
+  Future<bool> holdsChat(String chatId) async =>
+      await _database.chatsDao.getChat(await resolveChatId('chat', chatId)) !=
+      null;
+
+  /// The stored uploads of this account.
+  Future<List<AttachmentQueueData>> uploads() =>
+      _database.attachmentQueueDao.getAll();
+
   Future<void> save(String scope, String chatId, String content) {
     final updatedAt = _stamp();
     return _queue(
@@ -208,12 +242,14 @@ class ComposerDraftStore {
   );
 
   Future<void> _queue(Future<void> Function() operation) {
-    return _database.trackComposerDraftWrite(() {
-      final write = _pending.then((_) => operation());
-      // Later edits still run if an earlier disk write failed.
-      _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-      return write;
-    });
+    return _database.trackComposerDraftWrite(() => _inTurn(operation));
+  }
+
+  Future<void> _inTurn(Future<void> Function() operation) {
+    final write = _pending.then((_) => operation());
+    // Later edits still run if an earlier disk write failed.
+    _pending = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
   }
 
   /// A send may finish after its editor is unmounted or a new editor opens.

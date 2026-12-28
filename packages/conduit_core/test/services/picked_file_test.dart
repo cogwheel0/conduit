@@ -15,13 +15,17 @@ const _staged =
     '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b-0-tides.txt';
 
 final class _CacheAt extends NoNativeShareStaging {
-  const _CacheAt(this.cache, {this.kept});
+  const _CacheAt(this.cache, {this.kept, this.keepsNone = false});
 
   final Directory cache;
   final Directory? kept;
 
+  /// The system does not say where the app's own storage is.
+  final bool keepsNone;
+
   @override
-  Future<Directory?> keptRoot() async => kept;
+  Future<Directory?> keptRoot() async =>
+      keepsNone ? throw Exception('no such directory') : kept;
 
   @override
   Future<Directory?> cacheRoot() async => cache;
@@ -68,11 +72,18 @@ void main() {
   }));
 
   /// The host's cache folder, apart from Dart's temporary one, as on Android.
-  Future<Directory> cacheApart({Directory? kept}) async {
+  Future<Directory> cacheApart({
+    Directory? kept,
+    bool keepsNone = false,
+  }) async {
     final cache = await Directory.systemTemp.createTemp('conduit_cache_');
     addTearDown(() => cache.delete(recursive: true));
     final before = ShareStagingPort.hostDefault;
-    ShareStagingPort.hostDefault = _CacheAt(cache, kept: kept);
+    ShareStagingPort.hostDefault = _CacheAt(
+      cache,
+      kept: kept,
+      keepsNone: keepsNone,
+    );
     addTearDown(() => ShareStagingPort.hostDefault = before);
     return cache;
   }
@@ -187,9 +198,13 @@ void main() {
     });
   });
 
-  test('where the app\'s own storage takes nothing, a picked file lies in the '
-      'temporary folder, and no draft may name it', () async {
-    final cache = await cacheApart(kept: Directory('/nowhere/at/all'));
+  for (final unknown in [false, true]) {
+  test('where the app\'s own storage ${unknown ? 'is not told' : 'takes nothing'}, '
+      'a picked file lies in the temporary folder, and no draft may name it', () async {
+    final cache = await cacheApart(
+      kept: Directory('/nowhere/at/all'),
+      keepsNone: unknown,
+    );
     final copy = File('${cache.path}/tides.txt')..writeAsStringSync('High.');
     await run(() async {
       final file = await takePickedFile(copy.path);
@@ -198,6 +213,7 @@ void main() {
       check(await keepCopyOf(file.path)).isNull();
     });
   });
+  }
 
   test('the picker\'s copy moves from a cache folder of the host too, with the '
       'folder made for it', () async {

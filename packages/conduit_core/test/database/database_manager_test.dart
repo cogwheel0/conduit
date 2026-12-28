@@ -888,6 +888,19 @@ void main() {
       check(gamma.existsSync()).isTrue();
       // The open one was closed before its file went.
       await _waitForClosed(open);
+
+      // The clean-up of what drafts kept hears of one never opened, too.
+      await pumpEventQueue();
+      final told = <bool>[];
+      final hears = DatabaseManager.deletions.listen(
+        (_) => told.add(gamma.existsSync()),
+      );
+      addTearDown(hears.cancel);
+      await manager.deleteAllServerDatabases(
+        only: {DatabaseManager.fileNameFor('gamma')},
+      );
+      await pumpEventQueue();
+      check(told).deepEquals([false]);
     });
 
     test(

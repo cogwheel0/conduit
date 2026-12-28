@@ -400,6 +400,10 @@ final attachmentUploadQueueProvider = Provider<AttachmentUploadQueue?>((ref) {
     onUpload: (filePath, fileName, {cancelToken}) =>
         api.uploadFile(filePath, fileName, cancelToken: cancelToken),
     database: () => database,
+    inDrafts: () async => {
+      for (final payload in await database.composerItemsDao.everyPayload())
+        ...StoredComposerItem.fileNames(payload),
+    },
     isHeld: (path) =>
         ref
             .read(draftBoxesProvider)

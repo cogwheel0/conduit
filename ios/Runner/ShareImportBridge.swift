@@ -162,6 +162,9 @@ final class ShareImportBridge: ConduitBridge {
         ))
       case "shareStagingDirectoryPath":
         result(self.shareStagingDirectoryPath())
+      case "leaveOutOfBackup":
+        let arguments = call.arguments as? [String: Any]
+        result(Self.leaveOutOfBackup(path: arguments?["path"] as? String))
       case "clearShareImportStatus":
         let arguments = call.arguments as? [String: Any]
         self.clearShareImportStatus(id: arguments?["id"] as? String)
@@ -175,6 +178,34 @@ final class ShareImportBridge: ConduitBridge {
   /// Tells Dart that the share extension staged a new payload.
   func notifyPayloadReady() {
     shareImportChannel?.invokeMethod("stagedSharePayloadReady", arguments: nil)
+  }
+
+  /// Makes the folder at [path], in the app's own storage, and marks it so that
+  /// no backup takes what lies in it. False where that can't be done.
+  static func leaveOutOfBackup(path: String?) -> Bool {
+    let support = FileManager.default.urls(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask
+    ).first
+    guard let path, let support else { return false }
+    var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+    guard folder.deletingLastPathComponent().path == support.standardizedFileURL.path else {
+      return false
+    }
+    do {
+      try FileManager.default.createDirectory(
+        at: folder,
+        withIntermediateDirectories: true
+      )
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try folder.setResourceValues(values)
+      folder.removeAllCachedResourceValues()
+      return try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        .isExcludedFromBackup == true
+    } catch {
+      return false
+    }
   }
 
   private func shareStagingDirectoryPath() -> String? {
