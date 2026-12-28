@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_cover.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart'
+    show NativeSheetHostApi;
 import 'package:conduit/platform/phone_notification_permission.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
@@ -10,6 +13,7 @@ import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -133,14 +137,45 @@ void main() {
     await tester.pumpAndSettle();
     check(calm).equals(true);
 
-    // Settings on the iPhone, which no route of the app's tells of.
-    final settings = NativeSheetBridge.instance;
-    addTearDown(() => settings.debugSettingsSheetOpen = false);
-    settings.debugSettingsSheetOpen = true;
+    // The iPhone's native sheets, which no route of the app's tells of:
+    // Settings, and one that answers, as every other does.
+    final sheets = NativeSheetBridge.instance..debugIsIOSOverride = true;
+    addTearDown(
+      () => sheets
+        ..debugIsIOSOverride = null
+        ..debugSettingsSheetOpen = false,
+    );
+    sheets.debugSettingsSheetOpen = true;
     await ask(keyboardDown: false);
     check(calm).isNull();
-    settings.onDismissed();
+    sheets.onDismissed();
     await tester.pump();
+    await tester.pump();
+    check(calm).equals(true);
+
+    final picker = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentOptionsSelector',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final picked = Completer<List<Object?>>();
+    final messenger = tester.binding.defaultBinaryMessenger
+      ..setMockDecodedMessageHandler<Object?>(picker, (_) => picked.future);
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(picker, null),
+    );
+    final picking = sheets.presentOptionsSelector(
+      title: 'Voice',
+      options: const [NativeSheetOptionConfig(id: 'a', label: 'A')],
+    );
+    await ask(keyboardDown: false);
+    check(calm).isNull();
+    picked.complete(<Object?>['a']);
+    check(await picking).equals('a');
+    await tester.pump();
+    await tester.pump();
+    // Answered, but still sliding away.
+    check(calm).isNull();
+    await tester.pump(NativeSheetCover.leaving);
     await tester.pump();
     check(calm).equals(true);
 
