@@ -36,7 +36,7 @@ void _changedMeanwhileCases() {
   test('a message goes to the Direct model it was sent to, whichever is chosen '
       'while it is prepared', () async {
     const harbor = Model(id: 'harbor', name: 'Harbor');
-    for (var after = 0; after < 80; after++) {
+    for (var after = 0; after < 160; after++) {
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter);
       final sentTo = container.read(selectedModelProvider);
@@ -76,7 +76,7 @@ void _changedMeanwhileCases() {
 
   test('a queued message goes to the Direct model that was shown as it went, '
       'whichever is chosen since', () async {
-    for (var after = 0; after < 80; after++) {
+    for (var after = 0; after < 160; after++) {
       final adapter = _WaitingAdapter();
       final going = Completer<void>();
       final container = _directContainer(adapter, onQueueGoes: going.complete);
@@ -113,7 +113,7 @@ void _changedMeanwhileCases() {
   // As when its models are listed anew, which calls nothing off.
   test('a message whose Direct connection goes says so', () async {
     final said = <String>{};
-    for (var after = 0; after < 80; after++) {
+    for (var after = 0; after < 160; after++) {
       final adapter = _WaitingAdapter();
       final container = _directContainer(adapter);
       final failed = await changedMeanwhile(
@@ -186,7 +186,7 @@ void _changedMeanwhileCases() {
     test('a message whose Direct connection is $what is asked of the one it '
         'was sent to, or says why it was not', () async {
       final said = <String>{};
-      for (var after = 0; after < 80; after++) {
+      for (var after = 0; after < 160; after++) {
         final adapter = _WaitingAdapter();
         final container = _directContainer(adapter);
         final connections = container.read(
