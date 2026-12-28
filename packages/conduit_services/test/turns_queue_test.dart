@@ -634,13 +634,12 @@ void main() {
     final said = await answeredChat(chatId);
     final chats = owui.chats;
     final elsewhere = chats.runElsewhere(chatId);
-    // A drain already running (another chat's send, its save held here)
-    // takes the request once it is free: the send returns first, and its
-    // turn starts before the server holds it.
+    // While a drain runs (another chat's send, its save held here), the send
+    // returns first, and its turn starts before the server holds it: its own
+    // save is held too.
     const otherId = 'chat-larder';
     chats
       ..seed(otherId, userId: 'user-ada')
-      ..holdChatSavesOf = otherId
       ..chatSaveAsked = Completer<void>();
     final saves = chats.holdChatSaves = Completer<void>();
     final other = clock.during(
@@ -762,14 +761,12 @@ void main() {
     await until(() => completed.isNotEmpty);
 
     final elsewhere = chats.runElsewhere(chatId);
-    // A drain already running (another chat's send, its save held here)
-    // takes the comparison's request once it is free: the comparison's send
-    // returns first, and its turn starts with its columns before the server
-    // holds it.
+    // While a drain runs (another chat's send, its save held here), the
+    // comparison's send returns first, and its turn starts with its columns
+    // before the server holds it: its own save is held too.
     const otherId = 'chat-larder';
     chats
       ..seed(otherId, userId: 'user-ada')
-      ..holdChatSavesOf = otherId
       ..chatSaveAsked = Completer<void>();
     final saves = chats.holdChatSaves = Completer<void>();
     final other = clock.during(
@@ -864,7 +861,6 @@ void main() {
     const otherId = 'chat-larder';
     chats
       ..seed(otherId, userId: 'user-ada')
-      ..holdChatSavesOf = otherId
       ..chatSaveAsked = Completer<void>();
     final saves = chats.holdChatSaves = Completer<void>();
     final other = clock.during(
