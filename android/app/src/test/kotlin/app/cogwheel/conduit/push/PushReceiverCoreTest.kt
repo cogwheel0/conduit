@@ -105,10 +105,11 @@ class PushReceiverCoreTest {
                 val json = """{"v":1,"k":"$kind","src":"hermes","dk":"$kind:$foreground","g":"hermes:s1"}"""
                 val (sid, body) = custom("hermes_reply", json)
                 core.handle(sid, body)
+                val ended = "${subscriptions.getValue(sid).scope}|hermes:s1"
+                val ends = kind == "reply" || kind == "reply_failed"
+                assertEquals(kind, if (ends) listOf(ended) else emptyList<String>(), delivery.cancelledWaiting)
+                delivery.cancelledWaiting.clear()
             }
-            val scope = subscriptions.values.single().scope
-            assertEquals(List(2) { "$scope|hermes:s1" }, delivery.cancelledWaiting)
-            delivery.cancelledWaiting.clear()
         }
         // One answer of an Open WebUI chat can wait while another is done.
         val (sid, body) = body("owui_reply")
