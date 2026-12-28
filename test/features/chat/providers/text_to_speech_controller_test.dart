@@ -2,8 +2,12 @@ import 'dart:async';
 
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/text_to_speech_service.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart'
     show ServerSpeechProvider;
+import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart'
+    show ServerSpeechRead;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -181,6 +185,38 @@ void main() {
     initialization.complete(true);
     await playback;
     expect(speech.spoken, isEmpty);
+    expect(
+      container.read(textToSpeechControllerProvider).status,
+      TtsPlaybackStatus.idle,
+    );
+  });
+
+  test('while it is asked whose an answer is, it is on its way and nothing '
+      'else is read, and Stop ends it', () async {
+    speech.seekable = true;
+    await play();
+    speech.seekResult = Future.value(const Duration(seconds: 30));
+    await controller.seekTo(const Duration(seconds: 30));
+    speech.mayUseServer = true;
+    final asked = Completer<ServerSpeechProvider?>();
+    Future<void> press() => controller.readShown(
+      messageId: 'reply',
+      owner: _Owner(asked.future),
+      text: 'A red one, too.',
+    );
+    final reading = press();
+    await pumpEventQueue();
+    final waiting = container.read(textToSpeechControllerProvider);
+    expect(waiting.activeMessageId, 'reply');
+    expect(waiting.isBusy, isTrue);
+    expect(waiting.sentences, isEmpty);
+    expect((waiting.elapsed, waiting.canSeek), (Duration.zero, false));
+    expect(speech.playing, isFalse);
+
+    await press();
+    asked.complete(null);
+    await reading;
+    expect(speech.spoken, ['A blue flower grows near the gate.']);
     expect(
       container.read(textToSpeechControllerProvider).status,
       TtsPlaybackStatus.idle,
@@ -385,6 +421,15 @@ void main() {
   });
 }
 
+class _Owner extends Fake implements AnswerOwner {
+  _Owner(this._speech);
+  final Future<ServerSpeechProvider?> _speech;
+  @override
+  bool isCurrent(ServerSpeechRead read) => true;
+  @override
+  Future<ServerSpeechProvider?> speech(ProviderContainer container) => _speech;
+}
+
 class _Speech extends Fake implements TextToSpeechService {
   @override
   bool get canSeek => seekable;
@@ -429,7 +474,7 @@ class _Speech extends Fake implements TextToSpeechService {
   @override
   void speakAs(ServerSpeechProvider? speech) {}
   @override
-  bool get mayUseServer => false;
+  bool mayUseServer = false;
   @override
   bool get deviceEngineAvailable => true;
 
@@ -488,11 +533,17 @@ class _Speech extends Fake implements TextToSpeechService {
     ({String? voice})? sample,
   }) async {
     spoken.add(text);
+    playing = true;
     onStart?.call();
   }
 
   @override
-  Future<void> stop() async => onCancel?.call();
+  Future<void> stop() async {
+    playing = false;
+    onCancel?.call();
+  }
+
+  bool playing = false;
 
   @override
   Future<void> pause() async {
