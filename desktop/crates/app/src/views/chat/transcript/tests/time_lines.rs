@@ -115,6 +115,20 @@ fn the_words_stay_where_they_are_when_a_line_comes_or_goes(cx: &mut TestAppConte
     assert!(f32::from(line.top()) >= top - 0.5 && f32::from(line.bottom()) < bottom);
 }
 
+/// A time that is no date here has no line, so none is made room for.
+#[gpui_kit::test]
+fn a_time_that_cannot_be_written_has_no_line(cx: &mut TestAppContext) {
+    for (at, expected) in [(1_790_000_000_000, true), (8_300_000_000_000_000, false)] {
+        let mut question = message("u1", "user", "Which glaze?");
+        question.time_line_ms = Some(at);
+        let (store, transcript, cx, _daemon) = open_with(vec![question], cx);
+        draw(&transcript, cx);
+        assert_eq!(cx.debug_bounds("time-line").is_some(), expected);
+        let above = store.read_with(cx, |s, _| time_above(s, s.rows()[0]));
+        assert_eq!(above.is_some(), expected);
+    }
+}
+
 /// A question on its way has the line its stored copy will have, so nothing
 /// moves when that comes: the only one of a chat, edited; the first of a new
 /// chat; the first of a day, or after a pause, in an old one. One sent soon
@@ -159,7 +173,8 @@ fn a_question_on_its_way_has_its_line(cx: &mut TestAppContext) {
             } else {
                 let options = crate::stores::chat::TurnOptions::default();
                 let turn = options.into_turn("Which glaze?".into(), None, false);
-                // Written a while ago: something was asked before it went.
+                // Written an hour ago, as when something is asked before it
+                // goes: its line has the time it went.
                 let pending = PendingMessage {
                     sent_ms: sent - HOUR,
                     ..pending

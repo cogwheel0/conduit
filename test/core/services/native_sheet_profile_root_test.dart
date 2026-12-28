@@ -6,6 +6,7 @@ import 'package:conduit/features/navigation/widgets/sidebar_user_pill.dart'
 import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
 import 'package:conduit/features/settings/pages/hermes_page_ids.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -99,6 +100,7 @@ List<NativeSheetSectionConfig> _root({
   int? otherAccountCount = 0,
   String appLanguageTag = 'system',
   bool messagesWait = false,
+  KeptOnlyHere onlyHere = (chats: false, notes: false),
 }) => buildNativeProfileRootSections(
   _l10n,
   account: account,
@@ -107,6 +109,7 @@ List<NativeSheetSectionConfig> _root({
   appLanguageTag: appLanguageTag,
   otherAccountCount: otherAccountCount,
   messagesWait: messagesWait,
+  onlyHere: onlyHere,
 );
 
 
@@ -403,6 +406,7 @@ void main() {
       bool appleOnDevice = false,
       bool applePcc = false,
       bool messagesWait = false,
+      KeptOnlyHere onlyHere = (chats: false, notes: false),
     }) => buildNativeAccountsDetail(
       _l10n,
       accounts: accounts,
@@ -413,6 +417,7 @@ void main() {
       appleOnDevice: appleOnDevice,
       applePcc: applePcc,
       messagesWait: messagesWait,
+      onlyHere: onlyHere,
     );
 
     test('a card for each server, its accounts under it, the active one '
@@ -756,7 +761,7 @@ void main() {
       );
     });
 
-    test('signing out of all says that waiting messages are lost, on both '
+    test('signing out of all says what is deleted and lost, on both '
         'pages', () {
       for (final wait in [false, true]) {
         final accounts = accountsPage(
@@ -765,14 +770,17 @@ void main() {
             _entry('sam-home', _home, name: 'Sam'),
           ],
           messagesWait: wait,
+          onlyHere: (chats: wait, notes: false),
         );
         for (final sections in [
-          _root(messagesWait: wait),
+          _root(messagesWait: wait, onlyHere: (chats: wait, notes: false)),
           accounts.sections,
         ]) {
           final question = _item(sections, nativeSignOutActionId).placeholder!;
           check(question).contains(_l10n.signOutOptionsDescription);
           check(question.contains(_l10n.accountsSignOutLosesQueued))
+              .equals(wait);
+          check(question.startsWith(_l10n.signOutDeletesChatsHere))
               .equals(wait);
         }
       }

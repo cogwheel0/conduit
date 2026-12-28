@@ -17,7 +17,10 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart'
+    show noteAudioUploadStoreProvider;
 
 part 'database_provider.g.dart';
 
@@ -90,7 +93,8 @@ final directLocalDatabaseManagerProvider = Provider<DatabaseManager>((ref) {
     opener: () => ref.read(databaseOpenerProvider),
     databaseFileName: (_) => kDirectLocalDatabaseFileName,
     databaseFilePattern: _directLocalDatabaseFile,
-  );
+    pendingWipeKey: PreferenceKeys.pendingDeviceDatabaseWipe,
+  )..resumePendingWipe();
   // On dispose nobody can wait for the close: a failed one is logged, not
   // left to escape.
   ref.onDispose(
@@ -115,7 +119,71 @@ final directLocalDatabasePurgeProvider = Provider<DirectLocalDatabasePurge>((
   ref,
 ) {
   final manager = ref.watch(directLocalDatabaseManagerProvider);
-  return () => manager.deleteFor(kDirectLocalDatabaseId);
+  return () async {
+    await manager.deleteFor(kDirectLocalDatabaseId);
+    await manager.finishPendingWipe();
+  };
+});
+
+/// Deletes the device's own chats that a full sign-out left as the app ended.
+/// A host waits for it as it starts, before anything reads them: they open
+/// at once or not at all ([directLocalDatabaseProvider]).
+Future<void> finishDeviceDatabaseWipe(ProviderContainer container) async {
+  if (!PreferencesStore.containsKey(PreferenceKeys.pendingDeviceDatabaseWipe)) {
+    return;
+  }
+  try {
+    await container.read(directLocalDatabaseManagerProvider).finishPendingWipe();
+  } catch (error, stackTrace) {
+    // They stay closed, and the next start tries again.
+    DebugLogger.error(
+      'pending-wipe-failed',
+      scope: 'database/direct-local',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+/// The first act of a full sign-out's clear. It holds every database closed
+/// until its file is gone, also over an end of the app, and puts the recordings
+/// that wait for a note out of reach: here and never later, when a new sign-in
+/// may have made its own.
+final beginDeviceWipeProvider = Provider<Future<void> Function()>((ref) {
+  return () async {
+    for (final manager in [
+      ref.read(databaseManagerProvider),
+      ref.read(libreChatDatabaseManagerProvider),
+      ref.read(directLocalDatabaseManagerProvider),
+    ]) {
+      try {
+        await manager.recordPendingWipe(null);
+      } catch (error, stackTrace) {
+        // Held for this run all the same.
+        DebugLogger.error(
+          'pending-wipe-record-failed',
+          scope: 'db/manager',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    final recordings = ref.read(noteAudioUploadStoreProvider);
+    for (var attempt = 1; recordings != null && attempt <= 3; attempt++) {
+      try {
+        await recordings.removeAll();
+        break;
+      } catch (error, stackTrace) {
+        DebugLogger.error(
+          'sign-out-note-recordings-not-removed',
+          scope: 'notes/audio',
+          error: error,
+          stackTrace: stackTrace,
+          data: {'attempt': attempt},
+        );
+      }
+    }
+  };
 });
 
 /// Always-available storage for chats that must not depend on Open WebUI.
@@ -131,6 +199,22 @@ final directLocalDatabaseProvider = Provider<AppDatabase>((ref) {
   }
   final manager = ref.watch(directLocalDatabaseManagerProvider);
   return manager.openForServerId(kDirectLocalDatabaseId);
+});
+
+/// Asks whether chats are kept on this device alone: those with Direct
+/// connections and Apple's models, and the earlier messages of copied Hermes
+/// chats ([HermesCopiedHistoryStore]).
+final deviceChatsExistProvider = Provider<Future<bool> Function()>((ref) {
+  return () async {
+    final database = ref.read(directLocalDatabaseProvider);
+    return (await database.chatsDao.getChatPage(
+          limit: 1,
+          offset: 0,
+        )).isNotEmpty ||
+        (await database.appCacheDao.keysWithPrefix(
+          HermesCopiedHistoryStore.keyPrefix,
+        )).isNotEmpty;
+  };
 });
 
 /// Owns per-server database lifecycle; never recreated (keepAlive).
@@ -165,26 +249,30 @@ Future<void> _finishPendingAccountDatabaseWipe(DatabaseManager manager) async {
 
 typedef OpenWebUiDatabasePurge = Future<void> Function(String serverId);
 
-/// Testable deletion boundary used by account-session isolation.
+/// Testable deletion boundary used by account-session isolation: an account's
+/// database and the recordings that wait for its notes, each whatever becomes of
+/// the other.
 final openWebUiDatabasePurgeProvider = Provider<OpenWebUiDatabasePurge>((ref) {
   final manager = ref.watch(databaseManagerProvider);
-  return manager.deleteFor;
+  final recordings = ref.watch(noteAudioUploadStoreProvider);
+  return (serverId) async {
+    try {
+      await recordings?.removeAll(serverId: serverId);
+    } finally {
+      await manager.deleteFor(serverId);
+    }
+  };
 });
 
 typedef OpenWebUiDatabaseSweep = Future<void> Function();
 
 /// Testable boundary deleting every Open WebUI account's database, used by
-/// the full-data sign-out.
+/// the full-data sign-out: those its clear began to hold
+/// ([beginDeviceWipeProvider]), and none made after they were gone.
 final openWebUiDatabaseSweepProvider = Provider<OpenWebUiDatabaseSweep>((ref) {
   final manager = ref.watch(databaseManagerProvider);
-  return manager.deleteAllServerDatabases;
+  return manager.finishPendingWipe;
 });
-
-/// The account database files now on disk, for a sign-out that could not
-/// delete them to name what is left.
-final openWebUiDatabaseFilesProvider = Provider<Future<Set<String>> Function()>(
-  (ref) => ref.watch(databaseManagerProvider).serverDatabaseFileNames,
-);
 
 /// The active server's database, or null when no active server / reviewer
 /// mode (mirrors `apiServiceProvider`'s gate).

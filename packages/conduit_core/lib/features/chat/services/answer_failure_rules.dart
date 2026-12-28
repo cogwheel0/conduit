@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show TlsException;
 
+import 'package:characters/characters.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
@@ -84,21 +85,28 @@ String answerErrorEnglish(
   AnswerErrorCode code, {
   required String kind,
   String? words,
-}) => _answerErrorSentence(
+}) => answerErrorSentence(
   code,
   strings: CoreStrings.of('en'),
   kind: kind,
   words: words,
 );
 
-String _answerErrorSentence(
+/// [code]'s sentence in [strings]' language, about a server called or of
+/// [kind], with [words], when there are any, [wordsAfter] it.
+String answerErrorSentence(
   AnswerErrorCode code, {
   required CoreStrings strings,
   required String kind,
   String? words,
+  String wordsAfter = ' ',
 }) {
-  String capitalized(String text) =>
-      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+  // It may start with a word ("the provider") in place of a name.
+  String capitalized(String text) {
+    final first = text.characters.firstOrNull ?? '';
+    return first.toUpperCase() + text.substring(first.length);
+  }
+
   final sentence = capitalized(switch (code) {
     AnswerErrorCode.unreachable => strings.answerErrorUnreachable(kind),
     AnswerErrorCode.timedOut => strings.answerErrorTimedOut(kind),
@@ -132,7 +140,8 @@ String _answerErrorSentence(
   });
   return words == null
       ? sentence
-      : '$sentence ${capitalized(strings.answerErrorServerSays(kind, words))}';
+      : '$sentence$wordsAfter'
+            '${capitalized(strings.answerErrorServerSays(kind, words))}';
 }
 
 /// What [error]'s banner says in English, on every platform. Never its raw
@@ -152,23 +161,6 @@ String answerErrorText(ChatMessageError error) {
         kind: failure.name ?? AnswerSource.genericKind,
         words: answerServerWords(failure.words),
       );
-}
-
-/// What [error] says in [strings]' language without the server's words, for a
-/// voice call: they can hold prompts or keys, and are never said there.
-String? answerErrorWithoutWords(ChatMessageError error, CoreStrings strings) {
-  final failure = error.failure;
-  final code = failure?.known;
-  return failure == null || code == null
-      ? error.content
-      : _answerErrorSentence(
-          code,
-          strings: strings,
-          kind: switch (failure.name) {
-            null || AnswerSource.genericKind => strings.answerErrorProvider,
-            final name => name,
-          },
-        );
 }
 
 /// What a provider's failure means, from its HTTP [status], the `code` or

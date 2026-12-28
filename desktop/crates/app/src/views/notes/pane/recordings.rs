@@ -133,7 +133,7 @@ impl NotePane {
 
     /// Why a dictation or a recording stopped, in the words chat dictation
     /// uses, with the settings that help: the OS's where it has a page for
-    /// it, else Settings › Audio.
+    /// it, else Settings › Voice.
     fn say_notice(&mut self, notice: &Notice, cx: &mut Context<Self>) {
         let l = self.l(cx);
         let action = if let Some(url) = notice.settings_url() {

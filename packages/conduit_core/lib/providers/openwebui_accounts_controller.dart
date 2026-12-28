@@ -13,6 +13,7 @@ import 'package:clock/clock.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/account_change_chats.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -32,7 +33,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
         composerDraftStoreOf,
         resolveComposerDraftContext;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
-    show endAccountCallsProvider;
+    show callWordsHandedOverProvider, endAccountCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSessionScope,
@@ -274,6 +275,26 @@ void leaveWaitingMessages(ProviderContainer container) {
   }
 }
 
+/// The user has signed out of everything: what waits in the app's own chats
+/// goes with that, also where the account stays to sign in to again.
+void forgetWaitingMessages(ProviderContainer container) {
+  if (container.read(chatDraftQueueProvider.exists)) {
+    container.read(chatDraftQueueProvider.notifier).forgetAccounts();
+  }
+  container.read(fullSignOutsProvider).wentThrough();
+}
+
+/// A sign-out of everything is over. Unless it [forgetWaitingMessages], it was
+/// given up, and what waits stays.
+void fullSignOutOver(ProviderContainer container) {
+  final signOuts = container.read(fullSignOutsProvider);
+  if (!signOuts.isUnderWay) return;
+  signOuts.over();
+  if (container.read(chatDraftQueueProvider.exists)) {
+    container.read(chatDraftQueueProvider.notifier).accountsStay();
+  }
+}
+
 /// What a change of account does with the messages that wait in the app's own
 /// chats: [kept] says that some go to their message boxes
 /// ([keepWaitingMessagesProvider]), [lost] that some wait in a temporary chat,
@@ -414,6 +435,9 @@ Future<bool> _keepInStoredChat(
 final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
   return () async {
     final container = ref.container;
+    // What a call still has waits like the rest.
+    container.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+    await Future.wait([...container.read(callWordsHandedOverProvider)]);
     if (!container.read(chatDraftQueueProvider.exists) ||
         !container.read(draftItemsProvider.exists)) {
       return;
@@ -648,7 +672,8 @@ class OpenWebUiAccountsController {
     if (!force && _ref.read(accountSwitchAsksProvider)()) {
       return OpenWebUiAccountChangeResult.blockedByActiveReply;
     }
-    // Before a reply is stopped: failing, it leaves everything as it is.
+    // Before a reply is stopped: failing, it leaves everything as it is, but
+    // for a call, which is over by then and whose words wait.
     await _ref.read(keepWaitingMessagesProvider)();
     requireFrom();
     if (!_mayLeaveActiveAccount(force)) {
@@ -686,7 +711,7 @@ class OpenWebUiAccountsController {
     final activeId = await _activeAccountId();
     final isActive = activeId == accountId;
     if (isActive) {
-      if (!_mayLeaveActiveAccount(force)) {
+      if (!_mayLeaveActiveAccount(force, deletes: true)) {
         return OpenWebUiAccountChangeResult.blockedByActiveReply;
       }
       await _ref.read(replyStopsProvider).answered();
@@ -884,9 +909,12 @@ class OpenWebUiAccountsController {
 
   /// Whether the active account may be left now. If so its replies are stopped
   /// and its voice calls end.
-  bool _mayLeaveActiveAccount(bool force) {
+  bool _mayLeaveActiveAccount(bool force, {bool deletes = false}) {
     if (!force && _ref.read(accountChangeReplyGuardProvider)()) return false;
-    _ref.read(endAccountCallsProvider)(AccountChange.openWebUiSession);
+    _ref.read(endAccountCallsProvider)(
+      AccountChange.openWebUiSession,
+      deletes: deletes,
+    );
     if (force) {
       try {
         _ref.read(accountChangeStopRepliesProvider)();

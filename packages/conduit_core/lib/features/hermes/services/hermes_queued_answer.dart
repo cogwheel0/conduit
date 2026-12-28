@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:collection/collection.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 
@@ -103,7 +104,14 @@ Future<HermesQueuedAnswer> awaitHermesQueuedAnswer({
 
 /// Whether [rows] end in a finished answer: their last message, as a chat
 /// shows it, is the agent's and has text.
+///
+/// Hermes stores a turn row by row, and one that calls a tool is a step: more
+/// of the answer follows it.
 bool hermesRowsEndInAnswer(List<Map<String, dynamic>> rows) {
+  final step = rows.lastWhereOrNull((row) => row['role'] == 'assistant');
+  if (step?['tool_calls'] case final List<dynamic> calls when calls.isNotEmpty) {
+    return false;
+  }
   final last = hermesMessagesToChatMessages(rows).lastOrNull;
   return last != null &&
       last.role == 'assistant' &&

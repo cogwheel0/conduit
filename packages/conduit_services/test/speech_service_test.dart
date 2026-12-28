@@ -10,7 +10,7 @@ import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart'
-    show ServerSpeechRead;
+    show ServerSpeechRead, serverSpeechProviderProvider;
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -46,6 +46,8 @@ void main() {
       overrides: [
         appSettingsProvider.overrideWithValue(AppSettings(ttsEngine: engine)),
         readAloudLiveDeviceSpeechProvider.overrideWithValue(true),
+        serverSpeechProviderProvider.overrideWithValue(null),
+        voiceSamplesAllowedProvider.overrideWithValue(true),
         textToSpeechServiceProvider.overrideWith(
           (ref) => TextToSpeechService(),
         ),
@@ -114,6 +116,31 @@ void main() {
       expect(window.last!.messageId, isNull);
     },
   );
+
+  test('a voice is heard without choosing it: the next one ends it, and the '
+      'same one again stops it', () async {
+    start(engine: TtsEngine.device);
+    Future<void> hear(String voice, {required int said}) async {
+      await speech.preview(SpeechPreview(text: sentences[0], voice: voice));
+      await window.until(
+        () =>
+            window.spoken.length == said &&
+            window.last?.status == SpeechStatus.speaking &&
+            window.last?.sampleVoice == voice,
+      );
+    }
+
+    await hear('heron', said: 1);
+    await hear('', said: 2);
+    await hear('gull', said: 3);
+    expect(window.voices, ['heron', null, 'gull']);
+    expect(container.read(appSettingsProvider).ttsVoice, isNull);
+
+    await speech.preview(SpeechPreview(text: sentences[0], voice: 'gull'));
+    await window.until(() => window.last?.status == SpeechStatus.idle);
+    expect(window.last!.sampleVoice, isNull);
+    expect(window.spoken, hasLength(3));
+  });
 
   test(
     'a reading stopped while its answer is looked up never starts',
@@ -249,6 +276,7 @@ final class _Window {
   final EventBus bus;
   final SpeechService speech;
   final spoken = <String>[];
+  final voices = <String?>[];
 
   final firstSpoken = Completer<void>();
 
@@ -291,6 +319,7 @@ final class _Window {
         _report(SpeechReport(id: c.id));
       case SpeechCommandKind.deviceSpeak:
         spoken.add(c.text!);
+        voices.add(c.voice);
         if (!firstSpoken.isCompleted) firstSpoken.complete();
         utterance = c.utterance;
         _report(SpeechReport(id: c.id, value: true));

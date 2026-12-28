@@ -418,7 +418,7 @@ final RegExp _libreChatDatabaseFile = RegExp(
 /// The LibreChat database files a sign-out could not delete, which stay
 /// closed until they are; see [DatabaseManager.recordPendingWipe].
 const String kLibreChatPendingDatabaseWipePreference =
-    'librechat_pending_database_wipe_v1';
+    PreferenceKeys.libreChatPendingDatabaseWipe;
 
 /// Owns the LibreChat account databases. Separate from Open WebUI's manager,
 /// which keeps one database open at a time and would close a LibreChat one
@@ -611,7 +611,10 @@ final class LibreChatAccounts {
   Future<void> signOut(String accountId) async {
     if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
         _ref.read(activeLibreChatAccountProvider)?.id == accountId) {
-      _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
+      _ref.read(endAccountCallsProvider)(
+        AccountChange.chatsAccount,
+        deletes: true,
+      );
     }
     await _accountChanges.synchronized(() => _forget(accountId));
   }
@@ -780,6 +783,7 @@ final class LibreChatAccounts {
     var databasesDeleted = true;
     try {
       await manager.deleteAllServerDatabases();
+      await manager.finishPendingWipe();
     } catch (error) {
       databasesDeleted = false;
       DebugLogger.warning(

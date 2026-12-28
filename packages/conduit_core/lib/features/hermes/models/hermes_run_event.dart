@@ -335,13 +335,14 @@ final class HermesRunError extends HermesRunEvent {
   const HermesRunError(
     this.message, {
     this.surface,
+    this.before = '',
     this.code,
     this.cause,
   });
 
   /// A run that was interrupted, whatever Hermes says beside it: how far it got
   /// is open.
-  const HermesRunError.interrupted({this.surface})
+  const HermesRunError.interrupted({this.surface, this.before = ''})
     : message = kHermesRunInterruptedMessage,
       code = AnswerErrorCode.hermesUnsure,
       cause = null;
@@ -351,13 +352,15 @@ final class HermesRunError extends HermesRunEvent {
     String? words, {
     required String fallback,
     HermesErrorSurface? surface,
+    String before = '',
   }) => words == null || words.isEmpty
       ? HermesRunError(
           fallback,
           code: AnswerErrorCode.serverProblem,
           surface: surface,
+          before: before,
         )
-      : HermesRunError(words, surface: surface);
+      : HermesRunError(words, surface: surface, before: before);
 
   final String message;
 
@@ -370,6 +373,10 @@ final class HermesRunError extends HermesRunEvent {
 
   /// What broke, when Hermes classified the failure.
   final HermesErrorSurface? surface;
+
+  /// What the agent had said before its last tool: it stays, where the copy of
+  /// this error that streamed after it goes.
+  final String before;
 }
 
 /// The stream is finished (`[DONE]`, `event: done`, or a terminal lifecycle).

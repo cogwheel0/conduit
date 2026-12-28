@@ -284,6 +284,10 @@ void main() {
       'Screens Swift (swift test)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
+    // The services' are read by the Swift protocol package's tests.
+    check(
+      _plan(['packages/conduit_services/test/fixtures/x.json']).leftToCi,
+    ).contains('Protocol Swift (swift test)');
 
     // The core's code is built into conduitd, which the bundle carries.
     check(

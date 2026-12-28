@@ -6,7 +6,6 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
-import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:dio/dio.dart';
@@ -347,22 +346,6 @@ void main() {
       );
       check(error.failure!.words).isNull();
       check(error.content!).not((it) => it.contains('10.0.0.1'));
-      final spoken = answerErrorWithoutWords(
-        answerErrorFor(AnswerErrorCode.refused, home, words: 'Not today.'),
-        CoreStrings.of('en'),
-      )!;
-      check(spoken).contains('Home Ollama');
-      check(spoken).not((it) => it.contains('Not today'));
-      final german = CoreStrings.of('de');
-      check(
-        answerErrorWithoutWords(
-          answerErrorFor(
-            AnswerErrorCode.refused,
-            const AnswerSource(AnswerSource.genericKind),
-          ),
-          german,
-        ),
-      ).equals(german.answerErrorRefused(german.answerErrorProvider));
     });
 
     test('survives storage, an unknown code included', () {

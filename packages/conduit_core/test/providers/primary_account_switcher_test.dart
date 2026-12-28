@@ -256,6 +256,9 @@ void main() {
             onStop?.call();
           },
         ),
+        endAccountCallsProvider.overrideWithValue(
+          (_, {deletes = false}) => callsEnded++,
+        ),
         keepWaitingMessagesProvider.overrideWithValue(() async {
           keeps.add('${await storage.getEffectiveActiveServerId()}');
           if (keepFails) throw StateError('the disk is full');
@@ -263,7 +266,6 @@ void main() {
         waitingMessagesProvider.overrideWithValue(
           () => (kept: false, lost: losesWaiting),
         ),
-        endAccountCallsProvider.overrideWithValue((_) => callsEnded++),
         hermesConfigProvider.overrideWith(_Hermes.new),
         pushCoordinatorProvider.overrideWith(() => push),
       ],

@@ -821,10 +821,16 @@ void main() {
           .equals('Synthetic half answer');
     });
 
-    for (final partial in [false, true]) {
+    for (final (partial, tool, round) in [
+      (false, false, false),
+      (true, false, false),
+      (false, true, false),
+      (false, false, true),
+    ]) {
       test(
         'keeps ${partial ? 'a partial' : 'no error as its'} answer when it was '
-        'interrupted',
+        'interrupted${tool ? ', but the words before a tool' : ''}'
+        '${round ? ', but the answer that ended before it, once' : ''}',
         () async {
           final gateway = _Gateway();
           final service = _service(gateway);
@@ -853,8 +859,19 @@ void main() {
             completeStreamingUi: () {},
           );
           await _settle();
+          gateway.emit('message.start', const {});
+          if (tool) {
+            gateway
+              ..emit('message.delta', const {'text': 'I look it up.'})
+              ..emit('tool.start', const {'name': 'terminal'});
+          }
+          if (round) {
+            gateway
+              ..emit('message.delta', const {'text': 'I look it up.'})
+              ..emit('message.complete', const {'text': 'I look it up.'})
+              ..emit('message.start', const {});
+          }
           gateway
-            ..emit('message.start', const {})
             ..emit('message.delta', const {'text': 'Synthetic words'})
             ..emit('message.complete', {
               ..._failed(
@@ -865,7 +882,13 @@ void main() {
               'status': 'interrupted',
             });
           await done;
-          check(message.content).equals(partial ? 'Synthetic words' : '');
+          check(message.content).equals(
+            partial
+                ? 'Synthetic words'
+                : tool || round
+                ? 'I look it up.'
+                : '',
+          );
           check(message.error!.turnMayHaveRun).isTrue();
           check(hermesErrorSurfaceOf(message)).isNull();
         },

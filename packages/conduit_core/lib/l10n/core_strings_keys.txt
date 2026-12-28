@@ -13,6 +13,9 @@ loadingShort
 unableToLoadOpenWebuiSettings
 defaultModel
 autoSelect
+newChatFolder
+newChatFolderDescription
+noFolder
 defaultImageGenerationModel
 openRouterDefaultImageGenerationModel
 quickActionsDescription
@@ -269,6 +272,17 @@ answerErrorHermesUnsure
 answerErrorHermesTooOld
 answerErrorHermesSavedMessage
 answerErrorUnknown
+directToolLoopNoAnswer
+heldReplyStillRunning
+channelSendError
+settingsUnread
+tetherRelayInterrupted
+tetherRelayUnavailable
+tetherRelayBusy
+tailscaleAlwaysNotConnected
+tailscaleAlwaysNotInBuild
+tailscaleAlwaysNoRoute
+savedServersUnread
 answerErrorServerSays
 answerErrorProvider
 directModelToolsUnsupported
@@ -308,3 +322,5 @@ continueAction
 hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
+voiceCallNoticeTranscriptNotSaved
+voiceCallNoticeWordsWait

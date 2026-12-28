@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
@@ -244,6 +245,31 @@ void main() {
         for (final option in _row(page, 'android-assistant-trigger').options)
           option.id,
       ]).deepEquals(['overlay', 'newChat', 'voiceCall']);
+    });
+
+    test('the folder new chats go to is offered where the account has '
+        'folders', () {
+      SettingsPage page({List<Folder> folders = const [], String? chosen}) =>
+          buildChatsPage(
+            _s,
+            platform: SettingsPlatform.ios,
+            settings: const AppSettings(),
+            load: SettingsLoad.ready,
+            openWebUiAccount: true,
+            folders: folders,
+            newChatFolder: chosen,
+          );
+      check(_ids(page()).expand((rows) => rows).toList())
+          .not((it) => it.contains('new-chat-folder'));
+
+      const folders = [Folder(id: 'boats', name: 'Boats')];
+      final none = _row(page(folders: folders), 'new-chat-folder');
+      check([for (final option in none.options) (option.id, option.label)])
+          .deepEquals([('', _s.noFolder), ('boats', 'Boats')]);
+      check(none.value).equals(const SettingsValue.text(''));
+      check(
+        _row(page(folders: folders, chosen: 'boats'), 'new-chat-folder').value,
+      ).equals(const SettingsValue.text('boats'));
     });
 
     test('the model rows say what is chosen', () {

@@ -522,7 +522,16 @@ fn open_new_chat(
                 view.stores.accounts.read(cx).scope_key(),
             ))
         });
-        view.new_chat(false, window, cx);
+        let brings = text.is_some()
+            || !files.is_empty()
+            || !images.is_empty()
+            || !context.is_empty()
+            || !carried.is_empty();
+        if brings {
+            view.new_chat_from_outside(window, cx);
+        } else {
+            view.new_chat(false, window, cx);
+        }
         let pane = view.chat_pane.clone();
         // Before the next request in the batch: one that moves on (a chat
         // link) leaves this one's content nowhere, and one that starts over

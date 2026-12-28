@@ -242,7 +242,12 @@ final class ProtocolByteRoutes {
         ConduitErrorCodes.unauthenticated => 401,
         _ => 502,
       };
-      return _problem(status, error.code, error.debugMessage);
+      return _problem(
+        status,
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         502,
@@ -556,13 +561,11 @@ final class ProtocolByteRoutes {
     final key = request.headers['x-conduit-hold-key'];
     final sequence =
         int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
-    ByteResponse tooLarge() => _problem(
-      400,
-      ConduitErrorCodes.invalidParams,
-      'larger than Hermes takes '
-      '(${HermesFilesService.largestFile ~/ (1024 * 1024)} MB)',
-      args: <String, String>{'limit': '${HermesFilesService.largestFile}'},
-    );
+    ByteResponse tooLarge() {
+      final error = HermesFilesService.tooLarge(name);
+      return _problem(400, error.code, error.debugMessage, args: error.args);
+    }
+
     final length = int.tryParse(request.headers['content-length'] ?? '');
     if (length != null && length > HermesFilesService.largestFile) {
       return tooLarge();
@@ -713,7 +716,7 @@ final class ProtocolByteRoutes {
         502,
         ConduitErrorCodes.serverError,
         'could not send the file to LibreChat',
-        args: uploadRetryArgs(error, attempt),
+        args: uploadRetryArgs(error, attempt, openWebUi: false),
         failure: ByteFailure('librechat file failed', error, stack),
       );
     }
@@ -869,7 +872,12 @@ final class ProtocolByteRoutes {
         },
       );
     } on RpcError catch (error) {
-      return _problem(_statusFor(error), error.code, error.debugMessage);
+      return _problem(
+        _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         502,

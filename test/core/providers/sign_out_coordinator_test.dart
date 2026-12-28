@@ -50,8 +50,15 @@ final class _ClearedAuthStateManager extends AuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
+    if (outcome
+        case FullAppDataClearOutcome.cleared ||
+            FullAppDataClearOutcome.localDataClearedSessionCleanupIncomplete) {
+      await ref.read(beginDeviceWipeProvider)();
+      await afterClear?.call(whole: true);
+    }
     return outcome;
   }
 }
@@ -62,12 +69,71 @@ final class _WipingAuthStateManager extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
     await PreferencesStore.clear();
     await SecureCredentialStorage(instance: ref.read(secureStorageProvider))
         .clearAll();
+    await afterClear?.call(whole: true);
     return FullAppDataClearOutcome.cleared;
+  }
+}
+
+/// Clears as often as [clears] has an entry, each telling whether all went.
+final class _ClearingInPartsAuth extends _ClearedAuthStateManager {
+  _ClearingInPartsAuth(this.clears);
+
+  final List<bool> clears;
+
+  /// Whether the app could write after each of them.
+  final writes = <bool>[];
+
+  @override
+  Future<FullAppDataClearOutcome> logoutAndClearAppData({
+    required bool keepServerDetails,
+    required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
+  }) async {
+    await beforeClear();
+    for (final whole in clears) {
+      await afterClear?.call(whole: whole);
+      writes.add(await _canWrite());
+    }
+    return clears.last
+        ? FullAppDataClearOutcome.cleared
+        : FullAppDataClearOutcome.incomplete;
+  }
+}
+
+Future<bool> _canWrite() async {
+  try {
+    await PreferencesStore.put('sign-out-probe', 'written');
+    return true;
+  } on StateError {
+    return false;
+  }
+}
+
+/// A manager whose first [failures] deletions fail; [onFailure] is told.
+final class _BusyDatabases extends DatabaseManager {
+  _BusyDatabases(
+    Directory directory, {
+    required this.failures,
+    this.onFailure,
+  }) : super(opener: () => _DirectoryDatabaseOpener(directory));
+
+  int failures;
+  final void Function()? onFailure;
+
+  @override
+  Future<void> deleteAllServerDatabases({Set<String>? only}) async {
+    if (failures > 0) {
+      failures--;
+      onFailure?.call();
+      throw const FileSystemException('busy');
+    }
+    await super.deleteAllServerDatabases(only: only);
   }
 }
 
@@ -82,6 +148,7 @@ final class _LibreChatObservingAuth extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     await beforeClear();
     activeDuringClear = ref.read(activeLibreChatAccountProvider);
@@ -92,6 +159,7 @@ final class _LibreChatObservingAuth extends _ClearedAuthStateManager {
     } catch (error) {
       saveErrorDuringClear = error;
     }
+    if (outcome == FullAppDataClearOutcome.cleared) await afterClear?.call(whole: true);
     return outcome;
   }
 }
@@ -148,6 +216,7 @@ final class _BrowserSignedInAuthStateManager extends _ClearedAuthStateManager {
   Future<FullAppDataClearOutcome> logoutAndClearAppData({
     required bool keepServerDetails,
     required Future<void> Function() beforeClear,
+    Future<void> Function({required bool whole})? afterClear,
   }) async {
     var released = false;
     unawaited(renewalsHeldUntil?.then((_) => released = true));
@@ -156,6 +225,7 @@ final class _BrowserSignedInAuthStateManager extends _ClearedAuthStateManager {
     return super.logoutAndClearAppData(
       keepServerDetails: keepServerDetails,
       beforeClear: beforeClear,
+      afterClear: afterClear,
     );
   }
 
@@ -607,45 +677,126 @@ void main() {
     },
   );
 
+  Future<ProviderContainer> containerWith(
+    AuthStateManager auth, {
+    DatabaseManager? databases,
+  }) async {
+    final container = ProviderContainer(
+      overrides: [
+        authStateManagerProvider.overrideWith(() => auth),
+        directConnectionProfilesProvider.overrideWith(_EmptyDirectProfiles.new),
+        hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
+        directLocalDatabasePurgeProvider.overrideWithValue(() async {}),
+        if (databases != null)
+          databaseManagerProvider.overrideWithValue(databases)
+        else
+          openWebUiDatabaseSweepProvider.overrideWithValue(() async {}),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(authStateManagerProvider.future);
+    await container.read(directConnectionProfilesProvider.future);
+    container.read(hermesConfigProvider);
+    return container;
+  }
+
   test(
     'account databases that cannot be deleted are left to the next start',
     () async {
-      var attempts = 0;
-      final container = ProviderContainer(
-        overrides: [
-          authStateManagerProvider.overrideWith(_ClearedAuthStateManager.new),
-          directConnectionProfilesProvider.overrideWith(
-            _EmptyDirectProfiles.new,
-          ),
-          hermesConfigProvider.overrideWith(_EmptyHermesConfig.new),
-          directLocalDatabasePurgeProvider.overrideWithValue(() async {}),
-          openWebUiDatabaseSweepProvider.overrideWithValue(() async {
-            attempts++;
-            throw const FileSystemException('busy');
-          }),
-          openWebUiDatabaseFilesProvider.overrideWithValue(
-            () async => {'server_b', 'server_a'},
-          ),
-        ],
+      final directory = _tempDatabaseDirectory();
+      _accountDatabaseFile(directory, 'a');
+      _accountDatabaseFile(directory, 'b');
+      final databases = _BusyDatabases(directory, failures: 3);
+      final container = await containerWith(
+        _ClearedAuthStateManager(),
+        databases: databases,
       );
-      addTearDown(container.dispose);
-      await container.read(authStateManagerProvider.future);
-      await container.read(directConnectionProfilesProvider.future);
-      container.read(hermesConfigProvider);
 
       final result = await container
           .read(signOutCoordinatorProvider)
           .signOut(keepServerDetails: true);
 
       check(result).equals(SignOutRequestResult.completed);
-      check(attempts).equals(3);
-      // The files left behind, by name: an account signed in to afterwards
-      // must not lose its data at the next start.
+      check(databases.failures).equals(0);
+      // By name: an account signed in to afterwards opens its own, and must
+      // not lose its data at the next start.
       check(
-        PreferencesStore.getString(PreferenceKeys.pendingAccountDatabaseWipe),
-      ).equals('["server_a","server_b"]');
+        pendingAccountDatabaseWipeFiles(
+          PreferencesStore.getString(PreferenceKeys.pendingAccountDatabaseWipe)!,
+        ),
+      ).isNotNull().unorderedEquals([
+        DatabaseManager.fileNameFor('a'),
+        DatabaseManager.fileNameFor('b'),
+      ]);
+      check(
+        databases.openForServerIdIfReady('later'),
+      ).isA<DatabaseOpenReady>();
+      await databases.closeAll();
     },
   );
+
+  test('a database made once the old ones are gone stays, however often they '
+      'had to be tried', () async {
+    final directory = _tempDatabaseDirectory();
+    final old = _accountDatabaseFile(directory, 'old');
+    final opened = Completer<void>();
+    late final _BusyDatabases databases;
+    // Somebody signs in between the first try and the second.
+    Future<void> signIn() async {
+      final waits = databases.openForServerIdIfReady('new');
+      await (waits as DatabaseOpenDeferred).retryAfter;
+      await databases
+          .openForServerId('new')
+          .customStatement('CREATE TABLE tides (at TEXT)');
+      check(old.existsSync()).isFalse();
+      opened.complete();
+    }
+
+    databases = _BusyDatabases(
+      directory,
+      failures: 1,
+      onFailure: () => Future<void>.delayed(Duration.zero, signIn),
+    );
+    final container = await containerWith(
+      _ClearedAuthStateManager(),
+      databases: databases,
+    );
+    await container
+        .read(signOutCoordinatorProvider)
+        .signOut(keepServerDetails: false);
+    await opened.future;
+
+    check(
+      await databases
+          .openForServerId('new')
+          .customSelect("SELECT 1 FROM sqlite_master WHERE name = 'tides'")
+          .get(),
+    ).length.equals(1);
+    check(
+      PreferencesStore.containsKey(PreferenceKeys.pendingAccountDatabaseWipe),
+    ).isFalse();
+    await databases.closeAll();
+  });
+
+  for (final (:keep, :clears, :writes) in [
+    // Once more, unless the servers stay.
+    (keep: false, clears: [false, true], writes: [false, true]),
+    (keep: false, clears: [false, false], writes: [false, true]),
+    // The second try gave way.
+    (keep: false, clears: [false], writes: [false]),
+    (keep: true, clears: [false], writes: [true]),
+  ]) {
+    test('nothing is written until the last try to clear has settled '
+        '(${keep ? 'servers kept' : 'all goes'}, $clears)', () async {
+      final auth = _ClearingInPartsAuth(clears);
+      final container = await containerWith(auth);
+      await container
+          .read(signOutCoordinatorProvider)
+          .signOut(keepServerDetails: keep);
+      check(auth.writes).deepEquals(writes);
+      check(await _canWrite()).isTrue();
+    });
+  }
 
   test('the next start deletes them before any database opens', () async {
     final directory = _tempDatabaseDirectory();
@@ -688,6 +839,35 @@ void main() {
     check(directLocal.existsSync()).isTrue();
     check(
       PreferencesStore.containsKey(PreferenceKeys.pendingAccountDatabaseWipe),
+    ).isFalse();
+  });
+
+  test("the next start deletes the device's own chats before anything reads "
+      'them', () async {
+    final directory = _tempDatabaseDirectory();
+    final file = File(
+      p.join(directory.path, '$kDirectLocalDatabaseFileName.sqlite'),
+    )..writeAsStringSync('device chats');
+    final account = _accountDatabaseFile(directory, 'signed-in');
+    await PreferencesStore.put(PreferenceKeys.pendingDeviceDatabaseWipe, '*');
+    final container = ProviderContainer(
+      overrides: [
+        databaseOpenerProvider.overrideWithValue(
+          _DirectoryDatabaseOpener(directory),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    check(
+      container
+          .read(directLocalDatabaseManagerProvider)
+          .openForServerIdIfReady(kDirectLocalDatabaseId),
+    ).isA<DatabaseOpenDeferred>();
+    await finishDeviceDatabaseWipe(container);
+    check(file.existsSync()).isFalse();
+    check(account.existsSync()).isTrue();
+    check(
+      PreferencesStore.containsKey(PreferenceKeys.pendingDeviceDatabaseWipe),
     ).isFalse();
   });
 

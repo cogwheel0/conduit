@@ -1,5 +1,5 @@
 //! Dictation for one text field (the composer's; a note's editor and a
-//! call can hold their own): listens with the engine Settings › Audio
+//! call can hold their own): listens with the engine Settings › Voice
 //! chose, shows how it goes, and hands the words over as
 //! [`DictationEvent`]s.
 //!
@@ -8,7 +8,7 @@
 //!   they are said; the chat's own backend (`POST /transcribe` with the
 //!   model, so an Open WebUI server, the Voice Provider, a Hermes gateway
 //!   or a LibreChat server); or whisper in the daemon.
-//! * **The pause** ends it ([`crate::voice::vad`], Settings › Audio's
+//! * **The pause** ends it ([`crate::voice::vad`], Settings › Voice's
 //!   silence duration); Stop ends it now; Cancel (Esc) drops it.
 //! * **Permissions:** the microphone, and for this Mac's recognizer speech
 //!   recognition, are asked for on first use; a refusal says what to do and
@@ -74,6 +74,8 @@ pub enum Notice {
     WhisperNeedsModel,
     /// A recording's transcription failed; the recording is kept.
     TranscriptionFailed(Option<String>),
+    /// [`Self::TranscriptionFailed`], as the server takes files at https only.
+    NeedsHttps(Option<String>),
     /// The audio could not be saved as it came.
     SaveFailed,
     ExportFailed,
@@ -91,7 +93,7 @@ pub fn open_settings_label(l10n: &crate::l10n::L10n) -> String {
 }
 
 impl Notice {
-    /// Whether another choice in Settings › Audio gets past it.
+    /// Whether another choice in Settings › Voice gets past it.
     pub fn helped_by_audio_settings(&self) -> bool {
         matches!(
             self,
@@ -405,8 +407,8 @@ impl DictationStore {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
-            self.dismissed_failures.insert(id.clone());
+        if let Some(id) = self.notice.as_ref().and_then(Notice::failed_recording) {
+            self.dismissed_failures.insert(id.to_string());
         }
         self.notice = None;
         cx.notify();
@@ -765,7 +767,7 @@ impl DictationStore {
         let target = self.target.clone();
         self._run = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result: Result<VoiceTranscript, String> = match http {
+                let result: Result<VoiceTranscript, RpcError> = match http {
                     Some(http) => on_io(async move {
                         http.transcribe(
                             bytes::Bytes::from(voice::pcm::wav(&pcm)),
@@ -773,14 +775,13 @@ impl DictationStore {
                             target.heard_by(),
                         )
                         .await
-                        .map_err(|e| e.to_string())
                         .and_then(|v| {
-                            serde_json::from_value::<VoiceTranscript>(v).map_err(|e| e.to_string())
+                            serde_json::from_value::<VoiceTranscript>(v).map_err(failures::other)
                         })
                     })
                     .await
-                    .unwrap_or_else(|| Err("dropped".into())),
-                    None => Err("not connected".into()),
+                    .unwrap_or_else(|| Err(failures::other("dropped"))),
+                    None => Err(failures::other("not connected")),
                 };
                 let _ = this.update(cx, |s, cx| {
                     if generation != s.generation {
@@ -804,7 +805,7 @@ impl DictationStore {
                         }
                         Err(e) => {
                             log::warn!("transcribe: {e}");
-                            s.notice = Some(Notice::TranscriptionFailed(recording));
+                            s.notice = Some(Notice::not_transcribed(recording, &e));
                             cx.emit(DictationEvent::Ended { restore: true });
                         }
                     }
@@ -926,7 +927,7 @@ impl DictationStore {
                     true => failures::noted_now(&rpc, &draft, &reference.id).await,
                     false => None,
                 };
-                let result: Result<String, String> = if !on_this_mac || whisper {
+                let result: Result<String, RpcError> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
                         chat_id: reference.chat_id.clone(),
@@ -937,9 +938,9 @@ impl DictationStore {
                     })
                     .await
                     .map(|t| t.text)
-                    .map_err(|e| e.to_string())
                 } else {
-                    transcribe_here(http, reference, status.language).await
+                    let here = transcribe_here(http, reference, status.language);
+                    here.await.map_err(failures::other)
                 };
                 let _ = this.update(cx, |s, cx| {
                     s.busy = None;
@@ -957,7 +958,7 @@ impl DictationStore {
                             log::warn!("transcribing a recording: {e}");
                             // A new failure, whatever was dismissed before.
                             s.dismissed_failures.remove(&id);
-                            s.notice = Some(Notice::TranscriptionFailed(Some(id)));
+                            s.notice = Some(Notice::not_transcribed(Some(id), &e));
                         }
                     }
                     cx.notify();
@@ -1022,12 +1023,7 @@ impl DictationStore {
                 match result {
                     Ok(list) => {
                         // Before the list is read: it may say what is left.
-                        if matches!(
-                            s.notice,
-                            Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
-                        ) {
-                            s.notice = None;
-                        }
+                        s.notice = s.notice.take().filter(|n| !n.of_a_saved_recording());
                         s.adopt_recordings(list.recordings);
                     }
                     Err(e) => {
@@ -1251,6 +1247,7 @@ mod tests {
                 duration_ms: 3_000,
                 failure: None,
                 failure_noted: None,
+                failure_needs_https: false,
             }),
             Duration::from_secs(3)
         );
@@ -1314,6 +1311,7 @@ mod tests {
             duration_ms: 2_000,
             failure: None,
             failure_noted: None,
+            failure_needs_https: false,
         }
     }
 

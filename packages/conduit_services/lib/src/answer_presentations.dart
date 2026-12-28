@@ -239,6 +239,7 @@ final class AnswerPresentations {
       modelLookup: lookup,
       botTitle: botTitle,
     );
+    final whole = wholeText ?? message.content;
     final phase = chatTurnPhaseForMessage(message);
     final voice = voiceReplayFor(message).spokenOnly;
     final identified = message.id.trim().isNotEmpty;
@@ -288,10 +289,8 @@ final class AnswerPresentations {
       hermesBranch: idle && abilities.branchFromHere,
       hermesUndo: idle && abilities.undoLastTurn && index == _last,
       previewingVersion: false,
-      hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(
-        message.content,
-      ),
-      hasThinking: hasThinking(wholeText ?? message.content),
+      hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(whole),
+      hasThinking: hasThinking(whole),
     ), rejectsReasoningEffort: () => retryWithoutEffort);
     final layout = messageActionLayout([
       for (final a in actions) a.action.id,
