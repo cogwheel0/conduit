@@ -1106,9 +1106,11 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     if (!ref.mounted) throw StateError('App not ready');
     if (!mine.isNewest) throw StateError('Something newer came');
     if (chatReady && resetChat) {
+      final moved = ref.read(frontRequestsProvider).moving();
       // One still loading would open over it.
       ref.read(conversationSelectionProvider.notifier).cancel();
       startNewChat(ref);
+      moved();
     }
     mine.choiceCountsFromHere();
 

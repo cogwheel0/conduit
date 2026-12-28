@@ -422,6 +422,9 @@ final class ShareImport {
   /// goes into that chat, with the model chosen there meanwhile.
   Object? _openedFor;
 
+  /// The words shared into that chat.
+  String _openedWith = '';
+
   /// Whether [payload], tried before, would find its new chat's default model
   /// still being worked out and none chosen by hand. A host tries it again only
   /// once that is over: an attempt brings the chat to the front.
@@ -513,8 +516,12 @@ final class ShareImport {
     if (stillUnknown) throw StateError('The default model is not known yet.');
   }
 
+  /// Takes [payload] into a new chat. One that came while [after] was still on
+  /// its way joins it there: words below its words, files beside its files. A
+  /// new chat of its own would take both away again.
   Future<SharedPayloadProcessResult> process(
     IncomingShare payload, {
+    IncomingShare? after,
     required bool Function() attachmentsAvailable,
     required MediaUploadCoordinator Function() uploads,
     void Function(List<String> names)? onTemporaryChatNotAllowed,
@@ -587,11 +594,14 @@ final class ShareImport {
           importStatus.id == payload.id &&
           importStatus.preparedComposer;
       final share = payload.id ?? payload;
-      if (!(shouldUsePreparedComposer || _openedFor == share) ||
-          attachments.isNotEmpty &&
-              ref.read(activeConversationProvider) != null) {
+      final elsewhere = ref.read(activeConversationProvider) != null;
+      final joins =
+          after != null && _openedFor == (after.id ?? after) && !elsewhere;
+      if (!(joins || shouldUsePreparedComposer || _openedFor == share) ||
+          attachments.isNotEmpty && elsewhere) {
         startNewChat(ref);
       }
+      if (!joins && _openedFor != share) _openedWith = '';
       _openedFor = share;
 
       // Prefer attaching files to the composer so user can add text before sending
@@ -724,7 +734,11 @@ final class ShareImport {
 
       // Prefill text in the composer (do not auto-send) and request focus
       if (hasText) {
-        ref.read(prefilledInputTextProvider.notifier).set(text);
+        _openedWith = [
+          if (_openedWith.isNotEmpty && _openedWith != text) _openedWith,
+          text,
+        ].join('\n\n');
+        ref.read(prefilledInputTextProvider.notifier).set(_openedWith);
         // Bump focus trigger to ensure input focuses after navigation/build
         final current = ref.read(inputFocusTriggerProvider);
         ref.read(inputFocusTriggerProvider.notifier).set(current + 1);
