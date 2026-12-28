@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 
 import '../features/chat/services/file_attachment_service.dart';
@@ -21,6 +22,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit/platform/way_to_chat.dart';
 
 final androidAssistantProvider = Provider(
   (ref) => AndroidAssistantHandler(ref),
@@ -157,9 +159,13 @@ class AndroidAssistantHandler {
   /// under a pushed one as current, so Settings pushed over chat still reads
   /// as chat; going to chat closes it either way. The sidebar is not a route,
   /// so it is asked to close as well.
-  Future<void> _showChat() async {
+  /// Returns false when something asked for later than [request], or chosen by
+  /// the user, takes its place.
+  Future<bool> _showChat(FrontRequest request) async {
+    if (!await comesUp(_ref.read, request)) return false;
     await NavigationService.navigateToChat();
     _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
+    return true;
   }
 
   /// Name prefix of the screenshots the Android assistant session caches.
@@ -185,6 +191,7 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _processScreenshot(String requestedPath) async {
+    final request = askForFront(_ref.read);
     try {
       final screenshotPath = await _screenshotInCache(requestedPath);
       if (screenshotPath == null) {
@@ -208,7 +215,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
+      if (!await _showChat(request)) return;
       if (NavigationService.currentRoute != Routes.chat) return;
 
       // Start a fresh chat context
@@ -263,9 +270,7 @@ class AndroidAssistantHandler {
       DebugLogger.log('Starting voice call from assistant', scope: 'assistant');
       // A cold start can still be signing in or loading models, and a call
       // started then fails back to text chat (#514).
-      if (await waitForChatEntryReady(_ref, requireModel: true)) {
-        await _showChat();
-      }
+      await waitForChatEntryReady(_ref, requireModel: true);
       await _ref
           .read(voiceCallLauncherProvider)
           .launch(startNewConversation: true);
@@ -278,6 +283,7 @@ class AndroidAssistantHandler {
         error: error,
         stackTrace: stackTrace,
       );
+      if (error is VoiceCallStartException && error.chatCovered) return;
       await NavigationService.navigateToChat();
       final context = NavigationService.context;
       if (context == null || !context.mounted) return;
@@ -286,6 +292,7 @@ class AndroidAssistantHandler {
   }
 
   Future<void> _startNewChat({bool focusComposer = false}) async {
+    final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting new chat from assistant', scope: 'assistant');
 
@@ -294,7 +301,7 @@ class AndroidAssistantHandler {
         return;
       }
 
-      await _showChat();
+      if (!await _showChat(request)) return;
       _resetChat(_ref);
       if (focusComposer) {
         // Opening the sidebar turns composer autofocus off, and the composer

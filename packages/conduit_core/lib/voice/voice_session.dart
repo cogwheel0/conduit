@@ -134,6 +134,9 @@ enum VoiceCallRefusal {
 
   /// The Open WebUI server has calls switched off for the account.
   notAllowed,
+
+  /// Something that stays open lies over the chat, on a phone.
+  chatCovered,
 }
 
 /// Something worth telling the user mid-call that does not end it.

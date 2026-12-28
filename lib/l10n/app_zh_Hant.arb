@@ -43,6 +43,7 @@
   "failedToLoadFiles": "無法載入檔案",
   "availableModels": "可用模型",
   "noResults": "無結果",
+  "closeWhatIsOpenFirst": "還有內容處於開啟狀態，請先將其關閉。",
   "searchModels": "搜索模型...",
   "searchFiles": "搜尋檔案...",
   "errorMessage": "出了點問題。請重試。",

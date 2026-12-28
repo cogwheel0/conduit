@@ -249,6 +249,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Something is still open. Close it first.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Search models...",
   "@searchModels": {
     "description": "Hint text for model search input."

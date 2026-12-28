@@ -239,6 +239,20 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     }
   }
 
+  /// Closes what iOS shows over the app and holds nothing unsaved; [tell] shows
+  /// over what stays. Whether nothing does: false too without a timely answer.
+  Future<bool> uncover({String? tell}) async {
+    if (!_isIOS) return true;
+    try {
+      return await _api
+          .uncover(tell)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+    } catch (error, stackTrace) {
+      _logNativeSheetBridgeError('uncover', error, stackTrace);
+      return false;
+    }
+  }
+
   /// Closes the Settings sheet and waits until it has gone, so whatever is
   /// shown next is not presented over a sheet still leaving. Returns
   /// whether Settings is closed: true when it was not open, false when it

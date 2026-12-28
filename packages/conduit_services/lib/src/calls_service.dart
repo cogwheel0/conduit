@@ -400,7 +400,9 @@ final class CallsService {
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
-          null || VoiceCallRefusal.notAllowed => null,
+          null ||
+          VoiceCallRefusal.notAllowed ||
+          VoiceCallRefusal.chatCovered => null,
           VoiceCallRefusal.modelRequired => CallRefusal.modelRequired,
           VoiceCallRefusal.hermesLoading => CallRefusal.hermesLoading,
           VoiceCallRefusal.hermesUnavailable => CallRefusal.hermesUnavailable,

@@ -114,6 +114,10 @@
   "@noResults": {
     "description": "Shown when a search returns no matches."
   },
+  "closeWhatIsOpenFirst": "Něco je ještě otevřené. Nejdřív to zavřete.",
+  "@closeWhatIsOpenFirst": {
+    "description": "Said when a tapped notification, something shared, or a voice call started outside the app cannot come up, because a dialog, a form or a page that may hold typed words is open over the chat."
+  },
   "searchModels": "Hledat modely...",
   "@searchModels": {
     "description": "Hint text for model search input."
