@@ -43,15 +43,23 @@ final hermesWordsFoundProvider = Provider<void>((ref) {
   );
 });
 
-/// Whether both places can be read, and the agent be written to. Whether its
-/// server answers is no question: the words are what counts.
-final _readyProvider = Provider.autoDispose<bool>((ref) {
+/// Whether both places can be read and the agent be written to, once that is
+/// known. Whether its server answers is no question: the words are what counts.
+///
+/// False ends the search: a connection that is switched on or signed in to
+/// later is a choice of its own, made elsewhere in the app.
+final _readyProvider = Provider.autoDispose<bool?>((ref) {
   // First: the connections are not to be loaded sooner than the start does it.
-  if (!ref.watch(chatEntryReadyProvider)) return false;
+  if (!ref.watch(chatEntryReadyProvider)) return null;
   final hermes = ref.watch(hermesConfigProvider);
-  return hermes.isUsable &&
-      !hermes.awaitsSignIn &&
-      newChatDraftOfAnyModel(ref.watch, folderId: null).store != null;
+  if (!hermes.isUsable || hermes.awaitsSignIn) {
+    return hermes.enabled && ref.watch(hermesSecretsLoadingProvider)
+        ? null
+        : false;
+  }
+  return newChatDraftOfAnyModel(ref.watch, folderId: null).store == null
+      ? null
+      : true;
 });
 
 Future<void> _find(Ref ref) async {
@@ -108,8 +116,9 @@ Future<bool> _ready(Ref ref) async {
   }
 
   // Not [Ref.listen]: a provider that nobody watches has its listeners paused.
-  final watch = ref.container.listen<bool>(_readyProvider, (_, ready) {
-    if (ready) end(clock.now().difference(began) <= _startTakes);
+  final watch = ref.container.listen<bool?>(_readyProvider, (_, ready) {
+    if (ready == null) return;
+    end(ready && clock.now().difference(began) <= _startTakes);
   }, fireImmediately: true);
   final undo = ref.onDispose(() => end(false));
   final ready = await over.future;
@@ -118,12 +127,13 @@ Future<bool> _ready(Ref ref) async {
   return ready;
 }
 
-/// Whether anything unsent is stored at [place]. A message that never got to its
+/// Whether anything unsent is stored at [place], a recording among it. A message that never got to its
 /// server is in the draft once that is read, as when its box is shown.
 Future<bool> _holds(ComposerDraftContext place) async {
   final store = place.store;
   if (store == null) return false;
   final draft = await store.read(place.scope, place.chatId);
   return !draftIsBlank(draft) ||
-      (await store.readItems(place.scope, place.chatId)).isNotEmpty;
+      (await store.readItems(place.scope, place.chatId)).isNotEmpty ||
+      await store.recordings.listsAny(place.scope, place.chatId);
 }

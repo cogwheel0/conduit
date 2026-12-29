@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
@@ -61,6 +62,8 @@ final class _Config extends HermesConfigController {
 
   @override
   HermesConfig build() => config;
+
+  void read(HermesConfig config) => state = config;
 
   @override
   List<HermesConnectionProfile> get connections => [
@@ -215,6 +218,18 @@ void main() {
     PreferencesStore.debugReset();
   });
 
+  Future<void> record(Model model, {bool heard = true}) async {
+    final at = box(model);
+    final writer = await at.store!.recordings.begin(
+      id: 'recording-${model.id}',
+      scope: at.scope,
+      chatId: at.chatId,
+      onFailure: () {},
+    );
+    if (heard) writer.add(Uint8List(3200));
+    await writer.close();
+  }
+
   final file = const StoredComposerFile(
     id: 'file-1',
     name: 'tides.txt',
@@ -229,6 +244,14 @@ void main() {
       () async {
         final at = box(agent);
         await at.store!.saveItems(at.scope, at.chatId, [file]);
+      },
+    ),
+    ('a recording alone', () => record(agent)),
+    (
+      'words, and in New Chat a recording that heard nothing,',
+      () async {
+        await write(agent, 'When is it low?');
+        await record(_default, heard: false);
       },
     ),
     (
@@ -298,6 +321,43 @@ void main() {
       final at = box(model);
       check(await at.store!.read(at.scope, at.chatId)).equals(written(words));
     }
+  });
+
+  test('a recording in New Chat stays on show', () async {
+    await startAfter(() async {
+      await write(agent, 'When is it low?');
+      await record(_default);
+    });
+    await settle();
+    check(shown()).equals(_default.id);
+  });
+
+  test('the key of the connection may come later in the start', () async {
+    await startAfter(
+      () => write(agent, 'When is it low?'),
+      hermes: const HermesConfig(
+        enabled: true,
+        name: 'Harbour',
+        baseUrl: 'https://hermes.example',
+        connectionId: 'harbour',
+      ),
+    );
+    await settle();
+    check(shown()).equals(_default.id);
+    (app.read(hermesConfigProvider.notifier) as _Config).read(_harbour);
+    await settle();
+    check(shown()).equals(agent.id);
+  });
+
+  test('Hermes switched on after the start changes nothing', () async {
+    await startAfter(
+      () => write(agent, 'When is it low?'),
+      hermes: _harbour.copyWith(enabled: false),
+    );
+    await settle();
+    (app.read(hermesConfigProvider.notifier) as _Config).read(_harbour);
+    await settle();
+    check(shown()).equals(_default.id);
   });
 
   for (final (what, hermes) in [
