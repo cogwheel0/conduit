@@ -1856,8 +1856,8 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
 /// their app, or a page here ([`held_file`]).
 ///
 /// A server image is a quiet tile while it loads, then the picture at its
-/// own proportions; one that cannot be loaded becomes a full-width tile
-/// with its name and Retry.
+/// own proportions; one that cannot be loaded becomes a tile as wide as its
+/// line, with its name and Retry.
 pub fn file_list(
     id: &str,
     files: &[ChatFileDto],
@@ -2141,7 +2141,11 @@ fn image_tile(
                     l10n.desktop_attachment_image(name),
                     l10n.desktop_image_load_failed()
                 )))
-                .w_full()
+                .debug_selector(|| "picture-failed".into())
+                // Never a share of the row's width: the row's height is
+                // worked out before that width is.
+                .flex_grow_1()
+                .max_w_full()
                 .min_h(px(52.))
                 .px(px(12.))
                 .py(px(8.))
