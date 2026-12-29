@@ -2167,6 +2167,7 @@
   "desktopFolderAutomationBy": "만든 사람: {name}",
   "desktopContinueResponse": "응답 이어 받기",
   "desktopHttpsThenSendAgain": "이 서버는 https 주소에서만 메시지를 받습니다. 'https 사용'을 선택한 다음 메시지를 다시 보내세요.",
+  "desktopHttpsNowSendAgain": "이 서버는 이제 https 주소로 사용됩니다. 메시지를 다시 보내세요.",
   "desktopCloneChat": "채팅 복제",
   "desktopSharedLinkNoAccountTitle": "{server}에 계정이 없음",
   "desktopSharedLinkNoAccountMessage": "Conduit은 로그인한 서버의 공유 채팅만 엽니다. 이 채팅은 브라우저에서 열 수 있습니다.",

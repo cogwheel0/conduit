@@ -34,33 +34,57 @@ impl AssistantRow {
         }))
     }
 
-    /// What the error `block` says beside Use https, where it offers that: its
-    /// server's `http` address is why, that is in use still, and the chat is one
-    /// this account writes in. Retry stands there again after it; without one, as
-    /// in a temporary chat, the message is to be sent again.
+    /// What the error `block` says of the server's `http` address.
     pub(in crate::views::chat) fn https_words(
         &self,
         block: &MessageBlockDto,
         cx: &App,
-    ) -> Option<String> {
-        let offered = block.r#type.as_deref() == Some("failure.httpsOnly")
-            && !self.item.streaming
-            && self.flags.can_follow_up
-            && super::queued::https_can_help(cx);
-        offered.then(|| match self.run_again() {
-            Some(_) => cx.l10n().queued_needs_https(),
-            None => cx.l10n().desktop_https_then_send_again(),
-        })
+    ) -> Option<HttpsWords> {
+        let writes = self.flags.can_follow_up;
+        (!self.item.streaming)
+            .then(|| https_words(block, writes, self.run_again().is_some(), cx))
+            .flatten()
     }
+}
+
+/// What an answer that failed for its server's `http` address says.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::views::chat) struct HttpsWords {
+    pub text: String,
+    /// Use https stands beside it, in place of Retry.
+    pub offered: bool,
+}
+
+/// In a chat this account `writes` in, Use https is offered as long as the `http`
+/// address is in use. Once the `https` one is, nothing sends the person to
+/// Settings any more: Retry stands there, or without one (not `again`), as in a
+/// temporary chat, the message is to be sent again.
+fn https_words(block: &MessageBlockDto, writes: bool, again: bool, cx: &App) -> Option<HttpsWords> {
+    if block.r#type.as_deref() != Some("failure.httpsOnly") {
+        return None;
+    }
+    let l10n = cx.l10n();
+    let offered = writes && super::queued::https_can_help(cx);
+    if !offered && !super::queued::https_in_use(cx) {
+        return None;
+    }
+    let text = match (again || !writes, offered) {
+        (true, _) => l10n.queued_needs_https(),
+        (false, true) => l10n.desktop_https_then_send_again(),
+        (false, false) => l10n.desktop_https_now_send_again(),
+    };
+    Some(HttpsWords { text, offered })
 }
 
 #[cfg(test)]
 mod tests {
     use conduit_protocol::{Event, SendTurnAccepted, TurnFailed, methods};
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
-    use super::super::{RowFlags, RowHost, RowSink};
+    use super::super::{RowFlags, RowHost, RowSink, queued};
     use super::*;
+    use crate::stores::Stores;
+    use crate::stores::accounts::tests::{account, list};
     use crate::stores::chat::{ChatStore, PendingMessage, Row};
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::views::chat::transcript::Transcript;
@@ -166,15 +190,77 @@ mod tests {
         }
     }
 
+    /// A chat of an account at `url`, whose one answer failed with `failure`: its
+    /// `own`, a `temporary` one, or one it can only `read`.
+    fn failed(
+        cx: &mut TestAppContext,
+        url: &'static str,
+        failure: &'static str,
+        chat: &'static str,
+    ) -> (FakeDaemon, Stores, Entity<ChatStore>, tempfile::TempDir) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsGet>(move |_| {
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1},
+                "readOnly": chat == "read",
+                "messages": [
+                    {"id": "u1", "role": "user", "content": "Low?", "timestampMs": 1},
+                    {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
+                     "blocks": [{"kind": "error", "type": failure}]},
+                ],
+            }}))
+        });
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            stores
+        });
+        let mut on = account("a", "Avery", true, true);
+        on.connection.url = url.into();
+        stores
+            .accounts
+            .update(cx, |a, cx| a.adopt(list(vec![on]), cx));
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        // As the pane does with the chat a message has just started, whose
+        // answer then fails.
+        store.update(cx, |s, cx| {
+            let accepted = SendTurnAccepted {
+                chat_id: "c1".into(),
+                user_message_id: "u1".into(),
+                assistant_message_id: "a1".into(),
+            };
+            let temporary = chat == "temporary";
+            s.started(PendingMessage::new("Low?"), &accepted, temporary, cx);
+            s.on_event(
+                &Event::TurnFailed(TurnFailed {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    code: "connection.offline".into(),
+                    args: [("type".to_string(), failure.to_string())].into(),
+                    partial_text: String::new(),
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        (daemon, stores, store, temp)
+    }
+
     /// Use https stands where the server's `http` address is why, only while that
     /// is in use, and not in a chat that is only read. What it says depends on
-    /// whether the answer can be asked for again there.
+    /// whether the answer can be asked for again there. Once the `https` address is
+    /// in use, nothing names Settings.
     #[gpui_kit::test]
     fn an_answer_that_failed_for_http_offers_https(cx: &mut TestAppContext) {
-        use crate::stores::accounts::tests::{account, list};
         let l10n = crate::l10n::L10n::new("en");
-        let moves = Some(l10n.queued_needs_https());
-        let sends = Some(l10n.desktop_https_then_send_again());
+        let says = |text: String, offered| Some(HttpsWords { text, offered });
+        let moves = says(l10n.queued_needs_https(), true);
+        let sends = says(l10n.desktop_https_then_send_again(), true);
+        let moved = says(l10n.queued_needs_https(), false);
+        let sends_now = says(l10n.desktop_https_now_send_again(), false);
         for (url, failure, chat, offered) in [
             ("http://chat.example", "failure.httpsOnly", "own", moves),
             (
@@ -184,64 +270,23 @@ mod tests {
                 sends,
             ),
             ("http://chat.example", "failure.httpsOnly", "read", None),
-            ("https://chat.example", "failure.httpsOnly", "own", None),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "own",
+                moved.clone(),
+            ),
             (
                 "https://chat.example",
                 "failure.httpsOnly",
                 "temporary",
-                None,
+                sends_now,
             ),
+            ("https://chat.example", "failure.httpsOnly", "read", moved),
             ("http://chat.example", "failure.unreachable", "own", None),
         ] {
-            let daemon = FakeDaemon::new();
-            daemon.on::<methods::ChatsGet>(move |_| {
-                Ok(serde_json::json!({"chat": {
-                    "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1},
-                    "readOnly": chat == "read",
-                    "messages": [
-                        {"id": "u1", "role": "user", "content": "Low?", "timestampMs": 1},
-                        {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
-                         "blocks": [{"kind": "error", "type": failure}]},
-                    ],
-                }}))
-            });
-            let temp = crate::temp_dir_for_test();
-            let stores = cx.update(|cx| {
-                crate::views::test_globals(cx);
-                let stores = crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx);
-                crate::install_state_for_test(stores.clone(), cx);
-                stores
-            });
-            let mut on = account("a", "Avery", true, true);
-            on.connection.url = url.into();
-            stores
-                .accounts
-                .update(cx, |a, cx| a.adopt(list(vec![on]), cx));
-            let rpc = daemon.rpc();
-            let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+            let (_daemon, _stores, store, _temp) = failed(cx, url, failure, chat);
             let vcx = cx.add_empty_window();
-            // As the pane does with the chat a message has just started, whose
-            // answer then fails.
-            store.update(vcx, |s, cx| {
-                let accepted = SendTurnAccepted {
-                    chat_id: "c1".into(),
-                    user_message_id: "u1".into(),
-                    assistant_message_id: "a1".into(),
-                };
-                let temporary = chat == "temporary";
-                s.started(PendingMessage::new("Low?"), &accepted, temporary, cx);
-                s.on_event(
-                    &Event::TurnFailed(TurnFailed {
-                        chat_id: "c1".into(),
-                        message_id: "a1".into(),
-                        code: "connection.offline".into(),
-                        args: [("type".to_string(), failure.to_string())].into(),
-                        partial_text: String::new(),
-                    }),
-                    cx,
-                );
-            });
-            vcx.run_until_parked();
             let item = store.read_with(vcx, |s, _| {
                 assert!(!s.is_streaming(), "{chat}");
                 s.item(*s.rows().last().unwrap()).unwrap()
@@ -262,6 +307,61 @@ mod tests {
                 assert_eq!(r.https_words(&block, cx), offered, "{url} {failure} {chat}");
                 assert_eq!(r.run_again().is_some(), chat == "own", "{chat}");
             });
+        }
+    }
+
+    /// Pressed, Use https is busy until the accounts say that the address is
+    /// another, however long that takes: it can't be pressed for the old one again.
+    /// Then the row offers and says what is so now.
+    #[gpui_kit::test]
+    fn a_failed_answer_follows_the_address(cx: &mut TestAppContext) {
+        let l10n = crate::l10n::L10n::new("en");
+        for (chat, now) in [
+            ("own", l10n.queued_needs_https()),
+            ("temporary", l10n.desktop_https_now_send_again()),
+        ] {
+            let (daemon, _stores, store, _temp) =
+                failed(cx, "http://chat.example", "failure.httpsOnly", chat);
+            let host = RowHost {
+                store: store.downgrade(),
+                pane: RowSink::None,
+                server_id: None,
+                composer: None,
+            };
+            let (shown, weak) = (store.clone(), store.downgrade());
+            let (_, vcx) = cx.add_window_view(move |_, cx| Transcript::new(shown, host, cx));
+            crate::views::test_nodes(vcx);
+            // As it was drawn last: nothing here draws it.
+            let has = |vcx: &mut VisualTestContext, role: &str, label: &str| {
+                let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
+                let tree: serde_json::Value = serde_json::from_str(&tree.unwrap()).unwrap();
+                tree["nodes"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .any(|n| n["aria"]["role"] == role && n["aria"]["label"] == label)
+            };
+            let (use_https, retry) = (l10n.server_https_offer_accept(), l10n.retry());
+            assert!(has(vcx, "Button", &use_https), "{chat}");
+
+            daemon.returns::<methods::ServersUseHttps>(
+                serde_json::from_value(serde_json::json!({"outcome": "done"})).unwrap(),
+            );
+            let mut on = account("a", "Avery", true, true);
+            on.connection.url = "https://chat.example".into();
+            daemon.returns::<methods::AccountsList>(list(vec![on]));
+            let held = daemon.hold::<methods::AccountsList>();
+            vcx.update(|window, cx| queued::start(&weak, window, cx));
+            vcx.run_until_parked();
+            assert!(has(vcx, "Button", &use_https), "{chat}");
+            assert!(vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+
+            held.release();
+            vcx.run_until_parked();
+            assert!(!has(vcx, "Button", &use_https), "{chat}");
+            assert_eq!(has(vcx, "Button", &retry), chat == "own", "{chat}");
+            assert!(has(vcx, "Alert", &now), "{chat}");
+            assert!(!vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
         }
     }
 }

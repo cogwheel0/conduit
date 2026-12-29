@@ -1363,8 +1363,10 @@ impl AssistantRow {
             MessageBlockKind::Error => {
                 // In place of Retry, which `http` would only send on again.
                 let https = self.https_words(block, cx);
-                let text = https.clone().unwrap_or_else(|| error_text(block, &l10n));
-                let https = https.is_some();
+                let (text, https) = match https {
+                    Some(words) => (words.text, words.offered),
+                    None => (error_text(block, &l10n), false),
+                };
                 div()
                     .id(ElementId::Name(format!("error-{key}-{i}").into()))
                     .role(Role::Alert)

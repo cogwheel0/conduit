@@ -2167,6 +2167,7 @@
   "desktopFolderAutomationBy": "由 {name} 建立",
   "desktopContinueResponse": "繼續回應",
   "desktopHttpsThenSendAgain": "此伺服器只在其 https 位址接收訊息。請選擇「使用 https」，然後重新傳送訊息。",
+  "desktopHttpsNowSendAgain": "此伺服器現在使用其 https 位址。請重新傳送訊息。",
   "desktopCloneChat": "複製對話",
   "desktopSharedLinkNoAccountTitle": "在 {server} 上沒有帳號",
   "desktopSharedLinkNoAccountMessage": "Conduit 只能開啟你已登入的伺服器上的共享對話。你可以在瀏覽器中開啟這個對話。",

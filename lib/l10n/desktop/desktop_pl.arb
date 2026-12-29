@@ -2167,6 +2167,7 @@
   "desktopFolderAutomationBy": "Autor: {name}",
   "desktopContinueResponse": "Kontynuuj odpowiedź",
   "desktopHttpsThenSendAgain": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Wybierz Użyj https, a potem wyślij wiadomość jeszcze raz.",
+  "desktopHttpsNowSendAgain": "Ten serwer jest teraz używany pod swoim adresem https. Wyślij wiadomość jeszcze raz.",
   "desktopCloneChat": "Sklonuj czat",
   "desktopSharedLinkNoAccountTitle": "Brak konta na {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit otwiera udostępniony czat tylko z serwera, na którym się zalogowano. Ten czat możesz otworzyć w przeglądarce.",

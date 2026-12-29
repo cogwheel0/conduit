@@ -2167,6 +2167,7 @@
   "desktopFolderAutomationBy": "Vytvořil(a) {name}",
   "desktopContinueResponse": "Pokračovat v odpovědi",
   "desktopHttpsThenSendAgain": "Tento server přijímá zprávy jen na své adrese https. Zvolte Použít https a pak zprávu odešlete znovu.",
+  "desktopHttpsNowSendAgain": "Tento server se teď používá na své adrese https. Odešlete zprávu znovu.",
   "desktopCloneChat": "Klonovat konverzaci",
   "desktopSharedLinkNoAccountTitle": "Žádný účet na {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit otevře sdílený chat jen ze serveru, ke kterému jste přihlášeni. Tento můžete otevřít v prohlížeči.",

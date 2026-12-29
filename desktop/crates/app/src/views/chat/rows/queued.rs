@@ -6,11 +6,13 @@
 use std::collections::BTreeMap;
 
 use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
-use gpui_kit::{App, WeakEntity, Window};
+use futures::channel::oneshot;
+use gpui_kit::{App, AsyncApp, Entity, WeakEntity, Window};
 
 use crate::keymap::KeyOs;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sso::proxy_sign_in;
+use crate::stores::accounts::AccountsStore;
 use crate::stores::chat::{ChatStore, QueuedState};
 use crate::views::https_address::{Moved, is_http, use_https};
 use crate::views::proxy_sign_in_again;
@@ -98,6 +100,17 @@ pub fn https_helps(cx: &App) -> Option<String> {
     (!accounts.libre_chat_in_charge() && is_http(&active.connection.url)).then(|| active.id.clone())
 }
 
+/// Whether the account in charge is at its server's `https` address: what failed
+/// for the `http` one is helped already.
+pub fn https_in_use(cx: &App) -> bool {
+    let Some(state) = cx.try_global::<crate::AppState>() else {
+        return false;
+    };
+    let accounts = state.stores.accounts.read(cx);
+    !accounts.libre_chat_in_charge()
+        && (accounts.active()).is_some_and(|a| !is_http(&a.connection.url))
+}
+
 /// Whether a refusal with `args` was for that address.
 pub fn refused_for_https(args: &BTreeMap<String, String>) -> bool {
     let is = |key: &str, value: &str| args.get(key).is_some_and(|v| v == value);
@@ -129,8 +142,9 @@ pub(in crate::views::chat) fn start(
 }
 
 /// Moves the address in use of the account's server to its `https` one, asking
-/// what the core asks, and tells `ended`. What went wrong is said, also when what
-/// it was pressed on is gone by then.
+/// what the core asks, and tells `ended`: moved, not before the account in charge
+/// says so, or the old address would be offered to be moved again. What went wrong
+/// is said, also when what it was pressed on is gone by then.
 pub fn use_https_address(
     window: &mut Window,
     cx: &mut App,
@@ -156,6 +170,9 @@ pub fn use_https_address(
         .spawn(cx, async move |cx| {
             let moved = use_https(&rpc, request, &l10n, cx).await;
             stores.accounts.update(cx, |a, cx| a.refresh(cx));
+            if matches!(moved, Moved::Done) {
+                address_known(&stores.accounts, cx).await;
+            }
             // Also once the window is gone.
             gpui_kit::AsyncApp::update(cx, ended);
             if let Moved::Failed(why) = moved {
@@ -165,6 +182,26 @@ pub fn use_https_address(
             }
         })
         .detach();
+}
+
+/// Waits until the account in charge has no `http` address any more.
+async fn address_known(accounts: &Entity<AccountsStore>, cx: &mut AsyncApp) {
+    let (tell, told) = oneshot::channel();
+    let mut tell = Some(tell);
+    let heard = cx.update(|cx| {
+        https_can_help(cx).then(|| {
+            cx.observe(accounts, move |_, cx| {
+                if !https_can_help(cx)
+                    && let Some(tell) = tell.take()
+                {
+                    let _ = tell.send(());
+                }
+            })
+        })
+    });
+    if heard.is_some() {
+        let _ = told.await;
+    }
 }
 
 /// What an answer waiting to go out says, title and message, as its banner

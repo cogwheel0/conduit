@@ -2167,6 +2167,7 @@
   "desktopFolderAutomationBy": "Di {name}",
   "desktopContinueResponse": "Continua risposta",
   "desktopHttpsThenSendAgain": "Questo server accetta messaggi solo al suo indirizzo https. Scegli Usa https, poi invia di nuovo il messaggio.",
+  "desktopHttpsNowSendAgain": "Questo server ora viene usato al suo indirizzo https. Invia di nuovo il messaggio.",
   "desktopCloneChat": "Duplica chat",
   "desktopSharedLinkNoAccountTitle": "Nessun account su {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit apre una chat condivisa solo da un server a cui hai effettuato l’accesso. Puoi aprire questa nel browser.",
