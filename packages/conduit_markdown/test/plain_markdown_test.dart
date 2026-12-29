@@ -61,6 +61,7 @@ void main() {
 
     test('decodes entities inside math once (stored text is escaped)', () {
       expect(plain(r'If $a &lt; b$ then'), r'If $a < b$ then');
+      expect(plain(r'$a &amp;lt; b$'), r'$a &lt; b$');
       expect(plain(r'\(x &gt; 0\)'), r'$x > 0$');
     });
 
@@ -287,6 +288,14 @@ void main() {
     });
 
     test('does not escape again what is already escaped (#728)', () {
+      expect(
+        plain('see https://e.org/?a=1&amp;b=2&amp;amp;c R&amp;D'),
+        'see https://e.org/?a=1&b=2&amp;c R&amp;D',
+      );
+      expect(
+        plain('[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`'),
+        '[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`',
+      );
       expect(
         plain('&lt;think&gt;plan&lt;/think&gt; AT&amp;T'),
         '&lt;think&gt;plan&lt;/think&gt; AT&amp;T',

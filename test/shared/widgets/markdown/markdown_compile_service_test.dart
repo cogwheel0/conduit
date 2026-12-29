@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
@@ -502,6 +503,88 @@ void main() {
 
       expect(document.blockLatexExpressions.values.single, formula);
       expect(_collectLatexSegments(document.nodes).single.tex, formula);
+    });
+
+    // The answer of a model that thinks, as newer Open WebUI servers store it.
+    CompiledMarkdownDocument fromOutput(String answer) {
+      final chat = parseFullConversation({
+        'id': 'c1',
+        'chat': {
+          'history': {
+            'currentId': 'a1',
+            'messages': {
+              'a1': {
+                'id': 'a1',
+                'role': 'assistant',
+                'content': answer,
+                'done': true,
+                'output': [
+                  {
+                    'type': 'reasoning',
+                    'status': 'completed',
+                    'content': [
+                      {'type': 'output_text', 'text': r'Is $a<b$?'},
+                    ],
+                  },
+                  {
+                    'type': 'message',
+                    'role': 'assistant',
+                    'content': [
+                      {'type': 'output_text', 'text': answer},
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      });
+      final message = (chat['messages'] as List).single as Map;
+      return compilePreparedMarkdownSync(
+        prepareMarkdownContent(message['content'] as String, streaming: false),
+      );
+    }
+
+    test('an answer beside a thought has its formulas as written', () {
+      const formulas = [
+        r'\sum_{n=0}^{\infty} ar^n=\frac{a}{1-r},\quad |r|<1',
+        r'A=\begin{bmatrix}1&2\\3&4\end{bmatrix}',
+        r'|x|=\begin{cases}x,&\text{if }x\ge 0\\-x,&\text{if }x<0\end{cases}',
+        '\\begin{aligned}\n(a+b)^2&=(a+b)(a+b)\\\\\n&=a^2+2ab+b^2\n'
+            r'\end{aligned}',
+      ];
+      final document = fromOutput(
+        '\$|r|<1\$ and \\(x>2\\)\n\n'
+        '${[for (final tex in formulas) '\$\$\n$tex\n\$\$'].join('\n\n')}',
+      );
+      expect(document.blockLatexExpressions.values, formulas);
+      expect(
+        document.inlineLatexExpressions.values,
+        unorderedEquals(['a<b', '|r|<1', 'x>2']),
+      );
+    });
+
+    test('code and addresses beside a thought are as written', () {
+      final document = fromOutput(
+        '1. Run\n\n    ```sh\n    a && b > c\n    ```\n\n'
+        '```latex\n\$x\$ and \\[ a & b \\]\n```\n\n'
+        'See https://e.org/?a=1&b=2 or `\$x\$ &amp;`.',
+      );
+      List<CompiledMarkdownElement> all(String tag, [List<Object?>? nodes]) => [
+        for (final node in nodes ?? document.nodes)
+          if (node is CompiledMarkdownElement) ...[
+            if (node.tag == tag) node,
+            ...all(tag, node.children),
+          ],
+      ];
+      expect(all('code').map((code) => code.textContent.trim()), [
+        'a && b > c',
+        r'$x$ and \[ a & b \]',
+        r'$x$ &amp;',
+      ]);
+      final link = all('a').single;
+      expect(link.attributes['href'], 'https://e.org/?a=1&b=2');
+      expect(link.textContent, 'https://e.org/?a=1&b=2');
     });
 
     test('does not treat currency text as latex', () {

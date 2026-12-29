@@ -5,6 +5,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
+import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,6 +113,48 @@ void main() {
       if (end < whole) continue;
       expect(find.byType(SvgPicture), findsOneWidget, reason: shown);
       expect(find.text(tex), findsNothing, reason: shown);
+    }
+  });
+
+  testWidgets('a formula of a stored answer is drawn as it is written, also as '
+      'the answer grows', (tester) async {
+    const formulas = [
+      r'A=\begin{bmatrix}1&2\\3&4\end{bmatrix}',
+      r'\begin{cases}x,&x\ge 0\\-x,&x<0\end{cases}',
+      r'\begin{aligned}a&=b\\&=c\end{aligned}',
+      '|r|<1',
+    ];
+    LatexRenderingServer.debugStartOverride = () async {};
+    await LatexRenderingServer.ensureStarted();
+    for (final tex in formulas) {
+      renders(tex, redThenPlain);
+      for (final fence in [r'$', '\n\$\$\n']) {
+        final answer = 'So $fence$tex$fence it is.';
+        for (var end = answer.length; end > 0; end -= 5) {
+          await tester.pumpWidget(
+            buildHarness(
+              prepareMarkdownContent(
+                renderSemanticMessageBlocks([
+                  SemanticTextBlock.openWebUI(answer.substring(0, end)),
+                ]),
+                streaming: end < answer.length,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final whole = end > answer.length - ' it is.'.length;
+          final at = '$tex, $end';
+          if (whole)
+            expect(find.byType(SvgPicture), findsOneWidget, reason: at);
+          for (final escape in ['&amp;', 'amp;', '&lt;']) {
+            expect(
+              find.textContaining(escape, findRichText: true),
+              findsNothing,
+              reason: at,
+            );
+          }
+        }
+      }
     }
   });
 

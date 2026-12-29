@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:conduit_markdown/conduit_markdown.dart'
     show
+        ConduitMarkdownPreprocessor,
+        DetailsBlockSyntax,
         LongAlphanumericRunSyntax,
         conduitGitHubWebExtensionSet,
         matchWellFormedSemanticDetailsBlocks;
@@ -332,6 +334,15 @@ final _openingBacktickFence = RegExp(r'^ {0,3}(`{3,})[^`]*$');
 final _openingTildeFence = RegExp(r'^ {0,3}(~{3,}).*$');
 final _closingFence = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
+
+/// A fence further in than [_openingBacktickFence] looks: of a list item, a
+/// quote, or indented. Whether it is one is for the parser to say
+/// ([_parserConfirmedNestedCodeLines]).
+final nestedFenceOpening = RegExp(
+  r'^(?! {0,3}[`~])[ \t]*(?:(?:>|[-*+][ \t]|\d{1,9}[.)][ \t])[ \t]*)*'
+  '(?:`{3}|~{3})',
+  multiLine: true,
+);
 final _semanticDetailsBlockStart = RegExp(
   r'^\s{0,3}<details(?:\s+[^>]*)?>',
   caseSensitive: false,
@@ -414,6 +425,71 @@ final class _RecordingIndentedCodeSyntax extends md.CodeBlockSyntax {
     }
     return childLines;
   }
+}
+
+/// The lines of answer text, prepared and parsed as they are drawn.
+List<md.Node> _drawn(List<String> lines) => md.Document(
+  extensionSet: conduitGitHubWebExtensionSet,
+  blockSyntaxes: const <md.BlockSyntax>[DetailsBlockSyntax()],
+  inlineSyntaxes: <md.InlineSyntax>[LongAlphanumericRunSyntax()],
+  encodeHtml: false,
+).parse(ConduitMarkdownPreprocessor.normalize(lines.join('\n')));
+
+/// Whether [plain] is drawn with the sections [escaped] has, and no other.
+bool _hasSameSections(List<String> plain, List<String> escaped) {
+  int sections(List<md.Node>? nodes) => (nodes ?? const <md.Node>[])
+      .whereType<md.Element>()
+      .fold(0, (n, e) => n + (e.tag == 'details' ? 1 : sections(e.children)));
+  try {
+    return sections(_drawn(plain)) == sections(_drawn(escaped));
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The lines of [rendered], escaped text as it is drawn, that a nested fence
+/// makes code. What is drawn is asked, prepared and parsed as it is then: tags
+/// outside code are escaped in it, so that none can pass for code here and be
+/// one there. A line in a semantic block is the block's.
+Set<int> _parserConfirmedNestedCodeLines(List<String> rendered) {
+  final text = rendered.join('\n');
+  var start = '\uE000conduit-nested-code';
+  while (text.contains(start)) {
+    start += '\uE000';
+  }
+  var end = '\uE001';
+  while (text.contains(end) || start.contains(end)) {
+    end += '\uE001';
+  }
+  final marked = [
+    for (final (index, line) in rendered.indexed)
+      if (line.contains(RegExp('[&<>]')))
+        '$line$start${index.toRadixString(36)}$end'
+      else
+        line,
+  ];
+  final marker = RegExp(
+    '${RegExp.escape(start)}([0-9a-z]+)${RegExp.escape(end)}',
+  );
+  final code = <int>{};
+  void look(md.Node node) {
+    if (node is! md.Element || node.tag == 'details') return;
+    if (node.tag == 'pre') {
+      for (final found in marker.allMatches(node.textContent)) {
+        code.add(int.parse(found[1]!, radix: 36));
+      }
+      return;
+    }
+    node.children?.forEach(look);
+  }
+
+  try {
+    _drawn(marked).forEach(look);
+  } catch (_) {
+    // Escaping is always safe.
+    return const <int>{};
+  }
+  return code;
 }
 
 Set<int> _parserConfirmedIndentedCodeLines(String value) {
@@ -610,6 +686,8 @@ String _transformInlineMarkdownSegment(
 ///
 /// The scan is line-based and mirrors the block parser's fenced-code handling,
 /// including unclosed fences (which extend to end of input, e.g. mid-stream).
+/// A fence in a list or a quote, or one that is indented further, counts only
+/// where the parser says so ([_parserConfirmedNestedCodeLines]).
 /// Indented code is preserved only when the Markdown block parser confirms the
 /// exact source line as code. This includes code immediately after a completed
 /// non-paragraph block (for example a fence or ATX heading), while an indented
@@ -627,6 +705,7 @@ String _transformInlineMarkdownSegment(
 }) => _transformAnswerText(
   value,
   _semanticTextEscape.convert,
+  escapes: true,
   preserveSemanticDetails: preserveSemanticDetails,
 );
 
@@ -646,6 +725,7 @@ String unescapeRenderedAnswerText(
     ? _transformAnswerText(
         value,
         _renderedAnswerUnescape.convert,
+        escapes: false,
         preserveSemanticDetails: preserveSemanticDetails,
       ).text
     : value;
@@ -757,6 +837,7 @@ bool _overlapsProtectedSpan(
 ({String text, String? openFence}) _transformAnswerText(
   String value,
   String Function(String) transform, {
+  required bool escapes,
   required bool preserveSemanticDetails,
 }) {
   final lines = value.split('\n');
@@ -863,6 +944,32 @@ bool _overlapsProtectedSpan(
     result.add(escapedLine.text);
     multilineSpanIndex = escapedLine.nextSpanIndex;
     sourceStart += rawLine.length + 1;
+  }
+
+  if (nestedFenceOpening.hasMatch(value)) {
+    // Both directions ask the same of the same text, so that they agree: of one
+    // that has the semantic blocks' tags and no other.
+    final given = lines.map(_withoutCarriageReturn).toList(growable: false);
+    final plain = escapes ? given : result;
+    final inBlocks = {
+      for (final MapEntry(key: first, value: last) in semanticBlocks.entries)
+        for (var index = first; index <= last; index++) index,
+    };
+    final asked = [
+      for (final (index, line) in (escapes ? result : given).indexed)
+        inBlocks.contains(index) ? line : line.replaceAll('<', '&lt;'),
+    ];
+    final nested = _parserConfirmedNestedCodeLines(asked);
+    // A tag among them must make no section with nothing escaped.
+    if (!nested.any((index) => _detailsTagHint.hasMatch(plain[index])) ||
+        _hasSameSections([
+          for (final (index, line) in asked.indexed)
+            nested.contains(index) ? plain[index] : line,
+        ], asked)) {
+      for (final index in nested) {
+        result[index] = given[index];
+      }
+    }
   }
 
   return (
