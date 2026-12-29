@@ -90,6 +90,8 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sent_words.dart'
+    show EditPlace;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
@@ -263,6 +265,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_connection_switch_prompt.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
+    show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_background_work_providers.dart'
     show chatSessionScopedHermesWorkOverrides;
@@ -362,6 +366,8 @@ import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show
+        ComposerDraftContext,
+        hermesChatDrafts,
         newChatDraftOfAnyModel,
         resolveComposerDraftContext,
         windowsKeepDraftsProvider;
@@ -423,6 +429,7 @@ part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_session_cleanup.dart';
 part 'chat_hermes_session_reuse.dart';
+part 'chat_hermes_edits.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
 part 'chat_librechat_pauses.dart';

@@ -1403,6 +1403,7 @@ final class HermesService {
         ),
       );
     }
+    await settleHermesEdits(_container, service, identity, sessionId);
     final read = hermesMessagesToChatMessages(
       raw,
       modelId: kHermesDefaultModelId,

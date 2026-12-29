@@ -67,16 +67,18 @@ final class SentMessages {
   }
 
   /// The message [messageId] of a chat is safe.
-  void safe(String? messageId) => _of(messageId)?.safe().ignore();
+  void safe(String? messageId) => of(messageId)?.safe().ignore();
 
   /// The message [messageId], which failed and stands in its chat, is sent once
   /// more from there: on its way again.
-  SentMessage? again(String? messageId) => _of(messageId)?.._standsIn = null;
+  SentMessage? again(String? messageId) => of(messageId)?.._standsIn = null;
 
-  SentMessage? _of(String? messageId) => messageId == null
+  /// What is kept of the message [messageId] now. An edit has that id too, once it
+  /// goes out: who sends one holds on to its own.
+  SentMessage? of(String? messageId) => messageId == null
       ? null
       : _kept
-            .where((message) => message._words.messageId == messageId)
+            .where((message) => message.messageId == messageId)
             .firstOrNull;
 
   /// The chat that [shownIn] had is closed, and what failed in it seen no more.
@@ -129,7 +131,32 @@ final class SentMessage {
   /// Done once its words are on the disk, or can't be.
   late final Future<void> stored;
 
-  String? get messageId => _words.messageId;
+  /// The message it takes the place of, in a chat where that keeps its id.
+  String? _edits;
+
+  String? get messageId => _edits ?? _words.messageId;
+
+  /// Whether it is an edit that went out.
+  bool get isEdit => _edits != null;
+
+  /// The disk knows where it goes ([goesOut], [goesInto]).
+  Future<void> told = Future<void>.value();
+
+  /// It goes to Hermes as the edited message [messageId], which keeps that id, and
+  /// nobody gives it up any more. An earlier edit of that message, which failed, is
+  /// over with that. [place] is null where it goes into a session still to be made
+  /// ([goesInto]).
+  void goesOut(String messageId, EditPlace? place) {
+    final earlier = _messages.of(messageId);
+    if (!identical(earlier, this)) earlier?.safe().ignore();
+    _edits = messageId;
+    told = _tell(_words.at(place));
+  }
+
+  /// An edit goes into a session made for it.
+  void goesInto(EditPlace place) {
+    if (isEdit) told = _tell(_words.at(place));
+  }
 
   /// What will tell, after the app has ended, that it was safe all the same.
   void known({
@@ -139,15 +166,21 @@ final class SentMessage {
     List<String>? before,
     String? startsChat,
   }) {
-    if (_over) return;
-    _words = _words.as(
-      said: said,
-      messageId: messageId,
-      parentId: parentId,
-      before: before,
-      startsChat: startsChat,
-    );
-    _logged(() => _store.sendingAs(_id, _words)).ignore();
+    _tell(
+      _words.as(
+        said: said,
+        messageId: messageId,
+        parentId: parentId,
+        before: before,
+        startsChat: startsChat,
+      ),
+    ).ignore();
+  }
+
+  Future<void> _tell(SentWords words) {
+    if (_over) return Future<void>.value();
+    _words = words;
+    return _logged(() => _store.sendingAs(_id, words));
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message

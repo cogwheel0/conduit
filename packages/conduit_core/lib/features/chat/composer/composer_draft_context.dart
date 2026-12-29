@@ -74,6 +74,15 @@ final _composerDraftStoreProvider =
 ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>
     ref.read(_composerDraftStoreProvider(database));
 
+/// Where the drafts of the Hermes chats of [draftOwner] are.
+({String scope, ComposerDraftStore store}) hermesChatDrafts(
+  ComposerDraftRead read,
+  String draftOwner,
+) => (
+  scope: 'hermes:$draftOwner',
+  store: read(_composerDraftStoreProvider(read(directLocalDatabaseProvider))),
+);
+
 /// Reads a provider: `ref.watch` in [composerDraftContextProvider], or a
 /// container's `read` for a host that names the chat itself.
 typedef ComposerDraftRead = T Function<T>(ProviderListenable<T> provider);

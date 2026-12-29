@@ -663,6 +663,8 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
       // Keep the locally minted fallback so transport routing stays Hermes-safe.
     }
 
+    await settleHermesEdits(reader, service, connectionIdentity, session.id);
+
     // Connection edits rebuild the service. Never bind a transcript fetched
     // with an old endpoint or principal into the newly configured account.
     if (!context.mounted ||

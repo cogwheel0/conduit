@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
@@ -640,6 +641,30 @@ void main() {
 
     check(device.asked).equals(2);
     check(await device.draft()).isEmpty();
+  });
+
+  test('an edited message is in its chat\'s message box, once', () async {
+    await device.onTheServer('kites', ['Shall we fly?', 'Yes.']);
+    await device.open('kites');
+    final arrived = Completer<void>();
+    device.fake.beforeAnswer = (request) {
+      if (!_isMessage(request)) return Future<void>.value();
+      arrived.complete();
+      return silence.future;
+    };
+    resendEditedUserMessage(
+      device.app,
+      messageId: device.app.read(chatMessagesProvider).first.id,
+      newText: 'Shall we row?',
+    ).ignore();
+    await arrived.future;
+    await device.box.store!.flush();
+
+    await device.startAgain();
+    await device.open('kites');
+
+    final draft = await device.draft();
+    check('Shall we row?'.allMatches(draft)).length.equals(1);
   });
 
   test('a deleted chat, and what was sent in it, leave nothing', () async {

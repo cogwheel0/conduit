@@ -14,6 +14,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -364,6 +365,59 @@ Future<bool> resendEditedUserMessage(
   TurnModel? model,
   // Its backend is waited for before the send counts the message itself.
 }) => onItsWay(ref, () async {
+  if (_changesNothing(ref, messageId, newText)) return false;
+  // If the app ends before the chat has it, its words are in the chat's draft.
+  final kept = keepEditedMessage(ref, newText.trim());
+  // Its editor has the words again, unless that was closed with the chat.
+  void notSent() => isStillCurrent?.call() ?? true
+      ? kept?.refused()
+      : kept?.notSent();
+  try {
+    final sent = await _resendEdited(
+      ref,
+      kept,
+      messageId: messageId,
+      text: newText.trim(),
+      isStillCurrent: isStillCurrent,
+      isCancelled: isCancelled,
+      onTaken: onTaken,
+      onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+      agreed: agreed,
+      model: model,
+    );
+    // Who took it has said so. A send also ends quietly, as when it is stopped or
+    // the app quits: the edit stands in its chat then, and nobody has it.
+    sent && kept != null ? standsUntaken(ref, kept) : notSent();
+    return sent;
+  } catch (_) {
+    notSent();
+    rethrow;
+  }
+});
+
+bool _changesNothing(dynamic ref, String messageId, String newText) {
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final index = indexOfMessageId(messages, messageId);
+  final text = newText.trim();
+  return index < 0 ||
+      text.isEmpty ||
+      text == messages[index].content &&
+          !isUnansweredQuestion(messages, messageId);
+}
+
+Future<bool> _resendEdited(
+  dynamic ref,
+  SentMessage? kept, {
+  required String messageId,
+  required String text,
+  required bool Function()? isStillCurrent,
+  required bool Function()? isCancelled,
+  required void Function()? onTaken,
+  required void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
+  required EarlierMessagesYes? agreed,
+  required TurnModel? model,
+}) async {
   var told = false;
   void taken() {
     if (told) return;
@@ -371,19 +425,6 @@ Future<bool> resendEditedUserMessage(
     onTaken?.call();
   }
 
-  final text = newText.trim();
-  bool nothingToDo(List<ChatMessage> messages) {
-    final index = indexOfMessageId(messages, messageId);
-    return index < 0 ||
-        text.isEmpty ||
-        text == messages[index].content &&
-            !isUnansweredQuestion(messages, messageId);
-  }
-
-  // An edit that changes nothing asks nothing of the backend.
-  if (nothingToDo(ref.read(chatMessagesProvider) as List<ChatMessage>)) {
-    return false;
-  }
   // Before the transcript is cut: the send's own preparation (the mixed
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
@@ -418,8 +459,8 @@ Future<bool> resendEditedUserMessage(
     }
   }
   requireWanted();
+  if (_changesNothing(ref, messageId, text)) return false;
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
-  if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
   final original = messages[index];
   // One turn at a time in a LibreChat chat: refused before the transcript
@@ -451,6 +492,7 @@ Future<bool> resendEditedUserMessage(
         ref,
         messageId: messageId,
         content: text,
+        kept: kept,
         // Once more before its answer shows: finding the cut can wait.
         requireWanted: requireWanted,
         question: asked.question,
@@ -533,6 +575,7 @@ Future<bool> resendEditedUserMessage(
       askedBy: asked,
       mayBeHeld: false,
       agreed: agreed,
+      sent: kept,
     );
     requireEditTaken(ref, cut);
     // A send can also end without going out, and says so by nothing else.
@@ -587,7 +630,7 @@ Future<bool> resendEditedUserMessage(
     }
     rethrow;
   }
-});
+}
 
 /// [message] with the links it had [before] a send linked it to its question.
 ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {

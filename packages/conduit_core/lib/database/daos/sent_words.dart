@@ -18,6 +18,7 @@ final class SentWords {
     this.parentId,
     this.before = const [],
     this.startsChat,
+    this.edit,
   });
 
   /// As they go back into the message box.
@@ -41,6 +42,10 @@ final class SentWords {
   /// The id its server gives the chat it starts.
   final String? startsChat;
 
+  /// Where it goes as an edit, in a chat that only its server has: that place alone
+  /// tells whether it was taken ([SentWordsRows.settleEdit]).
+  final EditPlace? edit;
+
   SentWords as({
     String? said,
     String? messageId,
@@ -55,7 +60,23 @@ final class SentWords {
     parentId: parentId ?? this.parentId,
     before: before ?? this.before,
     startsChat: startsChat ?? this.startsChat,
+    edit: edit,
   );
+
+  /// The same as an edit that goes to [place]; null while that isn't known, when
+  /// nothing has gone out yet.
+  SentWords at(EditPlace? place) => SentWords(
+    text,
+    plain: plain,
+    said: said,
+    messageId: messageId,
+    parentId: parentId,
+    before: before,
+    startsChat: startsChat,
+    edit: place,
+  );
+
+  SentWords get _settled => SentWords(text, plain: plain, said: said);
 
   String _encode() => jsonEncode({
     'v': 1,
@@ -66,6 +87,7 @@ final class SentWords {
     'parent': ?parentId,
     if (before.isNotEmpty) 'before': before,
     'startsChat': ?startsChat,
+    'edit': ?edit?._toJson(),
   });
 
   static SentWords? _decode(String content) {
@@ -80,6 +102,7 @@ final class SentWords {
             parentId: map['parent'] as String?,
             before: [...?(map['before'] as List?)?.whereType<String>()],
             startsChat: map['startsChat'] as String?,
+            edit: EditPlace._of(map['edit']),
           ),
         _ => null,
       };
@@ -87,6 +110,72 @@ final class SentWords {
       return null;
     }
   }
+}
+
+/// A question as Hermes has it: its row there, if rows have ids, and its text as the
+/// chat shows it.
+typedef HermesQuestion = ({int? row, String text});
+
+/// Where an edited question goes in Hermes. That proves later whether it was taken:
+/// not its words alone, which may have been asked elsewhere in the chat.
+@immutable
+final class EditPlace {
+  /// Into its chat's session, in the place of [row] and all that follows it; of none
+  /// where the question never was there. [seen] is the session's last row by then.
+  const EditPlace.inside({this.row, this.seen})
+    : session = null,
+      behind = 0,
+      on = null;
+
+  /// Into [session], made for it alone, [behind] so many questions said before. That
+  /// is [on] the connection whose drafts are so owned, which need not be the chat's.
+  const EditPlace.into(String this.session, {this.behind = 0, this.on})
+    : row = null,
+      seen = null;
+
+  final int? row;
+  final int? seen;
+  final String? session;
+  final int behind;
+  final String? on;
+
+  /// Whether the edit to [now] is among the [questions] of its session, which are
+  /// all that session has.
+  bool isTakenIn(List<HermesQuestion> questions, String now) {
+    bool has(HermesQuestion? question) => question?.text.trim() == now.trim();
+    if (session != null) return questions.skip(behind).any(has);
+    // Its place was not cut.
+    if (row != null && questions.any((question) => question.row == row)) {
+      return false;
+    }
+    return has(
+      questions
+          .where((question) => (question.row ?? 0) > (seen ?? 0))
+          .firstOrNull,
+    );
+  }
+
+  Map<String, Object?> _toJson() => {
+    'row': ?row,
+    'seen': ?seen,
+    'session': ?session,
+    if (behind > 0) 'behind': behind,
+    'on': ?on,
+  };
+
+  static EditPlace? _of(Object? json) => switch (json) {
+    {'session': final String session} && final Map<String, dynamic> map =>
+      EditPlace.into(
+        session,
+        behind: map['behind'] as int? ?? 0,
+        on: map['on'] as String?,
+      ),
+    final Map<String, dynamic> map => EditPlace.inside(
+      row: map['row'] as int?,
+      seen: map['seen'] as int?,
+    ),
+    _ => null,
+  };
 }
 
 /// Between the scope of the draft that a message was sent from and its id. Whose
@@ -197,6 +286,8 @@ extension SentWordsRows on AppDatabase {
       final id = _idIn(row.scope);
       if (going.contains(id)) continue;
       final words = SentWords._decode(row.content);
+      // Its chat was not read yet since.
+      if (words?.edit != null) continue;
       if (words != null && !await _isSafe(words, resolved)) {
         taken.add((
           words: words,
@@ -232,6 +323,32 @@ extension SentWordsRows on AppDatabase {
             ),
     ];
   }
+
+  /// The edits sent in chat [scope]/[chatId], but for [going], that nobody has said
+  /// yet whether its server took them.
+  Future<Map<String, SentWords>> unsettledEdits(
+    String scope,
+    String chatId, {
+    required Set<String> going,
+  }) async {
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final rows =
+        await (select(composerDrafts)..where(
+              (row) =>
+                  row.chatId.equals(resolved) & _sentFrom(row.scope, scope),
+            ))
+            .get();
+    return {
+      for (final row in rows)
+        if (SentWords._decode(row.content) case final words?
+            when words.edit != null && !going.contains(_idIn(row.scope)))
+          _idIn(row.scope): words,
+    };
+  }
+
+  /// The server has edit [id], or doesn't: its words are to go back then.
+  Future<void> settleEdit(String id, SentWords words, {required bool taken}) =>
+      taken ? dropSentWords(id) : updateSentWords(id, words._settled);
 
   Future<bool> _isSafe(SentWords words, String chatId) async {
     if (words.startsChat case final chat?
@@ -277,6 +394,12 @@ extension SentWordsRows on AppDatabase {
             ))
             .get();
     for (final row in rows) {
+      // An edit's words stay with the chat that has the question. The session it
+      // goes into, by which that chat is known from then on, may never get it.
+      if (SentWords._decode(row.content)?.edit?.session case final session?
+          when toChatId.endsWith(session)) {
+        continue;
+      }
       final id = _idIn(row.scope);
       final to = _scopeOf(id, toScope);
       await (update(composerDrafts)..where(
