@@ -1,5 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_tags.dart' show codeAsWritten;
 import 'fences.dart';
 import 'linear_inline_syntaxes.dart';
 
@@ -314,6 +315,7 @@ final class VerbatimMask {
 
   /// [text] with each range replaced by a token made of private-use
   /// characters, an `x` and digits: no whitespace, `$`, `\`, `<`, `[` or `]`.
+  /// What [restore] gives back is code as the model wrote it.
   factory VerbatimMask(String text, List<SourceRange> ranges) {
     if (ranges.isEmpty) {
       return VerbatimMask._(text, '', const <String>[]);
@@ -329,7 +331,7 @@ final class VerbatimMask {
       masked
         ..write(text.substring(cursor, range.start))
         ..write('${marker}x${originals.length}');
-      originals.add(text.substring(range.start, range.end));
+      originals.add(codeAsWritten(text.substring(range.start, range.end)));
       cursor = range.end;
     }
     masked.write(text.substring(cursor));

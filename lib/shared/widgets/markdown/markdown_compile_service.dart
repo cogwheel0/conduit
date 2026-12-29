@@ -923,7 +923,6 @@ CompiledMarkdownDocument _compilePreparedMarkdownDocument(
 
   final latexPreprocessor = LatexPreprocessor();
   final preprocessed = latexPreprocessor.extract(preparedContent);
-
   final document = md.Document(
     // gitHubWeb with linear-time handling of long unbroken runs; the run guard
     // must stay the first inline syntax.
@@ -933,6 +932,7 @@ CompiledMarkdownDocument _compilePreparedMarkdownDocument(
     encodeHtml: false,
   );
   final nodes = latexPreprocessor.withCode(document.parse(preprocessed));
+  showCodeAsWritten(nodes);
   final compiledNodes = <CompiledMarkdownNode>[];
   for (var index = 0; index < nodes.length; index += 1) {
     compiledNodes.add(

@@ -704,15 +704,25 @@ void main() {
       }
     });
 
-    test('with a tag of a section in it stays escaped, line by line', () {
+    test('with a tag of a section in it is escaped and marked, line by line', () {
       const answer =
           '- x\n    ```\n    a < b\n    <details>\n    &lt;/details> & c\n    ```';
       final rendered = stored(answer);
       check(rendered).equals(
-        '- x\n    ```\n    a < b\n    &lt;details&gt;\n    '
-        '&amp;lt;/details&gt; &amp; c\n    ```',
+        '- x\n    ```\n    a < b\n    &#60;details&gt;\n    '
+        '&lt;/details> & c\n    ```',
       );
       check(unescapeRenderedAnswerText(rendered)).equals(answer);
+      // What is written like the mark is escaped, wherever it is, and a quote
+      // keeps its own.
+      for (final (written, rendered) in [
+        ('```\n&#60;details> <b>\n```', '```\n&amp;#60;details&gt; &lt;b&gt;\n```'),
+        ('    &#60;details>', '    &amp;#60;details&gt;'),
+        ('> ```\n> <details> >\n> ```', '> ```\n> &#60;details&gt; &gt;\n> ```'),
+      ]) {
+        check(stored(written)).equals(rendered);
+        check(unescapeRenderedAnswerText(rendered)).equals(written);
+      }
       // One that only begins like it is code as any other.
       const others =
           '- ```\n  <details_count> </details-pane> <detailsX>\n  ```';
@@ -728,7 +738,10 @@ void main() {
       }
       // One that leads its line is escaped, code or not.
       check(stored('# So\n    <details>\n$code'))
-          .equals('# So\n    &lt;details&gt;\n$code');
+          .equals('# So\n    &#60;details&gt;\n$code');
+      // A tag right before it is words, and ends where its line does.
+      check(stored('<div>\n# So\n    <details> &lt;\n$code'))
+          .equals('&lt;div&gt;\n# So\n    &#60;details&gt; &amp;lt;\n$code');
       // In the item it stands in, this is no code.
       check(stored('- ```\n  a\n  ```\n    <details>'))
           .equals('- ```\n  a\n  ```\n    &lt;details&gt;');
@@ -741,6 +754,9 @@ void main() {
         '    x\n\t$section\nb\n~~~\n$section',
         '    x\n\n\t$section\nb\n~~~\n$section',
         '2. a\n|a|\n|-|\n\t~~~\n# h\n> - ```\n~~~\nx\n$line',
+        // Code in a line, to a reader that sees no fence before it.
+        '2.     >```sh\na `w<details type="tool_calls" done="true">$line` b',
+        '2.     >```sh\na `\nw<details type="tool_calls" done="true">$line\n`',
         // A line that is code can be the first of a block in an item or a quote.
         '> 2. ```\n    $line',
         '1. -     \t$section\n\n    $line',

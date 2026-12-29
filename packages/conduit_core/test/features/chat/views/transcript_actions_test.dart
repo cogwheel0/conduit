@@ -4,14 +4,22 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/chat/services/chat_transcript_file.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show answerParts, hasThinking;
 import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:test/test.dart';
+
+/// Fenced code to the reader of fences, while the parser that draws it goes on
+/// with the table: only the check of the result finds that.
+const codeTheParserMisses =
+    '2. a\n|a|\n|-|\n\t~~~\n# h\n> - ```\n~~~\na && b\n'
+    '<details type="reasoning"><summary>F</summary>x</details>';
 
 /// Runs the shared cases for a transcript's actions in
 /// `test/fixtures/transcript/`, which a Swift chat page is held to as well.
@@ -225,7 +233,8 @@ void main() {
     });
     test('a tag that begins a line of indented code is copied as written', () {
       const text =
-          'So:\n\n    <details>\n    a && b &amp;\n    </details>\n\nEnd.';
+          'So:\n\n    <details>\n    a && b &amp;\n    </details>\n\n'
+          '1. So:\n   ```html\n   <details> &lt;details\n   ```\n\nEnd.';
       for (final block in [
         const SemanticTextBlock(text),
         SemanticTextBlock.openWebUI(text),
@@ -234,6 +243,30 @@ void main() {
         check(messageCopyText([answer])).equals(text);
         check(messageCopyTextWithThinking([answer])).equals(text);
       }
+    });
+    test('so is one in fenced code that the parser takes for none', () {
+      final answer = renderSemanticMessageBlocks([
+        const SemanticTextBlock(codeTheParserMisses),
+      ]);
+      // Escaped, or it would be drawn as a section.
+      check(answer).contains('&#60;details');
+      check(messageCopyText([answer])).equals(codeTheParserMisses);
+      check(messageCopyTextWithThinking([answer])).equals(codeTheParserMisses);
+      check(
+        writeChatTranscript(
+          title: 'Tides',
+          messages: [
+            ChatMessage(
+              id: 'a1',
+              role: 'assistant',
+              content: answer,
+              timestamp: DateTime.utc(2026, 12),
+            ),
+          ],
+          thinking: false,
+          modelName: (_, _) => null,
+        ),
+      ).endsWith('$codeTheParserMisses\n');
     });
     test('a grouped response joins its rows, then cleans them', () {
       final rows = [

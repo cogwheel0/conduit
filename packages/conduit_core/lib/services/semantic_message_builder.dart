@@ -7,6 +7,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         LongAlphanumericRunSyntax,
         conduitGitHubWebExtensionSet,
         drawnSectionCount,
+        isMarkedCode,
+        markedCode,
         matchWellFormedSemanticDetailsBlocks,
         readFences;
 import 'package:html_unescape/html_unescape.dart';
@@ -326,29 +328,29 @@ String _escape(String value) => _semanticHtmlEscape.convert(value);
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
 
 final _semanticTagStart = RegExp(
-  r'^\s*(?:<|&(?:amp;)*lt;)/?details(?![\w-])',
+  r'^\s*(?:<|&(?:amp;)*(?:lt|#60);)/?details(?![\w-])',
   caseSensitive: false,
 );
 final _semanticDetailsBlockStart = RegExp(
-  r'^\s{0,3}(?:<|&(?:amp;)*lt;)details(?![\w-])',
+  r'^\s{0,3}(?:<|&(?:amp;)*(?:lt|#60);)details(?![\w-])',
   caseSensitive: false,
 );
 
-/// Whether [line] holds a section's tag that may come to open one though it is
-/// code by its indent: what the parser gives an item or a quote of the code
-/// beside it hangs on many things, so no such line is left as it is.
+/// Whether [line] holds a section's tag as written that may come to open one
+/// though it is code by its indent: what the parser gives an item or a quote of
+/// the code beside it hangs on many things, so no such line is left as it is.
 ///
 /// The tag leads the line, behind the marks of quotes and items or not. Or it is
 /// one of a tool, or goes on in the next line: behind words, the preparation
 /// gives that a line of its own.
 bool _mayOpenSection(String line) =>
-    _sectionTag.hasMatch(line) &&
+    _detailsTag.hasMatch(line) &&
     (_leadingSectionTag.hasMatch(line) ||
         _toolCalls.hasMatch(line) ||
         _endsInTag.hasMatch(line));
 
 final _leadingSectionTag = RegExp(
-  r'^(?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*(?:<|&(?:amp;)*lt;)/?details(?![\w-])',
+  r'^(?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*</?details(?![\w-])',
   caseSensitive: false,
 );
 final _toolCalls = RegExp('tool_calls', caseSensitive: false);
@@ -485,7 +487,8 @@ Set<int> _parserConfirmedIndentedCodeLines(String value) {
       blockSyntaxes: <md.BlockSyntax>[recorder],
       inlineSyntaxes: <md.InlineSyntax>[LongAlphanumericRunSyntax()],
       encodeHtml: false,
-    ).parse(markedLines.join('\n'));
+      // What is drawn has its tags escaped: none begins a block of HTML there.
+    ).parse(markedLines.join('\n').replaceAll('<', 'x'));
   } catch (_) {
     // Parser disagreement must fail closed: ordinary escaping is always safe.
     return const <int>{};
@@ -648,18 +651,19 @@ String _transformInlineMarkdownSegment(
   String value, {
   required bool preserveSemanticDetails,
 }) {
-  ({String text, String? openFence, int sections, bool tagInCode}) escape({
+  ({String text, String? openFence, int sections, bool tagLeft}) escape({
     required bool keepsTags,
   }) => _transformAnswerText(
     value,
     _semanticTextEscape.convert,
+    escapes: true,
     preserveSemanticDetails: preserveSemanticDetails,
-    keepsTagsInCode: keepsTags,
+    keepsTags: keepsTags,
   );
   var escaped = escape(keepsTags: true);
   // What is code to one reader may be none to the parser that draws it. Where
   // that would make a section of a tag in there, none is kept as written.
-  if (escaped.tagInCode && drawnSectionCount(escaped.text) > escaped.sections) {
+  if (escaped.tagLeft && drawnSectionCount(escaped.text) > escaped.sections) {
     escaped = escape(keepsTags: false);
   }
   return (text: escaped.text, openFence: escaped.openFence);
@@ -681,6 +685,7 @@ String unescapeRenderedAnswerText(
     ? _transformAnswerText(
         value,
         _renderedAnswerUnescape.convert,
+        escapes: false,
         preserveSemanticDetails: preserveSemanticDetails,
       ).text
     : value;
@@ -688,14 +693,14 @@ String unescapeRenderedAnswerText(
 String _withoutCarriageReturn(String line) =>
     line.endsWith('\r') ? line.substring(0, line.length - 1) : line;
 
-/// A section's tag, however often it is escaped. A line of nested code that has
-/// one stays escaped: whatever takes the text apart later, such a line can't
-/// become a section then. Escaped or not, it has one still, so that undoing the
-/// escapes finds the same lines.
+/// A section's tag, however often it is escaped: undoing the escapes finds the
+/// same lines.
 final _sectionTag = RegExp(
-  r'(?:<|&(?:amp;)*lt;)/?details(?![\w-])',
+  r'(?:<|&(?:amp;)*(?:lt|#60);)/?details(?![\w-])',
   caseSensitive: false,
 );
+final _detailsTag = RegExp(r'</?details(?![\w-])', caseSensitive: false);
+final _quoteMarks = RegExp(r'[ \t>]*');
 
 final _detailsTagHint = RegExp('<details', caseSensitive: false);
 
@@ -747,16 +752,34 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
 /// passed-through semantic blocks. See [_escapeText] for the region rules;
 /// both directions must share this walk so they cannot drift.
 ///
+/// Code stays as it is but for a line with a section's tag that could open one:
+/// always in nested code, in code by its indent where the tag may come to lead a
+/// line, and in all code unless [keepsTags]. Such a line is escaped whole and
+/// marked ([markedCode]); only marked ones are undone. Unless [keepsTags], a line
+/// with a tag in a code span is escaped whole, too: then none is left.
+///
 /// [openFence] is the fence that is still open at the end of [value], or null,
-/// and [sections] how many blocks passed through. [tagInCode] says whether fenced
-/// code has a section's tag as written, which it has unless not [keepsTagsInCode].
-({String text, String? openFence, int sections, bool tagInCode})
+/// and [sections] how many blocks passed through. [tagLeft] says whether a
+/// section's tag is left as written anywhere else.
+({String text, String? openFence, int sections, bool tagLeft})
 _transformAnswerText(
   String value,
   String Function(String) transform, {
+  required bool escapes,
   required bool preserveSemanticDetails,
-  bool keepsTagsInCode = true,
+  bool keepsTags = true,
 }) {
+  String code(String line, {required bool keepsTag}) {
+    if (!escapes) return isMarkedCode(line) ? transform(line) : line;
+    if (!isMarkedCode(line) && (keepsTag || !_detailsTag.hasMatch(line))) {
+      return line;
+    }
+    // The marks of the quotes it stands in are no code.
+    final start = _quoteMarks.matchAsPrefix(line)!.end;
+    return line.substring(0, start) +
+        markedCode(transform(line.substring(start)));
+  }
+
   final rawLines = value.split('\n');
   // Normalize CRLF: split('\n') leaves a trailing '\r' the downstream renderer
   // would otherwise mishandle.
@@ -767,7 +790,7 @@ _transformAnswerText(
   final indentedCodeLines = _parserConfirmedIndentedCodeLines(parserValue);
   final result = <String>[];
   var inIndentedCode = false;
-  var tagInCode = false;
+  var tagLeft = false;
   var sourceStart = 0;
   var multilineSpanIndex = 0;
 
@@ -789,32 +812,26 @@ _transformAnswerText(
     }
 
     final fenced = fences.lines[index];
-    final hasTag = _isCode(fenced) && _sectionTag.hasMatch(line);
-    if (_isCode(fenced) &&
-        (!hasTag || fenced == FencedLine.code && keepsTagsInCode)) {
-      tagInCode |= hasTag;
+    if (_isCode(fenced)) {
+      final keepsTag = fenced == FencedLine.code && keepsTags;
+      tagLeft |= keepsTag && _detailsTag.hasMatch(line);
       inIndentedCode = false;
-      result.add(line);
+      result.add(code(line, keepsTag: keepsTag));
       continue;
     }
 
     final isBlank = line.trim().isEmpty;
     final isIndented =
         _indentedCodeLine.hasMatch(line) &&
-        !_mayOpenSection(line) &&
         // The parser is asked without the fences, and the lists they are in.
         (fences.indented.contains(index) || !_sectionTag.hasMatch(line));
+    inIndentedCode = inIndentedCode
+        ? isBlank || isIndented
+        : isIndented && indentedCodeLines.contains(index);
     if (inIndentedCode) {
-      if (isBlank || isIndented) {
-        result.add(line);
-        continue;
-      }
-      inIndentedCode = false;
-    }
-
-    if (isIndented && indentedCodeLines.contains(index)) {
-      inIndentedCode = true;
-      result.add(line);
+      final text = code(line, keepsTag: keepsTags && !_mayOpenSection(line));
+      tagLeft |= _detailsTag.hasMatch(text);
+      result.add(text);
       continue;
     }
 
@@ -831,7 +848,10 @@ _transformAnswerText(
       spanIndex: multilineSpanIndex,
       transform: transform,
     );
-    result.add(escapedLine.text);
+    final keepsTag = keepsTags || !escapes || !_detailsTag.hasMatch(line);
+    final text = keepsTag ? escapedLine.text : transform(line);
+    tagLeft |= _detailsTag.hasMatch(text);
+    result.add(text);
     multilineSpanIndex = escapedLine.nextSpanIndex;
   }
 
@@ -839,6 +859,6 @@ _transformAnswerText(
     text: result.join('\n'),
     openFence: fences.open,
     sections: fences.sections.length,
-    tagInCode: tagInCode,
+    tagLeft: tagLeft,
   );
 }
