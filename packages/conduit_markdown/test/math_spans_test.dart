@@ -107,6 +107,7 @@ void main() {
         r'https://a.example/Tide_\(chart\)',
         r'https://a.example/?low=$1$,high',
         r'https://a.example/Tide_(low)/$1$',
+        r'<https://a.example/High tide_\(chart\)>',
       ]) {
         for (final link in ['[it]($address)', '![it]($address "x")']) {
           final math = MathTokenizer();
@@ -120,6 +121,12 @@ void main() {
       );
       expect(words, endsWith(r'](https://a.example/$1$)'));
       expect(words, isNot(contains(r'$h$')));
+      // What is a formula and nothing else is no address.
+      for (final text in [r'from 0] up](\(h\))', r'[a, b]($h$).']) {
+        final tokens = math.tokenize(text);
+        expect(math.restoreAddresses(tokens), tokens);
+        expect(MathTokenizer.containsToken(tokens), isTrue);
+      }
     });
 
     test('a backslash span holds at least one character', () {

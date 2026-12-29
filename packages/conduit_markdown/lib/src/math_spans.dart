@@ -181,9 +181,12 @@ final class MathTokenizer {
     '${RegExp.escape(tokenSuffix)})',
   );
 
-  /// The address of a link or a picture, `](` before it.
+  /// The address of a link or a picture, `](` before it. One that begins with a
+  /// formula is none.
   static final _address = RegExp(
-    r'\]\(\s*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*',
+    '\\]\\(\\s*(?!${RegExp.escape(inlineTokenPrefix)})'
+    r'(?:<(?:[^<>\n\\]|\\.)*>|'
+    r'(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)',
   );
 
   int _next;

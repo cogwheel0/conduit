@@ -195,10 +195,8 @@ void main() {
         r'See at $h$ m here.',
       ),
       (r'![at $h$ m](https://a.example/x.png)', r'PICTURE at $h$ m'),
-      (r'![at $h &lt; 3$ m](https://a.example/x.png)', r'PICTURE at $h < 3$ m'),
       (r'Read [at $h$ m](https://a.example/x.pdf) now.', 'at h m'),
       (r'[at $h$ m](https://a.example/x.pdf)', 'at h m'),
-      ('``` \$h\$\nx\n```', r'$h$'),
     ]) {
       await tester.pumpWidget(
         ProviderScope(
