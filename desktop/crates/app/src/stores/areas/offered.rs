@@ -23,6 +23,13 @@ pub fn visible_areas(capabilities: &Capabilities) -> Vec<Area> {
         .collect()
 }
 
+/// `areas` in the Go menu's order, by which ⌘1… go: the sidebar's of 0.2.0,
+/// and after those the areas that came later, so that no number moves.
+pub fn go_order(mut areas: Vec<Area>) -> Vec<Area> {
+    areas.sort_by_key(|area| *area == Area::Artifacts);
+    areas
+}
+
 /// The workspace sections the account may manage, in the workspace's order.
 pub fn workspace_sections(capabilities: &Capabilities) -> Vec<WorkspaceSection> {
     WorkspaceSection::ALL

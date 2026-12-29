@@ -37,7 +37,7 @@ use super::rpc::Rpc;
 use super::session::{Backend, Route};
 
 mod offered;
-pub use offered::{visible_areas, workspace_sections};
+pub use offered::{go_order, visible_areas, workspace_sections};
 
 /// Whether `chat_id` is a Hermes session's chat (the daemon's
 /// `local:hermes_<session>`).

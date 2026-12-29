@@ -2,6 +2,26 @@
 //! sidebar's edge.
 
 use super::*;
+#[cfg(target_os = "macos")]
+use crate::menus::SidePaneToggle;
+
+/// Draws the window anew with its side pane, and the View menu once a page of
+/// the Artifacts page's list has come or gone.
+#[cfg(target_os = "macos")]
+pub(super) fn follow(
+    pane: &Entity<crate::views::side_pane::SidePane>,
+    cx: &mut Context<MainWindow>,
+) -> gpui_kit::Subscription {
+    let mut listed = false;
+    cx.observe(pane, move |_, pane, cx| {
+        let now = pane.read(cx).has_listed();
+        if now != listed {
+            listed = now;
+            cx.defer(crate::menus::refresh_menus);
+        }
+        cx.notify();
+    })
+}
 
 impl MainWindow {
     /// The sidebar's trailing edge, over its border: it resizes the
@@ -73,6 +93,32 @@ impl MainWindow {
         }
     }
 
+    /// What View › Show or Hide Side Pane acts on: by what is on screen.
+    #[cfg(target_os = "macos")]
+    pub fn side_pane_toggle(&self, cx: &App) -> SidePaneToggle {
+        if !self.lists_artifacts(cx) {
+            let open = self.layout.read(cx).state.side_pane_open;
+            SidePaneToggle::Chats { open }
+        } else if self.side_pane.read(cx).has_listed() {
+            SidePaneToggle::Page
+        } else {
+            SidePaneToggle::Nothing
+        }
+    }
+
+    /// View › Show or Hide Side Pane. The page beside the Artifacts page's list
+    /// goes without a word to the chats' pane.
+    #[cfg(target_os = "macos")]
+    pub fn toggle_side_pane(&mut self, cx: &mut Context<Self>) {
+        match self.side_pane_toggle(cx) {
+            SidePaneToggle::Chats { open } => self
+                .layout
+                .update(cx, |l, cx| l.set_side_pane_open(!open, cx)),
+            SidePaneToggle::Page => self.side_pane.update(cx, |p, cx| p.close_listed(None, cx)),
+            SidePaneToggle::Nothing => {}
+        }
+    }
+
     /// Whether the Artifacts page shows.
     pub fn lists_artifacts(&self, cx: &App) -> bool {
         *self.stores.navigation.read(cx).selection() == Selection::Area(AreaItem::Artifacts)
@@ -129,7 +175,14 @@ impl MainWindow {
     /// The side pane is not drawn: its page stops.
     pub(super) fn release_side_pane(&mut self, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
-        self.side_pane.update(cx, |p, _| p.release());
+        self.side_pane.update(cx, |p, cx| {
+            let listed = p.has_listed();
+            p.release();
+            // Drawing lets it go, too, and only then once.
+            if listed {
+                cx.notify();
+            }
+        });
         #[cfg(not(target_os = "macos"))]
         let _ = cx;
     }

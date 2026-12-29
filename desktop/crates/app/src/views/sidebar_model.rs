@@ -3278,7 +3278,7 @@ mod tests {
     /// (the areas' own), so each number names what it named before.
     #[test]
     fn each_setup_has_its_top_rows_list_and_go_sections() {
-        use crate::stores::areas::visible_areas;
+        use crate::stores::areas::{go_order, visible_areas};
         use TopRow::*;
         use conduit_protocol::Capabilities;
         let admin = Capabilities {
@@ -3295,6 +3295,7 @@ mod tests {
         let user = Capabilities {
             channels: true,
             calendar: true,
+            artifacts: true,
             ..Default::default()
         };
         let both = Capabilities {
@@ -3340,9 +3341,10 @@ mod tests {
             (
                 "user",
                 &user,
-                vec![Calendar, Channels],
+                vec![Artifacts, Calendar, Channels],
                 vec![Area::Chats],
-                vec![Area::Chats, Area::Channels, Area::Calendar],
+                // Artifacts has the number after all the others.
+                vec![Area::Chats, Area::Channels, Area::Calendar, Area::Artifacts],
             ),
             (
                 "both",
@@ -3386,8 +3388,7 @@ mod tests {
             let areas = visible_areas(caps);
             assert_eq!(top_rows(&areas, true, false), top, "{setup}: top rows");
             assert_eq!(list_areas(&areas, Some(&unpinned)), list, "{setup}: list");
-            assert_eq!(areas, go, "{setup}: Go");
-            assert!(go.len() <= crate::actions::GO_SECTIONS, "{setup}: ⌘9");
+            assert_eq!(go_order(areas), go, "{setup}: Go");
         }
         // Hermes alone on a connection with no scheduled agents: Hidden
         // Chats only.

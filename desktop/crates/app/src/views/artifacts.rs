@@ -825,6 +825,31 @@ mod tests {
 
         back(vcx);
         assert!(beside(vcx).0);
+        // View › Hide Side Pane is about this page, and not the chats' pane.
+        let menu = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| crate::menus::menu_state(cx).side_pane)
+        };
+        let press = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |v, cx| v.toggle_side_pane(cx));
+            vcx.run_until_parked();
+        };
+        let chats =
+            |vcx: &mut VisualTestContext| layout.read_with(vcx, |l, _| l.state.side_pane_open);
+        use crate::menus::SidePaneToggle as T;
+        assert_eq!(menu(vcx), Some(T::Page));
+        press(vcx);
+        assert_eq!(beside(vcx), (false, false), "Hide left the page open");
+        assert_eq!(menu(vcx), Some(T::Nothing));
+        press(vcx);
+        assert!(chats(vcx), "the chats' pane went with it");
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        assert_eq!(menu(vcx), Some(T::Chats { open: true }));
+        press(vcx);
+        assert_eq!(menu(vcx), Some(T::Chats { open: false }));
+
+        back(vcx);
+        assert!(beside(vcx).0);
         pane.update_in(vcx, |p, window, cx| p.delete("a0", window, cx));
         vcx.run_until_parked();
         let yes = vcx.update(|_, cx| cx.global_mut::<HeldAnswers>().0.pop().expect("not asked"));
