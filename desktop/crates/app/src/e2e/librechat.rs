@@ -1389,8 +1389,8 @@ async fn chats(dir: &Path, cx: &mut AsyncApp) -> bool {
         &format!("the answer names the spec ({answer:?})"),
         answer.contains("Quick Notes answers"),
     );
-    // The open chat's Chat menu follows the core's rule too: Duplicate,
-    // and no unread mark, generated title or export.
+    // The open chat's Chat menu follows the core's rule too: Duplicate and
+    // the transcripts, and no unread mark, generated title or backup.
     pass &= ok(
         "the Chat menu offers a LibreChat chat's commands",
         wait_until(cx, Duration::from_secs(10), |cx| {
@@ -1399,7 +1399,8 @@ async fn chats(dir: &Path, cx: &mut AsyncApp) -> bool {
                 c.offered.duplicate
                     && !c.offered.mark_unread
                     && !c.offered.generate_title
-                    && !c.offered.export
+                    && c.offered.export
+                    && c.offered.export_markdown_only
                     && !c.offered.r#move
             })
         })

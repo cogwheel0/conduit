@@ -609,10 +609,15 @@ pub fn menu_state(cx: &App) -> MenuState {
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     // Export for another user's chat: from its detail, its row listed or not.
-    let (branches, read_only_export) = state.main_view.as_ref().map_or((false, false), |v| {
-        let (main, pane) = (v.read(cx), v.read(cx).chat_pane.read(cx));
-        (pane.branches(cx), main.read_only_export(cx).is_some())
-    });
+    let (branches, read_only_export, read_only_transcripts) =
+        state.main_view.as_ref().map_or((false, false, false), |v| {
+            let (main, pane) = (v.read(cx), v.read(cx).chat_pane.read(cx));
+            let exports = main.read_only_export(cx).is_some();
+            let transcripts = pane
+                .read_only_menu(cx)
+                .is_some_and(|menu| menu.export_markdown_only);
+            (pane.branches(cx), exports, exports && transcripts)
+        });
     let open = state
         .stores
         .navigation
@@ -699,6 +704,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         full_screen,
         chat,
         read_only_export,
+        read_only_transcripts,
         hermes,
         choosing,
         deletes,
@@ -1358,10 +1364,18 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
             ),
             ChatCommandSlot::Export => items.push(MenuItem::submenu(
                 Menu::new(l10n.chat_export_action())
-                    .items(ExportKind::ALL.map(|kind| {
-                        MenuItem::action(kind.label(l10n), ExportChatAs { kind })
-                            .disabled(kind == ExportKind::Backup && offered.export_markdown_only)
-                    }))
+                    // Left out, not greyed: AppKit greys an item only while
+                    // nothing takes its action, and these share one.
+                    .items(
+                        ExportKind::ALL
+                            .into_iter()
+                            .filter(|kind| {
+                                *kind != ExportKind::Backup
+                                    || !(offered.export_markdown_only
+                                        || state.read_only_transcripts)
+                            })
+                            .map(|kind| MenuItem::action(kind.label(l10n), ExportChatAs { kind })),
+                    )
                     .disabled(export_disabled(state)),
             )),
             ChatCommandSlot::Share => items.push(

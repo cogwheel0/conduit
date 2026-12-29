@@ -410,7 +410,7 @@ async fn shared_folder(
     .unwrap_or_default();
     pass &= ok(
         &format!("its context menu is Export alone ({items:?})"),
-        items.len() == 2
+        items.len() == crate::views::chat::export::ExportKind::ALL.len()
             && items
                 .iter()
                 .all(|(_, c)| matches!(c, crate::views::sidebar::ChatCommand::Export(_))),
