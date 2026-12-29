@@ -264,6 +264,39 @@ class ComposerDraftStore {
     _going.remove(id);
   });
 
+  /// Whether edits sent in chat [scope]/[chatId] before the app ended wait for that
+  /// chat to be read from its server ([settleEdits]). [read] leaves them out.
+  Future<bool> hasUnsettledEdits(String scope, String chatId) async =>
+      (await _queue(
+        () => _database.unsettledEdits(scope, chatId, going: _going),
+      )).isNotEmpty;
+
+  /// The chat was read from its server: [questions] are in it, or in the session
+  /// that an edit went into instead ([questionsOf]; null where that can't be read
+  /// now). What was taken is no draft; the rest is in it when it is read next.
+  Future<void> settleEdits(
+    String scope,
+    String chatId, {
+    required List<String> questions,
+    required Future<List<String>?> Function(String session) questionsOf,
+  }) async {
+    final edits = await _queue(
+      () => _database.unsettledEdits(scope, chatId, going: _going),
+    );
+    for (final MapEntry(key: id, value: words) in edits.entries) {
+      final edit = words.edit!;
+      final there = switch (edit.session) {
+        final session? => await questionsOf(session),
+        null => questions,
+      };
+      if (there == null) continue;
+      final taken = edit.session == null
+          ? edit.isTakenIn(there, words.text)
+          : there.any((question) => question.trim() == words.text.trim());
+      await _queue(() => _database.settleEdit(id, words, taken: taken));
+    }
+  }
+
   /// Message [id] is no longer on its way, and nobody has it.
   void notSent(String id) => _going.remove(id);
 

@@ -18,6 +18,7 @@ final class SentWords {
     this.parentId,
     this.before = const [],
     this.startsChat,
+    this.edit,
   });
 
   /// As they go back into the message box.
@@ -41,12 +42,17 @@ final class SentWords {
   /// The id its server gives the chat it starts.
   final String? startsChat;
 
+  /// What it was edited from, in a chat that only its server has: that chat alone
+  /// tells whether it was taken ([SentWordsRows.settleEdit]).
+  final EditedQuestion? edit;
+
   SentWords as({
     String? said,
     String? messageId,
     String? parentId,
     List<String>? before,
     String? startsChat,
+    EditedQuestion? edit,
   }) => SentWords(
     text,
     plain: plain,
@@ -55,7 +61,10 @@ final class SentWords {
     parentId: parentId ?? this.parentId,
     before: before ?? this.before,
     startsChat: startsChat ?? this.startsChat,
+    edit: edit ?? this.edit,
   );
+
+  SentWords get _settled => SentWords(text, plain: plain, said: said);
 
   String _encode() => jsonEncode({
     'v': 1,
@@ -66,6 +75,7 @@ final class SentWords {
     'parent': ?parentId,
     if (before.isNotEmpty) 'before': before,
     'startsChat': ?startsChat,
+    'edit': ?edit?._toJson(),
   });
 
   static SentWords? _decode(String content) {
@@ -80,6 +90,7 @@ final class SentWords {
             parentId: map['parent'] as String?,
             before: [...?(map['before'] as List?)?.whereType<String>()],
             startsChat: map['startsChat'] as String?,
+            edit: EditedQuestion._of(map['edit']),
           ),
         _ => null,
       };
@@ -87,6 +98,53 @@ final class SentWords {
       return null;
     }
   }
+}
+
+/// A question that was edited: its text before, and the question it follows, if
+/// that is known. [session] is the one that the edit is sent into, where that is
+/// another than the chat's.
+@immutable
+final class EditedQuestion {
+  const EditedQuestion({required this.was, this.after, this.session});
+
+  final String was;
+  final String? after;
+  final String? session;
+
+  EditedQuestion into(String session) =>
+      EditedQuestion(was: was, after: after, session: session);
+
+  /// Whether a chat with [questions], read from its server, has the edit to [now].
+  /// By what stands in its place: the message keeps its id, and the same words may
+  /// have been asked elsewhere in the chat.
+  bool isTakenIn(List<String> questions, String now) {
+    final before = after?.trim();
+    bool has(String text) => questions.indexed.any(
+      (question) =>
+          question.$2.trim() == text.trim() &&
+          (before == null ||
+              // The first that was read, or the first there is.
+              question.$1 == 0 ||
+              questions[question.$1 - 1].trim() == before),
+    );
+    return has(now) && (now.trim() == was.trim() || !has(was));
+  }
+
+  Map<String, Object?> _toJson() => {
+    'was': was,
+    'after': ?after,
+    'session': ?session,
+  };
+
+  static EditedQuestion? _of(Object? json) => switch (json) {
+    {'was': final String was} && final Map<String, dynamic> map =>
+      EditedQuestion(
+        was: was,
+        after: map['after'] as String?,
+        session: map['session'] as String?,
+      ),
+    _ => null,
+  };
 }
 
 /// Between the scope of the draft that a message was sent from and its id. Whose
@@ -197,6 +255,8 @@ extension SentWordsRows on AppDatabase {
       final id = _idIn(row.scope);
       if (going.contains(id)) continue;
       final words = SentWords._decode(row.content);
+      // Its chat was not read yet since.
+      if (words?.edit != null) continue;
       if (words != null && !await _isSafe(words, resolved)) {
         taken.add((
           words: words,
@@ -232,6 +292,32 @@ extension SentWordsRows on AppDatabase {
             ),
     ];
   }
+
+  /// The edits sent in chat [scope]/[chatId], but for [going], that nobody has said
+  /// yet whether its server took them.
+  Future<Map<String, SentWords>> unsettledEdits(
+    String scope,
+    String chatId, {
+    required Set<String> going,
+  }) async {
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final rows =
+        await (select(composerDrafts)..where(
+              (row) =>
+                  row.chatId.equals(resolved) & _sentFrom(row.scope, scope),
+            ))
+            .get();
+    return {
+      for (final row in rows)
+        if (SentWords._decode(row.content) case final words?
+            when words.edit != null && !going.contains(_idIn(row.scope)))
+          _idIn(row.scope): words,
+    };
+  }
+
+  /// The server has edit [id], or doesn't: its words are to go back then.
+  Future<void> settleEdit(String id, SentWords words, {required bool taken}) =>
+      taken ? dropSentWords(id) : updateSentWords(id, words._settled);
 
   Future<bool> _isSafe(SentWords words, String chatId) async {
     if (words.startsChat case final chat?

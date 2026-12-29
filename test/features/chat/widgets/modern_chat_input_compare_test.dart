@@ -413,6 +413,24 @@ void main() {
     expect(stops, hasLength(1));
   });
 
+  composerTest('a comparison that is not stored yet is in its chat\'s draft, for '
+      'when the app ends', (tester) async {
+    final admission = Completer<ChatSendPlaceholderHandle?>();
+    await pump(tester, host: () => admission.future);
+    await tester.enterText(find.byType(TextField), draft);
+    await compare(tester);
+    expect(sends, hasLength(1));
+    expect(
+      await pumpDatabaseOperation(
+        tester,
+        () => ComposerDraftStore(db).read('chat', 'chat-a'),
+      ),
+      contains(draft),
+    );
+    admission.complete(null);
+    await settle(tester);
+  });
+
   composerTest('a refused ordinary send retains its text and audio draft', (
     tester,
   ) async {

@@ -53,6 +53,31 @@ void main() {
         ),
       );
 
+  // Rope? | Knots? | Tide?, whose second question is edited.
+  for (final (chat, now, taken) in [
+    // Everything after it goes with the old one.
+    (['Rope?', 'Sails?'], 'Sails?', true),
+    (['Rope?', 'Sails?', 'Wind?'], 'Sails?', true),
+    (['Rope?', 'Knots?', 'Tide?'], 'Sails?', false),
+    (['Rope?', 'Knots?'], 'Sails?', false),
+    // Asked elsewhere in the chat, too.
+    (['Rope?', 'Knots?', 'Tide?'], 'Tide?', false),
+    (['Rope?', 'Tide?'], 'Tide?', true),
+    (['Rope?', 'Knots?', 'Tide?'], 'Rope?', false),
+    (['Rope?', 'Rope?'], 'Rope?', true),
+    // Its newest messages alone were read.
+    (['Sails?'], 'Sails?', true),
+    (['Knots?', 'Tide?'], 'Sails?', false),
+    // Unchanged, it was asked again: the chat has the words.
+    (['Rope?', 'Knots?'], 'Knots?', true),
+    (<String>[], 'Sails?', false),
+  ]) {
+    test('of "$now", edited from "Knots?", $chat has ${taken ? 'it' : 'none'}', () {
+      const edit = EditedQuestion(was: 'Knots?', after: 'Rope?');
+      check(edit.isTakenIn(chat, now)).equals(taken);
+    });
+  }
+
   test('its file is needed as long as it is kept', () async {
     await sent('new:', '');
     check(

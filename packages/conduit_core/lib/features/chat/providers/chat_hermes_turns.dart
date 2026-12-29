@@ -1743,11 +1743,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   void markPromptAccepted() {
     (ref.read(sentMessagesProvider) as SentMessages).safe(
       sendHandle?.userMessageId ??
-          ownerMessages
-              .takeWhile((message) => message.id != assistantMessageId)
-              .where((message) => message.role == 'user')
-              .lastOrNull
-              ?.id,
+          _questionOf(ownerMessages, assistantMessageId),
     );
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
@@ -2037,6 +2033,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         return;
       }
       sessionId = createdSessionId;
+      (ref.read(sentMessagesProvider) as SentMessages).goesInto(
+        _questionOf(ownerMessages, assistantMessageId),
+        createdSessionId,
+      );
       if (documentTrustConnectionIdentity != null) {
         try {
           await HermesLocalDocumentTrustStore.prepareNewSession(

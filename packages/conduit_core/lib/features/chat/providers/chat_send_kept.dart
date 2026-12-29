@@ -67,6 +67,19 @@ SentMessage? _keepSentWith(
   waitsFor: turn.waitsFor,
 );
 
+/// The question in [messages] that [answerId] answers.
+String? _questionOf(List<ChatMessage> messages, String answerId) => messages
+    .takeWhile((message) => message.id != answerId)
+    .where((message) => message.role == 'user')
+    .lastOrNull
+    ?.id;
+
+/// Keeps [words], to which a message of the chat on show was edited, until the edit
+/// is safe: who sent it says so, or that it was refused. Null where this chat keeps
+/// no drafts.
+SentMessage? keepEditedMessage(dynamic ref, String words) =>
+    _keepSent(ref, words, fromBox: false, model: null);
+
 /// Runs [send] while [sent] is kept for it, and tells it what became of the
 /// message. With [own] nobody else does.
 Future<void> _whileKept(
@@ -104,6 +117,10 @@ Future<void> _whileKept(
     }
   }
 }
+
+/// [sent] stands in the chat on show, and unless it is safe nobody took it.
+void standsUntaken(dynamic ref, SentMessage sent) =>
+    standsFailed(sent, _shownIn(ref));
 
 ProviderContainer _shownIn(dynamic ref) => ref is ProviderContainer
     ? ref

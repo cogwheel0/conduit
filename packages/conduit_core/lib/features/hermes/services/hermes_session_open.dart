@@ -13,7 +13,11 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesChatDrafts;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
@@ -32,8 +36,13 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show isHermesDesktopSessionNotFound;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:dio/dio.dart';
 
 /// The connection [service] talks to, as the device's stores key it: its
 /// endpoint, and that endpoint with [principalId] (null without an
@@ -163,6 +172,56 @@ bool hermesSessionOpened(
       '$kHermesSessionConversationIdPrefix$sessionId',
       deletes: deletes,
     );
+
+/// Session [sessionId] of [connectionIdentity] was read from [service], with
+/// [messages]: says which edits, sent there before the app ended, Hermes has. Called
+/// before the chat's draft is read: those it doesn't have are in there then.
+Future<void> settleHermesEdits(
+  dynamic ref,
+  HermesBackendService service,
+  String? connectionIdentity,
+  String sessionId, {
+  required List<Map<String, dynamic>> messages,
+}) async {
+  if (connectionIdentity == null) return;
+  List<String> questions(List<Map<String, dynamic>> raw) => [
+    for (final message in hermesMessagesToChatMessages(
+      raw,
+      modelId: kHermesDefaultModelId,
+    ))
+      if (message.role == 'user') message.content,
+  ];
+  try {
+    final (:scope, :store) = hermesChatDrafts(
+      ref.read,
+      _draftOwnerOf(ref, connectionIdentity),
+    );
+    final chatId = '$kHermesSessionConversationIdPrefix$sessionId';
+    if (!await store.hasUnsettledEdits(scope, chatId)) return;
+    await store.settleEdits(
+      scope,
+      chatId,
+      questions: questions(messages),
+      questionsOf: (session) async {
+        try {
+          return questions(await service.getSessionMessages(session));
+        } catch (error) {
+          final gone =
+              isHermesDesktopSessionNotFound(error) ||
+              error is DioException && error.response?.statusCode == 404;
+          return gone ? const [] : null;
+        }
+      },
+    );
+  } catch (error) {
+    // They stay where they are, and are looked at when the chat is next read.
+    DebugLogger.warning(
+      'edits-not-settled',
+      scope: 'hermes/sessions',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+}
 
 String _draftOwnerOf(dynamic ref, String connectionIdentity) =>
     (ref.read(hermesConfigProvider.notifier) as HermesConfigController)

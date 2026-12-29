@@ -7,10 +7,13 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sent_words.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -20,6 +23,7 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -77,11 +81,31 @@ abstract base class _Hermes extends HermesApiService {
     return answer.future;
   }
 
+  /// What it stores of each session.
+  final stored = <String, List<Map<String, dynamic>>>{};
+  var _sessions = 0;
+
+  String newSession() {
+    final id = 'session-${++_sessions}';
+    stored[id] = [];
+    return id;
+  }
+
+  /// It has [question] in the session made last.
+  void has(String question) =>
+      stored.values.last.add({'role': 'user', 'content': question});
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async => stored[id]!;
+
   @override
   Future<String> createSession({
     String? title,
     CancelToken? cancelToken,
-  }) async => 'session-1';
+  }) async => newSession();
 }
 
 /// Over the API server.
@@ -124,7 +148,7 @@ final class _Gateway extends _Hermes implements HermesDesktopTurnService {
     String? title,
     required HermesDesktopSessionOptions options,
     CancelToken? cancelToken,
-  }) async => 'session-1';
+  }) async => newSession();
 
   @override
   Future<HermesResponseStream> streamDesktopResponse(
@@ -138,7 +162,7 @@ final class _Gateway extends _Hermes implements HermesDesktopTurnService {
   }) async {
     await take('$input');
     return HermesResponseStream(
-      sessionId: 'session-1',
+      sessionId: sessionId ?? 'session-1',
       promptAccepted: () => true,
       events: Stream.fromIterable(const [
         HermesTokenDelta('Low at six.'),
@@ -312,6 +336,160 @@ void main() {
           await from.store!.flush();
           check(await from.store!.read(from.scope, from.chatId) ?? '')
               .equals(edited ? 'And high?' : '');
+        });
+      }
+
+      /// The next run, with the chat of [from] read from Hermes: its draft there.
+      Future<String?> draftAfterRestart(ComposerDraftContext from) async {
+        app.dispose();
+        start();
+        final store = ComposerDraftStore(onDevice);
+        await settleHermesEdits(
+          app,
+          hermes,
+          hermesSessionConnectionIdentity(hermes, 'principal').connectionIdentity,
+          'session-1',
+          messages: hermes.stored['session-1'] ?? const [],
+        );
+        return store.read(from.scope, from.chatId);
+      }
+
+      Future<ComposerDraftContext> asked() async {
+        hermes.answer.complete();
+        await durableSend(app, 'When is the tide low?', null);
+        await box().store!.flush();
+        return box();
+      }
+
+      Future<void> edit(String text, {bool Function()? isCancelled}) {
+        hermes
+          ..asked = Completer<void>()
+          ..answer = Completer<void>();
+        return resendEditedUserMessage(
+          app,
+          messageId: app.read(chatMessagesProvider).first.id,
+          newText: text,
+          isCancelled: isCancelled,
+        ).then<void>((_) {}, onError: (Object _) {});
+      }
+
+      test('an edit that Hermes has not got is behind what is in the message box',
+          () async {
+        final from = await asked();
+        await from.store!.save(
+          from.scope,
+          from.chatId,
+          '{"v":1,"text":"Pack the kite."}',
+        );
+        edit('And when is it high?').ignore();
+        await hermes.asked.future;
+        await from.store!.flush();
+
+        final draft = check(await draftAfterRestart(from)).isNotNull();
+        draft.contains(r'Pack the kite.\n\nAnd when is it high?');
+      });
+
+      test('nor is it lost when its chat cannot be read yet', () async {
+        final from = await asked();
+        edit('And when is it high?').ignore();
+        await hermes.asked.future;
+        await from.store!.flush();
+        app.dispose();
+        start();
+
+        final store = ComposerDraftStore(onDevice);
+        check(await store.read(from.scope, from.chatId)).isNull();
+        check(await store.hasUnsettledEdits(from.scope, from.chatId)).isTrue();
+      });
+
+      test('one that Hermes has, though nobody heard so, is in its chat alone',
+          () async {
+        final from = await asked();
+        edit('And when is it high?').ignore();
+        await hermes.asked.future;
+        await from.store!.flush();
+        hermes.has('And when is it high?');
+
+        check(await draftAfterRestart(from)).isNull();
+        check(
+          await ComposerDraftStore(
+            onDevice,
+          ).hasUnsettledEdits(from.scope, from.chatId),
+        ).isFalse();
+      });
+
+      // Refused, it stands in its chat as failed, and has a Retry there.
+      for (final how in ['taken', 'refused', 'sent again', 'cancelled']) {
+        test('an edit that was $how is ${how == 'refused' ? 'there again' : 'not '
+                      'there'}', () async {
+          final from = await asked();
+          var times = 0;
+          final editing = edit(
+            'And when is it high?',
+            // Asked once more before its answer shows.
+            isCancelled: how == 'cancelled' ? () => ++times > 1 : null,
+          );
+          if (how != 'cancelled') await hermes.asked.future;
+          if (how == 'taken') hermes.answer.complete();
+          if (how == 'refused' || how == 'sent again') {
+            hermes.answer.completeError(StateError('Signed out.'));
+          }
+          await editing;
+          if (how == 'sent again') {
+            hermes
+              ..asked = Completer<void>()
+              ..answer = (Completer<void>()..complete());
+            await regenerateHistoricalMessageById(
+              app,
+              app.read(chatMessagesProvider).last.id,
+            );
+          }
+          await from.store!.flush();
+          check(
+            await from.store!.read(from.scope, from.chatId),
+            because: 'its chat shows it',
+          ).isNull();
+
+          check(hermes.said).length.equals(switch (how) {
+            'cancelled' => 1,
+            'sent again' => 3,
+            _ => 2,
+          });
+          final draft = await draftAfterRestart(from);
+          how == 'refused'
+              ? check(draft).isNotNull().contains('And when is it high?')
+              : check(draft).isNull();
+        });
+      }
+
+      for (final first in ['taken', 'refused']) {
+        test('of two edits in a row, the first $first, the second is there',
+            () async {
+          final from = await asked();
+          final editing = edit('And when is it high?');
+          await hermes.asked.future;
+          first == 'taken'
+              ? hermes.answer.complete()
+              : hermes.answer.completeError(StateError('Signed out.'));
+          await editing;
+          final second = box();
+          edit('And at noon?').ignore();
+          await hermes.asked.future;
+          await from.store!.flush();
+          app.dispose();
+          start();
+
+          final left = <String>[
+            for (final place in {from.chatId, second.chatId})
+              for (final words
+                  in (await onDevice.unsettledEdits(
+                    from.scope,
+                    place,
+                    going: const {},
+                  )).values)
+                words.text,
+          ];
+          check(left).deepEquals(['And at noon?']);
         });
       }
 

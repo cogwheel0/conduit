@@ -284,6 +284,7 @@ final class ProtocolServices {
       modelsChanged: () => events.emit(ConduitEventSpecs.modelsChanged, null),
     );
     turns.keepsSent = drafts.keepSent;
+    drafts.readsChat = turns.readChat;
     _mcpApps = McpAppsService(
       container,
       events,

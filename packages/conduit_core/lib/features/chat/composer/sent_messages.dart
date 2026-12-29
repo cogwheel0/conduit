@@ -69,6 +69,10 @@ final class SentMessages {
   /// The message [messageId] of a chat is safe.
   void safe(String? messageId) => _of(messageId)?.safe().ignore();
 
+  /// The edited message [messageId] is sent into a [session] of its own.
+  void goesInto(String? messageId, String session) =>
+      _of(messageId)?.goesInto(session);
+
   /// The message [messageId], which failed and stands in its chat, is sent once
   /// more from there: on its way again.
   SentMessage? again(String? messageId) => _of(messageId)?.._standsIn = null;
@@ -76,7 +80,7 @@ final class SentMessages {
   SentMessage? _of(String? messageId) => messageId == null
       ? null
       : _kept
-            .where((message) => message._words.messageId == messageId)
+            .where((message) => message.messageId == messageId)
             .firstOrNull;
 
   /// The chat that [shownIn] had is closed, and what failed in it seen no more.
@@ -129,7 +133,24 @@ final class SentMessage {
   /// Done once its words are on the disk, or can't be.
   late final Future<void> stored;
 
-  String? get messageId => _words.messageId;
+  /// The message it takes the place of, in a chat where that keeps its id.
+  String? _edits;
+
+  String? get messageId => _edits ?? _words.messageId;
+
+  /// It is the edited message [messageId], which keeps that id. The disk is told
+  /// what it was: found by its id, it can be the message before the edit. It takes
+  /// the place of an earlier edit of that message, which failed.
+  void edits(String messageId, EditedQuestion question) {
+    _messages.safe(messageId);
+    _edits = messageId;
+    _tell(_words.as(edit: question));
+  }
+
+  /// The edit is sent into [session], not into its chat's own.
+  void goesInto(String session) {
+    if (_words.edit case final edit?) _tell(_words.as(edit: edit.into(session)));
+  }
 
   /// What will tell, after the app has ended, that it was safe all the same.
   void known({
@@ -139,15 +160,21 @@ final class SentMessage {
     List<String>? before,
     String? startsChat,
   }) {
-    if (_over) return;
-    _words = _words.as(
-      said: said,
-      messageId: messageId,
-      parentId: parentId,
-      before: before,
-      startsChat: startsChat,
+    _tell(
+      _words.as(
+        said: said,
+        messageId: messageId,
+        parentId: parentId,
+        before: before,
+        startsChat: startsChat,
+      ),
     );
-    _logged(() => _store.sendingAs(_id, _words)).ignore();
+  }
+
+  void _tell(SentWords words) {
+    if (_over) return;
+    _words = words;
+    _logged(() => _store.sendingAs(_id, words)).ignore();
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message
