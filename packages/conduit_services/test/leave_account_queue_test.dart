@@ -25,6 +25,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart'
+    show DirectModelId;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatUploadedFilesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
@@ -32,10 +34,13 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/share_staging_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show accountChangeStopRepliesProvider;
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart'
+    show keptFilesDirectoryName;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -84,6 +89,16 @@ final class _Secrets extends InMemorySecureKeyValueStore {
   }
 }
 
+/// Has a folder for the drafts' copies of files.
+final class _KeptIn extends NoNativeShareStaging {
+  const _KeptIn(this.root);
+
+  final Directory root;
+
+  @override
+  Future<Directory?> keptRoot() async => root;
+}
+
 /// A message that waits behind an answer, as that answer is stopped to leave
 /// the account. Leaving can take a while from there (another server is asked
 /// for a sign-in), with the account still in charge.
@@ -97,6 +112,8 @@ void main() {
   late AccountsService accounts;
   late DraftsService drafts;
   late WaitingMessages waiting;
+  late DirectFilesService files;
+  late DraftItemsService items;
 
   /// Runs as the first queue is about to be stored.
   void Function()? keeping;
@@ -129,6 +146,10 @@ void main() {
     keeping = null;
     final temporary = Directory.systemTemp.createTempSync('leave-account');
     addTearDown(() => temporary.deleteSync(recursive: true));
+    Directory('${temporary.path}/$keptFilesDirectoryName').createSync();
+    final before = ShareStagingPort.hostDefault;
+    ShareStagingPort.hostDefault = _KeptIn(temporary);
+    addTearDown(() => ShareStagingPort.hostDefault = before);
     secrets = _Secrets();
     runtime = await startTestCore(temporary, secureStore: secrets);
     addTearDown(runtime.dispose);
@@ -146,8 +167,17 @@ void main() {
           ..models = const ['kettle-model'];
     addTearDown(owui.close);
     events = EventBus();
-    turns = TurnsService(runtime.container, events);
+    files = DirectFilesService(
+      runtime.container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+      root: Directory('${temporary.path}/held')..createSync(),
+    );
+    addTearDown(files.dispose);
+    turns = TurnsService(runtime.container, events, directFiles: files);
     addTearDown(turns.dispose);
+    items = DraftItemsService(runtime.container);
+    addTearDown(items.dispose);
     waiting = WaitingMessages(
       runtime.container,
       chats: () => turns.chatsAnAccountChangeEnds,
@@ -157,9 +187,8 @@ void main() {
         asks?.call();
         return drafts.contextFor(chatId, null);
       },
+      copy: items.keep,
     );
-    final items = DraftItemsService(runtime.container);
-    addTearDown(items.dispose);
     drafts = DraftsService(
       runtime.container,
       temporary: TemporaryChats(),
@@ -881,6 +910,45 @@ void main() {
       });
       check(queued()).isEmpty();
       check((await drafts.get(chat)).text).equals('Half a thought');
+    });
+
+    test('a file kept on this computer is there again, as a copy of the '
+        "draft's own", () async {
+      final direct = await DirectService(runtime.container).save(
+        const DirectConnectionEdit(
+          name: 'Shed',
+          kind: DirectKind.openai,
+          baseUrl: 'http://127.0.0.1:9',
+          manualModelIds: ['shed-model'],
+        ),
+      );
+      final model = await turns.modelForTurn(
+        DirectModelId.encode(direct.connections.single.id, 'shed-model'),
+      );
+      final held = await files.hold(
+        name: 'tides.txt',
+        bytes: utf8.encode('Low at noon.'),
+        model: model,
+        chatId: chatId,
+        chat: (await files.chatOf(chatId)).chat,
+        contentType: 'text/plain',
+        key: 'tides',
+      );
+      turns.queueAdd(
+        QueueAdd(chatId: chatId, text: 'And these?', fileIds: [held.id]),
+        model: model,
+      );
+      await leave(force: true);
+      await inCharge(bo);
+      final file = (await back()).items!
+          .map((item) => item.file)
+          .nonNulls
+          .singleWhere((file) => file.name == 'tides.txt');
+      check(file.fileId).isNull();
+      check(file.destination).equals('device');
+      final context = await drafts.contextFor(chatId, null);
+      check(utf8.decode(await items.bytes(context, file.kept!)))
+          .equals('Low at noon.');
     });
 
     test('one queued while the others are stored is kept, too', () async {
