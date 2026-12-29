@@ -257,8 +257,7 @@ final class MathTokenizer {
 
   /// [tex], which begins behind [before] on its line, without the marks of the
   /// quote it stands in: every further line has them, too. A thought is one.
-  /// [before] is asked only for a formula of several lines, of which one line
-  /// begins no more than one.
+  /// [before] looks back along the line, so only a formula of several lines asks.
   static String _outOfQuote(String tex, String Function() before) {
     if (!tex.contains('\n')) return tex;
     final marks = _quoteMark
