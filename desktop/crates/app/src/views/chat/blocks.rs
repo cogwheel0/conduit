@@ -1903,7 +1903,7 @@ pub fn file_list(
                     Some(image) => pictures::carried(image, window, cx),
                     None => ImageState::Failed,
                 },
-                (None, Some(file)) => match pictures::shown_picture(f, file, window, cx) {
+                (None, Some(file)) => match pictures::shown_picture(file, window, cx) {
                     Some(Ok(Tile {
                         render: image,
                         size,

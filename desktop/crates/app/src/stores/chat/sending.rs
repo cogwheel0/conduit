@@ -10,6 +10,7 @@ use conduit_protocol::{ChatMessageDto, SendTurn, SendTurnAccepted, methods};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
 use super::{ChatAction, ChatStore, EarlierMessages, PendingMessage};
+use crate::stores::held_pictures;
 use crate::stores::rpc::Rpc;
 use conduit_daemon::RpcError;
 
@@ -78,7 +79,18 @@ impl ChatStore {
                 message_id: Some(accepted.user_message_id.clone()),
                 ..pending
             });
+            self.pictures_stored();
             self.answered(true, cx);
+        }
+    }
+
+    /// The pictures of the question on its way stand for those of its stored
+    /// copy, if that is here.
+    pub(super) fn pictures_stored(&self) {
+        let Some(pending) = &self.pending else { return };
+        let mut stored = self.messages().iter();
+        if let Some(stored) = stored.find(|m| Some(&m.id) == pending.message_id.as_ref()) {
+            held_pictures::stored(&self.chat_id, &pending.files, &stored.files);
         }
     }
 

@@ -1630,6 +1630,7 @@ impl ChatStore {
             && let Some(id) = &pending.message_id
             && messages.iter().any(|m| &m.id == id)
         {
+            self.pictures_stored();
             self.pending = None;
         }
         let mut behind = false;
@@ -2372,6 +2373,7 @@ impl ChatStore {
             return;
         }
         self.chat_id = to.to_string();
+        super::held_pictures::moved(from, to);
         ActedAnswers::remapped(cx.entity_id(), to, cx);
         self.queue.chat_id = self.chat_id.clone();
         self.hermes.update(cx, |h, cx| h.remap(to, cx));

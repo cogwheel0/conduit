@@ -52,6 +52,14 @@ impl ViewerImage {
             Self::File { name, .. } | Self::Data { name, .. } => name,
         }
     }
+
+    /// Its bytes, when only a window of the app has them.
+    fn held(&self) -> Option<Arc<Vec<u8>>> {
+        match self {
+            Self::File { file, .. } => crate::stores::held_pictures::read(file),
+            Self::Data { .. } => None,
+        }
+    }
 }
 
 /// How large the picture is drawn.
@@ -117,6 +125,9 @@ struct Shown {
 
 pub struct ImageViewer {
     images: Vec<ViewerImage>,
+    /// The bytes of those that only a window has: the message they were opened
+    /// from lets go of them once it is stored.
+    _held: Vec<Arc<Vec<u8>>>,
     index: usize,
     zoom: Zoom,
     focus: FocusHandle,
@@ -136,7 +147,9 @@ impl ImageViewer {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let held = images.iter().filter_map(ViewerImage::held).collect();
         Self {
+            _held: held,
             images,
             index,
             zoom: Zoom::Fit,
@@ -790,6 +803,30 @@ mod tests {
         let second = shown(vcx);
         assert_eq!(second.as_bytes(0).unwrap()[0], 200);
         assert!(first.upgrade().is_none(), "the first picture is still kept");
+    }
+
+    /// Opened from a message on its way, it has the picture as long as it is
+    /// there: Save and Share read it again then.
+    #[gpui_kit::test]
+    fn a_picture_only_a_window_has_stays_while_it_is_looked_at(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::held_pictures;
+        cx.update(crate::views::test_globals);
+        let bytes = Arc::new(b"a heron".to_vec());
+        let file = held_pictures::file(&held_pictures::named(&bytes).name).unwrap();
+        let image = ViewerImage::File {
+            file: file.clone(),
+            name: "heron.png".into(),
+        };
+        let view = cx.add_window(|window, cx| ImageViewer::new(vec![image], 0, window, cx));
+        drop(bytes);
+        cx.run_until_parked();
+        let read = held_pictures::read(&file);
+        assert_eq!(read.as_deref().map(Vec::as_slice), Some(&b"a heron"[..]));
+        drop(read);
+        view.update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert!(held_pictures::read(&file).is_none(), "kept for nothing");
     }
 
     #[gpui_kit::test]

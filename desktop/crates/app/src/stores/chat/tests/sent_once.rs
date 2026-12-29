@@ -441,3 +441,65 @@ fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestApp
         assert_eq!(keys(&store, cx), left);
     }
 }
+
+/// The picture of a message just sent stands for its stored copy, whichever comes
+/// first, until that is loaded: in this chat, and for this account.
+#[gpui_kit::test]
+fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
+    use crate::stores::files::FileRef;
+    use crate::stores::held_pictures;
+    use conduit_protocol::{ChatFileDto, ChatPictureDto};
+    let file = |picture| ChatFileDto {
+        id: None,
+        name: "heron.png".into(),
+        image: true,
+        content_type: None,
+        data_url: None,
+        in_chat: Some(picture),
+        library_kind: None,
+        terminal: None,
+    };
+    for stored_first in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsSend>(accepted(2));
+        let (store, _) = open(&daemon, "c1", cx);
+        let mut answer = Some(daemon.hold::<methods::TurnsSend>());
+        let bytes = Arc::new(vec![7u8; 90]);
+        let held = held_pictures::named(&bytes);
+        store.update(cx, |s, cx| {
+            let turn = TurnOptions::default().into_turn("High water?".into(), None, false);
+            let pending = PendingMessage {
+                files: vec![file(held.clone())],
+                held: vec![bytes],
+                ..PendingMessage::new("High water?")
+            };
+            s.send(turn, pending, cx).detach();
+        });
+        cx.run_until_parked();
+        let mut now = stored(2);
+        let copy = ChatPictureDto {
+            name: "90-0a".into(),
+            size: 90,
+        };
+        now.chat.as_mut().unwrap().messages[2].files = vec![file(copy)];
+        daemon.returns::<methods::ChatsGet>(now);
+        if !stored_first && let Some(answer) = answer.take() {
+            answer.release();
+            cx.run_until_parked();
+        }
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        if let Some(answer) = answer.take() {
+            answer.release();
+            cx.run_until_parked();
+        }
+        assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
+        let of = |chat| held_pictures::stood_for(&FileRef::in_chat(chat, "90-0a"));
+        assert_eq!(of("c1"), held_pictures::file(&held.name), "{stored_first}");
+        assert_eq!(of("c2"), None, "another chat");
+        let settings = cx.new(|_| crate::stores::interface::InterfaceStore::new(daemon.rpc()));
+        settings.update(cx, |s, cx| s.account_changed(cx));
+        assert_eq!(of("c1"), None, "another account");
+    }
+}

@@ -61,7 +61,6 @@ impl RowHost {
 /// Where `file`'s picture is. The stored copy of a message just sent names its
 /// pictures anew: until one is loaded, what the window showed of it stays.
 pub(super) fn shown_picture(
-    f: &ChatFileDto,
     file: &FileRef,
     window: &mut Window,
     cx: &mut App,
@@ -70,7 +69,7 @@ pub(super) fn shown_picture(
     if state.is_some() {
         return state;
     }
-    let held = held_pictures::like(f.in_chat.as_ref()?)?;
+    let held = held_pictures::stood_for(file)?;
     file_image_state(&held, window, cx).filter(Result::is_ok)
 }
 
