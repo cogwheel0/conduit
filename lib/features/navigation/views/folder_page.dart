@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1776,9 +1777,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 previewBuilder: buildConversationTileContextPreview,
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
-                  title: conversation.title.isEmpty
-                      ? l10n.untitled
-                      : conversation.title,
+                  title: chatTitleText(l10n, conversation.title),
                   pinned: conversation.pinned,
                   selected: false,
                   isLoading: isLoadingSelected,

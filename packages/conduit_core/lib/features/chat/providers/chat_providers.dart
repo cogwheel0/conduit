@@ -33,6 +33,7 @@ import 'package:conduit_core/network/unanswered.dart'
 import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/wakelock_port.dart';

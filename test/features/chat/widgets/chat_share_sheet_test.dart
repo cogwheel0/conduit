@@ -469,6 +469,22 @@ void main() {
       expect(find.byKey(const Key('chat-share-delete')), findsOneWidget);
     });
 
+    testWidgets('names a chat still called New Chat in the app\'s language '
+        'where its audience is set', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('de')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await _pumpSignedInSheet(
+        tester,
+        api: _RecordingShareApiService(serverShareId: 'web-link'),
+        conversation: _chat().copyWith(title: 'New Chat'),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chat-share-audience')));
+      await tester.pumpAndSettle();
+      expect(find.text('Neuer Chat'), findsOneWidget);
+      expect(find.text('New Chat'), findsNothing);
+    });
+
     testWidgets('offers a first share for a chat without a link', (
       tester,
     ) async {

@@ -14176,6 +14176,7 @@ public struct ChatShare: Codable, Equatable, Sendable {
 /// proportional to total history rather than to what is on screen.
 public struct ChatSummary: Codable, Equatable, Sendable {
   public var id: String
+  /// Empty while the chat has no name; a UI then says "New Chat".
   public var title: String
   public var updatedAtMs: Int
   public var pinned: Bool
@@ -16405,6 +16406,7 @@ public struct ChatSearchQuery: Codable, Equatable, Sendable {
 /// among the hits too.
 public struct ChatSearchHit: Codable, Equatable, Sendable {
   public var chatId: String
+  /// As [ChatSummary.title].
   public var title: String
   /// The matching text with the query in context, as the database's
   /// full-text index produced it -- not re-derived in the UI, which would
@@ -32153,6 +32155,7 @@ public struct IntentChatsQuery: Codable, Equatable, Sendable {
 /// One chat as Shortcuts shows it.
 public struct IntentChat: Codable, Equatable, Sendable {
   public var id: String
+  /// Empty while the chat has no name.
   public var title: String
   public var updatedAtMs: Int
   public var pinned: Bool
@@ -37632,7 +37635,7 @@ public struct AnswerNotice: Codable, Equatable, Sendable {
   public var chatId: String
   /// The answer's message id, when the server names it.
   public var messageId: String
-  /// The chat's title as the server sent it; may be empty.
+  /// The chat's title as the server sent it; empty while it has no name.
   public var title: String
 
   public init(
@@ -44152,6 +44155,7 @@ public struct SharedLinkChatDto: Codable, Equatable, Sendable {
 /// A chat the account has made a link for, in `chats.shared`.
 public struct SharedChatDto: Codable, Equatable, Sendable {
   public var chatId: String
+  /// As [ChatSummary.title].
   public var title: String
   /// The link to copy, as [ChatShare.url] builds it; null when the server
   /// sent no share id or its address is not one a link can be made from.

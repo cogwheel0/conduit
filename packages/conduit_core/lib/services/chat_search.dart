@@ -4,6 +4,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart'
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show LibreChatConversation;
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show conversationScopedId, withChatStorageProvenance;
@@ -54,6 +55,17 @@ final class FoundChat {
   /// device's index has it; null where it holds no match for the chat (a
   /// chat only the server found) or the search was a filter.
   final String? snippet;
+
+  /// [snippet], unless the chat has no name and it only repeats the stored
+  /// placeholder.
+  String? get snippetToShow {
+    final text = snippet?.replaceAll(RegExp('[\u2068\u2069]'), '');
+    return text != null &&
+            isPlaceholderChatTitle(text) &&
+            isPlaceholderChatTitle(conversation.title)
+        ? null
+        : snippet;
+  }
 }
 
 /// A `tag:` search with no Open WebUI account in charge to answer it: this

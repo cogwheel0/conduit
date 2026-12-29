@@ -108,6 +108,7 @@ part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
 part 'folder_page_send_twice.dart';
 part 'folder_page_temporary_chat.dart';
+part 'folder_page_unnamed_chat.dart';
 
 /// Lets what the page asked of [db] finish, such as the open chat's saved draft:
 /// it waits on the test's clock, and holds back whatever is asked after it.
@@ -116,6 +117,7 @@ Future<void> _databaseIdle(WidgetTester tester, AppDatabase db) =>
 
 void main() {
   _editIconTests();
+  _unnamedChatTests();
   test('pasted attachments acknowledge before terminal uploads', () async {
     final directory = await Directory.systemTemp.createTemp(
       'conduit_folder_paste_',

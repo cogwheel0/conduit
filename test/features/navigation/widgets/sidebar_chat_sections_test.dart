@@ -263,6 +263,6 @@ void main() {
     // Under Pinned and in its folder, and the folder's other chat (not on
     // the loaded page) as its stand-in row.
     expect(find.text('Kite plans'), findsNWidgets(2));
-    expect(find.text('Untitled'), findsOneWidget);
+    expect(find.text('New Chat'), findsOneWidget);
   });
 }

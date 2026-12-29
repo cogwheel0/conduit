@@ -24,10 +24,10 @@ void main() {
         check(result['title']).equals('My Chat');
       });
 
-      test('defaults title to Chat when missing', () {
-        final result = parseConversationSummary({'id': 'x'});
-
-        check(result['title']).equals('Chat');
+      test('gives a chat without a title no word of its own', () {
+        for (final read in [parseConversationSummary, parseFullConversation]) {
+          check(read({'id': 'x'})['title']).equals('');
+        }
       });
 
       test('defaults id to empty string when missing', () {
@@ -2176,7 +2176,7 @@ void main() {
         final result = parseFullConversation({});
 
         check(result['id']).equals('');
-        check(result['title']).equals('Chat');
+        check(result['title']).equals('');
         check((result['messages'] as List<Map<String, dynamic>>)).isEmpty();
       });
     });

@@ -1381,7 +1381,7 @@ Future<List<Map<String, dynamic>>> resolveDurableFilesForTest(
 
 String _titleFromText(String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty) return 'New Chat';
+  if (trimmed.isEmpty) return kNewChatTitle;
   return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
 }
 

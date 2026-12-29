@@ -55,6 +55,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
 import 'package:conduit_core/services/shown_answers.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
@@ -218,7 +219,7 @@ ChatSummary chatSummaryOf(
   ChatMenuAbilities menu = const ChatMenuAbilities(),
 }) => ChatSummary(
   id: conversation.id,
-  title: conversation.title,
+  title: chatNameOf(conversation.title),
   updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
   pinned: conversation.pinned,
   archived: conversation.archived,
@@ -852,7 +853,7 @@ final class ChatsService {
       return ChatDetail(
         summary: ChatSummary(
           id: id,
-          title: conversation.title,
+          title: chatNameOf(conversation.title),
           updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
           readOnly: true,
         ),
@@ -1406,10 +1407,10 @@ final class ChatsService {
             // may predate a rename.
             ChatSearchHit(
               chatId: found.conversation.id,
-              title: conversation.title,
+              title: chatNameOf(conversation.title),
               // As the index produced it. Re-deriving a snippet in the UI
               // would mean reimplementing the tokenizer to agree with it.
-              snippet: found.snippet,
+              snippet: found.snippetToShow,
               updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
               summary: _summarize(conversation),
               deletable: chatMenuAbilitiesOf(_container, conversation).delete,
@@ -1417,8 +1418,8 @@ final class ChatsService {
           else
             ChatSearchHit(
               chatId: found.conversation.id,
-              title: found.conversation.title,
-              snippet: found.snippet,
+              title: chatNameOf(found.conversation.title),
+              snippet: found.snippetToShow,
               updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
               deletable: chatMenuAbilitiesOf(
                 _container,
@@ -3161,26 +3162,6 @@ final class ChatsService {
     );
   }
 
-  /// The link for [shareId] on the account's server, as the core builds it.
-  String? _shareUrl(String shareId) {
-    // A LibreChat chat's link is under its web app, as the core builds it
-    // when sharing.
-    final libreChat = _container.read(libreChatFileBaseUrlProvider);
-    if (libreChat != null) {
-      final base = libreChat.endsWith('/')
-          ? libreChat.substring(0, libreChat.length - 1)
-          : libreChat;
-      return '$base/share/$shareId';
-    }
-    final server = _container.read(apiServiceProvider)?.serverConfig.url;
-    if (server == null) return null;
-    try {
-      return buildChatShareUrl(serverUrl: server, shareId: shareId);
-    } on FormatException {
-      return null;
-    }
-  }
-
   static ShareAudience _audienceOf(ResourceAudience audience) =>
       switch (audience) {
         ResourceAudience.private => ShareAudience.private,
@@ -3242,7 +3223,7 @@ final class ChatsService {
         chats.add(
           SharedChatDto(
             chatId: chatId,
-            title: '${row['title'] ?? ''}',
+            title: chatNameOf('${row['title'] ?? ''}'),
             url: shareId.isEmpty ? null : _shareUrl(shareId),
             // Epoch seconds from the server.
             updatedAtMs: ((row['updated_at'] as num?) ?? 0).toInt() * 1000,
