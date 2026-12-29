@@ -39,7 +39,6 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationInPlaceRemapProvider,
         activeConversationProvider,
         conversationsProvider,
-        defaultModelProvider,
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
@@ -1681,12 +1680,7 @@ void main() {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
       // The app's composer moved to another model since.
-      final models = await readSettled(app, modelsProvider.future);
-      // The search for the default could still replace a model nobody picked.
-      await readSettled(app, defaultModelProvider.future);
-      app
-          .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      await selectUnpicked(app, 'kiln-model');
       app.read(isManualModelSelectionProvider.notifier).set(false);
       final modelsService = ModelsService(app, events: events);
       final pipe = StreamChannelController<String>(sync: true);
@@ -1747,12 +1741,7 @@ void main() {
         'chosen', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
-      final models = await readSettled(app, modelsProvider.future);
-      // The search for the default could still replace a model nobody picked.
-      await readSettled(app, defaultModelProvider.future);
-      app
-          .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      await selectUnpicked(app, 'kiln-model');
 
       final accepted = await turns.regenerate(
         RegenerateTurn(chatId: chatId, messageId: 'glaze-a'),
