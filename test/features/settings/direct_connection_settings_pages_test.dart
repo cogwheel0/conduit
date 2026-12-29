@@ -29,6 +29,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_mcp_ser
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/openwebui_direct_connection_store.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -312,27 +313,29 @@ void main() {
       );
     });
 
-    test('a failed server reload shows with Retry and Add', () {
-      final page = buildDirectConnectionsPage(
-        _l10n,
-        DirectSettingsView(
-          profiles: const AsyncData([]),
-          openWebUi: AsyncError(StateError('refresh failed'), StackTrace.empty),
-          showOpenWebUi: true,
-        ),
-      );
+    for (final failed in [true, false]) {
+      test('server providers that ${failed ? 'failed' : 'load after a switch'} '
+          'say so, with Add${failed ? ' and Retry' : ''}', () {
+        final page = buildDirectConnectionsPage(
+          _l10n,
+          DirectSettingsView(
+            profiles: const AsyncData([]),
+            openWebUi: failed
+                ? AsyncError(StateError('refresh failed'), StackTrace.empty)
+                : emptyForAccount(),
+            showOpenWebUi: true,
+          ),
+        );
 
-      final titles = [
-        for (final section in page.sections)
-          for (final row in section.items) row.title,
-      ];
-      expect(titles, contains('Could not sync connections from Open WebUI.'));
-      expect([
-        for (final section in page.sections)
-          for (final row in section.items) row.id,
-      ], containsAll([directRowId('retry-openwebui'), _editor(_server)]));
-      expect(titles.where((title) => title == 'Retry'), hasLength(1));
-    });
+        final rows = [for (final section in page.sections) ...section.items];
+        final titles = [for (final row in rows) row.title];
+        const said = 'Could not sync connections from Open WebUI.';
+        expect(titles.contains(said), failed);
+        expect(titles.contains(_l10n.loadingShort), !failed);
+        expect(titles.where((t) => t == 'Retry'), hasLength(failed ? 1 : 0));
+        expect(rows.map((row) => row.id), contains(_editor(_server)));
+      });
+    }
 
     test('unreadable providers say why and offer Retry, not Add', () {
       final page = buildDirectConnectionsPage(
