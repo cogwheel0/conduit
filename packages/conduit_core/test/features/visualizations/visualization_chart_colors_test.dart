@@ -133,6 +133,33 @@ result.push(fill(draw('bar', [{}])));
     expect(fills, everyElement('teal'));
   });
 
+  // The fill and the line of a bar whose data names no colour.
+  for (final (given, light, dark) in [
+    ('Chart.defaults.borderColor', ['#dddddd', 'teal'], ['#333333', 'teal']),
+    (
+      'Chart.defaults.elements.bar.borderColor',
+      ['#dddddd', 'teal'],
+      ['#333333', 'teal'],
+    ),
+    (
+      'Chart.defaults.datasets.bar.backgroundColor',
+      ['teal', '#dddddd'],
+      ['teal', '#333333'],
+    ),
+  ]) {
+    test('a colour in $given wins, in either theme', () {
+      final bars = _inThePage('''
+$given = 'teal';
+const chart = draw('bar', [{}]);
+result = [drawn(chart)[0][0]];
+theme('dark', '#333333');
+result.push(drawn(chart)[0][0]);
+''');
+      if (bars == null) return;
+      expect(bars, [light, dark]);
+    });
+  }
+
   test('a fill or a grid left to the defaults follows the theme', () {
     final colors = _inThePage('''
 const chart = draw('bar', [{borderColor: 'teal'}]);

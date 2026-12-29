@@ -120,7 +120,13 @@ final String _frameRuntime =
   // Colours for the datasets that name none, those of Chart.js's own Colors plugin.
   // That one steps back where the defaults are the theme's, and for a whole chart
   // once any of its datasets names a colour.
-  function colorDatasets(Chart) {
+  function colorCharts(Chart) {
+    const defaults = Chart.defaults;
+    defaults.color = mutedColor;
+    defaults.borderColor = defaults.backgroundColor = borderColor;
+    const standing = () => [defaults, ...['arc', 'bar', 'line', 'point'].map((name) => defaults.elements[name])]
+      .flatMap((options) => [options.borderColor, options.backgroundColor]);
+    const ours = standing();
     const palette = ['54, 162, 235', '255, 99, 132', '255, 159, 64', '255, 205, 86',
       '75, 192, 192', '153, 102, 255', '201, 203, 207'];
     const color = (index, alpha) => 'rgba(' + palette[index % palette.length] + ', ' + alpha + ')';
@@ -129,9 +135,9 @@ final String _frameRuntime =
     Chart.register({
       id: 'datasetColors',
       beforeLayout(chart) {
-        const options = chart.config.options || {}, elements = Chart.defaults.elements;
+        const options = chart.config.options || {};
         if (named(options) || anyNamed(options.elements) || anyNamed(options.datasets) ||
-            ['arc', 'bar', 'line', 'point'].some((name) => elements[name].backgroundColor !== borderColor)) return;
+            anyNamed(defaults.datasets) || standing().some((color, index) => color !== ours[index])) return;
         chart.data.datasets.forEach((dataset, index) => {
           if (named(dataset)) return;
           const type = chart.getDatasetMeta(index).type;
@@ -155,12 +161,7 @@ final String _frameRuntime =
     html.dir = context.direction;
     html.dataset.reducedMotion = String(context.reducedMotion);
     applyColors(colors);
-    if (window.Chart) {
-      window.Chart.defaults.color = mutedColor;
-      window.Chart.defaults.borderColor = borderColor;
-      window.Chart.defaults.backgroundColor = borderColor;
-      for (const chart of Object.values(window.Chart.instances)) chart.update('none');
-    }
+    for (const chart of Object.values(window.Chart?.instances || {})) chart.update('none');
     window.dispatchEvent(new CustomEvent('openwebui:contextchange', { detail: window.openwebui.context }));
   }
 
@@ -297,8 +298,7 @@ final String _frameRuntime =
         if (data.chartSource) {
           appendScript(data.chartSource);
           if (!window.Chart) throw new Error('Chart.js could not load.');
-          contextChanged(window.openwebui.context);
-          colorDatasets(window.Chart);
+          colorCharts(window.Chart);
         }
         // Set before running user code so its callbacks can use the bridge.
         initialized = true;
