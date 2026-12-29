@@ -3,12 +3,14 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/message_blocks.dart' show chatFileDtos;
 import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:test/test.dart';
 
@@ -24,6 +26,7 @@ void main() {
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late EventBus events;
+  late FilesService files;
   late TurnsService turns;
   late QueuedCompletionsService queued;
   late StepClock clock;
@@ -85,9 +88,11 @@ void main() {
     clock = StepClock();
     queued = QueuedCompletionsService(runtime.container, events);
     addTearDown(queued.dispose);
+    files = FilesService(runtime.container);
     turns = TurnsService(
       runtime.container,
       events,
+      files: files,
       now: clock.now,
       pause: clock.pause,
       queued: queued,
@@ -109,6 +114,70 @@ void main() {
       scheduleMicrotask(untap);
     });
     return clock.during(done.future);
+  }
+
+  for (final compare in [false, true]) {
+    test('the files of ${compare ? 'a compared message' : 'one'} sent while '
+        'the server is away keep their names', () async {
+      owui.models = const ['kettle-model', 'ladle-model'];
+      await runtime.container.refresh(modelsProvider.future);
+      const chatId = 'chat-harbour';
+      final chats = owui.chats..seed(chatId, userId: 'user-ada');
+      Future<String> upload(String name, String type) async =>
+          (await files.upload(
+            name: name,
+            bytes: Uint8List.fromList([1, 2, 3]),
+            contentType: type,
+            session: files.session(),
+          )).id;
+      final notes = await upload('tide-times.txt', 'text/plain');
+      final picture = await upload('slipway.png', 'image/png');
+      await clock.during(
+        turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            text: 'Is the net dry?',
+          ),
+        ),
+      );
+      subscribeWindow(events, turns, 'probe', <String>[chatId]);
+      await until(
+        () =>
+            !turns.isRunning(chatId) &&
+            turns.openMessages(chatId)!.last.content == chats.answer,
+      );
+
+      chats.stopServer();
+      await runtime.container.setOnline(false);
+      final sent = await clock.during(
+        turns.send(
+          SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            compareModels: [if (compare) ...owui.models],
+            text: 'When can we launch?',
+            fileIds: [notes, picture],
+          ),
+        ),
+      );
+      await until(
+        () =>
+            !turns.isRunning(chatId) &&
+            queued.isQueued(chatId, sent.assistantMessageId),
+      );
+
+      final question = turns
+          .openMessages(chatId)!
+          .lastWhere((message) => message.role == 'user');
+      expect(
+        [
+          for (final file in chatFileDtos(question.files))
+            (file.name, file.image),
+        ],
+        [('tide-times.txt', false), ('slipway.png', true)],
+      );
+    });
   }
 
   for (final shown in [true, false]) {

@@ -1718,7 +1718,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               toolIds: tools.isEmpty ? null : tools,
               // A follow-up names none, so takes none from the tray.
               contextAttachments: knowledge,
-              attachmentStates: heldFiles?.states ?? directFiles?.states,
+              attachmentStates:
+                  heldFiles?.states ??
+                  directFiles?.states ??
+                  (route.destination == AttachmentDestination.openWebUi
+                      ? _files?.states(fileIds)
+                      : null),
               // Files held here, or read from the server, go to the model
               // they were judged for, or nowhere: a model chosen meanwhile by
               // another call refuses the send.
@@ -1978,7 +1983,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           fileIds.isEmpty ? null : fileIds,
           models: models,
           toolIds: tools.isEmpty ? null : tools,
-          attachmentStates: tray?.files,
+          attachmentStates: tray?.files ?? _files?.states(fileIds),
           // Stored with the turn: they leave the tray then, or once the send
           // returns when the app showed another chat by then.
           onCommitted: () {
