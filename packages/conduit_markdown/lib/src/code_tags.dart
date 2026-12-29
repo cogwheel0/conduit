@@ -36,12 +36,23 @@ String codeAsWritten(String code) => !code.contains('#0060;')
               : line,
       ].join('\n');
 
+/// Undoes what the parser does to a picture's description.
+String _unescaped(String description) => description
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#x27;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>');
+
 /// Gives the code blocks among [nodes], from the parser, their code as the model
-/// wrote it ([codeAsWritten]).
+/// wrote it ([codeAsWritten]), and the pictures their description: the parser
+/// escapes a quotation mark there for HTML, which nobody here writes.
 void showCodeAsWritten(Iterable<md.Node> nodes) {
   for (final node in nodes) {
     if (node is! md.Element) continue;
     final children = node.children ?? const [];
+    if (node.attributes['alt'] case final description?) {
+      node.attributes['alt'] = _unescaped(description);
+    }
     if (node.tag != 'pre') {
       showCodeAsWritten(children);
     } else if (children.firstOrNull case final md.Element code

@@ -32,17 +32,18 @@ String picturesByName(
   String? section,
 }) {
   final used = <String>{};
-  // Without one of them, what follows may be code no longer.
+  // Without one of them, or without a reference, what follows may be code no
+  // longer.
   var text = markdown.replaceAll('\r\n', '\n');
   final cut = section == null ? null : RegExp('\\s*${RegExp.escape(section)}');
   while (true) {
-    final named = _named(text, used, cut);
-    if (named == text) break;
-    text = named;
+    var next = _named(text, used, cut);
+    if (next == text && (used.isNotEmpty || hidesUnused)) {
+      next = _withoutReferences(text, used, all: hidesUnused);
+    }
+    if (next == text) return text;
+    text = next;
   }
-  return used.isEmpty && !hidesUnused
-      ? text
-      : _withoutReferences(text, used, all: hidesUnused);
 }
 
 /// A line that says where a reference leads, with its title, which may be on
