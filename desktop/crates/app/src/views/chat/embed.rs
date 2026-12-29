@@ -145,7 +145,8 @@ pub fn page_message(body: &str) -> Option<PageMessage> {
     }
 }
 
-/// What an embed's web view tells the app.
+/// What an embed's web view tells the app. Only the Mac's tells it anything.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 enum FromPage {
     /// Its top document's message.
     Message(String),
