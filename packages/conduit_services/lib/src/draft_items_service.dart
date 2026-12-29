@@ -312,12 +312,11 @@ final class DraftItemsService {
         runBegan: DateTime.now().add(const Duration(days: 1)),
         inUse: (path) {
           final name = File(path).uri.pathSegments.last;
-          return _isAwaited(name) || needed.contains(name);
+          return _isAwaited(name) ||
+              needed.contains(name) ||
+              _named.contains(name);
         },
-        storedNames: () async => {
-          ...await _container.read(storedFileNamesProvider)(),
-          ..._named,
-        },
+        storedNames: _container.read(storedFileNamesProvider),
       );
     } on Object catch (error) {
       // As its storage closes, or the disk fails: the next one takes them.

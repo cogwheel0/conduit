@@ -12,7 +12,10 @@ import 'package:conduit_core/database/app_database.dart'
     show AppDatabase, ChatsCompanion;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -26,6 +29,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show AuthNavigationState;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -155,7 +159,10 @@ void main() {
   });
 
   /// A run of the host, over what the last one stored.
-  (ProtocolServices, ProtocolByteRoutes) run({bool shared = false}) {
+  (ProtocolServices, ProtocolByteRoutes) run({
+    bool shared = false,
+    ProviderContainer? container,
+  }) {
     final services = ProtocolServices(
       events: EventBus(),
       system: SystemService(
@@ -173,7 +180,7 @@ void main() {
     addTearDown(services.closeTransports);
     final media = MediaService(ownServer: () async => null);
     addTearDown(media.close);
-    services.attach(runtime.container);
+    services.attach(container ?? runtime.container);
     return (
       services,
       ProtocolByteRoutes(services: () => services, media: media),
@@ -602,6 +609,62 @@ void main() {
     final draft = await services.drafts.get(const DraftRef());
     check(draft.items).isNotNull().deepEquals([file(null)]);
     check((await read(routes, kept)).status).equals(404);
+  });
+
+  test('a copy stays that a draft is about to name, though a sweep listed it '
+      'under another account', () async {
+    final asked = Completer<void>();
+    final names = Completer<Set<String>>();
+    final container = ProviderContainer(
+      parent: runtime.container,
+      overrides: [
+        storedFileNamesProvider.overrideWithValue(() {
+          if (!asked.isCompleted) asked.complete();
+          return names.future;
+        }),
+        // Only somebody known is the same one again after another account.
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'wren',
+            username: 'wren',
+            email: 'wren@example.com',
+            role: 'user',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final (services, routes) = run(container: container);
+    void inCharge(bool libreChat) {
+      _parked.inCharge = libreChat;
+      runtime.container.invalidate(primaryAccountKindProvider);
+    }
+
+    final kept = await keep(routes);
+    inCharge(true);
+    final swept = services.draftItems!.sweep();
+    await asked.future;
+    inCharge(false);
+    final draft = await services.drafts.contextFor(null, null);
+    final store = _HeldStore(container.read(directLocalDatabaseProvider));
+    final saves = services.draftItems!.save(
+      (
+        owner: draft.owner,
+        scope: draft.scope,
+        chatId: draft.chatId,
+        store: store,
+        temporary: draft.temporary,
+      ),
+      [file(kept)],
+      atWrite: () {},
+    );
+    await store.asked.future;
+    names.complete(const {});
+    await swept;
+    check(copies()).deepEquals([kept]);
+    store.stores.complete(true);
+    check(await saves).isTrue();
+    check((await read(routes, kept)).status).equals(200);
   });
 
   test('a save ends with its account: what its draft holds stays as it '
