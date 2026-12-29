@@ -39,7 +39,10 @@ final webEmbedServerRuleProvider = Provider<String?>((ref) {
 /// with the answer, and asks nothing while no page waits.
 final webEmbedServerRuleWaitProvider = Provider<WebEmbedServerRuleWait>((ref) {
   final wait = WebEmbedServerRuleWait._(ref.container);
-  ref.onDispose(wait._end);
+  ref.onDispose(() {
+    wait._end();
+    unawaited(wait._changes.close());
+  });
   return wait;
 });
 
@@ -62,6 +65,24 @@ class WebEmbedServerRuleWait {
   /// The try under way.
   Object? _asking;
 
+  /// Whether a try ended without the rule since the pages began to wait, or
+  /// since another account came into use.
+  bool _failed = false;
+
+  /// Whether there is anything to say of the server: a try for the rule ended
+  /// without it, or there is no connection to ask over. Else it is still being
+  /// asked for.
+  bool get unanswered => _failed || !_container.read(isOnlineProvider);
+
+  /// Tells that [unanswered] may be another.
+  Stream<void> get changes => _changes.stream;
+  final _changes = StreamController<void>.broadcast();
+
+  void _setFailed(bool failed) {
+    _failed = failed;
+    _changes.add(null);
+  }
+
   /// A page waits from now on, until what this gives is called.
   void Function() begin() {
     final page = Object();
@@ -82,18 +103,24 @@ class WebEmbedServerRuleWait {
         rule == null ? askNow() : _rest();
       }),
       _container.listen<bool>(isOnlineProvider, (_, online) {
+        _setFailed(false);
         // A try from before the loss may hang.
         if (online) _ask(anew: true, instead: true, fresh: true);
       }),
       _container.listen<Object?>(
         activeServerProvider,
-        (_, _) => _ask(anew: true, instead: true),
+        (_, _) => _askForAnother(),
       ),
       _container.listen<Object?>(
         openWebUiAuthSessionEpochProvider,
-        (_, _) => _ask(anew: true, instead: true),
+        (_, _) => _askForAnother(),
       ),
     ]);
+  }
+
+  void _askForAnother() {
+    _setFailed(false);
+    _ask(anew: true, instead: true);
   }
 
   /// With [anew] the pauses begin again. One try at a time: another only
@@ -119,6 +146,7 @@ class WebEmbedServerRuleWait {
             if (!identical(_asking, asking)) return;
             _asking = null;
             if (_container.read(webEmbedServerRuleProvider) != null) return;
+            _setFailed(true);
             _timer = Timer(_pauses[math.min(_tries++, 3)], _ask);
           }),
     );
@@ -132,6 +160,7 @@ class WebEmbedServerRuleWait {
 
   void _end() {
     _rest();
+    _failed = false;
     _pages.clear();
     for (final heard in _heard) {
       heard.close();

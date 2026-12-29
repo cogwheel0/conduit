@@ -141,15 +141,23 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _rule != null || _switching || _elsewhere || _tooLong || _webViewTooOld
+      ? _view(waits: _switching)
+      : WaitsForServerRule(
+          asking: _view(waits: true),
+          unanswered: _view(waits: false),
+        );
+
+  /// Without a rule, the file is its source alone, unless one still [waits]
+  /// for it.
+  Widget _view({required bool waits}) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final page = _page;
+    final withoutRule = _rule == null && !waits;
     final sourceOnly =
-        _tooLong ||
-        _webViewTooOld ||
-        _failed ||
-        _rule == null && !_switching;
+        _tooLong || _webViewTooOld || _failed || withoutRule;
     Widget note(String words) => Padding(
       padding: const EdgeInsets.only(bottom: Spacing.sm),
       child: Text(
@@ -169,9 +177,8 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
             note(l10n.htmlFileTooLong)
           else if (_webViewTooOld)
             note(l10n.htmlFileWebViewTooOld)
-          else if (_rule == null && !_switching) ...[
-            if (!_elsewhere)
-              WaitsForServerRule(child: note(l10n.weCouldntReachServer)),
+          else if (withoutRule) ...[
+            if (!_elsewhere) note(l10n.weCouldntReachServer),
           ] else if (!_failed) ...[
             AdaptiveSegmentedControl(
               labels: [l10n.htmlFilePage, l10n.htmlFileSource],

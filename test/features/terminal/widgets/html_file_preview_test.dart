@@ -452,7 +452,14 @@ void main() {
       }
     }
 
+    waits.unanswered = false;
     await say(null);
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsNothing);
+    expect(note("couldn't reach the server"), findsNothing);
+    waits.unanswered = true;
+    await tester.pump();
+    await tester.pump();
     expect(webViews.shown, isEmpty);
     expect(find.text('The source'), findsOneWidget);
     expect(note("couldn't reach the server"), findsOneWidget);

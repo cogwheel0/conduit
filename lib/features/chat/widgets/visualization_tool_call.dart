@@ -789,6 +789,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
         : _call.title.trim();
     final status = _statusLine(l10n);
     final page = _page;
+    Widget line(String text, {bool isError = false}) => Text(
+      text,
+      style: AppTypography.bodySmallStyle.copyWith(
+        color: isError ? theme.error : theme.textSecondary,
+      ),
+    );
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -811,7 +817,6 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             ),
             if (_call.showsToolRow ||
                 _didNotStart ||
-                _serverRule == null ||
                 _librariesUnavailable ||
                 _webViewTooOld ||
                 _call.state == VisualizationState.invalid ||
@@ -819,7 +824,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                     _call.state != VisualizationState.accepted) ||
                 (_call.state == VisualizationState.accepted &&
                     _call.html.isEmpty))
-              widget.toolRow(context),
+              widget.toolRow(context)
+            else if (_serverRule == null)
+              WaitsForServerRule(
+                asking: const SizedBox.shrink(),
+                unanswered: widget.toolRow(context),
+              ),
             if (_shows)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
@@ -839,17 +849,12 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
             if (status != null)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.xs),
-                child: switch (Text(
-                  status.text,
-                  style: AppTypography.bodySmallStyle.copyWith(
-                    color: status.isError ? theme.error : theme.textSecondary,
-                  ),
-                )) {
-                  final line when _serverRule == null => WaitsForServerRule(
-                    child: line,
-                  ),
-                  final line => line,
-                },
+                child: status.text == l10n.weCouldntReachServer
+                    ? WaitsForServerRule(
+                        asking: line(l10n.visualizationPreparing),
+                        unanswered: line(status.text, isError: true),
+                      )
+                    : line(status.text, isError: status.isError),
               ),
           ],
         ),

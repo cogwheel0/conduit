@@ -6,6 +6,8 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
+    show AdaptiveProgressIndicator;
 import 'package:conduit/shared/widgets/web_content_embed.dart';
 import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -23,7 +25,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show MaterialApp, Scaffold, Widget;
+    show MaterialApp, Scaffold, SizedBox, Widget;
 
 import '../../support/pages_of_height.dart';
 import '../../support/rule_waits.dart';
@@ -88,6 +90,46 @@ void main() {
     }
     return container;
   }
+
+  testWidgets('a page only loads while the rule is asked for, and says that '
+      'the server is away once that came to nothing', (tester) async {
+    final webViews = _installPages();
+    waits.unanswered = false;
+    for (final (what, shown) in [
+      ('a page', null),
+      (
+        'a chart',
+        AnswerEmbedScope(
+          message: _answer(null),
+          child: const ConduitMarkdownWidget(
+            data: '```html\n<canvas id="tides"></canvas>\n'
+                '<script>new Chart(tides, {type: "bar"})</script>\n```',
+          ),
+        ),
+      ),
+    ]) {
+      waits.unanswered = false;
+      await show(tester, keeper: ChatStorageKind.openWebUi, shown: shown);
+      check(because: what, waits.pages).equals(1);
+      check(because: what, unable.evaluate()).isEmpty();
+      check(
+        because: what,
+        find.byType(AdaptiveProgressIndicator).evaluate(),
+      ).isNotEmpty();
+
+      waits.unanswered = true;
+      await tester.pump();
+      await tester.pump();
+      check(because: what, unable.evaluate()).isNotEmpty();
+      check(
+        because: what,
+        find.byType(AdaptiveProgressIndicator).evaluate(),
+      ).isEmpty();
+      check(because: what, webViews.pages).isEmpty();
+      await tester.pumpWidget(const SizedBox());
+      check(because: what, waits.pages).equals(0);
+    }
+  });
 
   testWidgets('a page is not shown before the rule is known, then under it, '
       'and again under another', (tester) async {

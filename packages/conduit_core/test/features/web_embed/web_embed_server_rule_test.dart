@@ -237,6 +237,56 @@ void main() {
       check(at).deepEquals([0, 2]);
     });
 
+    test('counts as unanswered only once a try came to nothing, or without a '
+        'connection', () {
+      final said = <String>[];
+      tries(
+        (async, container, config) {
+          final wait = container.read(webEmbedServerRuleWaitProvider);
+          void now(String when) {
+            async.elapse(Duration.zero);
+            said.add('$when: ${wait.unanswered}');
+          }
+
+          var told = 0;
+          final hears = wait.changes.listen((_) => told++);
+          final gone = page(container);
+          now('asking');
+          async.elapse(const Duration(seconds: 5));
+          now('no answer');
+          async.elapse(const Duration(seconds: 3));
+          now('asking again');
+          container.read(_server.notifier).set('quay');
+          now('another account');
+          async.elapse(const Duration(seconds: 5));
+          container.read(_online.notifier).set(false);
+          now('offline');
+          container.read(_online.notifier).set(true);
+          now('back');
+          async.elapse(const Duration(seconds: 5));
+          now('no answer');
+          gone();
+          page(container);
+          now('a page after the last one went');
+          check(told).isGreaterThan(4);
+          hears.cancel();
+          // The last answer is still on its way.
+          async.elapse(const Duration(seconds: 5));
+        },
+        answer: () => Future.delayed(const Duration(seconds: 4)),
+      );
+      check(said).deepEquals([
+        'asking: false',
+        'no answer: true',
+        'asking again: true',
+        'another account: false',
+        'offline: true',
+        'back: false',
+        'no answer: true',
+        'a page after the last one went: false',
+      ]);
+    });
+
     test('is asked for by nobody without a page', () {
       final at = tries((async, container, config) {
         async.elapse(const Duration(minutes: 5));
