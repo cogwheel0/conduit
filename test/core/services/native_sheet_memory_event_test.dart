@@ -711,6 +711,7 @@ void main() {
       final native = await _pumpApp(tester);
 
       await native.detailAppeared('personalization-memory');
+      expect(memoryRows(native), contains('personalization-memory-error'));
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
@@ -724,24 +725,35 @@ void main() {
       reason: 'offline',
     );
     for (final page in ['personalization', 'ai-memory', 'system-prompt']) {
-      testWidgets('$page loads by itself once a passing failure is over', (
-        tester,
-      ) async {
+      testWidgets('$page says so at once, and loads by itself once the failure '
+          'is over, while it is open', (tester) async {
         final native = await _pumpApp(tester);
         _MemoryOn.failure = away;
         native.container.invalidate(personalizationSettingsProvider);
 
+        List<String> rows() => [
+          for (final item in native.items(page)) item.id,
+        ];
         await native.detailAppeared(page);
+        expect(rows(), ['$page-error', '$nativeDetailRetryPrefix$page']);
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
+        expect(rows(), isNot(contains('$page-error')));
 
-        expect(
-          native.items(page).map((item) => item.id),
-          isNot(contains('$page-error')),
-        );
+        // Left, it asks nothing more by itself.
+        _MemoryOn.down = away;
+        addTearDown(() => _MemoryOn.down = null);
+        native.container.invalidate(personalizationSettingsProvider);
+        await native.detailAppeared(page);
+        expect(rows(), contains('$page-error'));
+        await native.detailAppeared(NativeSheetRoutes.helpAbout);
+        await tester.pump(const Duration(seconds: 1));
+        final reads = _MemoryOn.reads;
+        await tester.pump(const Duration(minutes: 2));
+        expect(_MemoryOn.reads, reads);
       });
 
-      testWidgets('$page says so, and Retry loads it', (tester) async {
+      testWidgets('$page says so, and Retry loads it now', (tester) async {
         final native = await _pumpApp(tester);
         _MemoryOn.down = away;
         addTearDown(() => _MemoryOn.down = null);
@@ -751,8 +763,8 @@ void main() {
         ];
 
         await native.detailAppeared(page);
-        await tester.pump(const Duration(minutes: 2));
-        await tester.pumpAndSettle(const Duration(seconds: 10));
+        // Between two tries.
+        await tester.pump(const Duration(seconds: 3));
         expect(rows(), ['$page-error', '$nativeDetailRetryPrefix$page']);
 
         _MemoryOn.down = null;
@@ -798,7 +810,7 @@ void main() {
     });
 
     for (final page in ['system-prompt', 'personalization-memory']) {
-      testWidgets('$page waits for a read that is about to be tried again, and '
+      testWidgets('$page says so of a read that is about to be tried again, and '
           'asks no other', (tester) async {
         final native = await _pumpApp(tester);
         _MemoryOn.failure = away;
@@ -819,6 +831,10 @@ void main() {
         await native.detailAppeared(page);
         await tester.pump();
         expect(_MemoryOn.reads, 0);
+        expect(
+          native.items(page).map((item) => item.id),
+          contains('$page-error'),
+        );
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
         expect(_MemoryOn.reads, 1);
