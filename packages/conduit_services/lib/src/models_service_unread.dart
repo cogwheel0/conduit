@@ -21,18 +21,36 @@ const _readAgain = <Duration>[
 extension _UnreadChats on ModelsService {
   /// Has the windows list the models of [chatId], which couldn't be read, anew
   /// once it can: nothing else tells them.
-  Future<void> _tellOnceRead(String chatId, AccountScope account) async {
-    if (!_unread.add(chatId)) return;
+  void _tellOnceRead(String chatId, AccountScope account) {
+    if (_events == null || _disposed || _unread.containsKey(chatId)) return;
+    _readAgainAfter(_readAgain, chatId, account);
+  }
+
+  void _readAgainAfter(
+    Iterable<Duration> waits,
+    String chatId,
+    AccountScope account,
+  ) => _unread[chatId] = _timer(waits.first, () async {
+    var isRead = false;
     try {
-      for (final wait in _readAgain) {
-        await _pause(wait);
-        if (_disposed || !account.isCurrent) return;
-        if (await _conversation(chatId, account) != null) return _announce();
+      if (account.isCurrent) {
+        isRead = await _conversation(chatId, account) != null;
+        if (_disposed) return;
+        if (!isRead && waits.length > 1) {
+          return _readAgainAfter(waits.skip(1), chatId, account);
+        }
       }
-    } on RpcError {
-      // Another account is in charge.
-    } finally {
-      _unread.remove(chatId);
+    } on Object {
+      // Another account is in charge, or the core has ended.
     }
+    _unread.remove(chatId);
+    if (isRead) _announce();
+  });
+
+  void _stopReadingAgain() {
+    for (final timer in _unread.values) {
+      timer.cancel();
+    }
+    _unread.clear();
   }
 }

@@ -17,6 +17,28 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 
+/// A wait that ends when the test says so.
+final class _Wait implements Timer {
+  _Wait(this._then);
+
+  final void Function() _then;
+
+  @override
+  bool isActive = true;
+
+  @override
+  int get tick => isActive ? 0 : 1;
+
+  @override
+  void cancel() => isActive = false;
+
+  void end() {
+    check(isActive).isTrue();
+    isActive = false;
+    _then();
+  }
+}
+
 /// A chat on a Direct model, in a background process that has just begun and can't
 /// read the chat yet. The account's usual model is its server's.
 void main() {
@@ -33,7 +55,7 @@ void main() {
   late TurnsService turns;
   late String direct;
   var unread = false;
-  final waits = <Completer<void>>[];
+  final waits = <_Wait>[];
 
   setUp(() async {
     unread = false;
@@ -103,17 +125,26 @@ void main() {
       final chatId = onlyHere
           ? begun.chatId
           : owui.chats.stored.keys.single;
-      final models = ModelsService(
+      ModelsService modelsService() => ModelsService(
         runtime.container,
         events: events,
-        pause: (_) => (waits..add(Completer())).last.future,
+        timer: (_, then) => (waits..add(_Wait(then))).last,
       );
+      final models = modelsService();
       addTearDown(models.dispose);
       await models.select('harbor-model');
       final query = ModelListQuery(chatId: chatId);
       final told = Completer<void>();
 
       unread = true;
+      // Nothing goes on waiting once the service has ended.
+      final ended = modelsService();
+      await ended.list(query);
+      check(waits.single.isActive).isTrue();
+      ended.dispose();
+      check(waits.single.isActive).isFalse();
+      waits.clear();
+
       final list = await models.list(query);
       check(list.selectedId).isNull();
       check(list.models.map((m) => m.id)).contains('harbor-model');
@@ -130,11 +161,11 @@ void main() {
         }
       });
       check(waits).length.equals(1);
-      waits.single.complete();
+      waits.single.end();
       await until(() => waits.length == 2);
       check(told.isCompleted).isFalse();
       unread = false;
-      waits.last.complete();
+      waits.last.end();
       await told.future;
       check((await models.list(query)).selectedId).equals(direct);
       check(await models.modelFor(chatId)).equals(direct);

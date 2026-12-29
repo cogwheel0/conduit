@@ -147,19 +147,18 @@ final class ModelsService {
     EventBus? events,
     this._temporary,
     this._scopeOf,
-    Future<void> Function(Duration)? pause,
-  }) : _events = events,
-       _pause = pause ?? Future<void>.delayed {
+    this._timer = Timer.new,
+  }) : _events = events {
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
     }
   }
 
-  final Future<void> Function(Duration) _pause;
+  final Timer Function(Duration, void Function()) _timer;
 
   /// The chats being read again ([_tellOnceRead]).
-  final _unread = <String>{};
+  final _unread = <String, Timer>{};
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
 
@@ -395,6 +394,7 @@ final class ModelsService {
 
   void dispose() {
     _disposed = true;
+    _stopReadingAgain();
     for (final watch in _watches) {
       watch.close();
     }
@@ -1165,7 +1165,7 @@ final class ModelsService {
             : null;
         final gonePick = pickOffered ? null : pick;
         final unread = chatId != null && pick == null && chatRead == null;
-        if (unread) unawaited(_tellOnceRead(chatId, account));
+        if (unread) _tellOnceRead(chatId, account);
         final own = unread
             ? _unreadChatsModel
             : !holds &&
