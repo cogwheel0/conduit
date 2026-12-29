@@ -1162,23 +1162,24 @@ final class ServersService {
   /// to render; turning it into an RPC error would leave that page with
   /// nothing to say but "something went wrong".
   Future<ServerStatus> status() async {
-    final activeId = await _storage.getActiveServerId();
-    if (activeId == null) {
-      return const ServerStatus(
-        maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-      );
-    }
+    const none = ServerStatus(
+      maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+    );
+    if (await _storage.getActiveServerId() == null) return none;
 
     // Await the active server before reading the client. `apiServiceProvider`
     // is synchronous and derives from an async one, so immediately after a
     // connect it is still null -- not because there is no server, but because
     // the provider it depends on has not resolved yet. Reading it directly
     // here reported "unknown" for a server that was about to work.
-    await readSettled(_container, activeServerProvider.future);
+    final server = await readSettled(_container, activeServerProvider.future);
     // What the checks below find belongs to the account whose client is
-    // read here, taken once its server has settled.
+    // read here, taken once its server has settled: it is named, and not the
+    // one that was in use before the wait.
     final account = AccountScope.capture(_container);
     final api = _container.read(apiServiceProvider);
+    final activeId = api?.serverConfig.id ?? server?.id;
+    if (activeId == null) return none;
     if (api == null) {
       return ServerStatus(
         activeServerId: activeId,
