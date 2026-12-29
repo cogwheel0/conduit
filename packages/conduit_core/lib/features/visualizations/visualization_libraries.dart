@@ -4,8 +4,8 @@
 /// They come from the user's own Open WebUI server, which serves them with
 /// its web client (`/visualizations/`, Open WebUI 0.13.4+), through the API
 /// client already set up for that server (its proxy and custom headers
-/// included): never from anywhere else. Each is fetched once per account
-/// and address while the app runs.
+/// included): never from anywhere else. They are kept for the account and
+/// address in use; a change of either starts anew.
 library;
 
 import 'dart:async';
