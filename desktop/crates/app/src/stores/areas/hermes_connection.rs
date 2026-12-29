@@ -1,6 +1,10 @@
 //! Whose Hermes chats the lists hold. They are the connection's in use: once
 //! another one is, those of the last one go at once, whether or not the new one
 //! can be read. A list that fails to be read again on the same one stays.
+//!
+//! The daemon names the connection in its events and with the saved
+//! connections, never with a list. After a reconnect or lost events the name is
+//! not known until the next of those.
 
 use conduit_protocol::Event;
 use gpui_kit::{App, Context};
@@ -10,43 +14,88 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::Area;
 
+/// The connection in use, and the ones the lists were read from, each `None`
+/// while not known.
+#[derive(Default)]
+pub(super) struct Whose {
+    now: Option<String>,
+    list: Option<String>,
+    hidden: Option<String>,
+    /// The saved connections could not be read: the next to name the one in use
+    /// may do so because it changed.
+    missed: bool,
+}
+
+impl Whose {
+    pub(super) fn listed(&mut self) {
+        self.list = self.now.clone();
+    }
+
+    pub(super) fn hidden_listed(&mut self) {
+        self.hidden = self.now.clone();
+    }
+}
+
 impl AreasStore {
     /// Hermes changed, on the connection the daemon names `now`.
-    pub(super) fn follow_hermes(&mut self, now: Option<&str>, cx: &mut Context<Self>) {
-        if let Some(now) = now
-            && let Some(last) = self.hermes_connection.replace(now.to_string())
-            && last != now
-        {
-            self.forget_hermes(cx);
+    fn follow_hermes(&mut self, now: Option<&str>, cx: &mut Context<Self>) {
+        if let Some(now) = now {
+            self.name_hermes(now, true, cx);
         }
         self.refresh(Area::Hermes, cx);
     }
 
+    /// The connection in use is `now`; `changed`: said as Hermes changed. Lists
+    /// that are not its own go, and whether they did. Nobody knows whose one
+    /// read before any name is: `now`'s, unless there may have been a change.
+    fn name_hermes(&mut self, now: &str, changed: bool, cx: &mut Context<Self>) -> bool {
+        let whose = &self.hermes_whose;
+        if whose.now.as_deref() == Some(now) {
+            return false;
+        }
+        let others = |of: &Option<String>| match of {
+            Some(of) => of != now,
+            None => changed || whose.missed,
+        };
+        let forget = whose.now.is_some()
+            || (self.hermes.is_some() && others(&whose.list))
+            || (!self.hermes_hidden_known.is_empty() && others(&whose.hidden));
+        let now = Some(now.to_string());
+        self.hermes_whose = Whose {
+            now: now.clone(),
+            list: now.clone(),
+            hidden: now,
+            missed: false,
+        };
+        if forget {
+            self.forget_hermes(cx);
+        }
+        forget
+    }
+
     fn forget_hermes(&mut self, cx: &mut Context<Self>) {
-        let hidden_shown = self.hermes_hidden.is_some();
         // Asked of the last one, or about its chats.
         self.fetches.remove(&Area::Hermes);
-        self.hidden_fetch = None;
-        self.hidden_out = false;
         self.hermes_mark_all = None;
         self.hermes_signed_out = false;
+        // Its pane is open: it asks for them only as it opens.
+        let hidden_asked = self.hermes_hidden.is_some() || self.hidden_out;
+        self.hidden_fetch = None;
         self.clear(Area::Hermes);
-        // Its pane is open: it reads them only as it opens.
-        if hidden_shown {
-            self.refresh_hermes_hidden(cx);
-        }
+        self.hidden_out = hidden_asked;
         self.changed(cx);
     }
 }
 
-/// Follows the connection in use. What it is called has to be known before it
-/// first changes.
+/// Follows the connection in use.
 pub(super) fn wire(stores: &Stores, cx: &mut App) {
     let areas = stores.areas.clone();
     cx.subscribe(&stores.connection, move |_, event, cx| match event {
-        // Another daemon names it anew.
-        ConnectionEvent::Connected { .. } => {
-            areas.update(cx, |a, _| a.hermes_connection = None);
+        ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
+            areas.update(cx, |a, _| {
+                a.hermes_whose.now = None;
+                a.hermes_whose.missed = false;
+            });
         }
         ConnectionEvent::Daemon(event) => {
             if let Event::HermesChanged(changed) = event.as_ref() {
@@ -59,11 +108,19 @@ pub(super) fn wire(stores: &Stores, cx: &mut App) {
     .detach();
     let areas = stores.areas.clone();
     cx.observe(&stores.hermes_admin, move |admin, cx| {
-        if areas.read(cx).hermes_connection.is_none()
-            && let Some(name) = admin.read(cx).connection()
-        {
-            areas.update(cx, |a, _| a.hermes_connection = Some(name));
+        if areas.read(cx).hermes_whose.now.is_some() {
+            return;
         }
+        let admin = admin.read(cx);
+        let (name, failed) = (admin.connection(), admin.connections_failed());
+        areas.update(cx, |a, cx| match name {
+            Some(name) => {
+                if a.name_hermes(&name, false, cx) {
+                    a.refresh(Area::Hermes, cx);
+                }
+            }
+            None => a.hermes_whose.missed |= failed,
+        });
     })
     .detach();
 }
@@ -164,5 +221,103 @@ mod tests {
             cx.run_until_parked();
             assert_eq!(shown(&stores, cx).as_deref(), Some("Of Lantern"));
         }
+    }
+
+    /// A window that has read Skerry's chats, and the saved connections if it
+    /// `knows` whose they are.
+    fn at_skerry(
+        daemon: &FakeDaemon,
+        knows: bool,
+        cx: &mut TestAppContext,
+    ) -> (Stores, tempfile::TempDir) {
+        daemon.returns::<methods::HermesSessions>(list("Of Skerry"));
+        match knows {
+            true => daemon.returns::<methods::HermesConnectionsList>(connections("skerry")),
+            false => daemon.on::<methods::HermesConnectionsList>(|_| Err(unreachable())),
+        };
+        let (stores, scratch) = over_network(daemon, cx);
+        cx.update(|cx| {
+            wire(&stores, cx);
+            crate::stores::hermes_admin::wire(&stores, cx);
+        });
+        // The list first: whose it is is learned after it.
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_connections(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&stores, cx).as_deref(), Some("Of Skerry"));
+        daemon.on::<methods::HermesSessions>(|_| Err(unreachable()));
+        (stores, scratch)
+    }
+
+    /// The connection in use isn't known, as the saved ones could not be read
+    /// or events were lost, and then it is named, by a change or by the saved
+    /// ones. Skerry's chats stay if it is Skerry after a gap, and go at once if
+    /// it is another or if nobody knows whose they are.
+    #[gpui_kit::test]
+    fn a_list_from_before_the_name_is_known_goes_unless_it_is_its_own(cx: &mut TestAppContext) {
+        for (gap, now, stays) in [
+            (false, "lantern", false),
+            (true, "lantern", false),
+            (true, "skerry", true),
+        ] {
+            for by_event in [true, false] {
+                let case = format!("gap {gap}, {now}, by event {by_event}");
+                let daemon = FakeDaemon::new();
+                let (stores, _scratch) = at_skerry(&daemon, gap, cx);
+                if gap {
+                    daemon.on::<methods::HermesConnectionsList>(|_| Err(unreachable()));
+                    stores
+                        .connection
+                        .update(cx, |_, cx| cx.emit(ConnectionEvent::Gap));
+                    stores.areas.update(cx, |a, cx| a.refresh_all(cx));
+                    cx.run_until_parked();
+                    assert_eq!(shown(&stores, cx).as_deref(), Some("Of Skerry"), "{case}");
+                }
+
+                daemon.returns::<methods::HermesConnectionsList>(connections(now));
+                let held = daemon.hold::<methods::HermesSessions>();
+                match by_event {
+                    true => changed(&stores, now, cx),
+                    false => stores
+                        .hermes_admin
+                        .update(cx, |a, cx| a.refresh_connections(cx)),
+                }
+                cx.run_until_parked();
+                let kept = stays.then_some("Of Skerry");
+                assert_eq!(shown(&stores, cx).as_deref(), kept, "{case}, being read");
+                held.release();
+                cx.run_until_parked();
+                assert_eq!(shown(&stores, cx).as_deref(), kept, "{case}, failed");
+            }
+        }
+    }
+
+    /// Hidden Chats opened just before the switch, still being read: they are
+    /// asked for again, of the connection now in use, once.
+    #[gpui_kit::test]
+    fn hidden_chats_being_read_at_a_switch_are_asked_for_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (stores, _scratch) = at_skerry(&daemon, true, cx);
+        daemon.returns::<methods::HermesHiddenList>(list("Hidden at Lantern"));
+        let held = daemon.hold::<methods::HermesHiddenList>();
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+
+        daemon.returns::<methods::HermesConnectionsList>(connections("lantern"));
+        changed(&stores, "lantern", cx);
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesHiddenList>().len(), 2);
+        held.release();
+        cx.run_until_parked();
+        stores.areas.read_with(cx, |a, _| {
+            let hidden = a.hermes_hidden.as_ref().and_then(|h| h.as_ref().ok());
+            let titles: Vec<_> = hidden.into_iter().flatten().map(|s| &s.title).collect();
+            assert_eq!(titles, ["Hidden at Lantern"]);
+        });
     }
 }
