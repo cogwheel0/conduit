@@ -1395,13 +1395,10 @@ impl Render for TaskEditor {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(l.scheduled_task_prompt_label())),
-                )
+                .child(conduit_components::views::kit::group_title(
+                    l.scheduled_task_prompt_label(),
+                    cx,
+                ))
                 .child(forms::form_group(
                     vec![
                         div()
@@ -1437,13 +1434,10 @@ impl Render for TaskEditor {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(l.scheduled_task_schedule_label())),
-                )
+                .child(conduit_components::views::kit::group_title(
+                    l.scheduled_task_schedule_label(),
+                    cx,
+                ))
                 .child(forms::form_group(schedule, cx));
             if let Some(line) = self.issue_line(&["scheduleIncomplete"], &l, cx) {
                 group = group.child(line);
@@ -1459,13 +1453,10 @@ impl Render for TaskEditor {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(l.scheduled_task_destination_label())),
-                )
+                .child(conduit_components::views::kit::group_title(
+                    l.scheduled_task_destination_label(),
+                    cx,
+                ))
                 .child(forms::form_group(destination, cx));
             if let Some(line) = self.issue_line(
                 &[

@@ -1696,6 +1696,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "contentType": "image/png"
 }''',
 
+  'chatFileInChat': r'''
+{
+  "name": "heron.png",
+  "image": true,
+  "contentType": "image/png",
+  "inChat": {
+    "name": "13981038-3c59dc048e8850243be8079a5c74d079",
+    "size": 10485760
+  }
+}''',
+
+  'chatPicture': r'''
+{
+  "name": "13981038-3c59dc048e8850243be8079a5c74d079",
+  "size": 10485760
+}''',
+
   'chatFileLibrary': r'''
 {
   "name": "Tide chart sketch",

@@ -227,6 +227,46 @@ void main() {
     check(await nextRun('k')).equals(r'One\n\nTwo\n\nThree');
   });
 
+  test('what waits after a batch that went and failed is behind it', () async {
+    await stored(account, 'k');
+    final gone = Completer<void>();
+    await start([
+      // It fails after its queue has let go of it: its rows are still there.
+      chatDraftQueueSendProvider.overrideWithValue((
+        ref,
+        text,
+        fileIds, {
+        required attachmentStates,
+        toolIds,
+        contextAttachments,
+        onAssistantPlaceholderCreated,
+        onCommitted,
+        agreed,
+        askedBy,
+        kept,
+      }) async {
+        onCommitted!();
+        gone.complete();
+      }),
+    ]);
+    await open('k');
+    add('One');
+    add('Two');
+    await written();
+    app.container.read(chatMessagesProvider.notifier).finishStreaming();
+    await gone.future;
+    await open('k');
+    final ids = [add('Three'), add('Four')];
+    await written();
+    // Back from Undo at the front, it is still behind the batch.
+    final before = waits()!;
+    final three = before.draftById(ids.first)!;
+    queue().removeDraft(ids.first);
+    await written();
+    queue().restoreDraft(before, three, 0, seenOrder: ids);
+    check(await nextRun('k')).equals(r'One\n\nTwo\n\nThree\n\nFour');
+  });
+
   test('its files and notes come back with it, and an ended upload is known',
       () async {
     await stored(account, 'k');

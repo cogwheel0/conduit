@@ -113,6 +113,7 @@ jobs:
       macos: ${{ steps.diff.outputs.macos }}
       protocol: ${{ steps.diff.outputs.protocol }}
       workspace: ${{ steps.diff.outputs.workspace }}
+      parser: ${{ steps.diff.outputs.parser }}
       bundle: ${{ steps.diff.outputs.bundle }}
       packages: ${{ steps.diff.outputs.packages }}
       disk-images: ${{ steps.diff.outputs.disk-images }}
@@ -146,6 +147,10 @@ jobs:
               .github/workflows/desktop.yml | grep -q .; then
             workspace=true
           fi
+          parser=$FULL
+          if git diff --name-only HEAD^1 HEAD -- desktop/vendor/markdown | grep -q .; then
+            parser=true
+          fi
           # Packaging, the crates and Dart packages the bundle ships (their
           # licences too), the whisper library only the bundle compiles, and
           # the workflows that build it. The daemon's code has its own macOS
@@ -177,6 +182,7 @@ jobs:
             echo "macos=$macos"
             echo "protocol=$protocol"
             echo "workspace=$workspace"
+            echo "parser=$parser"
             echo "bundle=$bundle"
             echo "packages=$packages"
             echo "disk-images=$disk_images"
@@ -387,6 +393,10 @@ jobs:
           done
           cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
           cargo test -p conduit-protocol --doc --locked
+      # No workspace member, so the run above leaves it out.
+      - name: Run the vendored Markdown parser's own tests
+        if: runner.os == 'Linux' && needs.changes.outputs.parser == 'true'
+        run: cargo test -p markdown --lib --locked
       # The dev run scripts build the app (with the harness) and print the
       # binary: they parse, and their path works.
       - name: The dev run script builds the app (Windows)
@@ -499,11 +509,11 @@ jobs:
       - name: Clippy for the UI tests that need a screen
         run: >-
           cargo clippy -p conduit-desktop -p conduit-gallery
-          --test a11y --test chat_a11y --test shell_a11y --test web_media
+          --test a11y --test chat_a11y --test shell_a11y --test web_media --test chart_page
           --features conduit-desktop/harness --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
-      # recompiling GPUI per crate), while skipping the 4 UI-skipped integration
+      # recompiling GPUI per crate), while skipping the 5 UI-skipped integration
       # tests (Clippy above already type-checks and lints them).
       - name: Run workspace unit and integration tests
         shell: bash

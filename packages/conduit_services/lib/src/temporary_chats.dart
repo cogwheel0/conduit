@@ -135,7 +135,11 @@ final class TemporaryChats {
     ];
   }
 
+  /// Told of each chat that is kept here no more.
+  void Function(String chatId)? onForgotten;
+
   void forget(String chatId) {
+    onForgotten?.call(chatId);
     _transcripts.remove(chatId);
     _chats.remove(chatId);
     _ended.add(chatId);

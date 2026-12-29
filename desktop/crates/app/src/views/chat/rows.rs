@@ -48,7 +48,8 @@ use super::pace::Pace;
 use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{
-    AnswerGroup, ChatAction, ChatStore, Role as MessageRole, RowItem, shows, words_of,
+    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, shows,
+    words_of,
 };
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
@@ -139,6 +140,23 @@ impl RowSink {
             }
             Self::None => {}
         }
+    }
+
+    /// [`Self::send`], or nothing at all where it can't go out now. What it gives
+    /// says whether the chat took it.
+    pub fn send_alone(
+        &self,
+        text: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui_kit::Task<bool>> {
+        match self {
+            Self::Pane(p) => p.update(cx, |p, cx| p.send_alone(text, window, cx)),
+            Self::QuickAsk(q) => q.update(cx, |q, cx| q.send_alone(text, window, cx)),
+            Self::None => return None,
+        }
+        .ok()
+        .flatten()
     }
 }
 
@@ -814,6 +832,8 @@ pub struct AssistantRow {
     /// goes on from: the row's own actions (which act on that answer) wait
     /// for its tab.
     tab_off_current: bool,
+    /// The charts and diagrams it draws.
+    pub(super) drawings: super::visualization::row::Drawings,
     /// Rich content in the answer, by its place (kept across frames, so
     /// an opened page stays open).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
@@ -846,6 +866,38 @@ struct ColumnOf {
     version: (usize, usize),
     /// One of the row's answers is still being written: its own actions wait.
     row_writes: bool,
+}
+
+/// The row `col` of the comparison `item` is drawn as, and its flags, in a row
+/// drawn with `flags`.
+fn column_row(
+    item: &RowItem,
+    col: &CompareColumn,
+    flags: &RowFlags,
+) -> (RowItem, RowFlags, ColumnOf) {
+    let row = RowItem {
+        key: col.answer_id.clone(),
+        role: MessageRole::Assistant,
+        text: col.text.clone(),
+        blocks: col.blocks.clone(),
+        open_web_ui_links: col.open_web_ui_links,
+        model: col.model.clone(),
+        model_name: col.model_name.clone(),
+        streaming: col.streaming,
+        stored: item.stored,
+        runs_again: col.runs_again(item),
+        ..Default::default()
+    };
+    let mut flags = flags.clone();
+    flags.can_follow_up = false;
+    let of = ColumnOf {
+        current: col.current,
+        message: item.key.clone(),
+        versions: col.versions.clone(),
+        version: col.version,
+        row_writes: item.streaming,
+    };
+    (row, flags, of)
 }
 
 /// The least width a Compare Models column is drawn at side by side; with
@@ -903,6 +955,7 @@ impl AssistantRow {
             compare_shown: None,
             tab_off_current: false,
             embeds: HashMap::new(),
+            drawings: Default::default(),
             places: HashMap::new(),
             revealing_until: None,
             selection_now: None,
@@ -1100,6 +1153,7 @@ impl AssistantRow {
         // its own until it has faded.
         let keep = super::blocks::embed_ids(&self.item.blocks);
         self.embeds.retain(|id, _| keep.contains(id));
+        self.drawings.keep(&self.item, self.leaving.is_some());
         cx.notify();
     }
 
@@ -1495,28 +1549,7 @@ impl AssistantRow {
         let r = cx.conduit().roles;
         let mut next = vec![];
         for col in &item.columns {
-            let col_item = RowItem {
-                key: col.answer_id.clone(),
-                role: MessageRole::Assistant,
-                text: col.text.clone(),
-                blocks: col.blocks.clone(),
-                open_web_ui_links: col.open_web_ui_links,
-                model: col.model.clone(),
-                model_name: col.model_name.clone(),
-                streaming: col.streaming,
-                stored: item.stored,
-                runs_again: col.runs_again(item),
-                ..Default::default()
-            };
-            let mut flags = self.flags.clone();
-            flags.can_follow_up = false;
-            let of = ColumnOf {
-                current: col.current,
-                message: item.key.clone(),
-                versions: col.versions.clone(),
-                version: col.version,
-                row_writes: item.streaming,
-            };
+            let (col_item, flags, of) = column_row(item, col, &self.flags);
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
                     view.update(cx, |row, cx| {
@@ -1975,7 +2008,8 @@ impl AssistantRow {
                 Some(group) => Some(self.section_group(group, &run, window, cx)),
                 None => self.render_block(i, n, block, window, cx),
             };
-            parts.extend(el.map(|el| (is_activity(block.kind), el)));
+            let activity = is_activity(block.kind) && !super::visualization::row::drawn_in(block);
+            parts.extend(el.map(|el| (activity, el)));
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
         // A comparison's columns are built once the row's own actions are,
@@ -4251,7 +4285,7 @@ pub mod rhythm {
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
 
-mod again;
+pub mod again;
 mod hover;
 pub mod queued;
 mod row_view;

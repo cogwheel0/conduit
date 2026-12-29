@@ -31,6 +31,7 @@ use gpui_kit::{
     relative, size,
 };
 
+use crate::announce::Says as _;
 use crate::assets::{IconName, icon};
 use crate::motion::{self, Reduced, press_scale, specs};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, HAIRLINE, composite, with_alpha};
@@ -1012,6 +1013,7 @@ pub fn settings_heading(
 ) -> Div {
     let t = cx.conduit();
     let r = t.roles;
+    let title = title.into();
     div()
         .px(px(12.))
         .flex()
@@ -1019,14 +1021,21 @@ pub fn settings_heading(
         .gap(px(2.))
         .child(crate::views::kit::heading(
             id,
-            title,
+            title.clone(),
             2,
             13.,
             FontWeight::SEMIBOLD,
             r.text,
         ))
         .when_some(note, |d, n| {
-            d.child(div().text_size(px(11.)).text_color(r.text_subtle).child(n))
+            d.child(
+                div()
+                    .id(ElementId::Name(format!("heading-note-{title}").into()))
+                    .role(Role::Label)
+                    .text_size(px(11.))
+                    .text_color(r.text_subtle)
+                    .says(n),
+            )
         })
 }
 

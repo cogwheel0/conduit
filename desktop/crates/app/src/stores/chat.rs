@@ -76,6 +76,7 @@ mod answer_group;
 mod earlier;
 mod message_actions;
 mod names;
+pub mod queue_calls;
 mod queue_read;
 mod queued_state;
 mod sending;
@@ -983,6 +984,8 @@ pub struct ChatStore {
     /// Messages queued behind the running answer (`queue.*`), and whether
     /// one typed now would be.
     pub queue: QueueState,
+    /// What the queue's card keeps itself: Undo, and what is on its way.
+    pub queue_card: queue_calls::QueueCard,
     /// A Compare Models turn's other answers, streaming beside `live`.
     pub companions: Vec<LiveTurn>,
     /// The merge writing into an answer (`messages.merge`), until the stored
@@ -1144,6 +1147,7 @@ impl ChatStore {
             speaker_scans: Default::default(),
             artifacts_rev: 0,
             queue: empty_queue(String::new()),
+            queue_card: Default::default(),
             companions: vec![],
             merge: None,
             switching: false,
@@ -1445,79 +1449,6 @@ impl ChatStore {
     /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
         self.messages().iter().any(|m| m.queued.is_some())
-    }
-
-    /// Runs a `queue.*` call and shows the queue it answers with; a refusal
-    /// is reported (the task says whether it went through).
-    fn queue_call<M>(&mut self, params: M::Params, cx: &mut Context<Self>) -> Task<bool>
-    where
-        M: conduit_daemon::protocol::RpcMethod<Result = QueueState>,
-    {
-        let call = self.rpc.call::<M>(&params);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            this.update(cx, |s, cx| match result {
-                Ok(queue) => {
-                    s.set_queue(queue, cx);
-                    true
-                }
-                Err(e) => {
-                    s.failed(ChatAction::Queue, &e, cx);
-                    false
-                }
-            })
-            .unwrap_or(false)
-        })
-    }
-
-    /// Queues a message behind the running answer.
-    pub fn queue_add(&mut self, add: QueueAdd, cx: &mut Context<Self>) -> Task<bool> {
-        self.queue_call::<methods::QueueAdd>(add, cx)
-    }
-
-    pub fn queue_edit(&mut self, draft_id: &str, text: &str, cx: &mut Context<Self>) -> Task<bool> {
-        let edit = QueueEdit {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-            text: text.to_string(),
-        };
-        self.queue_call::<methods::QueueEdit>(edit, cx)
-    }
-
-    pub fn queue_remove(&mut self, draft_id: &str, cx: &mut Context<Self>) -> Task<bool> {
-        let draft = QueueDraftRef {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-        };
-        self.queue_call::<methods::QueueRemove>(draft, cx)
-    }
-
-    /// Stops the running answer and sends one queued message now. The task
-    /// says the core's outcome (`admitted`, `stopFailed`, ...).
-    pub fn queue_send_now(
-        &mut self,
-        draft_id: &str,
-        cx: &mut Context<Self>,
-    ) -> Task<Option<String>> {
-        let call = self.rpc.call::<methods::QueueSendNow>(&QueueDraftRef {
-            chat_id: self.chat_id.clone(),
-            draft_id: draft_id.to_string(),
-        });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            this.update(cx, |s, cx| match result {
-                Ok(QueueSendNowResult { outcome, queue }) => {
-                    s.set_queue(queue, cx);
-                    Some(outcome)
-                }
-                Err(e) => {
-                    s.failed(ChatAction::Queue, &e, cx);
-                    None
-                }
-            })
-            .ok()
-            .flatten()
-        })
     }
 
     // ── Hermes busy turn ────────────────────────────────────────────────
@@ -6838,6 +6769,7 @@ mod tests {
     mod answer_links;
     mod comparison_ends;
     mod model_names;
+    mod queue_calls;
     mod queue_read;
     mod queued_comparison;
     mod queued_effort;

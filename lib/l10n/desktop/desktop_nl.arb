@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Bericht in wachtrij zetten",
   "desktopQueuedMessageField": "Bericht in wachtrij",
   "desktopReadingPage": "Pagina lezen…",
+  "desktopQueuedFileFailed": "Een bestand is niet geüpload. Verwijder het bestand of het bericht.",
   "desktopRemoveFromQueue": "Uit wachtrij verwijderen",
   "desktopEditQueuedMessage": "{message} bewerken",
   "desktopSavedAsNote": "Bewaard als notitie.",

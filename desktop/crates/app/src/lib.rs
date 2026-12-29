@@ -31,6 +31,8 @@ pub mod capture;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod channel_fixture;
 #[cfg(all(target_os = "macos", feature = "harness"))]
+pub mod chart_page_fixture;
+#[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod chat_fixture;
 mod copy_turn;
 pub mod desktop;
@@ -621,6 +623,12 @@ pub fn run() {
     #[cfg(all(target_os = "macos", feature = "harness"))]
     if web_media_fixture::requested(&args) {
         web_media_fixture::run();
+        return;
+    }
+    // A chart's page in a real web view (tests/chart_page.rs).
+    #[cfg(all(target_os = "macos", feature = "harness"))]
+    if chart_page_fixture::requested(&args) {
+        chart_page_fixture::run();
         return;
     }
     // The sidebar and palette over canned data (tests/a11y.rs, perf).

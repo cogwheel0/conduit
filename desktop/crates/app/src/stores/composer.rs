@@ -855,6 +855,8 @@ pub enum ComposerEvent {
     FilesRefusedForMessage,
     /// The same, as it would start a temporary chat the account may not have.
     FilesRefusedForTemporaryChat,
+    /// Files were refused, as the account may add none.
+    FilesNotAllowed,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -910,7 +912,9 @@ pub enum ComposerEvent {
     ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
-    /// The new chat has a model by now: what was said of it goes.
+    /// Send, while a file waits for a model, in a chat whose own is gone.
+    OwnModelGone,
+    /// The chat has a model by now: what was said of it goes.
     ModelChosen,
     /// Another change of the approval mode was asked for: what was said of
     /// the last one is over.
@@ -3305,6 +3309,7 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
+            Files::Unknown if self.refused_before_model() => Some(ComposerEvent::FilesNotAllowed),
             Files::Take | Files::Gateway | Files::Device | Files::LibreChat | Files::Unknown => {
                 None
             }
@@ -3359,6 +3364,7 @@ impl ComposerStore {
         self.ask_hermes_files(cx);
         let files = self.files();
         if files == Files::Unknown {
+            self.refuse_what_waits(cx);
             return;
         }
         // Files the gateway holds go with a message to Hermes only: one to
@@ -4582,6 +4588,7 @@ impl ComposerStore {
                     image: a.image.is_some(),
                     content_type: a.content_type.clone(),
                     data_url: None,
+                    in_chat: None,
                     library_kind: None,
                     terminal: None,
                 }),

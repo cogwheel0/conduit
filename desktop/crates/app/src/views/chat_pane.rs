@@ -65,8 +65,9 @@ use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
-    HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
+    HermesQueueEditing, QueueEditing, QueueShown, hermes_queue_panel, queue_panel,
 };
+use crate::views::chat::rows::again::failed_words;
 use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
@@ -2067,8 +2068,9 @@ impl ChatPane {
                         // Heard as well as drawn: the row's error block is an
                         // alert, which screen readers don't speak by itself.
                         ChatStoreEvent::AnswerFailed { error } => {
+                            let Some(chat) = &this.chat else { return };
                             conduit_components::announce::announce(
-                                crate::views::chat::error_words::error_text(error, &l10n),
+                                failed_words(error, chat.transcript.read(cx), cx),
                                 conduit_components::announce::Priority::High,
                                 cx,
                             );
@@ -2333,7 +2335,8 @@ impl ChatPane {
         let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
         if self.chat.is_some() {
-            self.send_here(options, pending, model, Some(used), window, cx);
+            self.send_here(options, pending, model, Some(used), window, cx)
+                .detach();
             return;
         }
         let temporary = self.temporary_for(options.model.as_deref(), cx);
@@ -4561,7 +4564,7 @@ impl ChatPane {
         let hermes = self.hermes_docked(window, cx);
         let queue = self.shown_store(cx).and_then(|store| {
             let t = cx.conduit().clone();
-            let queue = store.read(cx).queue.clone();
+            let queue = QueueShown::of(store.read(cx));
             let pane = cx.entity().downgrade();
             queue_panel(&queue, self.queue_edit.as_ref(), pane, &t, window, cx)
         });
@@ -7620,6 +7623,7 @@ mod tests {
         }
 
         mod compare_refusals;
+        mod drawings;
         mod earlier_messages;
         mod files;
         mod first_message;

@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Zařadit zprávu",
   "desktopQueuedMessageField": "Zpráva ve frontě",
   "desktopReadingPage": "Čte se stránka…",
+  "desktopQueuedFileFailed": "Soubor se nenahrál. Odeberte jej, nebo celou zprávu.",
   "desktopRemoveFromQueue": "Odebrat z fronty",
   "desktopEditQueuedMessage": "Upravit {message}",
   "desktopSavedAsNote": "Uloženo jako poznámka.",

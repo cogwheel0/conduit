@@ -6,7 +6,7 @@
 //!   set ([`HeldPage`]); where they can't be set, no page is;
 //! * [`frame_scripts`] in every frame, before the page's own scripts.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use futures::channel::oneshot;
@@ -265,6 +265,19 @@ pub fn frame_may_show(url: &str, frame_hosts: &[String]) -> bool {
             })
 }
 
+/// For a page that is loaded once and never goes anywhere: whether it may go to
+/// an address. Its own document and the frame in it may, once each. After that
+/// nothing may, not even an empty page: a link to `#there` in such a frame leads
+/// to one, and it would take the place of what the page shows.
+pub fn only_its_start() -> impl Fn(&str) -> bool {
+    let left = [Cell::new(true), Cell::new(true)];
+    move |url| match url {
+        "about:blank" => left[0].replace(false),
+        "about:srcdoc" => left[1].replace(false),
+        _ => false,
+    }
+}
+
 /// A web view's side of [`HeldPage`].
 pub trait PageView {
     /// Sets content rules (a rule list's JSON), then says whether they are.
@@ -513,6 +526,22 @@ mod tests {
         for case in cases {
             let url = case["address"].as_str().unwrap();
             assert_eq!(frame_may_show(url, &frames), case["allowed"], "{url}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_is_there_goes_nowhere() {
+        let may = only_its_start();
+        assert!(!may("https://example.com/"));
+        assert!(may("about:blank") && may("about:srcdoc"));
+        for url in [
+            "about:blank",
+            "about:srcdoc",
+            "about:blank#there",
+            "about:srcdoc#there",
+            "data:text/html,x",
+        ] {
+            assert!(!may(url), "{url}");
         }
     }
 
