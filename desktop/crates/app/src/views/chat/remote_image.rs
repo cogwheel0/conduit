@@ -122,15 +122,9 @@ fn media_items(paragraph: &mdast::Paragraph) -> Option<Vec<MediaItem>> {
                 })
             }
             mdast::Node::Link(l) => {
-                let label = super::pdf_card::node_text(child);
-                if !super::pdf_card::is_pdf_link(&l.url)
-                    && !super::pdf_card::is_named_pdf_file(&label, &l.url)
-                {
-                    return None;
-                }
                 items.push(MediaItem::Pdf {
                     url: l.url.trim().to_string(),
-                    label,
+                    label: super::pdf_card::pdf_label(child)?,
                 });
             }
             mdast::Node::Text(t) if t.value.trim().is_empty() => {}

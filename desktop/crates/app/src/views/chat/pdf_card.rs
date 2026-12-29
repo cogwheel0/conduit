@@ -128,11 +128,7 @@ impl MarkdownPlugin for PdfLinkPlugin {
         let mdast::Node::Link(link) = node else {
             return None;
         };
-        // The link's text as written, without its markup.
-        let label = node_text(node);
-        if !is_pdf_link(&link.url) && !is_named_pdf_file(&label, &link.url) {
-            return None;
-        }
+        let label = pdf_label(node)?;
         let _ = cx;
         Some(
             MarkdownNode::new(
@@ -163,17 +159,28 @@ impl MarkdownPlugin for PdfLinkPlugin {
     }
 }
 
-/// A node's text, its markup dropped. A formula, which can't be drawn there,
-/// is its TeX as it was written.
-pub(crate) fn node_text(node: &mdast::Node) -> String {
+/// What a link to a PDF says, without its markup; none for another node. A
+/// formula, which can't be drawn there, is its bare TeX, as on the phone, but no
+/// part of the file's name: `[guide.pdf $x$](…)` names a PDF.
+pub(crate) fn pdf_label(node: &mdast::Node) -> Option<String> {
+    let mdast::Node::Link(link) = node else {
+        return None;
+    };
+    let is_pdf = is_pdf_link(&link.url) || is_named_pdf_file(&node_text(node, false), &link.url);
+    is_pdf.then(|| node_text(node, true))
+}
+
+/// A node's text, its markup dropped, with its `formulas` or without.
+fn node_text(node: &mdast::Node, formulas: bool) -> String {
     match node {
-        mdast::Node::Text(t) => t.value.clone(),
+        // Its lines are one in a name.
+        mdast::Node::Text(t) => t.value.replace('\n', " "),
         mdast::Node::InlineCode(c) => c.value.clone(),
-        mdast::Node::InlineMath(m) => format!("${}$", m.value),
+        mdast::Node::InlineMath(m) if formulas => m.value.clone(),
         mdast::Node::Break(_) => " ".into(),
         other => other
             .children()
-            .map(|c| c.iter().map(node_text).collect())
+            .map(|c| c.iter().map(|n| node_text(n, formulas)).collect())
             .unwrap_or_default(),
     }
 }
@@ -572,30 +579,32 @@ fn card(
 mod tests {
     use super::*;
 
-    /// What a card and a chip are called, for VoiceOver too, is all the link says.
+    /// What a card and a chip are called, for VoiceOver too, is all the link says;
+    /// a formula in it doesn't hide that it names a PDF.
     #[test]
     fn a_links_text_keeps_its_formulas_and_words_apart() {
-        let text = |value: &str| {
-            mdast::Node::Text(mdast::Text {
-                value: value.into(),
-                position: None,
-            })
+        const FILE: &str = "/api/v1/files/f-9/content";
+        let label = |markdown: &str| {
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            let root = markdown::to_mdast(markdown, &options).unwrap();
+            pdf_label(&root.children().unwrap()[0].children().unwrap()[0])
         };
-        let link = mdast::Node::Link(mdast::Link {
-            children: vec![
-                text("Guide "),
-                mdast::Node::InlineMath(mdast::InlineMath {
-                    value: r"\alpha".into(),
-                    position: None,
-                }),
-                mdast::Node::Break(mdast::Break { position: None }),
-                text("to the tides"),
-            ],
-            url: "https://docs.example.org/guide.pdf".into(),
-            title: None,
-            position: None,
-        });
-        assert_eq!(node_text(&link), r"Guide $\alpha$ to the tides");
+        for (markdown, said) in [
+            (
+                "[Guide $\\alpha$  \nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some(r"Guide \alpha to the tides"),
+            ),
+            (
+                "[Guide\nto the tides](https://docs.example.org/guide.pdf)".into(),
+                Some("Guide to the tides"),
+            ),
+            (format!("[guide.pdf $x$]({FILE})"), Some("guide.pdf x")),
+            (format!("[$x$ **guide.pdf**]({FILE})"), Some("x guide.pdf")),
+            (format!("[Guide $x$]({FILE})"), None),
+        ] {
+            assert_eq!(label(&markdown).as_deref(), said, "{markdown}");
+        }
     }
 
     /// A `%` before a character of several bytes (untrusted markdown) is
