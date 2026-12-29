@@ -33,6 +33,14 @@ pub struct RunAgain {
     pub without_effort: bool,
 }
 
+/// What this window keeps of an answer and [`ChatStore::run_again`] lets go:
+/// the version shown, and the artifacts it was told of.
+pub(super) struct BeforeAgain {
+    version: Option<usize>,
+    baseline: bool,
+    told: Option<ArtifactsSeen>,
+}
+
 impl EarlierMessages {
     /// `None` for any other refusal.
     pub fn of(args: &BTreeMap<String, String>) -> Option<Self> {
@@ -94,6 +102,37 @@ impl EarlierMessages {
 }
 
 impl ChatStore {
+    pub(super) fn before_again(&self, answer: &str) -> BeforeAgain {
+        let key = self.artifact_key(answer);
+        BeforeAgain {
+            version: self.versions.get(answer).copied(),
+            baseline: self.artifacts_baseline.contains(&key),
+            told: self.artifacts_told.get(&key).cloned(),
+        }
+    }
+
+    /// Nothing was asked again: a yes is waited for, and a no changes nothing.
+    pub(super) fn not_asked_again(
+        &mut self,
+        answer: &str,
+        before: BeforeAgain,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self.chat_id.clone();
+        cx.default_global::<ToldFailures>().not_run(&chat, answer);
+        let key = self.artifact_key(answer);
+        if let Some(version) = before.version {
+            self.versions.insert(answer.to_string(), version);
+        }
+        if before.baseline {
+            self.artifacts_baseline.insert(key.clone());
+        }
+        match before.told {
+            Some(told) => self.artifacts_told.insert(key, told),
+            None => self.artifacts_told.remove(&key),
+        };
+    }
+
     /// Lets the waiting messages go: Send, or Try Again after a refusal. The
     /// task says what has to be asked first, and `agreed` is a yes to that.
     /// With `draft_id`, a refused Stop & Send goes on, with that one alone.

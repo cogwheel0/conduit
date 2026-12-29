@@ -562,6 +562,15 @@ void main() {
       );
     }
 
+    Future<SendTurnAccepted> againAfterYes(String chatId, _By by) async {
+      try {
+        return await again(chatId, by: by);
+      } on RpcError catch (error) {
+        check(error.args['reason']).equals('earlierMessagesNotSent');
+        return again(chatId, by: by, agreement: error.args['agreement']);
+      }
+    }
+
     /// The chat as a window has it: its words, and its last answer's earlier
     /// ones.
     Future<(List<String>, List<String>)> shown(String chatId) async {
@@ -600,6 +609,35 @@ void main() {
         await turns.settled(chatId);
         check(_wordsOf(provider.requests.last))
             .deepEquals(['Herons?', 'White.', 'Egrets?']);
+      });
+    }
+
+    for (final order in [
+      for (final first in [_By.direct, _By.openWebUi])
+        for (final next in [_By.direct, _By.openWebUi])
+          for (final last in [_By.direct, _By.openWebUi]) [first, next, last],
+    ]) {
+      test('${order.map((by) => by.name).join(', then ')}: every earlier answer '
+          'stays a version', () async {
+        provider.replies['Herons?'] = ['Grey.', 'White.', 'Blue.'];
+        addTearDown(() => provider.replies.remove('Herons?'));
+        var chatId = await begunWith(order.first);
+        final said = [(await shown(chatId)).$1.last];
+        for (final by in order.skip(1)) {
+          final sent = await againAfterYes(chatId, by);
+          check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+          chatId = sent.chatId;
+          await turns.settled(chatId);
+          final (words, earlier) = await shown(chatId);
+          check(words).length.equals(2);
+          check(earlier).deepEquals(said);
+          // What a window counts and steps through, where it is given.
+          final last = (await chats.get(chatId))!.messages.last;
+          final ids = last.siblingIds;
+          check(ids.isEmpty || ids.length == said.length + 1).isTrue();
+          check(last.answer!.canRegenerate).isTrue();
+          said.add(words.last);
+        }
       });
     }
 
@@ -683,6 +721,31 @@ void main() {
       check(words).deepEquals(['Herons?', _answer(_By.openWebUi, 'Herons?')]);
       check(earlier).deepEquals([_answer(_By.direct, 'Herons?')]);
       check(turns.temporary.contains(sent.chatId)).isTrue();
+    });
+
+    test('by nobody named goes to the model chosen for the chat, which is the '
+        'one the question names', () async {
+      final chatId = await begunWith(_By.direct);
+      final id = await lastOf(chatId);
+      Future<SendTurnAccepted> plain(String? agreement) => turns.regenerate(
+        RegenerateTurn(
+          chatId: chatId,
+          messageId: id,
+          earlierMessages: agreement,
+        ),
+        selectedNow: () async => models[_By.openWebUi],
+      );
+      late final String agreement;
+      await check(plain(null)).throws<RpcError>(
+        (it) => it.has((e) => e.args, 'args')
+          ..['model'].equals('harbor-model')
+          ..has((args) => agreement = args['agreement']!, 'agreement')
+              .isNotEmpty(),
+      );
+      final sent = await plain(agreement);
+      check((await endOf(sent.assistantMessageId).future).ok).isTrue();
+      await turns.settled(sent.chatId);
+      check(owui.chats.completions.last['model']).equals('harbor-model');
     });
 
     test('goes nowhere once the chat was deleted meanwhile', () async {

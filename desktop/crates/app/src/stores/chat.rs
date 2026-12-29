@@ -856,6 +856,14 @@ impl ToldFailures {
             .entry((chat.to_string(), answer.to_string()))
             .or_default() += 1;
     }
+
+    /// It didn't run after all: this is the same attempt still.
+    fn not_run(&mut self, chat: &str, answer: &str) {
+        let key = (chat.to_string(), answer.to_string());
+        if let Some(attempt) = self.attempts.get_mut(&key) {
+            *attempt = attempt.saturating_sub(1);
+        }
+    }
 }
 
 /// Where a step of an answer's version arrows landed: version `index`
@@ -3607,6 +3615,7 @@ impl ChatStore {
         let (asked, went_on) = (self.chat_id.clone(), agreed.is_some());
         let old = again.message_id.clone();
         let switches = self.switches(cx);
+        let before = self.before_again(&old);
         cx.default_global::<ToldFailures>()
             .run_again(&self.chat_id, &old);
         let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
@@ -3677,6 +3686,7 @@ impl ChatStore {
                     if e.args.contains_key("inAnswer") {
                         s.fetch(cx);
                     } else if let Some(earlier) = EarlierMessages::of(&e.args) {
+                        s.not_asked_again(&old, before, cx);
                         if !stopped {
                             cx.emit(ChatStoreEvent::AsksEarlier { earlier, again });
                         }

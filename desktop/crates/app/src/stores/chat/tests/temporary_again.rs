@@ -96,3 +96,81 @@ fn an_answer_under_a_new_id_takes_the_firsts_row(cx: &mut TestAppContext) {
         assert_eq!(s.last_answer_to_regenerate().as_deref(), Some("a2"));
     });
 }
+
+/// Three answers in one row, two of them under one id, as after a Direct model
+/// answered twice and then the account's. A question that comes back from asking
+/// again leaves the one shown, and all else of it, as it was.
+#[gpui_kit::test]
+fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let version = |said: &str| ChatMessageVersionDto {
+        id: "a1".into(),
+        content: said.into(),
+        blocks: vec![text_block(said)],
+        ..serde_json::from_value(json!({"id": "", "content": "", "timestampMs": 1})).unwrap()
+    };
+    let first = ChatMessageDto {
+        hidden: true,
+        ..message("a1", "assistant", "At seven.")
+    };
+    let mut again = message("a2", "assistant", "At eight.");
+    again.versions = vec![version("At six."), version("At seven.")];
+    let mut kept = chat("c1", vec![message("u1", "user", "Low?"), first, again]);
+    kept.chat.as_mut().unwrap().temporary = true;
+    daemon.returns::<methods::ChatsGet>(kept);
+    daemon.on::<methods::TurnsRegenerate>(|_| {
+        let mut refused = conduit_daemon::protocol::error("rpc.conflict", "not agreed to");
+        for (key, value) in [("reason", "earlierMessagesNotSent"), ("agreement", "yes")] {
+            refused.args.insert(key.into(), value.into());
+        }
+        Err(refused)
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let asks = Rc::new(std::cell::Cell::new(0));
+    let heard = asks.clone();
+    cx.update(|cx| {
+        cx.subscribe(&store, move |_, e: &ChatStoreEvent, _| {
+            if matches!(e, ChatStoreEvent::AsksEarlier { .. }) {
+                heard.set(heard.get() + 1);
+            }
+        })
+        .detach()
+    });
+    let shown = |s: &ChatStore| {
+        let item = s.item(*s.rows().last().unwrap()).unwrap();
+        (item.version, item.text)
+    };
+    let mut seen = vec![store.read_with(cx, |s, _| shown(s))];
+    for _ in 0..2 {
+        store.update(cx, |s, cx| s.step_version("a2", -1, cx));
+        seen.push(store.read_with(cx, |s, _| shown(s)));
+    }
+    let said = |n, words: &str| (Some((n, 3)), words.to_string());
+    assert_eq!(
+        seen,
+        [
+            said(3, "At eight."),
+            said(2, "At seven."),
+            said(1, "At six.")
+        ]
+    );
+
+    let kept_of = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| {
+            (
+                shown(s),
+                s.artifacts_told.clone(),
+                s.artifacts_baseline.clone(),
+                cx.default_global::<ToldFailures>()
+                    .first_telling("c1", "a2"),
+            )
+        })
+    };
+    // Told once, so that a new attempt would be told anew.
+    kept_of(&store, cx);
+    let before = kept_of(&store, cx);
+    store.update(cx, |s, cx| s.regenerate("a2", None, cx));
+    cx.run_until_parked();
+    assert_eq!(asks.get(), 1);
+    assert_eq!(kept_of(&store, cx), before);
+}

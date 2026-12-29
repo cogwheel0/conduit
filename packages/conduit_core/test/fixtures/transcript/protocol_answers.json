@@ -76,9 +76,9 @@
       "enabled": ["share"], "disabled": ["copy", "regenerate"]
     },
     {
-      "name": "A temporary chat cannot regenerate",
-      "temporary": true, "canRegenerate": false,
-      "enabled": ["copy", "share", "delete"], "disabled": ["tts", "regenerate"]
+      "name": "A temporary chat can regenerate",
+      "temporary": true, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "share", "delete"], "disabled": ["tts"]
     },
     {
       "name": "Another turn is running",
