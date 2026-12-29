@@ -432,16 +432,17 @@ mod parser_tests {
             "> - ".repeat(times) + &"**a <b>b ".repeat(marks) + "tide" + &" b</b> a**".repeat(marks)
         };
         let around = |open: &str, close: &str| open.repeat(3_000) + "tide" + &close.repeat(3_000);
-        for (text, whole) in [
-            (mix(5, 4), true),
-            (mix(6, 4), false),
-            (mix(5, 5), false),
-            (around("> - ", ""), false),
-            (around("**a <b>b ", " b</b> a**"), false),
-            (around("<div>", "</div>"), false),
+        // Each with how many `>` are left in it as text.
+        for (text, left) in [
+            (mix(5, 4), 0),
+            (mix(6, 4), 1),
+            (mix(5, 5), 2),
+            (around("> - ", ""), 3_000 - 5),
+            (around("**a <b>b ", " b</b> a**"), 2 * (3_000 - 4)),
+            (around("<div>", "</div>"), 2 * 3_000),
         ] {
             let read = text.clone();
-            std::thread::Builder::new()
+            let is_read = std::thread::Builder::new()
                 .stack_size(512 * 1024)
                 .spawn(move || {
                     gpui_kit::base::text::editor_host::parse_markdown(&read, Default::default())
@@ -450,12 +451,16 @@ mod parser_tests {
                 .unwrap()
                 .join()
                 .unwrap();
+            assert!(is_read, "{}", &text[..12]);
             let start = &text[..12];
             let state = cx.new(|cx| TextViewState::markdown(&text, cx));
             cx.run_until_parked();
             let shown = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
             assert!(shown.contains("tide"), "{start}");
-            assert_eq!(!shown.contains(['>', '*', '<']), whole, "{start}: {shown}");
+            assert_eq!(shown.matches('>').count(), left, "{start}");
+            // Words are lost nowhere.
+            let words = |text: &str| text.matches('a').count();
+            assert_eq!(words(&shown), words(&text), "{start}");
             let (_, window) = cx.add_window_view(move |_, _| Drawn(state));
             window.run_until_parked();
         }
