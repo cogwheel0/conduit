@@ -407,7 +407,56 @@ mod tests {
 #[cfg(test)]
 mod parser_tests {
     use gpui_kit::component::text::TextViewState;
-    use gpui_kit::gpui::{self, AppContext as _, TestAppContext};
+    use gpui_kit::gpui::{self, TestAppContext};
+    use gpui_kit::prelude::*;
+    use gpui_kit::{Context, Entity, Window, div};
+
+    /// A text's view alone in a window.
+    struct Drawn(Entity<TextViewState>);
+
+    impl Render for Drawn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(super::chat_text(&self.0, "deep".into()))
+        }
+    }
+
+    /// Quotes and lists are drawn up to 32 deep, and what is deeper as text. As the
+    /// app draws them: on a thread like the main one.
+    #[test]
+    fn what_is_deeper_than_the_limit_is_text() {
+        let draw = || {
+            let mut cx = TestAppContext::single();
+            cx.update(gpui_kit::init);
+            for (open, close) in [
+                (">", ""),
+                ("- ", ""),
+                ("> 1. ", ""),
+                ("**a ", " a**"),
+                ("> **a ", " a**"),
+                ("a <b>", "</b>"),
+                ("<div>", "</div>"),
+            ] {
+                for times in [30, 300, 3_000] {
+                    let text = open.repeat(times) + "tide" + &close.repeat(times) + "\n";
+                    let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+                    cx.run_until_parked();
+                    let read =
+                        state.read_with(&cx, |state, _| state.rendered_text().as_str().to_string());
+                    assert!(read.contains("tide"), "{open} {times}");
+                    let (_, window) = cx.add_window_view(move |_, _| Drawn(state));
+                    window.run_until_parked();
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(draw)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
     /// words that are shown.

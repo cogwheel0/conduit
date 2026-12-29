@@ -29,5 +29,9 @@ wrongly. Other texts give the same tree.
    kept and not read again. `is_reading` lets a panic hook tell such a panic from
    one that ends the app. This needs `panic = "unwind"`, the default.
 
+6. `src/nesting.rs`, `src/lib.rs`, `src/construct/document.rs`, Conduit's own:
+   quotes, lists and footnotes are read up to 32 deep, and other marks and HTML to
+   a like depth. What is deeper is text.
+
 Drop this copy once a release has the first four, and see then whether the guard
-is still wanted.
+and the limit are still wanted.

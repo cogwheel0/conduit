@@ -38,6 +38,7 @@ mod configuration;
 mod construct;
 mod event;
 mod guard;
+mod nesting;
 mod parser;
 mod resolve;
 mod state;
@@ -164,11 +165,12 @@ pub fn to_html_with_options(value: &str, options: &Options) -> Result<String, me
 /// ## Conduit
 ///
 /// A text that makes the parser panic gives a tree of that text as it is
-/// written: see `guard.rs`.
+/// written: see `guard.rs`. So does what is nested too deeply: see
+/// `nesting.rs`.
 pub fn to_mdast(value: &str, options: &ParseOptions) -> Result<mdast::Node, message::Message> {
     guard::guarded(value, || {
         let (events, parse_state) = parser::parse(value, options)?;
         let node = to_mdast::compile(&events, parse_state.bytes)?;
-        Ok(node)
+        Ok(nesting::limited(node, value))
     })
 }
