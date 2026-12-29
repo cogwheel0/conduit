@@ -525,12 +525,21 @@ fn a_chat_taken_out_ends_its_model_with_the_usual_folder(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn a_call_that_waits_is_gone_with_its_new_chat(cx: &mut TestAppContext) {
     let mut started = vec![];
-    for shown in ["account", "handoff", "temporary", "new chat"] {
+    for shown in [
+        "account",
+        "account, before the rest hears",
+        "handoff",
+        "temporary",
+        "new chat",
+    ] {
         let (daemon, stores, pane, vcx) = folders_bench(cx);
-        vcx.update(|_, cx| {
-            crate::stores::chat_list::wire(&stores, cx);
-            crate::stores::app_settings::wire(&stores, cx);
-        });
+        // They have the navigation start over for another account.
+        if shown != "account, before the rest hears" {
+            vcx.update(|_, cx| {
+                crate::stores::chat_list::wire(&stores, cx);
+                crate::stores::app_settings::wire(&stores, cx);
+            });
+        }
         stores.accounts.update(vcx, |_, cx| cx.notify());
         vcx.run_until_parked();
         if shown == "temporary" {
@@ -546,7 +555,7 @@ fn a_call_that_waits_is_gone_with_its_new_chat(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         assert!(daemon.calls::<methods::CallsStart>().is_empty(), "{shown}");
         match shown {
-            "account" => {
+            "account" | "account, before the rest hears" => {
                 stores.accounts.update(vcx, |a, cx| {
                     a.adopt(
                         list(vec![
@@ -617,5 +626,19 @@ fn new_chat_goes_by_the_usual_folder_it_was_in_already(cx: &mut TestAppContext) 
     assert_eq!(next(&pane, vcx), goes("k", "boats"), "on the model it had");
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}
+
+/// New Chat pressed while an empty one shows already: taken out of its folder,
+/// that chat keeps the folder's model as any other does.
+#[gpui_kit::test]
+fn new_chat_pressed_twice_is_put_elsewhere_on_its_model(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    usually("boats", &stores, vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    put_in(None, &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", ""));
+    put_in(Some("boats"), &pane, vcx);
     assert_eq!(next(&pane, vcx), goes("o", "boats"));
 }

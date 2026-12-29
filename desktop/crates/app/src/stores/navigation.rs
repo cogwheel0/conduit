@@ -331,12 +331,12 @@ impl NavigationStore {
 
     fn open_new_chat(&mut self, temporary: bool, from_outside: bool, cx: &mut Context<Self>) {
         self.new_chat += 1;
-        // A new chat shown already is another one without its folder.
-        let left = self.new_chat_folder.take().is_some();
-        if self.chosen_folder.take().is_some() || left {
-            cx.notify();
-        }
+        self.new_chat_folder = None;
+        self.chosen_folder = None;
         self.open_as(Selection::New { temporary }, true, from_outside, cx);
+        // Also over a new chat shown already: it is another one now. Those who
+        // hear of the request make room for it first.
+        cx.notify();
     }
 
     /// The new chat's Temporary switch: the same new chat, in the same

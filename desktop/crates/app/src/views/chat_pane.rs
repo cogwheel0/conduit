@@ -474,6 +474,7 @@ impl ChatPane {
                     // The chat shown is the last account's: it is not read,
                     // since the daemon now answers for the new one.
                     this.chat_on_screen = false;
+                    this.call_waits = None;
                     crate::stores::chat::forget_held_edits(cx);
                     this.account = active;
                     let accounts = UploadAccounts::now(accounts.read(cx));
