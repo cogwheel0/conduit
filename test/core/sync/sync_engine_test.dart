@@ -206,6 +206,7 @@ void main() {
         isAuthenticatedProvider2.overrideWith(
           (ref) => authBuilder?.call(ref) ?? authenticated,
         ),
+        currentUserProvider2.overrideWith((ref) => FakeOpenWebUiServer.user),
         if (clockBuilder != null) syncClockProvider.overrideWith(clockBuilder),
         if (completionRunner != null)
           requestCompletionRunnerProvider.overrideWith(
@@ -222,9 +223,7 @@ void main() {
         if (hiveBoxes != null || onHiveBoxesRead != null)
           hiveBoxesProvider.overrideWith((ref) {
             onHiveBoxesRead?.call();
-            if (hiveBoxes != null) {
-              return hiveBoxes;
-            }
+            if (hiveBoxes != null) return hiveBoxes;
             throw StateError('transient hive read');
           }),
       ],
