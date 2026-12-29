@@ -11,6 +11,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +78,73 @@ void main() {
     expect(refreshCompleted, isTrue);
     expect(find.text('search-refreshed.txt'), findsOneWidget);
   });
+
+  for (final query in ['', 'glaze']) {
+    final what = query.isEmpty ? 'the list' : 'a search';
+    // Every answer takes a second, as a server's does.
+    Future<_FakeServerFilePickerApiService> open(WidgetTester tester) async {
+      final api = _FakeServerFilePickerApiService(
+        pageResponses: {
+          1: (items: [_fileInfo('kiln')], total: 1, isPaginated: true),
+        },
+        takes: const Duration(seconds: 1),
+        found: [_fileInfo('kiln')],
+      )..away = query.isEmpty;
+      await tester.pumpWidget(_buildHarness(api));
+      if (query.isNotEmpty) {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        api.away = true;
+        await tester.enterText(find.byType(TextField), query);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      return api;
+    }
+
+    final words = find.text('Failed to load files');
+    final spinner = find.byType(AdaptiveProgressIndicator);
+
+    testWidgets('$what that fails says so and stays so while it is tried '
+        'again, until it is there', (tester) async {
+      final api = await open(tester);
+      expect((spinner.evaluate().length, words.evaluate().length), (1, 0));
+      await tester.pump(const Duration(seconds: 1));
+      final asked = api.asked;
+      for (var frame = 0; frame < 100; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(words, findsOneWidget, reason: 'after $frame frames');
+        expect(spinner, findsNothing, reason: 'after $frame frames');
+      }
+      expect(api.asked, greaterThan(asked + 2));
+
+      api.away = false;
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('kiln.txt'), findsOneWidget);
+      expect(words, findsNothing);
+    });
+
+    testWidgets('Retry on $what spins until it is answered', (tester) async {
+      final api = await open(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (final away in [true, false]) {
+        api.away = away;
+        final asked = api.asked;
+        await tester.tap(find.text('Retry'));
+        await tester.pump();
+        expect(api.asked, asked + 1);
+        expect((spinner.evaluate().length, words.evaluate().length), (1, 0));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(spinner, findsNothing);
+        expect(words, away ? findsOneWidget : findsNothing);
+      }
+      expect(find.text('kiln.txt'), findsOneWidget);
+      // No try is left behind.
+      await tester.pump(const Duration(minutes: 2));
+    });
+  }
 }
 
 Widget _buildHarness(ApiService api) {
@@ -98,6 +166,8 @@ class _FakeServerFilePickerApiService extends ApiService {
   _FakeServerFilePickerApiService({
     this.pageResponses = const {},
     this.searchResponses = const [],
+    this.takes = Duration.zero,
+    this.found = const [],
   }) : super(
          serverConfig: const ServerConfig(
            id: 'test',
@@ -110,13 +180,24 @@ class _FakeServerFilePickerApiService extends ApiService {
   final Map<int, ({List<FileInfo> items, int? total, bool isPaginated})>
   pageResponses;
   final List<Future<List<FileInfo>>> searchResponses;
+  final Duration takes;
+  final List<FileInfo> found;
+  bool away = false;
+  int get asked => requestedPages.length + searchQueries.length;
   final List<int> requestedPages = <int>[];
+
+  Future<void> _answered() async {
+    if (takes > Duration.zero) await Future<void>.delayed(takes);
+    if (away) throw Exception('Service Unavailable');
+  }
+
   final List<String> searchQueries = <String>[];
 
   @override
   Future<({List<FileInfo> items, int? total, bool isPaginated})>
   getUserFilesPage({int page = 1}) async {
     requestedPages.add(page);
+    await _answered();
     return pageResponses[page] ??
         (items: const <FileInfo>[], total: null, isPaginated: true);
   }
@@ -131,10 +212,11 @@ class _FakeServerFilePickerApiService extends ApiService {
     final trimmedQuery = query?.trim() ?? '';
     searchQueries.add(trimmedQuery);
     final index = searchQueries.length - 1;
+    await _answered();
     if (index < searchResponses.length) {
       return searchResponses[index];
     }
-    return const <FileInfo>[];
+    return found;
   }
 }
 
