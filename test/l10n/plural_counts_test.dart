@@ -14,7 +14,7 @@ void main() {
           l10n.hermesToolCount(count),
           l10n.directConnectionProbeConnectedModels(count),
         ]) {
-          check(because: 'app_$locale.arb', text).contains('$count');
+          check(because: 'lib/l10n/app_$locale.arb', text).contains('$count');
         }
       }
     }
