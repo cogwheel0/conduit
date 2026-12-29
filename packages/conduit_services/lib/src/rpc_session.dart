@@ -1047,7 +1047,11 @@ class RpcSession {
       // What the turn's landing may move is captured before any wait, and
       // New Chat's pick checked, whether or not the turn names a model. A
       // temporary first turn takes its own pick, never New Chat's.
-      final sending = await models?.sending(r.chatId, temporary: r.temporary);
+      final sending = await models?.sending(
+        r.chatId,
+        temporary: r.temporary,
+        picked: r.picked,
+      );
       // A turn that names no model runs with its own chat's (its pick, its
       // saved agent, else the account's default), never the account's
       // selection of the moment, which may be another chat's agent. The

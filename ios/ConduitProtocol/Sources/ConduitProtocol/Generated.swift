@@ -47826,6 +47826,13 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
   /// draft stays as it is.
   public var fromDraft: Bool
+  /// The model picked by hand in the message box this message comes from,
+  /// where it starts a chat: that chat goes on with it, whatever model this one
+  /// message, or its comparison, goes to. Empty when none was picked in that
+  /// box, as in Quick Ask or on a folder's page: a pick that waits in New Chat
+  /// stays there. Null for a caller that doesn't say: New Chat's pick goes to
+  /// the chat.
+  public var picked: String?
   /// In a temporary chat, a turn on a model that runs elsewhere than the one
   /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
   /// nothing: everything said in the chat would go to the account's server, or
@@ -47870,6 +47877,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     shownTray: [String]? = nil,
     followUp: Bool = false,
     fromDraft: Bool = false,
+    picked: String? = nil,
     earlierMessages: String? = nil
   ) {
     self.chatId = chatId
@@ -47892,6 +47900,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.shownTray = shownTray
     self.followUp = followUp
     self.fromDraft = fromDraft
+    self.picked = picked
     self.earlierMessages = earlierMessages
   }
 
@@ -47916,6 +47925,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case shownTray
     case followUp
     case fromDraft
+    case picked
     case earlierMessages
   }
 
@@ -47941,6 +47951,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
     self.followUp = try container.decodeIfPresent(Bool.self, forKey: .followUp) ?? false
     self.fromDraft = try container.decodeIfPresent(Bool.self, forKey: .fromDraft) ?? false
+    self.picked = try container.decodeIfPresent(String.self, forKey: .picked)
     self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
@@ -47966,6 +47977,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
     try container.encode(self.followUp, forKey: .followUp)
     try container.encode(self.fromDraft, forKey: .fromDraft)
+    try container.encodeIfPresent(self.picked, forKey: .picked)
     try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
@@ -62022,7 +62034,7 @@ let wireEntries: [UInt64] = [
   0xc5494f0a7df8, // dto SavedCredentialsResult
   0xddf54be14e5a, // dto SectionGroupDto
   0xee8a5854cb31, // dto SelectModel
-  0xe6a38485dc61, // dto SendTurn
+  0x42a5cb0c6d09, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
   0x4900cda6eef7, // dto ServerAddressCheckRequest
   0x09ebcc6e94ef, // dto ServerAddressCheckResult

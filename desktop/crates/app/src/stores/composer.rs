@@ -4629,6 +4629,7 @@ impl ComposerStore {
                 // list catches up.
                 .or_else(|| self.selected_model().map(|m| m.id.clone())),
             folder_id: self.new_chats_folder(),
+            picked: self.picked_here(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),

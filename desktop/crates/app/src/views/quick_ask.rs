@@ -829,13 +829,11 @@ impl QuickAskView {
             self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
-        let turn = options.into_turn(text.clone(), None, false);
-        let call = self
-            .stores
-            .connection
-            .read(cx)
-            .rpc()
-            .call::<methods::TurnsSend>(&turn);
+        let mut turn = options.into_turn(text.clone(), None, false);
+        // Its box is not New Chat's, whose pick may wait.
+        turn.picked.get_or_insert_default();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TurnsSend>(&turn);
         self.first_begins(pending.clone(), model.clone(), cx);
         let generation = self.generation;
         cx.notify();
