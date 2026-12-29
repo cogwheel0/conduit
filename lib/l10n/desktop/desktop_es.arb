@@ -157,6 +157,7 @@
   "desktopUnread": "No leída",
   "desktopMarkAsRead": "Marcar como leída",
   "desktopMenuShowBranches": "Mostrar ramas…",
+  "desktopChatExportWithoutThinking": "Transcripción sin razonamiento (Markdown)",
   "desktopChatExported": "Se exportó «{name}»",
   "desktopChatSaved": "Chat guardado",
   "desktopShareChatSheet": "Compartir chat…",

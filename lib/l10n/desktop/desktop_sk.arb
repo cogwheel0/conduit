@@ -157,6 +157,7 @@
   "desktopUnread": "Neprečítaný",
   "desktopMarkAsRead": "Označiť ako prečítaný",
   "desktopMenuShowBranches": "Zobraziť vetvy…",
+  "desktopChatExportWithoutThinking": "Prepis bez uvažovania (Markdown)",
   "desktopChatExported": "Exportované: „{name}“",
   "desktopChatSaved": "Chat uložený",
   "desktopShareChatSheet": "Zdieľať chat…",

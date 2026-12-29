@@ -157,6 +157,7 @@
   "desktopUnread": "未読",
   "desktopMarkAsRead": "既読にする",
   "desktopMenuShowBranches": "ブランチを表示…",
+  "desktopChatExportWithoutThinking": "思考なしのトランスクリプト（Markdown）",
   "desktopChatExported": "「{name}」を書き出しました",
   "desktopChatSaved": "チャットを保存しました",
   "desktopShareChatSheet": "チャットを共有…",

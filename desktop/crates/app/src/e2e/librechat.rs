@@ -29,6 +29,7 @@ use serde_json::Value;
 
 use super::chat::{chat_store, in_pane, pane, send, wait_answer, wait_models};
 use super::*;
+use crate::views::chat::export::ExportKind;
 use crate::views::librechat_sign_in::{LibreChatSignInView, Step};
 
 /// What the pass says when the fake's env file is missing.
@@ -944,15 +945,20 @@ async fn list_actions(fake: &Fake, dir: &Path, cx: &mut AsyncApp) -> bool {
     // The core's rule for a LibreChat chat, from the daemon: none of Open
     // WebUI's unread mark, and no backup, which only Open WebUI reads.
     pass &= ok(
-        "a LibreChat chat's menu has no Mark as Unread or backup",
-        !items.iter().any(|(_, c)| {
-            matches!(
-                c,
-                ChatCommand::MarkUnread
-                    | ChatCommand::MarkRead
-                    | ChatCommand::Export(conduit_protocol::ChatExportFormat::Json)
-            )
-        }),
+        "a LibreChat chat's menu has no Mark as Unread, and transcripts alone to export",
+        !items
+            .iter()
+            .any(|(_, c)| matches!(c, ChatCommand::MarkUnread | ChatCommand::MarkRead))
+            && items
+                .iter()
+                .filter_map(|(_, c)| match c {
+                    ChatCommand::Export(kind) => Some(*kind),
+                    _ => None,
+                })
+                .eq([
+                    ExportKind::Transcript,
+                    ExportKind::TranscriptWithoutThinking,
+                ]),
     );
 
     let renamed = cx.update(|cx| {

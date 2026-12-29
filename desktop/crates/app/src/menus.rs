@@ -44,6 +44,7 @@ use crate::prefs::{Appearance, TEXT_SIZE_MAX, TEXT_SIZE_MIN};
 use crate::stores::navigation::Area;
 use crate::stores::settings::SettingsStore;
 use crate::stores::speech::SpeechStore;
+use crate::views::chat::export::ExportKind;
 use crate::views::sidebar::ChatCommand;
 
 mod file;
@@ -827,10 +828,7 @@ fn install(state: MenuState, cx: &mut App) {
 /// it offers another user's chat too).
 pub fn export_disabled(state: &MenuState) -> bool {
     !(state.read_only_export || state.chat.as_ref().is_some_and(|c| c.offered.export))
-        || taken_by_selection(
-            state,
-            &ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
-        )
+        || taken_by_selection(state, &ChatCommand::Export(ExportKind::Backup))
 }
 
 /// A command for one chat while chats are chosen: they take it and leave
@@ -1360,21 +1358,10 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
             ),
             ChatCommandSlot::Export => items.push(MenuItem::submenu(
                 Menu::new(l10n.chat_export_action())
-                    .items(vec![
-                        MenuItem::action(
-                            format!("{}…", l10n.chat_export_json()),
-                            ExportChatAs {
-                                format: conduit_protocol::ChatExportFormat::Json,
-                            },
-                        )
-                        .disabled(offered.export_markdown_only),
-                        MenuItem::action(
-                            format!("{}…", l10n.chat_export_markdown()),
-                            ExportChatAs {
-                                format: conduit_protocol::ChatExportFormat::Markdown,
-                            },
-                        ),
-                    ])
+                    .items(ExportKind::ALL.map(|kind| {
+                        MenuItem::action(kind.label(l10n), ExportChatAs { kind })
+                            .disabled(kind == ExportKind::Backup && offered.export_markdown_only)
+                    }))
                     .disabled(export_disabled(state)),
             )),
             ChatCommandSlot::Share => items.push(

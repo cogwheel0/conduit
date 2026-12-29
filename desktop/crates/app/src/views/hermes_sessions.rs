@@ -224,7 +224,7 @@ pub fn run(
         HermesCommand::MarkUnread => set_flags(stores, read(true), cx),
         HermesCommand::Export => crate::views::chat::export::export(
             hermes_chat_id(id),
-            conduit_protocol::ChatExportFormat::Json,
+            crate::views::chat::export::ExportKind::Backup,
             window,
             cx,
         ),

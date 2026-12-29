@@ -793,7 +793,7 @@ fn chat_commands_keep_one_order() {
         ChatCommand::MarkRead,
         ChatCommand::GenerateTitle,
         ChatCommand::Tags,
-        ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
+        ChatCommand::Export(crate::views::chat::export::ExportKind::Backup),
         ChatCommand::Share,
         ChatCommand::MoveTo("f".into()),
         ChatCommand::RemoveFromFolder,

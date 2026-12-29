@@ -1,26 +1,64 @@
 //! Export: a chat as a file (the phone's `chat_export_sheet.dart`). A JSON
 //! backup Open WebUI can import holds the whole chat, every branch and its
 //! settings; a Markdown transcript is the conversation shown, as readable
-//! text. The daemon reads it from the chat's stored copy (`chats.export`);
-//! a save panel asks where it goes, in Downloads by default.
+//! text, with the model's thinking or without it. The daemon reads it from the
+//! chat's stored copy (`chats.export`); a save panel asks where it goes, in
+//! Downloads by default.
 
 use std::path::{Path, PathBuf};
 
-use conduit_protocol::{ChatExportFile, ChatExportFormat, ExportChat, NoticeLevel};
+use conduit_protocol::{
+    ChatExportFile, ChatExportFormat, ChatMenuAbilities, ExportChat, NoticeLevel,
+};
 use gpui_kit::{App, Window};
 
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 
 fn stores(cx: &App) -> Option<Stores> {
     cx.try_global::<crate::AppState>().map(|s| s.stores.clone())
 }
 
-fn request(chat_id: String, format: ChatExportFormat) -> ExportChat {
-    ExportChat {
-        chat_id,
-        format,
-        thinking: true,
+/// What a chat is exported as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    Backup,
+    Transcript,
+    TranscriptWithoutThinking,
+}
+
+impl ExportKind {
+    pub const ALL: [Self; 3] = [
+        Self::Backup,
+        Self::Transcript,
+        Self::TranscriptWithoutThinking,
+    ];
+
+    /// Its menu item.
+    pub fn label(self, l: &L10n) -> String {
+        let name = match self {
+            Self::Backup => l.chat_export_json(),
+            Self::Transcript => l.chat_export_markdown(),
+            Self::TranscriptWithoutThinking => l.desktop_chat_export_without_thinking(),
+        };
+        format!("{name}…")
+    }
+
+    /// Whether a chat whose menus offer `offered` has it: only Open WebUI
+    /// reads a backup.
+    pub fn offered(self, offered: &ChatMenuAbilities) -> bool {
+        offered.export && !(self == Self::Backup && offered.export_markdown_only)
+    }
+
+    fn request(self, chat_id: String) -> ExportChat {
+        ExportChat {
+            chat_id,
+            format: match self {
+                Self::Backup => ChatExportFormat::Json,
+                _ => ChatExportFormat::Markdown,
+            },
+            thinking: self != Self::TranscriptWithoutThinking,
+        }
     }
 }
 
@@ -62,13 +100,13 @@ fn write(stores: &Stores, file: &ChatExportFile, path: &Path, cx: &mut App) -> b
     }
 }
 
-/// Export › Backup (JSON)… or Transcript (Markdown)…: reads the chat, asks
+/// Export › one of [`ExportKind`]: reads the chat, asks
 /// where to save it, and saves it.
-pub fn export(chat_id: String, format: ChatExportFormat, window: &mut Window, cx: &mut App) {
+pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut App) {
     let Some(stores) = stores(cx) else {
         return;
     };
-    let task = (stores.chat_list.read(cx)).export(&request(chat_id, format), cx);
+    let task = (stores.chat_list.read(cx)).export(&kind.request(chat_id), cx);
     window
         .spawn(cx, async move |cx| {
             let file = match task.await {
@@ -100,18 +138,53 @@ pub fn export(chat_id: String, format: ChatExportFormat, window: &mut Window, cx
 /// E2E pass, which cannot answer a save panel). The task gives the path.
 pub fn export_to_dir(
     chat_id: String,
-    format: ChatExportFormat,
+    kind: ExportKind,
     dir: PathBuf,
     cx: &mut App,
 ) -> gpui_kit::Task<Option<PathBuf>> {
     let Some(stores) = stores(cx) else {
         return gpui_kit::Task::ready(None);
     };
-    let task = (stores.chat_list.read(cx)).export(&request(chat_id, format), cx);
+    let task = (stores.chat_list.read(cx)).export(&kind.request(chat_id), cx);
     cx.spawn(async move |cx| {
         let file = task.await.ok()?;
         let path = dir.join(&file.file_name);
         cx.update(|cx| write(&stores, &file, &path, cx))
             .then_some(path)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only an Open WebUI chat has a backup, and only one of a transcript's
+    /// two items leaves the thinking out.
+    #[test]
+    fn what_a_chat_is_exported_as() {
+        let offers = |export, export_markdown_only| {
+            let menu = ChatMenuAbilities {
+                export,
+                export_markdown_only,
+                ..serde_json::from_str("{}").unwrap()
+            };
+            ExportKind::ALL.map(|kind| kind.offered(&menu))
+        };
+        assert_eq!(offers(false, false), [false; 3]);
+        assert_eq!(offers(true, false), [true; 3]);
+        assert_eq!(offers(true, true), [false, true, true]);
+
+        let asked = ExportKind::ALL.map(|kind| {
+            let request = kind.request("chat-a".into());
+            (request.format, request.thinking)
+        });
+        assert_eq!(
+            asked,
+            [
+                (ChatExportFormat::Json, true),
+                (ChatExportFormat::Markdown, true),
+                (ChatExportFormat::Markdown, false),
+            ]
+        );
+    }
 }

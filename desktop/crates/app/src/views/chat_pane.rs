@@ -3928,28 +3928,20 @@ impl ChatPane {
         let Some(chat_id) = self.read_only_export(cx) else {
             return vec![];
         };
-        let l = cx.l10n();
         // Aimed at the chat, as the row's menu is: it exports this chat
         // whatever the sidebar is choosing.
-        let item = |label: String, format| -> (String, Box<dyn gpui_kit::Action>) {
-            (
-                format!("{label}…"),
-                Box::new(crate::views::sidebar::ChatMenu {
-                    chat_id: chat_id.clone(),
-                    command: crate::views::sidebar::ChatCommand::Export(format),
-                }),
-            )
-        };
-        vec![
-            item(
-                l.chat_export_json(),
-                conduit_protocol::ChatExportFormat::Json,
-            ),
-            item(
-                l.chat_export_markdown(),
-                conduit_protocol::ChatExportFormat::Markdown,
-            ),
-        ]
+        crate::views::chat::export::ExportKind::ALL
+            .into_iter()
+            .map(|kind| -> (String, Box<dyn gpui_kit::Action>) {
+                (
+                    kind.label(cx.l10n()),
+                    Box::new(crate::views::sidebar::ChatMenu {
+                        chat_id: chat_id.clone(),
+                        command: crate::views::sidebar::ChatCommand::Export(kind),
+                    }),
+                )
+            })
+            .collect()
     }
 
     /// The open chat is a Hermes session whose context window can be read.
@@ -8093,12 +8085,12 @@ mod tests {
 
         /// Another user's chat whose sidebar row is not listed (its shared
         /// folder is closed, or it was opened before the list was read)
-        /// still has More, whose own menu offers Export in both formats:
+        /// still has More, whose own menu offers Export in every format:
         /// the chat's detail says it may be exported.
         #[gpui_kit::test]
         fn export_is_offered_without_the_chats_row(cx: &mut TestAppContext) {
+            use crate::views::chat::export::ExportKind;
             use crate::views::sidebar::{ChatCommand, ChatMenu};
-            use conduit_protocol::ChatExportFormat;
             let (daemon, stores, pane, vcx) = bench(cx);
             let mut chat = chat_a(serde_json::json!([]));
             if let Some(d) = chat.chat.as_mut() {
@@ -8125,16 +8117,13 @@ mod tests {
                     .cloned()
                     .collect()
             });
-            let export = |format| ChatMenu {
+            let export = |kind| ChatMenu {
                 chat_id: "chat-a".into(),
-                command: ChatCommand::Export(format),
+                command: ChatCommand::Export(kind),
             };
             assert_eq!(
                 items,
-                [
-                    export(ChatExportFormat::Json),
-                    export(ChatExportFormat::Markdown)
-                ],
+                ExportKind::ALL.map(export),
                 "More's own menu has no Export"
             );
         }
