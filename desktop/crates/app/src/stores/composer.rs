@@ -3843,6 +3843,9 @@ impl ComposerStore {
                 return;
             };
             a.bytes = Some(bytes);
+            // Whoever the message goes to instead. One that Try Again took from
+            // its model is for none.
+            a.left_out = files != Files::Unknown && a.to == Some(UploadTo::Device);
             match files {
                 Files::Unknown => a.state = UploadState::Reading,
                 // Kept for Try Again once the message goes elsewhere, or
@@ -3852,6 +3855,7 @@ impl ComposerStore {
                         error: "this Hermes connection takes no files".into(),
                         retry: true,
                     };
+                    a.refused = a.left_out.then_some(Refusal::NotYetForModel);
                     cx.emit(refusal);
                 }
                 // A message the core refuses, or a LibreChat model's: never
@@ -3869,7 +3873,6 @@ impl ComposerStore {
                 // Accepted for another destination: kept for Try Again.
                 _ => {
                     a.refused = Some(Refusal::NotYetForModel);
-                    a.left_out = a.to == Some(UploadTo::Device);
                     a.state = UploadState::Failed {
                         error: "accepted for another destination".into(),
                         retry: true,
