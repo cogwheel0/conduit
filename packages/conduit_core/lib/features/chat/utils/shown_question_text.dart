@@ -109,22 +109,31 @@ List<(ComposerMention, int)> _foundAgain(
     for (var i = 0; i <= was.length; i++) List.filled(signsAfter.length + 1, 0),
   ];
   bool same(int i, int j) => after.startsWith(was[i].$1, signsAfter[j]);
+  // The next place behind name [i] at place [j]: a name can hold a sign.
+  int behind(int i, int j) {
+    final end = signsAfter[j] + was[i].$1.length;
+    do {
+      j++;
+    } while (j < signsAfter.length && signsAfter[j] < end);
+    return j;
+  }
+
   for (var i = was.length - 1; i >= 0; i--) {
     for (var j = signsAfter.length - 1; j >= 0; j--) {
       final skipped = best[i + 1][j] > best[i][j + 1]
           ? best[i + 1][j]
           : best[i][j + 1];
-      final paired = same(i, j) ? best[i + 1][j + 1] + 1 : 0;
+      final paired = same(i, j) ? best[i + 1][behind(i, j)] + 1 : 0;
       best[i][j] = paired > skipped ? paired : skipped;
     }
   }
   final found = <(ComposerMention, int)>[];
   var (i, j) = (0, 0);
   while (i < was.length && j < signsAfter.length) {
-    if (same(i, j) && best[i][j] == best[i + 1][j + 1] + 1) {
+    if (same(i, j) && best[i][j] == best[i + 1][behind(i, j)] + 1) {
       if (was[i].$2 case final mention?) found.add((mention, signsAfter[j]));
+      j = behind(i, j);
       i++;
-      j++;
     } else if (best[i + 1][j] >= best[i][j + 1]) {
       i++;
     } else {

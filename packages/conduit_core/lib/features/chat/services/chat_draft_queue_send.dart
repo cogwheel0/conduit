@@ -48,12 +48,18 @@ ChatDraftQueueAdmissionWait _turnGateAdmissionWait(Ref ref) =>
     () => untilChatQuietForTurn(ref);
 
 /// A batch's [text] as the model it goes to reads it, which may be another
-/// than as it was queued ([mentionsGoAsMarkup]): the one selected now, or the
-/// one the person [agreed] to.
-String queuedTextNow(dynamic ref, String text, {EarlierMessagesYes? agreed}) =>
-    mentionsGoAsMarkup(turnModelNow(ref, agreed))
-    ? text
-    : shownQuestionText(text);
+/// than as it was queued ([mentionsGoAsMarkup]): the open chat's, as a turn
+/// asked for now takes it, or the one the person [agreed] to.
+String queuedTextNow(dynamic ref, String text, {EarlierMessagesYes? agreed}) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  final model = turnModelNow(ref, agreed, TurnModel.chosenNow(ref, chat));
+  // Not found yet, as the send goes on to do: the chat's own says whose it is.
+  final saved = chat?.model?.trim() ?? '';
+  final asMarkup = model == null && saved.isNotEmpty
+      ? ModelService.saved(saved, chat).isOpenWebUi
+      : mentionsGoAsMarkup(model ?? ref.read(selectedModelProvider) as Model?);
+  return asMarkup ? text : shownQuestionText(text);
+}
 
 Future<void> _durableQueueSend(
   dynamic ref,

@@ -389,6 +389,23 @@ void main() {
     adapter.events.add(const DirectStreamDone());
     await adapter.finish();
     await send;
+
+    // The open chat's own model, whatever is selected.
+    final now = DateTime.utc(2026);
+    selected.set(const Model(id: 'model-1', name: 'Model 1'));
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:tides',
+            title: 'Tides',
+            model: direct.id,
+            createdAt: now,
+            updatedAt: now,
+            metadata: const {'backend': 'direct'},
+          ),
+        );
+    check(queuedTextNow(container, marked)).equals(named);
   });
 
   group('while it is prepared,', _changedMeanwhileCases);
