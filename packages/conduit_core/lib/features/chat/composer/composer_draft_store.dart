@@ -132,6 +132,16 @@ Map<String, dynamic>? _written(String? stored) =>
       _ => null,
     };
 
+/// Whether a stored [draft] says nothing, a text put in over it included.
+bool draftIsBlank(String? draft) {
+  final (:shown, :covered) = uncoverDraft(draft ?? '');
+  return switch (_draftMap(shown)) {
+    {'text': final String text} => text.trim().isEmpty,
+    _ => shown.trim().isEmpty,
+  } &&
+      covered?.draft == null;
+}
+
 /// The draft stored as [row] with messages behind it that were written, but not
 /// sent: [texts], as they would go out, a blank line between them. [plain] where
 /// the host's drafts are plain texts. Of a text that covers a draft, they are
