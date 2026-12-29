@@ -848,14 +848,8 @@ impl NotePane {
             EditorEvent::Selected => cx.notify(),
             EditorEvent::Blurred => self.save_now(cx),
             EditorEvent::LinkRequested { current } => self.ask_link(current.clone(), window, cx),
-            EditorEvent::OpenLink(url) => {
-                if url.starts_with("http://")
-                    || url.starts_with("https://")
-                    || url.starts_with("mailto:")
-                {
-                    cx.open_url(url);
-                }
-            }
+            // The server holds a note's words.
+            EditorEvent::OpenLink(url) => crate::views::channels::link::clicked(url, true, cx),
             EditorEvent::File(link, action) => self.file_action(link.clone(), *action, window, cx),
         }
     }
