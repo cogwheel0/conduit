@@ -20470,6 +20470,12 @@ pub struct TurnFinished {
     /// answer. Nothing is ready yet, so no "answer ready"; `ok` stays true.
     #[serde(default)]
     pub held: bool,
+    /// It was stopped before anything of it came: there is no answer to tell
+    /// of, so no "answer ready"; `ok` stays true. Where its request had not
+    /// left either, `messageId` is gone and the chat's stored copy ends with
+    /// the question.
+    #[serde(default)]
+    pub stopped_empty: bool,
 }
 
 /// Payload of `turn.completed`: one answer ended. Each answer of a Compare
@@ -35438,7 +35444,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc27d3b12cefc, // dto TurnDelta
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
-    0xb64f29b0df11, // dto TurnFinished
+    0xb1e2f0b69620, // dto TurnFinished
     0xc20aba6eb1e3, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode

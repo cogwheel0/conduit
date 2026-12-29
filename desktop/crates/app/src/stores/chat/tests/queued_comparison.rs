@@ -30,6 +30,7 @@ fn a_comparison_handed_to_the_outbox_leaves_nothing_streaming(cx: &mut TestAppCo
             code: None,
             queued: true,
             held: false,
+            stopped_empty: false,
         })
     };
     store.update(cx, |s, cx| {

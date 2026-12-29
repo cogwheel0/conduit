@@ -7,7 +7,7 @@ use crate::stores::rpc::fake::Hold;
 const ACCEPTED: &str = r#"{"chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"}"#;
 
 /// A new chat with "Any herons?" just sent, its answer held.
-fn sent(
+pub(super) fn sent(
     refused: bool,
     cx: &mut TestAppContext,
 ) -> (

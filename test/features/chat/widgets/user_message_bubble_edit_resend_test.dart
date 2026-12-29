@@ -258,6 +258,7 @@ class _Edited {
     bool libreChat = false,
     ChatStorageKind? kind = ChatStorageKind.directLocal,
     List<String?> answeredBy = const [],
+    String words = 'Edited',
   }) async {
     final edited = _Edited(
       tester,
@@ -279,8 +280,9 @@ class _Edited {
     );
     await edited.open(kind == null ? 'local:chat' : 'chat');
     await edited.edit();
-    await tester.enterText(find.byType(AdaptiveTextField), 'Edited');
-    await tester.tap(find.text('Save'));
+    await tester.enterText(find.byType(AdaptiveTextField), words);
+    // With no answer to replace it only sends.
+    await tester.tap(find.text(answeredBy.isEmpty ? 'Send' : 'Save'));
     await tester.pump();
     return edited;
   }
@@ -593,6 +595,24 @@ void main() {
     });
   }
 
+  for (final answered in [false, true]) {
+    testWidgets('Edit with the words unchanged '
+        '${answered ? 'closes' : 'sends them again'} for a question '
+        '${answered ? 'that has its answer' : 'without an answer'}',
+        (tester) async {
+      final edited = await _Edited.waiting(
+        tester,
+        words: 'Original',
+        answeredBy: [if (answered) null],
+      );
+      check(edited.container.read(unsentEditsProvider).map((e) => e.words))
+          .deepEquals([if (!answered) 'Original']);
+      if (!answered) await edited.refuse();
+      check(edited.editor()).equals(answered ? null : 'Original');
+      await edited.close();
+    });
+  }
+
   for (final inFork in [true, false]) {
     testWidgets('a row a fork reuses shows an edit refused '
         '${inFork ? 'in the fork' : 'before it'} back in its chat only',
@@ -722,7 +742,7 @@ void main() {
       (tester) async {
     final edited = await _Edited.waiting(tester);
     await tester.enterText(find.byType(AdaptiveTextField), 'Edited twice');
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
         .deepEquals(['Edited']);
@@ -732,7 +752,7 @@ void main() {
     await edited.open('chat');
     await edited.edit();
     check(edited.editor()).equals('Edited');
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     check(edited.container.read(unsentEditsProvider)).length.equals(1);
 
@@ -740,7 +760,7 @@ void main() {
     check(edited.editor()).equals('Edited');
     // Refused, it can be saved again.
     await tester.enterText(find.byType(AdaptiveTextField), 'Edited again');
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
         .deepEquals(['Edited again']);
@@ -841,7 +861,7 @@ void main() {
         .onSelected();
     await tester.pump();
     await tester.enterText(find.byType(AdaptiveTextField), 'Edited prompt');
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Send'));
     await tester.pump();
     await tester.pump();
     await tester.pump();

@@ -48068,6 +48068,11 @@ public struct TurnFinished: Codable, Equatable, Sendable {
   /// waiting ([ChatMessageDto.held]) until `chats.changed` brings the
   /// answer. Nothing is ready yet, so no "answer ready"; [ok] stays true.
   public var held: Bool
+  /// It was stopped before anything of it came: there is no answer to tell
+  /// of, so no "answer ready"; [ok] stays true. Where its request had not
+  /// left either, [messageId] is gone and the chat's stored copy ends with
+  /// the question.
+  public var stoppedEmpty: Bool
 
   public init(
     chatId: String,
@@ -48075,7 +48080,8 @@ public struct TurnFinished: Codable, Equatable, Sendable {
     ok: Bool,
     code: String? = nil,
     queued: Bool = false,
-    held: Bool = false
+    held: Bool = false,
+    stoppedEmpty: Bool = false
   ) {
     self.chatId = chatId
     self.messageId = messageId
@@ -48083,6 +48089,7 @@ public struct TurnFinished: Codable, Equatable, Sendable {
     self.code = code
     self.queued = queued
     self.held = held
+    self.stoppedEmpty = stoppedEmpty
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -48092,6 +48099,7 @@ public struct TurnFinished: Codable, Equatable, Sendable {
     case code
     case queued
     case held
+    case stoppedEmpty
   }
 
   public init(from decoder: Decoder) throws {
@@ -48102,6 +48110,7 @@ public struct TurnFinished: Codable, Equatable, Sendable {
     self.code = try container.decodeIfPresent(String.self, forKey: .code)
     self.queued = try container.decodeIfPresent(Bool.self, forKey: .queued) ?? false
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
+    self.stoppedEmpty = try container.decodeIfPresent(Bool.self, forKey: .stoppedEmpty) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -48112,6 +48121,7 @@ public struct TurnFinished: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.code, forKey: .code)
     try container.encode(self.queued, forKey: .queued)
     try container.encode(self.held, forKey: .held)
+    try container.encode(self.stoppedEmpty, forKey: .stoppedEmpty)
   }
 }
 
@@ -61480,7 +61490,7 @@ let wireEntries: [UInt64] = [
   0xc27d3b12cefc, // dto TurnDelta
   0x844025287f40, // dto TurnFailed
   0x5f146770049f, // dto TurnFeedback
-  0xb64f29b0df11, // dto TurnFinished
+  0xb1e2f0b69620, // dto TurnFinished
   0xc20aba6eb1e3, // dto TurnStarted
   0x9d7cca53db1e, // dto TwoStepChallenge
   0x66e65b3e4c8d, // dto TwoStepCode
