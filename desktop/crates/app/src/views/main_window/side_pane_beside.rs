@@ -106,10 +106,33 @@ impl MainWindow {
         }
     }
 
+    /// `root` with View › Show or Hide Side Pane (⌥⌘0) and the chat toolbar's
+    /// button, only while there is a pane to toggle: AppKit greys an item only
+    /// while nothing takes its action.
+    #[cfg(target_os = "macos")]
+    pub(super) fn takes_side_pane<E: InteractiveElement + FluentBuilder>(
+        &self,
+        root: E,
+        cx: &mut Context<Self>,
+    ) -> E {
+        root.when(self.side_pane_toggle(cx) != SidePaneToggle::Nothing, |d| {
+            d.on_action(
+                cx.listener(|this, _: &crate::actions::ToggleSidePane, _, cx| {
+                    this.toggle_side_pane(cx)
+                }),
+            )
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn takes_side_pane<E>(&self, root: E, _: &mut Context<Self>) -> E {
+        root
+    }
+
     /// View › Show or Hide Side Pane. The page beside the Artifacts page's list
     /// goes without a word to the chats' pane.
     #[cfg(target_os = "macos")]
-    pub fn toggle_side_pane(&mut self, cx: &mut Context<Self>) {
+    fn toggle_side_pane(&mut self, cx: &mut Context<Self>) {
         match self.side_pane_toggle(cx) {
             SidePaneToggle::Chats { open } => self
                 .layout

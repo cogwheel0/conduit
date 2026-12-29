@@ -784,21 +784,6 @@ pub fn temporary_offered(cx: &App) -> bool {
     view.is_none_or(|v| v.read(cx).chat_pane.read(cx).offers_temporary(cx))
 }
 
-/// View › Show or Hide Side Pane.
-#[cfg(target_os = "macos")]
-pub fn toggle_side_pane(cx: &mut App) {
-    let state = cx.try_global::<AppState>();
-    let Some((main, layout)) = state.map(|s| (s.main_view.clone(), s.layout.clone())) else {
-        return;
-    };
-    match main {
-        Some(main) => main.update(cx, |main, cx| main.toggle_side_pane(cx)),
-        None => layout.update(cx, |l, cx| {
-            l.set_side_pane_open(!l.state.side_pane_open, cx)
-        }),
-    }
-}
-
 /// Installs the menus again when what they show has changed.
 pub fn refresh_menus(cx: &mut App) {
     let state = menu_state(cx);
