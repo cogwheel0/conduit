@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -167,6 +168,7 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
   bool Function()? online,
   Future<List<Model>> Function()? gateway,
   Future<List<Model>> Function()? libreChat,
+  Duration? Function(int, Object)? retry,
 }) async {
   final workerManager = WorkerManager();
   final api = _Api(workerManager);
@@ -175,6 +177,7 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
   // The container reports to the zone it was made in, as a host's does.
   runZonedGuarded(() {
     container = ProviderContainer(
+      retry: retry,
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
         preferredBackendProvider.overrideWith(_Preferred.new),
@@ -246,6 +249,86 @@ void main() {
       expect(escaped, isEmpty);
     });
   }
+
+  test('a first list that could not be read is told at once, and is read again '
+      'behind that until it is there', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.status = 503;
+      final began = clock.now();
+      await check(container.read(modelsProvider.future)).throws<DioException>();
+      check(clock.now()).equals(began);
+      check(container.read(modelsProvider).isLoading).isFalse();
+
+      // Somebody who asks between two tries has the server asked now.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final tries = api.calls;
+      check(tries).isGreaterThan(2);
+      await container.read(modelsProvider.notifier).readAgain(asked: true);
+      check(api.calls).equals(tries + 1);
+      check(container.read(modelsProvider).hasValue).isFalse();
+
+      api.response = const [_cached];
+      await Future<void>.delayed(const Duration(seconds: 7));
+      check(container.read(modelsProvider).value).isNotNull().length.equals(1);
+      final there = api.calls;
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(api.calls).equals(there);
+    });
+  });
+
+  test('a list that fails after a change of account is read again too, though '
+      'the one before is still held', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.response = const [_cached];
+      await container.read(modelsProvider.future);
+      api
+        ..response = null
+        ..status = 503;
+      container.invalidate(modelsProvider);
+      await check(container.read(modelsProvider.future)).throws<DioException>();
+      check(container.read(modelsProvider).hasValue).isTrue();
+
+      api
+        ..status = null
+        ..response = const [_cached];
+      await Future<void>.delayed(const Duration(seconds: 7));
+      check(container.read(modelsProvider).hasError).isFalse();
+    });
+  });
+
+  test('a first list the host would not read again is not read again', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(
+        hermes: false,
+        cached: const [],
+        retry: (count, error) =>
+            error is DioException && error.response?.statusCode == 403
+            ? null
+            : ProviderContainer.defaultRetry(count, error),
+      );
+      api.status = 503;
+      container.read(modelsProvider.future).ignore();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(api.calls).equals(3);
+      api.status = 403;
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(api.calls).equals(4);
+    });
+  });
+
+  test('a first list that is never there is not asked for without end', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.status = 503;
+      container.read(modelsProvider.future).ignore();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(api.calls).equals(11);
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(api.calls).equals(11);
+    });
+  });
 
   test('a change of session retires a failed catalog read', () async {
     var token = 'first';

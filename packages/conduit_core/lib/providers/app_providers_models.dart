@@ -22,11 +22,12 @@ const Duration _listFreshFor = Duration(minutes: 1);
 /// How long after an empty answer the server is asked once more.
 const Duration _emptyListWait = Duration(seconds: 5);
 
-@Riverpod(keepAlive: true)
+@Riverpod(keepAlive: true, retry: repeatedByListRepeats)
 class Models extends _$Models {
   bool _terminalDirectDiscoveryNeedsReconciliation = false;
   int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
+  final ListRepeats _repeats = ListRepeats();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
   ({
@@ -103,6 +104,7 @@ class Models extends _$Models {
     // the build that replaced it does.
     final buildRef = ref;
     bool current() => buildRef.mounted;
+    ref.onDispose(_repeats.cancel);
     // Reviewer mode returns mock models
     if (ref.watch(reviewerModeProvider)) {
       return _demoModels;
@@ -356,6 +358,15 @@ class Models extends _$Models {
       _returnWithSelectionReconciliation(
         localModels,
         deferDirectSelection: deferDirectSelectionReconciliation,
+      );
+      final session = _listSession;
+      _repeats.start(
+        result.error!,
+        // A list from before can still be held beside the error.
+        unread: () =>
+            ref.mounted && _listSession == session ? state.error : null,
+        read: () => readAgain(asked: true),
+        retry: ref.container.retry,
       );
       Error.throwWithStackTrace(result.error!, result.stackTrace!);
     }
@@ -1128,18 +1139,6 @@ class Models extends _$Models {
 typedef _OwnedModels = ({
   List<Model> models,
   OpenWebUiCacheOwnershipSnapshot ownership,
-});
-
-/// LibreChat's catalog while LibreChat is the preferred backend, and
-/// nothing otherwise, so choosing a model elsewhere never builds LibreChat's
-/// session or fetches its catalog.
-final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
-  ref,
-) {
-  if (ref.watch(preferredBackendProvider) != PreferredBackend.libreChat) {
-    return const AsyncData<List<Model>>(<Model>[]);
-  }
-  return ref.watch(libreChatModelCatalogProvider);
 });
 
 @Riverpod(keepAlive: true)

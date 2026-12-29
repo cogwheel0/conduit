@@ -733,3 +733,15 @@ class ServerModelsReadAt extends Notifier<DateTime?> {
 
   void set(DateTime at) => state = at;
 }
+
+/// LibreChat's catalog while LibreChat is the preferred backend, and
+/// nothing otherwise, so choosing a model elsewhere never builds LibreChat's
+/// session or fetches its catalog.
+final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
+  ref,
+) {
+  if (ref.watch(preferredBackendProvider) != PreferredBackend.libreChat) {
+    return const AsyncData<List<Model>>(<Model>[]);
+  }
+  return ref.watch(libreChatModelCatalogProvider);
+});
