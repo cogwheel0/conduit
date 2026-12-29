@@ -1014,3 +1014,35 @@ fn a_failed_attempt_is_not_repeated_by_news_of_the_accounts(cx: &mut TestAppCont
         (4, true)
     );
 }
+
+/// Esc in the search field closes it.
+#[gpui_kit::test]
+fn escape_closes_the_search_field(cx: &mut TestAppContext) {
+    use crate::actions::StopGenerating;
+    use gpui_kit::KeyBinding;
+    let daemon = FakeDaemon::new();
+    let scratch = crate::temp_dir_kept_for_test();
+    let stopped = std::rc::Rc::new(std::cell::Cell::new(false));
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        // As the app has it: Esc is Stop Generating everywhere.
+        cx.bind_keys([KeyBinding::new("escape", StopGenerating, None)]);
+        let stopped = stopped.clone();
+        cx.on_action(move |_: &StopGenerating, _| stopped.set(true));
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let (pane, vcx) =
+        cx.add_window_view(move |window, cx| TerminalPane::new(stores, "box".into(), window, cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| p.open_find(window, cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    // From the menu it stops the reply, and the field stays.
+    vcx.dispatch_action(StopGenerating);
+    assert!(stopped.replace(false));
+    assert!(pane.read_with(vcx, |p, _| p.find_open()));
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!pane.read_with(vcx, |p, _| p.find_open()));
+    assert!(!stopped.get());
+}
