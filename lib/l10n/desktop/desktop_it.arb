@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Metti il messaggio in coda",
   "desktopQueuedMessageField": "Messaggio in coda",
   "desktopReadingPage": "Lettura della pagina…",
+  "desktopQueuedFileFailed": "Un file non è stato caricato. Rimuovi il file o il messaggio.",
   "desktopRemoveFromQueue": "Rimuovi dalla coda",
   "desktopEditQueuedMessage": "Modifica {message}",
   "desktopSavedAsNote": "Salvato come nota.",

@@ -117,6 +117,38 @@ fn a_first_message_shows_at_once_and_later_ones_queue_behind_it(cx: &mut TestApp
     assert!(pane.read_with(vcx, |p, _| p.first.is_none() && p.chat.is_some()));
 }
 
+/// Undo is for a chat that exists: a message that waits for its chat to be made
+/// is said to be removed, and nothing offers to put it back.
+#[gpui_kit::test]
+fn a_message_waiting_for_its_chat_is_removed_without_undo(cx: &mut TestAppContext) {
+    use crate::views::chat::queue::QueueShown;
+    let (_, stores, pane, _held, vcx) = sent(false, cx);
+    type_and_send("And egrets?", &pane, vcx);
+    type_and_send("Or a grebe?", &pane, vcx);
+    let toasts = |vcx: &mut VisualTestContext| {
+        let said = |t: &crate::stores::toasts::ToastStore| {
+            t.toasts
+                .iter()
+                .map(|t| t.message.clone())
+                .collect::<Vec<_>>()
+        };
+        stores.toasts.read_with(vcx, |t, _| said(t))
+    };
+    let before = toasts(vcx).len();
+    pane.update(vcx, |p, cx| p.remove_queued("0", cx));
+    vcx.run_until_parked();
+    let removed = pane.read_with(vcx, |_, cx| {
+        crate::l10n::ActiveL10n::l10n(cx).queued_draft_removed()
+    });
+    assert_eq!(toasts(vcx)[before..], [removed]);
+    assert_eq!(shown(&pane, vcx).1, ["Or a grebe?"]);
+    let undo = pane.read_with(vcx, |p, cx| {
+        let store = p.shown_store(cx).expect("nothing is shown");
+        QueueShown::of(store.read(cx)).removed.len()
+    });
+    assert_eq!(undo, 0);
+}
+
 #[gpui_kit::test]
 fn a_refused_first_message_gives_every_word_back(cx: &mut TestAppContext) {
     let (daemon, _, pane, held, vcx) = sent(true, cx);

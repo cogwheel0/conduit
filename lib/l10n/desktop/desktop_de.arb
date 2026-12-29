@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Nachricht einreihen",
   "desktopQueuedMessageField": "Eingereihte Nachricht",
   "desktopReadingPage": "Seite wird gelesen …",
+  "desktopQueuedFileFailed": "Eine Datei wurde nicht hochgeladen. Entferne sie oder die Nachricht.",
   "desktopRemoveFromQueue": "Aus Warteschlange entfernen",
   "desktopEditQueuedMessage": "{message} bearbeiten",
   "desktopSavedAsNote": "Als Notiz gesichert.",
