@@ -75,8 +75,8 @@ class WebEmbedServerRuleWait {
   /// nobody asks for.
   bool get unanswered =>
       _failed ||
-      !_container.read(isOnlineProvider) ||
-      _container.read(webEmbedServerRuleProvider) != null;
+      _container.read(webEmbedServerRuleProvider) != null ||
+      !_container.read(isOnlineProvider);
 
   /// Tells that [unanswered] may be another.
   Stream<void> get changes => _changes.stream;
