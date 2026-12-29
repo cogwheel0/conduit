@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -6,6 +8,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -30,10 +33,19 @@ final class _Api extends ApiService {
   bool away = true;
   int asked = 0;
 
+  /// The requests held, when a test wants to answer them one by one.
+  List<Completer<void>>? held;
+
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
     asked++;
-    await Future<void>.delayed(const Duration(seconds: 1));
+    if (held case final held?) {
+      final answer = Completer<void>();
+      held.add(answer);
+      await answer.future;
+    } else {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
     if (away) throw Exception('Service Unavailable');
     return (
       [
@@ -59,7 +71,12 @@ void main() {
         ),
       ],
     );
-    addTearDown(router.dispose);
+    addTearDown(() async {
+      // The tab lets go of the router as it goes.
+      await tester.pumpWidget(const SizedBox.shrink());
+      NavigationService.detachRouter();
+      router.dispose();
+    });
     NavigationService.attachRouter(router);
     await tester.pumpWidget(
       ProviderScope(
@@ -130,6 +147,56 @@ void main() {
     expect(channel, findsOneWidget);
     // No try is left behind.
     await tester.pump(const Duration(minutes: 2));
+  });
+
+  ChannelsList list(WidgetTester tester) => ProviderScope.containerOf(
+    tester.element(find.byType(ChannelListTab)),
+    listen: false,
+  ).read(channelsListProvider.notifier);
+
+  testWidgets('Retry ends with the read that took its place, though its own '
+      'is still under way', (tester) async {
+    final api = await open(tester);
+    final held = api.held = [];
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    // The socket is connected again, which reads the list quietly.
+    unawaited(list(tester).refresh(quiet: true));
+    await tester.pump();
+    expect(held, hasLength(2));
+    expect((spinner.evaluate().length, words.evaluate().length), (1, 0));
+    held.last.complete();
+    await tester.pump();
+    await tester.pump();
+    expect((spinner.evaluate().length, words.evaluate().length), (0, 1));
+    api
+      ..held = null
+      ..away = false;
+    held.first.complete();
+    await tester.pump(const Duration(minutes: 2));
+    expect(channel, findsOneWidget);
+  });
+
+  testWidgets('Retry spins where the channels from before are still held', (
+    tester,
+  ) async {
+    final api = await open(tester);
+    api.away = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(channel, findsOneWidget);
+    api.away = true;
+    unawaited(list(tester).refresh());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(words, findsOneWidget);
+    api.away = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect((spinner.evaluate().length, words.evaluate().length), (1, 0));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(channel, findsOneWidget);
   });
 
   testWidgets('Retry on channels brings them', (tester) async {

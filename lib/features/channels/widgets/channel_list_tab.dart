@@ -320,10 +320,13 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
   Future<void> _retry() async {
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _retrying = true);
-    await container.read(channelsListProvider.notifier).refresh();
     try {
-      // A try of the app's own that began meanwhile answers in its place.
-      await readFirstAnswer(container, channelsListProvider);
+      // A read that began meanwhile may answer in place of this one.
+      await readFirstAnswer(
+        container,
+        channelsListProvider,
+        ask: container.read(channelsListProvider.notifier).refresh,
+      );
     } on Object {
       // The tab says so.
     }

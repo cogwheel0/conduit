@@ -2424,7 +2424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         // This page's sheet would be drawn under the native chat page.
         if (_nativePage?.composerNotice(
-              AppLocalizations.of(context)!.errorMessage,
+              AppLocalizations.of(context)!.failedToLoadFiles,
             ) ??
             false) {
           return;

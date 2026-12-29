@@ -37,10 +37,14 @@ Future<T> readSettled<T>(
 /// The first answer of [provider]: its value, or why it could not be read.
 /// Its `.future` waits for every try after a failure, and is disposed before
 /// it says why when nobody listens.
+///
+/// With [ask], which has it read again, the first answer from then on, whoever
+/// asked for it: what stands before is none, and [ask] may end later.
 Future<T> readFirstAnswer<T>(
   ProviderContainer container,
-  ProviderListenable<AsyncValue<T>> provider,
-) {
+  ProviderListenable<AsyncValue<T>> provider, {
+  Future<void> Function()? ask,
+}) {
   final answer = Completer<T>();
   // An earlier load's failure is kept while this one goes on. This one can
   // fail with the very same object (a const), but is thrown anew.
@@ -60,8 +64,17 @@ Future<T> readFirstAnswer<T>(
 
   final subscription = container.listen(provider, (_, next) => take(next));
   final now = subscription.read();
-  if (now.isLoading) earlier = now;
-  take(now);
+  if (now.isLoading || ask != null) earlier = now;
+  if (ask == null) {
+    take(now);
+  } else {
+    // An answer equal to the one before is not heard of.
+    unawaited(
+      ask().whenComplete(() {
+        if (!answer.isCompleted) take(subscription.read());
+      }),
+    );
+  }
   return answer.future.whenComplete(subscription.close);
 }
 
