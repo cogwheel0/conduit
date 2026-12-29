@@ -68,7 +68,9 @@ final class DraftsService {
     DraftItemsService? items,
     WaitingMessages? waiting,
     void Function()? modelsChanged,
+    Timer Function(Duration, void Function())? deadline,
   }) : _temporary = temporary,
+       _deadline = deadline ?? Timer.new,
        _modelsChanged = modelsChanged,
        _items = items,
        _waiting = waiting,
@@ -76,6 +78,9 @@ final class DraftsService {
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
+
+  /// Starts a read's time limit (a [Timer]; a test has its own).
+  final Timer Function(Duration, void Function()) _deadline;
 
   /// Reads a chat from its server, if it isn't open.
   Future<void> Function(String chatId)? readsChat;
@@ -438,7 +443,7 @@ final class DraftsService {
   ) async {
     final late = Completer<void>();
     late.future.ignore();
-    final limit = Timer(
+    final limit = _deadline(
       _settling,
       () => late.completeError(TimeoutException('the account is not settled')),
     );
@@ -582,7 +587,8 @@ final class DraftsService {
 
   /// Enough of [chatId]'s conversation to place its draft: whose it is, and
   /// where its messages are kept. A Hermes session's transcript is not
-  /// fetched for that, nor a temporary chat's (which keeps no draft).
+  /// fetched for that, nor a temporary chat's or one opened by a shared link, which
+  /// keep no draft.
   Future<Conversation> _conversation(String chatId) async {
     final now = DateTime.now();
     final bare = Conversation(
@@ -602,7 +608,7 @@ final class DraftsService {
         ),
       );
     }
-    if (_temporary.contains(chatId)) return bare;
+    if (_temporary.contains(chatId) || isSharedLinkChatId(chatId)) return bare;
     // Never read from the server, which does not know such an id.
     if (TemporaryChats.isTemporary(chatId)) {
       return await _keptHere(chatId)

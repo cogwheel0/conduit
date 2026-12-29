@@ -40,6 +40,16 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+/// A time limit that is never up.
+class _NoLimit implements Timer {
+  @override
+  bool isActive = true;
+  @override
+  int get tick => 0;
+  @override
+  void cancel() => isActive = false;
+}
+
 /// The account's storage, [asked] for and on its way until [open] is.
 class _Opening extends OpenWebUiAccountStorageIsolation {
   final asked = Completer<void>();
@@ -166,6 +176,7 @@ void main() {
     LibreChatAccount? Function(Ref ref)? libreChatAccount,
     Future<ServerConfig> Function(Ref ref)? server,
     List<Override> also = const [],
+    Timer Function(Duration, void Function())? deadline,
   }) {
     final epoch = Object();
     final container = ProviderContainer(
@@ -215,6 +226,7 @@ void main() {
         temporary: TemporaryChats(),
         windowsPickModels: windowsPickModels,
         modelsChanged: modelsChanged,
+        deadline: deadline ?? (_, _) => _NoLimit(),
       ),
     );
   }
@@ -493,6 +505,32 @@ void main() {
       check((await drafts.get(reeds)).text).equals('Not for the first account');
     });
 
+    test('that a link shares is not waited for as the storage opens, nor '
+        'read', () async {
+      final isolation = _Opening();
+      final (:container, :drafts) = start(
+        accountDb: database(),
+        storage: (_) => null,
+        also: [
+          isAuthenticatedProvider2.overrideWith((_) => true),
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            () => isolation,
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          chats(() => throw StateError('read')),
+        ],
+      );
+      container.read(openWebUiAccountStorageIsolationProvider);
+      Draft? read;
+      drafts
+          .get(const DraftRef(chatId: 'shared:reeds'))
+          .then((draft) => read = draft)
+          .ignore();
+      await pumpEventQueue();
+      check(isolation.asked.isCompleted).isFalse();
+      check(read).isNotNull().has((it) => it.stored, 'stored').isFalse();
+    });
+
     test('that keeps none with the account is not waited for', () async {
       final db = database();
       var signIn = AuthNavigationState.authenticated;
@@ -690,6 +728,7 @@ void main() {
       'empty', () {
     fakeAsync((time) {
       final (container: _, :drafts) = start(
+        deadline: Timer.new,
         accountDb: database(),
         storage: (_) => null,
         signIn: (_) => AuthNavigationState.loading,
