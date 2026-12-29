@@ -67,11 +67,13 @@ impl AreasStore {
         self.hermes_whose = Whose {
             now: now.clone(),
             list: now.clone(),
-            hidden: now,
+            hidden: now.clone(),
             missed: false,
         };
         if mark_goes {
             self.hermes_mark_all = None;
+        } else if let Some(mark) = &mut self.hermes_mark_all {
+            mark.of = now;
         }
         if forget {
             self.forget_hermes(cx);
@@ -82,7 +84,6 @@ impl AreasStore {
     fn forget_hermes(&mut self, cx: &mut Context<Self>) {
         // Asked of the last one, or about its chats.
         self.fetches.remove(&Area::Hermes);
-        self.hermes_mark_all = None;
         self.hermes_signed_out = false;
         // Its pane is open: it asks for them only as it opens.
         let hidden_asked = self.hermes_hidden.is_some() || self.hidden_out;
@@ -384,19 +385,19 @@ mod tests {
     /// Mark All as Read on Skerry with no list held (its rooms were unread), and
     /// events are lost before it answers. It ends as Lantern is named, also with
     /// Lantern's list read by then, and leaves nothing there. Named Skerry again,
-    /// it runs on.
+    /// it runs on. `early`: it began before Skerry's name was known.
     #[gpui_kit::test]
     fn a_mark_all_without_a_list_ends_with_its_connection(cx: &mut TestAppContext) {
-        for (now, listed, by_event) in [
-            ("lantern", false, true),
-            ("lantern", false, false),
-            ("lantern", true, true),
-            ("lantern", true, false),
-            ("skerry", false, true),
-            ("skerry", false, false),
-            ("skerry", true, false),
-        ] {
-            let case = format!("{now}, listed {listed}, by event {by_event}");
+        let each = [true, false];
+        let cases = ["skerry", "lantern"].into_iter().flat_map(|now| {
+            each.into_iter().flat_map(move |listed| {
+                each.into_iter().flat_map(move |by_event| {
+                    [false, true].map(|early| (now, listed, by_event, early))
+                })
+            })
+        });
+        for (now, listed, by_event, early) in cases {
+            let case = format!("{now}, listed {listed}, by event {by_event}, early {early}");
             let daemon = FakeDaemon::new();
             daemon.on::<methods::HermesSessions>(|_| Err(unreachable()));
             daemon.on::<methods::HermesMarkAllRead>(|_| Err(unreachable()));
@@ -406,10 +407,15 @@ mod tests {
                 wire(&stores, cx);
                 crate::stores::hermes_admin::wire(&stores, cx);
             });
-            stores
-                .hermes_admin
-                .update(cx, |a, cx| a.refresh_connections(cx));
-            cx.run_until_parked();
+            let name = |cx: &mut TestAppContext| {
+                stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refresh_connections(cx));
+                cx.run_until_parked();
+            };
+            if !early {
+                name(cx);
+            }
             let mark = daemon.hold::<methods::HermesMarkAllRead>();
             let _task = stores.areas.update(cx, |a, cx| {
                 a.set_wanted(&[Area::Hermes], cx);
@@ -417,6 +423,9 @@ mod tests {
                 a.mark_all_hermes_read(cx).expect("a call")
             });
             cx.run_until_parked();
+            if early {
+                name(cx);
+            }
             assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
 
             let names = daemon.hold::<methods::HermesConnectionsList>();
