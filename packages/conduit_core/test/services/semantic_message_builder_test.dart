@@ -735,6 +735,8 @@ void main() {
       final line = section.replaceAll('\n', '');
       for (final answer in [
         '- a\n    ```\n    x\n    ```\n$section',
+        '    x\n\t$section\nb\n~~~\n$section',
+        '    x\n\n\t$section\nb\n~~~\n$section',
         // The quote takes the first line of the code behind it.
         '> ```\n    x\n\t$line',
         '> # So\n    x\n\t$line',
