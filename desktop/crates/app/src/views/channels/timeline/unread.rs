@@ -42,7 +42,7 @@ impl ChannelTimeline {
             },
         };
         let Some(says) = error.filter(|_| !asked).map(|e| why_not_read(e, l)) else {
-            return older_row(l, t);
+            return loading_row("unread", l.desktop_loading(), t);
         };
         let weak = cx.entity().downgrade();
         let retry = Button::new("unread-retry", l.desktop_try_again()).on_click(Rc::new(
@@ -177,6 +177,7 @@ mod tests {
                 let nodes = crate::views::test_nodes(vcx);
                 let has =
                     |role: &str, label: &str| nodes.iter().any(|(r, l)| r == role && l == label);
+                assert!(!has("Status", &l.desktop_channel_loading_older()), "{name}");
                 (
                     keys.join(" "),
                     has("Status", says),
@@ -191,6 +192,12 @@ mod tests {
             timeline.update(vcx, |t, cx| t.read_again(cx));
             vcx.run_until_parked();
             assert_eq!(rows(vcx), ("unread".into(), false, false), "{name}");
+            let nodes = crate::views::test_nodes(vcx);
+            let loading = l.desktop_loading();
+            assert!(
+                nodes.iter().any(|(r, l)| r == "Status" && *l == loading),
+                "{name}"
+            );
             held.release();
             vcx.run_until_parked();
             assert_eq!(rows(vcx), ("unread".into(), true, true), "{name}");

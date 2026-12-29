@@ -469,7 +469,7 @@ impl ChannelTimeline {
                 cx.defer(move |cx| {
                     let _ = weak.update(cx, |t, cx| t.load_older(cx));
                 });
-                older_row(&l, &t)
+                loading_row("older", l.desktop_channel_loading_older(), &t)
             }
             TimelineRow::Day(day) => day_row(*day, &l, &t),
             TimelineRow::Empty => empty_row(l.channel_no_messages(), &t),
@@ -1270,18 +1270,18 @@ fn reply_quote(name: &str, text: &str, t: &ConduitTheme) -> AnyElement {
         .into_any_element()
 }
 
-fn older_row(l: &L10n, t: &ConduitTheme) -> AnyElement {
+fn loading_row(id: &'static str, says: String, t: &ConduitTheme) -> AnyElement {
     div()
-        .id("older")
+        .id(id)
         .role(Role::Status)
-        .aria_label(SharedString::from(l.desktop_channel_loading_older()))
+        .aria_label(SharedString::from(says.clone()))
         .h(px(40.))
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(t.metrics.small))
         .text_color(t.roles.text_faint)
-        .child(SharedString::from(l.desktop_channel_loading_older()))
+        .child(SharedString::from(says))
         .into_any_element()
 }
 

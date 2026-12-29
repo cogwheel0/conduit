@@ -146,7 +146,10 @@ extension on ChannelsService {
     required bool older,
     Future<void> Function()? beside,
   }) async {
-    if (refusesChannel(_container.read(provider).error)) {
+    // Once: one asked for again already is on its way, its failure still there.
+    final before = _container.read(provider);
+    if (refusesChannel(before.error) &&
+        (!before.isLoading || before.retrying)) {
       _container.invalidate(provider);
     }
     final known = _container.read(provider);
@@ -158,7 +161,7 @@ extension on ChannelsService {
         list.holdsOwnMessages &&
         !refusesChannel(known.error);
     // Asked for again, it is not waited for until its next try.
-    if (!older && !kept) forgetFailure(_container, provider);
+    if (!older && !kept && settled) forgetFailure(_container, provider);
     if (older) {
       if (!settled) {
         // The page on its way would take the place of the older ones. Once it

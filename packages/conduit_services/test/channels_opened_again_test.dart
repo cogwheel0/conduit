@@ -565,9 +565,17 @@ void main() {
         api.refused = 403;
         await open('c1');
         await pumpEventQueue();
+        // Each time asked for once.
+        int asked(String key) =>
+            api.asked.where((other) => other == key).length;
+        api.asked.clear();
         await check(open('c1')).throws<DioException>();
+        check(asked('c1')).equals(1);
         api.refused = null;
+        api.asked.clear();
         check(await open('c1')).isNotEmpty();
+        check(asked('c1')).equals(1);
+        if (thread != null) check(asked('c1/$thread')).equals(1);
       });
 
       test(
