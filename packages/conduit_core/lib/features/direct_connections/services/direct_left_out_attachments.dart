@@ -34,6 +34,27 @@ List<DirectAttachment> directAttachmentsLeftOut(
   ];
 }
 
+/// A reference can be a picture itself, as text.
+const int _maxReferenceCharacters = 2 * kDirectMaxDecodedImageBytes;
+
+/// What the attachment ids of its message name [file] by, as [directAttachmentsOf]
+/// has it. A server wrote the entry: only what is a text of a bounded length counts.
+Set<String> directReferencesOf(Map<String, dynamic> file) => {
+  for (final key in const ['url', 'id', 'data', 'file_id'])
+    if (file[key] case final String reference
+        when reference.length <= _maxReferenceCharacters &&
+            reference.trim().isNotEmpty)
+      normalizeDirectFileReference(reference),
+};
+
+/// The attachment [file], an entry of a message's files, is of. One that is known by
+/// neither address nor id is told from others by its name; null without that too.
+DirectAttachment? directAttachmentOf(Map<String, dynamic> file) {
+  final name = directShownFileName(file['name']) ?? '';
+  final reference = directReferencesOf(file).firstOrNull ?? name;
+  return reference.isEmpty ? null : (reference: reference, name: name);
+}
+
 /// The status line for [leftOut], the attachments the request for the next
 /// answer of [messages] leaves out; null when an earlier answer has said so of
 /// each. A long chat leaves the same ones out of every later request, and says

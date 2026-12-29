@@ -20,6 +20,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -179,6 +180,7 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         socketServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),
+        coreStringsLocaleProvider.overrideWithValue('en'),
         hermesConfigProvider.overrideWith(_TwoConnections.new),
         hermesApiServiceProvider.overrideWithValue(gateway),
         selectedModelProvider.overrideWith(_HermesModel.new),
@@ -338,7 +340,7 @@ void main() {
       const <String>[],
       words.attachmentLeftOut('pier.png'),
     ),
-    // Its id is no second one.
+    // As a message to Hermes has them: the file by its name, its upload by an id.
     (
       'words and a file',
       'Summarize this.',
@@ -359,6 +361,34 @@ void main() {
       [for (var i = 0; i < 600; i++) file('$i.csv')],
       ['upload-1'],
       words.attachmentsLeftOut(512),
+    ),
+    // As Open WebUI's are read: `parseConversation` gives these.
+    (
+      'a picture that Open WebUI has',
+      'Which pier?',
+      [
+        {
+          'type': 'image',
+          'url': 'https://webui.example/api/v1/files/img-1/content',
+          'name': 'pier.png',
+        },
+      ],
+      ['img-1'],
+      words.attachmentLeftOut('pier.png'),
+    ),
+    (
+      'a file and one that only has an id',
+      'Compare them.',
+      [
+        {
+          'type': 'file',
+          'id': 'doc-1',
+          'url': '/api/v1/files/doc-1',
+          'name': 'tides.csv',
+        },
+      ],
+      ['doc-1', 'doc-2'],
+      words.attachmentsLeftOut(2),
     ),
   ]) {
     test('a chat with a question of $what goes on, and the answer says what '
@@ -394,7 +424,7 @@ void main() {
   test('a file told of at an earlier answer hides no other', () {
     ChatStatusUpdate? told(String name, List<ChatMessage> messages) =>
         attachmentsLeftOutStatus(
-          [directAttachmentOf(file(name))],
+          [directAttachmentOf(file(name))!],
           messages: messages,
           words: words,
         );

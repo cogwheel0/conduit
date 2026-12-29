@@ -620,6 +620,53 @@ void main() {
       });
     }
 
+    test('a picture that Open WebUI has goes along once, and is not said to be '
+        'left out', () {
+      const address = 'https://webui.example/api/v1/files/img-1/content';
+      final history = buildHermesVisibleHistoryForTest([
+        ChatMessage(
+          id: 'q',
+          role: 'user',
+          content: 'Which pier?',
+          timestamp: DateTime.utc(2026, 7, 14),
+          attachmentIds: const ['img-1'],
+          files: const [
+            {'type': 'image', 'url': address, 'name': 'pier.png'},
+          ],
+        ),
+      ]);
+      check(jsonEncode(history.single['content']))
+        ..contains(address)
+        ..not((it) => it.contains(kDirectOmittedAttachmentsReplayText));
+    });
+
+    test('a PDF whose pages can\'t go along is left out once, beside another '
+        'picture', () {
+      const stored =
+          'Compare.\n[User attached PDF: ferry.pdf (2 page(s))]\n'
+          '@image:$home/images/pdf_p1_1.png\n'
+          '@image:$home/images/pdf_p2_1.png\n'
+          '@image:$home/images/pier.png';
+      final read = hermesMessagesToChatMessages([
+        {
+          'id': 1,
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': stored},
+            for (final last in ['A', 'Q', 'g'])
+              {
+                'type': 'image_url',
+                'image_url': {'url': 'data:image/png;base64,iVBORw0KGg$last='},
+              },
+          ],
+        },
+      ]);
+      check(read.single.attachmentIds).isNotNull().length.equals(3);
+      check(
+        hermesHistoryLeftOutForTest(read).map((left) => left.name),
+      ).unorderedEquals(['ferry.pdf', '']);
+    });
+
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =
           '  literal <tag data="a&b"> & &lt;entity&gt; '

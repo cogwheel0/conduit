@@ -628,7 +628,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     required void Function() carry,
     required void Function() omit,
   }) async {
-    var value = _normalizeDirectFileReference(candidate);
+    var value = normalizeDirectFileReference(candidate);
     // Every caller has already classified this value as an image. Missing or
     // inaccessible image data must fail closed instead of changing the prompt.
     if (value.isEmpty) {
@@ -797,7 +797,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     for (final file in files) {
       if (!_isExplicitNonImageFile(file)) continue;
       for (final key in const ['url', 'id', 'data']) {
-        final reference = _normalizeDirectFileReference(
+        final reference = normalizeDirectFileReference(
           file[key]?.toString() ?? '',
         );
         if (reference.isNotEmpty) explicitNonImageReferences.add(reference);
@@ -816,7 +816,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
         continue;
       }
       if (explicitNonImageReferences.contains(
-        _normalizeDirectFileReference(attachment),
+        normalizeDirectFileReference(attachment),
       )) {
         continue;
       }
@@ -944,7 +944,7 @@ List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
   for (final attachment in message.attachmentIds ?? const <String>[]) {
     // One with a file is among those above, or of a kind no request carries.
     if (_directFileOf(attachment, files) == null) {
-      names[_normalizeDirectFileReference(attachment)] ??= '';
+      names[normalizeDirectFileReference(attachment)] ??= '';
     }
   }
   return [
@@ -952,28 +952,20 @@ List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
   ];
 }
 
-/// The attachment [file], an entry of a message's files, is of. One that is known by
-/// neither address nor id is told from others by its name.
-DirectAttachment directAttachmentOf(Map<String, dynamic> file) {
-  final name = directShownFileName(file['name']) ?? '';
-  final reference = _directFileReference(file);
-  return (reference: reference.isEmpty ? name : reference, name: name);
-}
-
 String _directFileReference(Map<String, dynamic> file) =>
-    _normalizeDirectFileReference(_firstDirectFileReference(file));
+    normalizeDirectFileReference(_firstDirectFileReference(file));
 
 /// The entry of [files] that [attachment], a message's attachment id, is of.
 Map<String, dynamic>? _directFileOf(
   String attachment,
   List<Map<String, dynamic>> files,
 ) {
-  final reference = _normalizeDirectFileReference(attachment);
+  final reference = normalizeDirectFileReference(attachment);
   return files
       .where(
         (file) => const ['url', 'id', 'data'].any(
           (key) =>
-              _normalizeDirectFileReference(file[key]?.toString() ?? '') ==
+              normalizeDirectFileReference(file[key]?.toString() ?? '') ==
               reference,
         ),
       )
@@ -985,7 +977,7 @@ String _directAttachmentReference(
   List<Map<String, dynamic>> files,
 ) => switch (_directFileOf(attachment, files)) {
   final file? => _directFileReference(file),
-  null => _normalizeDirectFileReference(attachment),
+  null => normalizeDirectFileReference(attachment),
 };
 
 bool _isDirectImageFile(Map<String, dynamic> file) {
@@ -1010,7 +1002,7 @@ String _firstDirectFileReference(Map<String, dynamic> file) {
   return '';
 }
 
-String _normalizeDirectFileReference(String candidate) {
+String normalizeDirectFileReference(String candidate) {
   final value = candidate.trim();
   if (!value.contains('/api/v1/files/')) return value;
   final path = Uri.tryParse(value)?.path ?? value;
