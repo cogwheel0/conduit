@@ -592,6 +592,18 @@ pub fn set_full_screen(full_screen: bool, cx: &mut App) {
     }
 }
 
+/// View › Show or Hide Side Pane, where the app has the pane.
+#[cfg(target_os = "macos")]
+fn side_pane_state(state: &AppState, cx: &App) -> Option<SidePaneToggle> {
+    let main = state.main_view.as_ref();
+    Some(main.map_or(SidePaneToggle::Nothing, |m| m.read(cx).side_pane_toggle(cx)))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn side_pane_state(_: &AppState, _: &App) -> Option<SidePaneToggle> {
+    None
+}
+
 /// The state the menus should show now.
 pub fn menu_state(cx: &App) -> MenuState {
     let full_screen = cx
@@ -604,13 +616,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         };
     };
     let sidebar_visible = state.layout.read(cx).state.sidebar_visible;
-    let side_pane = crate::views::side_pane::OFFERED.then(|| {
-        #[cfg(target_os = "macos")]
-        if let Some(main) = &state.main_view {
-            return main.read(cx).side_pane_toggle(cx);
-        }
-        SidePaneToggle::Nothing
-    });
+    let side_pane = side_pane_state(state, cx);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
     // Export for another user's chat: from its detail, its row listed or not.
