@@ -181,16 +181,22 @@ void main() {
     }
   });
 
-  test('a title and a tool\'s result keep a formula as it was written', () {
-    final block = compilePreparedMarkdownSync(
-      '<details type="tool_calls" done="true" name="gauge">\n'
-      r'<summary>About $h$</summary>'
-      '\n'
-      r'It is \(h \le 3\).'
-      '\n</details>',
-    ).blocks.whereType<CompiledMarkdownDetailsBlock>().single;
-    expect(block.summaryText, r'About $h$');
-    expect(block.detailsData.toolCallData!.resultText, r'It is \(h \le 3\).');
+  test('a title, a body and a tool\'s result have a formula as the model wrote '
+      'it, unescaped once', () {
+    const stored = r'\(h &lt; 3 \text{&amp;lt;}\)';
+    const written = r'\(h < 3 \text{&lt;}\)';
+    for (final type in ['tool_calls', 'reasoning']) {
+      final block = compilePreparedMarkdownSync(
+        '<details type="$type" done="true" name="gauge">\n'
+        '<summary>About $stored, not &amp;lt;</summary>\n'
+        'It is $stored.\n</details>',
+      ).blocks.whereType<CompiledMarkdownDetailsBlock>().single;
+      expect(block.summaryText, 'About $written, not &lt;');
+      expect(
+        block.detailsData.toolCallData?.resultText ?? block.bodyMarkdown,
+        'It is $written.',
+      );
+    }
   });
 
   testWidgets('a formula the renderer does not know shows its source', (

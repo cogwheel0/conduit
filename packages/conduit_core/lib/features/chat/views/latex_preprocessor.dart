@@ -74,7 +74,9 @@ class LatexPreprocessor {
   /// space in a code span, as markdown has it.
   ///
   /// The same goes for a section's title and body: the title is no markdown, and
-  /// the body is drawn and copied on its own, without the maps of this text.
+  /// the body is drawn and copied on its own, without the maps of this text. The
+  /// title was unescaped without its formulas, so they are here; the body, with
+  /// all a section has, is unescaped later.
   List<md.Node> withCode(List<md.Node> nodes, {bool inBlock = false}) {
     for (final node in nodes) {
       if (!hasLatex || node is! md.Element) continue;
@@ -82,7 +84,11 @@ class LatexPreprocessor {
         node.attributes.updateAll((_, value) => _tokenizer.restore(value));
       }
       if (node.tag == 'summary') {
-        final title = _tokenizer.restore(node.textContent);
+        final title = _tokenizer.replaceTokens(
+          node.textContent,
+          (_, span, {required wrapped}) =>
+              unescapeStoredText(_tokenizer.restore(span.source)),
+        );
         node.children!
           ..clear()
           ..add(md.Text(title));
