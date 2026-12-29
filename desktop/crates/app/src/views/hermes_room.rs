@@ -1442,7 +1442,14 @@ impl HermesRoomPane {
                 notes.push(("not-running", l.hermes_room_not_running()));
             }
             if !view.gone && view.read_failed {
-                notes.push(("refresh-failed", l.hermes_room_refresh_failed()));
+                let text = l.hermes_room_refresh_failed();
+                notes.push(match hermes_sign_in::has_ended(&self.stores, cx) {
+                    true => {
+                        let why = l.hermes_error_gateway_sign_in();
+                        ("signed-out", format!("{text} {why}."))
+                    }
+                    false => ("refresh-failed", text),
+                });
             }
         }
         // A send whose fate is unknown shows as pending until it is settled.
@@ -1494,6 +1501,13 @@ impl HermesRoomPane {
                     .text_color(r.text_subtle)
                     .child(icon(IconName::Info, 13., r.text_subtle))
                     .child(div().flex_1().child(SharedString::from(text)))
+                    .when(id == "signed-out", |d| {
+                        d.child(hermes_sign_in::button(
+                            "hermes-room-again",
+                            &self.stores,
+                            cx,
+                        ))
+                    })
                     .when(id == "unsent" && retry_offered, |d| {
                         let retry = retry.clone();
                         d.child(

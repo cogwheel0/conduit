@@ -891,11 +891,7 @@ impl HermesRoomsStore {
                         return;
                     };
                     match result {
-                        Ok(view) => {
-                            open.view = Some(view);
-                            open.received = Instant::now();
-                            open.failed = None;
-                        }
+                        Ok(view) => s.take_view(view, cx),
                         Err(e) => {
                             log::warn!("hermes.rooms.watch: {e}");
                             open.failed = Failure::of(&e);
@@ -905,6 +901,24 @@ impl HermesRoomsStore {
                 });
             }),
         );
+    }
+
+    /// The open room as the daemon has it now. Kept from before as it can't be
+    /// read, it doesn't say why, but the list does, and is read for that. Read
+    /// again, so is what failed of the lists.
+    fn take_view(&mut self, view: HermesRoomView, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.room else {
+            return;
+        };
+        let now = view.read_failed;
+        let before = open.view.replace(view).is_some_and(|v| v.read_failed);
+        open.received = Instant::now();
+        open.failed = None;
+        if now && !before && !self.rooms_out && !self.signed_out() {
+            self.read_rooms(cx);
+        } else if before && !now {
+            self.read_failed_lists_again(false, cx);
+        }
     }
 
     /// The room `room_id` changed outside a read (an action answered with
@@ -937,10 +951,8 @@ impl HermesRoomsStore {
                 if !self.belongs(view.connection.as_deref(), cx) {
                     return;
                 }
-                if let Some(open) = self.room.as_mut().filter(|r| r.room_id == view.room_id) {
-                    open.view = Some(view.clone());
-                    open.received = Instant::now();
-                    open.failed = None;
+                if (self.room.as_ref()).is_some_and(|r| r.room_id == view.room_id) {
+                    self.take_view(view.clone(), cx);
                     self.changed(cx);
                 }
             }
