@@ -32,6 +32,9 @@ void main() {
       ('Chart.js', 'Chart.js Contributors'),
       ('mermaid.js', 'Knut Sveidqvist'),
       ('Silero VAD', 'Silero Team'),
+      ('WebRTC', 'The WebRTC project authors'),
+      ('PDFium', 'PDFium Authors'),
+      ('ONNX Runtime', 'Microsoft Corporation'),
     ]) {
       check(because: package, texts[package]).isNotNull().contains(says);
     }

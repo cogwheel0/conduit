@@ -1,5 +1,11 @@
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart'
-    show LicenseEntryWithLineBreaks, LicenseRegistry;
+    show
+        LicenseEntry,
+        LicenseEntryWithLineBreaks,
+        LicenseRegistry,
+        TargetPlatform,
+        defaultTargetPlatform;
 import 'package:flutter/services.dart' show rootBundle;
 
 /// Adds to the licence page what the app ships outside its packages, or inside
@@ -27,14 +33,36 @@ void registerBundledLicenses() {
       );
     });
   }
-  // One for each section.
-  LicenseRegistry.addLicense(() async* {
-    final notices = await rootBundle.loadString('THIRD_PARTY_NOTICES.md');
-    for (final section in notices.split('\n## ').skip(1)) {
-      final end = section.indexOf('\n');
-      yield LicenseEntryWithLineBreaks([
-        section.substring(0, end).trim(),
-      ], section.substring(end).trim());
-    }
-  });
+  for (final asset in [
+    'THIRD_PARTY_NOTICES.md',
+    // The native libraries (tool/native_licenses.dart).
+    'native/THIRD_PARTY_NOTICES.md',
+    ...switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => const ['ios/THIRD_PARTY_NOTICES.md'],
+      // Gradle adds the play or the foss build's.
+      TargetPlatform.android => const ['android/licenses.md'],
+      _ => const <String>[],
+    },
+  ]) {
+    LicenseRegistry.addLicense(() => _sections(asset));
+  }
+}
+
+/// An entry for each section of [asset]. Its title names what it is for.
+Stream<LicenseEntry> _sections(String asset) async* {
+  final String notices;
+  try {
+    notices = await rootBundle.loadString(asset);
+  } catch (error) {
+    // One file missing leaves the page the others.
+    DebugLogger.error('licenses-missing', scope: 'app/licenses', error: error);
+    return;
+  }
+  for (final section in notices.split('\n## ').skip(1)) {
+    final end = section.indexOf('\n');
+    yield LicenseEntryWithLineBreaks(
+      section.substring(0, end).trim().split(', '),
+      section.substring(end).trim(),
+    );
+  }
 }

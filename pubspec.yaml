@@ -207,6 +207,9 @@ flutter:
     - assets/computer/
     - THIRD_PARTY_NOTICES.md
     - native/tailscale/THIRD_PARTY_NOTICES.md
+    - native/THIRD_PARTY_NOTICES.md
+    - path: ios/THIRD_PARTY_NOTICES.md
+      platforms: [ios]
     - third_party/mermaid/packages/mermaid_core/lib/src/vendor/dagre/LICENSE
     - assets/icons/
     - assets/model_logos/
