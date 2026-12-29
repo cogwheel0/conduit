@@ -25,6 +25,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/shared_chat.dart'
+    show kChatWriteAccessMetadataKey;
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
@@ -384,60 +386,147 @@ void main() {
     check(await words(drafts)).equals('Two herons');
   });
 
-  test('of a chat is read once the sign-in has settled, too, and not said to be '
-      'empty before', () async {
-    final db = database();
-    await db
-        .into(db.chats)
-        .insert(
-          ChatsCompanion.insert(
-            id: 'reeds',
-            title: 'Reeds',
-            createdAt: 1,
-            updatedAt: 1,
-          ),
-        );
-    await db.composerDraftsDao.saveDraft(
-      scope: 'chat',
-      chatId: 'reeds',
-      content: 'Any herons?',
-      updatedAt: 1,
-    );
-    AppDatabase? opened;
-    var signIn = AuthNavigationState.loading;
-    final (:container, :drafts) = start(
-      accountDb: db,
-      storage: (_) => opened,
-      signIn: (_) => signIn,
-      also: [
-        loadConversationProvider.overrideWith((_, id) async {
-          if (opened == null) throw StateError('not open');
-          return withChatStorageProvenance(
-            Conversation(
-              id: id,
+  group('of a chat', () {
+    /// Has chat `reeds`, and [words] unsent in it.
+    Future<AppDatabase> withReeds(String words) async {
+      final db = database();
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'reeds',
               title: 'Reeds',
-              createdAt: DateTime.utc(2026),
-              updatedAt: DateTime.utc(2026),
+              createdAt: 1,
+              updatedAt: 1,
             ),
-            ChatStorageKind.openWebUi,
           );
-        }),
-      ],
-    );
-    Draft? read;
-    final reading = drafts
-        .get(const DraftRef(chatId: 'reeds'))
-        .then((draft) => read = draft);
-    await pumpEventQueue();
-    check(read).isNull();
+      await db.composerDraftsDao.saveDraft(
+        scope: 'chat',
+        chatId: 'reeds',
+        content: words,
+        updatedAt: 1,
+      );
+      return db;
+    }
 
-    (opened, signIn) = (db, AuthNavigationState.authenticated);
-    container
-      ..invalidate(appDatabaseProvider)
-      ..invalidate(authNavigationStateProvider);
-    await reading;
-    check(read!.text).equals('Any herons?');
-    check(read!.stored).isTrue();
+    /// Chats are read once their storage [isOpen]; those of [owner], another
+    /// person, take replies.
+    Override chats(bool Function() isOpen, {String? owner}) =>
+        loadConversationProvider.overrideWith((_, id) async {
+          if (!isOpen()) throw StateError('not open');
+          final chat = Conversation(
+            id: id,
+            title: 'Reeds',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            userId: owner,
+            metadata: {if (owner != null) kChatWriteAccessMetadataKey: true},
+          );
+          return withChatStorageProvenance(chat, ChatStorageKind.openWebUi);
+        });
+    const reeds = DraftRef(chatId: 'reeds');
+
+    test('is read once the sign-in has settled, too, and not said to be empty '
+        'before', () async {
+      final db = await withReeds('Any herons?');
+      AppDatabase? opened;
+      var signIn = AuthNavigationState.loading;
+      final (:container, :drafts) = start(
+        accountDb: db,
+        storage: (_) => opened,
+        signIn: (_) => signIn,
+        also: [chats(() => opened != null)],
+      );
+      Draft? read;
+      final reading = drafts.get(reeds).then((draft) => read = draft);
+      await pumpEventQueue();
+      check(read).isNull();
+
+      (opened, signIn) = (db, AuthNavigationState.authenticated);
+      container
+        ..invalidate(appDatabaseProvider)
+        ..invalidate(authNavigationStateProvider);
+      await reading;
+      check(read!.text).equals('Any herons?');
+      check(read!.stored).isTrue();
+    });
+
+    test("is not the next account's that comes into use as the storage "
+        'opens', () async {
+      final second = await withReeds('Not for the first account');
+      var server = Future.value(marsh);
+      AppDatabase? opened;
+      var epoch = Object();
+      final isolation = _Opening();
+      final (:container, :drafts) = start(
+        accountDb: second,
+        server: (_) => server,
+        storage: (_) => opened,
+        session: (_) => epoch,
+        also: [
+          isAuthenticatedProvider2.overrideWith((_) => true),
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            () => isolation,
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          chats(() => opened != null),
+        ],
+      );
+      container.read(openWebUiAccountStorageIsolationProvider);
+      await container.read(activeServerProvider.future);
+      final refused = check(drafts.get(reeds)).throws<RpcError>(
+        (error) => error
+            .has((error) => error.code, 'code')
+            .equals(ConduitErrorCodes.sessionExpired),
+      );
+      await isolation.asked.future;
+      server = Future.value(marsh.copyWith(id: 'fen'));
+      epoch = Object();
+      opened = second;
+      container
+        ..invalidate(activeServerProvider)
+        ..invalidate(openWebUiAuthSessionEpochProvider)
+        ..invalidate(appDatabaseProvider);
+      await container.read(activeServerProvider.future);
+      isolation.open.complete();
+      await refused;
+      check((await drafts.get(reeds)).text).equals('Not for the first account');
+    });
+
+    test('that keeps none with the account is not waited for', () async {
+      final db = database();
+      var signIn = AuthNavigationState.authenticated;
+      AppDatabase? opened = db;
+      final (:container, :drafts) = start(
+        accountDb: db,
+        storage: (_) => opened,
+        signIn: (_) => signIn,
+        user: (_) => const User(
+          id: 'wren',
+          username: 'Wren',
+          email: 'wren@marsh.example.test',
+          role: 'user',
+        ),
+        also: [chats(() => opened != null, owner: 'robin')],
+      );
+      // Known to be another person's from here on.
+      check((await drafts.get(reeds)).stored).isFalse();
+      (opened, signIn) = (null, AuthNavigationState.loading);
+      container
+        ..invalidate(appDatabaseProvider)
+        ..invalidate(authNavigationStateProvider);
+      final read = <String>[];
+      for (final id in ['reeds', 'shared:reeds']) {
+        unawaited(
+          drafts.get(DraftRef(chatId: id)).then((draft) {
+            check(draft.stored).isFalse();
+            read.add(id);
+          }),
+        );
+      }
+      await pumpEventQueue();
+      check(read).unorderedEquals(['reeds', 'shared:reeds']);
+    });
   });
 
   test('of a LibreChat account is read once its storage is open, and nothing '

@@ -22,6 +22,7 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/shared_link_chat.dart' show isSharedLinkChatId;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -378,14 +379,17 @@ final class DraftsService {
   Future<ComposerDraftContext> _ofChat(String chatId) {
     if (chatId.startsWith('direct-local:') ||
         hermesSessionOf(chatId) != null ||
+        isSharedLinkChatId(chatId) ||
+        ownerOfReplied(_container, chatId) != null ||
         _temporary.contains(chatId)) {
       return _context(chatId, null);
     }
     return _inTime((inTime) async {
       final asked = _account();
       await _signInSettled(inTime);
-      _checkAccount(asked, settling: true);
+      final account = _checkAccount(asked, settling: true);
       await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      _checkAccount(account);
       final draft = await _context(chatId, null);
       if (draft.store == null && _storageToCome()) throw _notOpenYet;
       return draft;
