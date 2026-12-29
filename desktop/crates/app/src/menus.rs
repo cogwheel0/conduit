@@ -672,12 +672,6 @@ pub fn menu_state(cx: &App) -> MenuState {
         main && navigation.can_go_back(usable),
         main && navigation.can_go_forward(usable),
     );
-    let offer = state
-        .main_view
-        .as_ref()
-        .filter(|_| main)
-        .map(|v| v.read(cx).chat_pane.read(cx).settings_offer.clone())
-        .unwrap_or_default();
     let save_chat = state
         .main_view
         .as_ref()
@@ -728,7 +722,11 @@ pub fn menu_state(cx: &App) -> MenuState {
             .as_ref()
             .filter(|_| main)
             .is_some_and(|v| v.read(cx).chat_pane.read(cx).can_open_chat_settings(cx)),
-        tool_settings: !offer.tool_targets.is_empty(),
+        tool_settings: state
+            .main_view
+            .as_ref()
+            .filter(|_| main)
+            .is_some_and(|v| v.read(cx).chat_pane.read(cx).can_open_tool_settings(cx)),
         save_chat,
         no_temporary: !temporary_offered(cx),
         hermes_context: state

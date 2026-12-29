@@ -1610,6 +1610,7 @@
     }
   },
   "desktopQuickAskEmpty": "隨意提問。回答會顯示在這裡，並儲存到你的對話中。",
+  "desktopQuickAskEmptyNotSaved": "隨意提問。回答會顯示在這裡。",
   "desktopOpenInConduit": "在 Conduit 中開啟",
   "desktopOpenFilesTooMany": "另有 {count} 個檔案未附加：一次最多可開啟 {max} 個。",
   "@desktopOpenFilesTooMany": {

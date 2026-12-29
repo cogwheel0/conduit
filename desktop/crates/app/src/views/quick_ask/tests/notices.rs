@@ -111,3 +111,37 @@ fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
     });
     assert_eq!(said, Some(want));
 }
+
+/// The empty page promises to save the answer only where it is saved.
+#[gpui_kit::test]
+fn an_answer_is_saved_unless_the_account_has_temporary_chats_alone(cx: &mut TestAppContext) {
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    for (only, model, saved) in [
+        (false, "k", true),
+        (true, "k", false),
+        (true, "hermes:agent:default", true),
+    ] {
+        daemon.on::<methods::ModelsList>(move |_| {
+            Ok(serde_json::json!({
+                "models": [{"id": model, "name": "Kestrel"}],
+                "selectedId": model,
+            }))
+        });
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                temporary_chats_only: only,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        view.update(vcx, |v, cx| {
+            v.composer_store.update(cx, |s, cx| s.refresh_models(cx))
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, cx| {
+            let next = v.composer_store.read(cx).next_model();
+            assert_eq!(next.map(|m| m.id.as_str()), Some(model));
+            assert_eq!(v.answer_saved(cx), saved, "{model}, only temporary: {only}");
+        });
+    }
+}
