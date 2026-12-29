@@ -7,6 +7,8 @@ use super::*;
 pub(crate) enum Given {
     /// At the caret.
     AtCaret(String),
+    /// An MCP item's text, at the caret, while the field has room for it.
+    Content(String),
     /// A saved recording's words, after what the field holds.
     Dictated(String),
     /// Files picked.
@@ -17,8 +19,8 @@ pub(crate) enum Given {
 
 impl ChatComposer {
     /// Text the app gives the field, at the caret: the one way in besides
-    /// typing (Ask Conduit, a prefill, a handoff's prompt, MCP Content's
-    /// Insert). While the chat's draft is read it waits, in order, and goes
+    /// typing (Ask Conduit, a prefill, a handoff's prompt), with MCP Content's
+    /// Insert. While the chat's draft is read it waits, in order, and goes
     /// in after the draft once the read has ended.
     pub fn give_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
@@ -44,9 +46,22 @@ impl ChatComposer {
         }
     }
 
+    /// Whether the field has room for an MCP item's `text`.
+    pub(super) fn takes_content(&self, text: &str, cx: &App) -> bool {
+        let caret = self.input.read(cx).cursor();
+        crate::views::chat::composer_panels::insertion::fits(&self.text(cx), caret..caret, text)
+    }
+
     fn put_given(&mut self, given: Given, window: &mut Window, cx: &mut Context<Self>) {
         match given {
             Given::AtCaret(text) => self.insert_at_caret(&text, window, cx),
+            // The draft read meanwhile can leave no room.
+            Given::Content(text) if self.takes_content(&text, cx) => {
+                self.insert_at_caret(&text, window, cx)
+            }
+            Given::Content(_) => self
+                .composer
+                .update(cx, |_, cx| cx.emit(ComposerEvent::ContentTooLarge)),
             Given::Dictated(text) => {
                 let current = self.text(cx);
                 self.set_text(&join_dictated(&current, &text), window, cx);

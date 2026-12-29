@@ -132,6 +132,8 @@ pub struct HermesAdminStore {
     pub jobs: Option<Loaded<HermesJobs>>,
     /// The last read of the jobs failed: a list it had stays in `jobs`.
     jobs_unread: bool,
+    /// The main window's sidebar shows Hermes's lists.
+    pub lists_shown: bool,
     /// The connection the last `hermes.changed` named ([`Self::in_use_known`]).
     named: Option<String>,
     /// Each job's run history, read when its disclosure opens.
@@ -1524,8 +1526,11 @@ impl HermesAdminStore {
             return;
         }
         self.watching_jobs = watching;
-        if watching {
+        if watching && self.in_use_known() {
             self.refresh_jobs(cx);
+        } else if watching {
+            // The connections first: the jobs follow once they name one.
+            self.read_failed_jobs_again(cx);
         } else {
             self.poll = None;
             self.poll_every = None;

@@ -43,6 +43,7 @@ library;
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:uuid/uuid.dart';
 
 import 'fake_open_webui_history.dart';
@@ -72,6 +73,7 @@ class _ChatRecord {
     this.archived = false,
     this.lastReadAt,
     this.ownerId,
+    this.takesReplies = false,
     this.meta = const <String, dynamic>{},
   });
 
@@ -88,6 +90,9 @@ class _ChatRecord {
   /// Another user's id for a chat they shared with this account through a
   /// folder; null for the account's own. Only its own reach its lists.
   final String? ownerId;
+
+  /// Another person's chat, shared with Allow replies.
+  bool takesReplies;
 
   /// The chat row's own `meta`, as `insert_new_chat`'s `internal_meta` sets
   /// it for a chat the server keeps for itself (a sub-agent's).
@@ -132,6 +137,14 @@ class FakeOpenWebUiServer {
     : _externalClock = nowEpochSeconds;
 
   static const String userId = 'fake-user';
+
+  /// Who that is, signed in.
+  static const user = User(
+    id: userId,
+    username: 'ada',
+    email: 'ada@example.test',
+    role: 'user',
+  );
 
   /// Page size used by `get_session_user_chat_list` when `page` is provided.
   static const int pageSize = 60;
@@ -1310,6 +1323,7 @@ class FakeOpenWebUiServer {
     bool archived = false,
     int? lastReadAt,
     String? ownerId,
+    bool takesReplies = false,
     Map<String, dynamic> meta = const <String, dynamic>{},
   }) {
     if (folderId != null) {
@@ -1329,9 +1343,14 @@ class FakeOpenWebUiServer {
       archived: archived,
       lastReadAt: lastReadAt,
       ownerId: ownerId,
+      takesReplies: takesReplies,
       meta: _deepCopy(meta),
     );
   }
+
+  /// Whether chat [id], another person's, takes this account's messages.
+  void setTakesReplies(String id, bool value) =>
+      _chats[id]!.takesReplies = value;
 
   /// `form_data.chat['title'] if 'title' in form_data.chat else 'New Chat'`
   /// — a key-presence check, mirroring `insert_new_chat`/`update_chat_by_id`.
@@ -1346,6 +1365,7 @@ class FakeOpenWebUiServer {
   }) => <String, dynamic>{
     'id': record.id,
     'user_id': record.ownerId ?? userId,
+    if (record.ownerId != null) 'write_access': record.takesReplies,
     'title': record.title,
     'chat': _named(chat ?? _read(record), record.ownerId ?? userId),
     'updated_at': record.updatedAt,

@@ -92,6 +92,8 @@ abstract class IntentChatsQuery with _$IntentChatsQuery {
 abstract class IntentChat with _$IntentChat {
   const factory IntentChat({
     required String id,
+
+    /// Empty while the chat has no name.
     required String title,
     @Default(0) int updatedAtMs,
     @Default(false) bool pinned,

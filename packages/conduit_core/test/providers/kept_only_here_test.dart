@@ -81,6 +81,12 @@ void main() {
     });
   }
 
+  test('notes alone are told without chats', () async {
+    await note('local:tea');
+    check(await asked().read()).equals((chats: false, notes: true));
+    check(await asked().ofAccount('owui')).equals((chats: false, notes: true));
+  });
+
   for (final keep in [true, false]) {
     test('chats of the device go with everything'
         '${keep ? ', the server kept, too' : ''}, and with no one '

@@ -1,4 +1,7 @@
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -84,6 +87,21 @@ void main() {
     expect(chatHeaderTitle('  Sourdough plan '), 'Sourdough plan');
     // User titles keep their own casing.
     expect(chatHeaderTitle('sourdough plan'), 'sourdough plan');
+  });
+
+  test('the native page is given New Chat in the app\'s language for a chat '
+      'without a name, and nothing without a chat', () {
+    final german = lookupAppLocalizations(const Locale('de'));
+    Conversation chat(String title) => Conversation(
+      id: 'tides',
+      title: title,
+      createdAt: DateTime(2026, 11),
+      updatedAt: DateTime(2026, 11),
+    );
+    expect(nativeChatTitle(german, null), isNull);
+    expect(nativeChatTitle(german, chat('New Chat')), 'Neuer Chat');
+    expect(nativeChatTitle(german, chat('')), 'Neuer Chat');
+    expect(nativeChatTitle(german, chat(' Tides ')), 'Tides');
   });
 
   test('the Temporary Chat toggle fills its dashed circle while on', () {

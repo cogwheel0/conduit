@@ -34,6 +34,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeChatsSyncProvider,
         activeServerProvider,
         apiServiceProvider,
+        newChatsAreTheWindows,
         socketServiceManagerProvider;
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart'
     show chatRequestCompletionRunnerProvider;
@@ -370,6 +371,7 @@ final class CoreRuntime {
           (ref) => ref.watch(textToSpeechServiceProvider),
         ),
         ...window.overrides(),
+        newChatsAreTheWindows(),
         // `clipboardPortProvider` keeps the core's default: the clipboard
         // belongs to the window's process, so it crosses as RPC.
         ...host.overrides,

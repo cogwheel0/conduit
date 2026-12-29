@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "登出會清除此裝置上的應用程式偏好設定、帳戶以及 Direct 和 Hermes 連線。你伺服器上的聊天和資料不受影響。",
   "signOutDeletesChatsHere": "僅儲存在此裝置上的聊天將被刪除，且無法復原。",
   "signOutDeletesChatsAndNotesHere": "僅儲存在此裝置上的聊天和筆記將被刪除，且無法復原。",
+  "signOutDeletesNotesHere": "僅儲存在此裝置上的筆記將被刪除，且無法復原。",
   "keepServerDetails": "保留伺服器詳細資訊",
   "keepServerDetailsDescription": "伺服器位址與非敏感連線設定；權杖和 Cookie 標頭會被刪除",
   "defaultModel": "默認模型",
@@ -5858,6 +5859,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "此頁面想從網際網路載入內容。點一下「開啟預覽」後，它可以載入所需的一切內容。",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "無法載入嵌入內容。",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5951,6 +5956,7 @@
   "answerErrorAccountBlocked": "{name} 暫時封鎖了您的帳號。請洽詢伺服器的管理者。",
   "answerErrorHermesReadOnly": "此聊天屬於另一個 Hermes 應用程式，因此在這裡只能閱讀。若要繼續，請選擇「在副本中繼續」。",
   "answerErrorHermesChatGone": "Hermes 中已沒有此聊天。若要繼續，請開始新聊天。",
+  "answerErrorMaybeSent": "{name} 可能已經收到這則訊息。再次傳送前，請先複製它，再重新開啟聊天查看。",
   "answerErrorHermesUnsure": "Hermes 可能仍然完成了此操作。再次傳送前，請先查看聊天。",
   "answerErrorHermesTooOld": "此 Hermes 版本過舊，不支援此操作。請更新 Hermes，然後再試一次。",
   "answerErrorHermesSavedMessage": "Hermes 已儲存您的訊息，恢復後會執行。請勿再次傳送。",
@@ -6071,7 +6077,7 @@
   "visualizationInvalidArguments": "視覺化參數不完整或無效。",
   "visualizationCouldNotStart": "視覺化無法啟動。",
   "visualizationLibrariesUnavailable": "無法載入圖表程式庫，因此無法繪製此視覺化。",
-  "visualizationSendMessageTitle": "要從視覺化傳送這則訊息嗎？",
+  "answerSendMessageTitle": "要從回覆傳送這則訊息嗎？",
   "subAgentFinished": "子代理已完成",
   "subAgentStopped": "子代理已停止",
   "subAgentFailed": "子代理失敗",

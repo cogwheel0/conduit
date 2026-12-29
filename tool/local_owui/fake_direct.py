@@ -12,7 +12,7 @@ app's advanced Direct pass. `fake_model.py` routes to these:
   that takes only a token from this server's own OAuth authorization
   server at `/auth` (discovery, dynamic client registration, PKCE). Its
   one tool, `ferry_times`, says when the next ferry leaves; it also offers
-  a prompt (`ferry_notice`) and a text resource (`timetable://north`). The
+  a prompt (`ferry_notice`), one with arguments (`ferry_crossing`) and a text resource (`timetable://north`). The
   authorization endpoint approves at once and redirects to the app's
   loopback address, as a browser would after the user agreed.
 
@@ -390,8 +390,19 @@ def _mcp_result(method, params):
     cached = {'resultType': 'complete', 'ttlMs': 0, 'cacheScope': 'private'}
     if method == 'prompts/list':
         return {'prompts': [{'name': 'ferry_notice', 'title': 'Ferry notice',
-                             'description': 'A notice for the harbour board.', 'arguments': []}],
+                             'description': 'A notice for the harbour board.', 'arguments': []},
+                            {'name': 'ferry_crossing', 'title': 'Ferry crossing',
+                             'description': 'Asks for a crossing, from two values.', 'arguments': [
+                                 {'name': 'harbour', 'title': 'Harbour', 'required': True,
+                                  'description': 'Where it leaves'},
+                                 {'name': 'note', 'title': 'Note',
+                                  'description': 'Anything to add'}]}],
                 **cached}
+    if method == 'prompts/get' and params.get('name') == 'ferry_crossing':
+        given = params.get('arguments') or {}
+        text = f"A crossing from {given.get('harbour')}. Note: {given.get('note', 'none')}."
+        return {'description': 'Asks for a crossing.', 'resultType': 'complete',
+                'messages': [{'role': 'user', 'content': {'type': 'text', 'text': text}}]}
     if method == 'prompts/get':
         return {'description': 'A notice for the harbour board.', 'resultType': 'complete',
                 'messages': [{'role': 'user', 'content': {'type': 'text', 'text': PROMPT_TEXT}}]}

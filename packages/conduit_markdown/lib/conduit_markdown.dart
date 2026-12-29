@@ -13,6 +13,10 @@ export 'src/code_interpreter_runs.dart' show stripTerminalEscapes;
 export 'src/code_language.dart';
 export 'src/details_block_syntax.dart';
 export 'src/embed_utils.dart';
+export 'src/escaped_text.dart';
+export 'src/fence_repairs.dart'
+    show FenceReader, FencedLine, FencedText, fenceBehindWords, readFences;
+export 'src/fences.dart' show FenceRole, FenceScanner;
 export 'src/hermes_lines.dart';
 export 'src/linear_inline_syntaxes.dart';
 export 'src/markdown_alerts.dart';
@@ -27,6 +31,7 @@ export 'src/message_blocks.dart';
 export 'src/message_segmenter.dart'
     show
         assistantContentPieces,
+        drawnSectionCount,
         prepareAssistantMarkdown,
         segmentAssistantMessage,
         stripTrailingIncompleteToolCallDetails;

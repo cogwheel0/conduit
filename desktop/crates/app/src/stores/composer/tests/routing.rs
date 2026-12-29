@@ -464,6 +464,29 @@ fn a_file_for_an_https_address_waits_for_the_user_and_says_why(cx: &mut TestAppC
     assert_eq!(tried(), 2);
 }
 
+/// A LibreChat server has no page of addresses: the same refusal says to sign
+/// in at the https one, as the phones do.
+#[test]
+fn a_librechat_file_refused_for_https_says_where_to_sign_in() {
+    let mut e = conduit_daemon::protocol::error("rpc.serverError", "upload failed");
+    for (key, value) in [("retry", "exhausted"), ("failure", "libreChatHttpsOnly")] {
+        e.args.insert(key.into(), value.into());
+    }
+    let Retry::HttpsOnly(whose) = UploadError::from_rpc(&e).retry else {
+        panic!("not said to be for https");
+    };
+    let l = crate::l10n::L10n::new("en");
+    let failed = ComposerEvent::AttachmentFailed {
+        id: Some(1),
+        name: "Tide table.txt".into(),
+        https_only: Some(whose),
+    };
+    assert_eq!(
+        crate::views::chat::composer::composer_notice(&l, &failed),
+        Some(l.answer_error_libre_chat_https_only())
+    );
+}
+
 /// Review (4875553449, 4877531528): every way a chip leaves the
 /// composer, or is tried again, says which chip, so what was said about
 /// it goes too; two files of one name are two chips.

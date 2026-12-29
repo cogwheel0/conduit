@@ -1,11 +1,20 @@
 import 'dart:async';
 
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/details_group_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
+import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
+import 'package:conduit_core/services/semantic_message_builder.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +70,179 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group('a formula in a thought is drawn in its sheet', () {
+    const thought =
+        r'Two cases:'
+        '\n'
+        r'$$h(t) < 3$$'
+        '\n'
+        r'and \(h(0)=3\).';
+    const tool =
+        '<details type="tool_calls" done="true" id="c1" name="gauge" '
+        'arguments="{}">\n<summary>Tool Executed</summary>\n</details>';
+    String said({required bool done}) => renderSemanticMessageBlocks([
+      SemanticDetailsBlock.reasoning(text: thought, done: done),
+      if (done) const SemanticTextBlock('Three metres.'),
+    ]);
+
+    Future<void> open(
+      WidgetTester tester,
+      String content, {
+      bool streaming = false,
+    }) async {
+      // Until the renderer has started, a formula shows its source.
+      final never = Completer<void>();
+      LatexRenderingServer.debugStartOverride = () => never.future;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StreamingMarkdownWidget(
+                  content: content,
+                  isStreaming: streaming,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final group = find.byType(MarkdownDetailsGroup);
+      if (group.evaluate().isNotEmpty) {
+        await tester.tap(group);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.tap(
+        find.textContaining(RegExp('^(?:Thought|Thinking)')).last,
+      );
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (final (name, content, streaming) in [
+      (
+        'stored by the server',
+        '<details type="reasoning" done="true" duration="4">\n'
+            '<summary>Thought for 4 seconds</summary>\n'
+            '&gt; Two cases:\n&gt; \$\$h(t) &lt; 3\$\$\n'
+            '&gt; and \\(h(0)=3\\).\n</details>\nThree metres.',
+        false,
+      ),
+      (
+        'as output items',
+        renderStructuredOutputBlocks([
+          StructuredOutputReasoningBlock(text: thought, done: true),
+          StructuredOutputTextBlock(text: 'Three metres.'),
+        ]),
+        false,
+      ),
+      ('written by the app', said(done: true), false),
+      ('while it is written', said(done: false), true),
+      ('beside a tool', '${said(done: true)}\n\n$tool', false),
+      (
+        'in a group with a tool',
+        '$tool\n${renderSemanticMessageBlocks([SemanticDetailsBlock.reasoning(text: thought, done: true)])}\n\nThree metres.',
+        false,
+      ),
+    ]) {
+      testWidgets(name, (tester) async {
+        await open(tester, content, streaming: streaming);
+        expect(find.textContaining('LATEX', findRichText: true), findsNothing);
+        expect(find.text('h(t) < 3'), findsOneWidget);
+        expect(find.text('h(0)=3'), findsOneWidget);
+
+        // A thought can be copied once it is whole.
+        if (streaming) return;
+        String? copied;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('reasoning-details-sheet-copy')),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        expect(copied, '> Two cases:\n> \$\$h(t) < 3\$\$\n> and \\(h(0)=3\\).');
+      });
+    }
+  });
+
+  testWidgets('a formula shows no placeholder, wherever it stands', (
+    tester,
+  ) async {
+    final never = Completer<void>();
+    LatexRenderingServer.debugStartOverride = () => never.future;
+    for (final (content, shown) in [
+      (r'[at $h$ m](https://a.example/x)', 'h'),
+      (r'~~at $h$ m~~', 'h'),
+      (r'- ~~$h$~~', 'h'),
+      (
+        r'See ![at $h$ m](https://a.example/x.png) here.',
+        r'See at $h$ m here.',
+      ),
+      (r'![at $h$ m](https://a.example/x.png)', r'PICTURE at $h$ m'),
+      (r'Read [at $h$ m](https://a.example/x.pdf) now.', 'at h m'),
+      (r'[at $h$ m](https://a.example/x.pdf)', 'at h m'),
+    ]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ConduitMarkdownWidget(
+                compiledDocument: compilePreparedMarkdownSync(content),
+                imageBuilder: (_, alt, _) => Text('PICTURE $alt'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('LATEX', findRichText: true),
+        findsNothing,
+        reason: content,
+      );
+      expect(find.text(shown), findsOneWidget, reason: content);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  test('a title, a body and a tool\'s result have a formula as the model wrote '
+      'it, unescaped once', () {
+    const stored = r'\(h &lt; 3 \text{&amp;lt;}\)';
+    const written = r'\(h < 3 \text{&lt;}\)';
+    for (final type in ['tool_calls', 'reasoning']) {
+      final block = compilePreparedMarkdownSync(
+        '<details type="$type" done="true" name="gauge">\n'
+        '<summary>About $stored, not &amp;lt;</summary>\n'
+        'It is $stored.\n</details>',
+      ).blocks.whereType<CompiledMarkdownDetailsBlock>().single;
+      expect(block.summaryText, 'About $written, not &lt;');
+      expect(
+        block.detailsData.toolCallData?.resultText ?? block.bodyMarkdown,
+        'It is $written.',
+      );
+    }
+  });
+
   testWidgets('a formula the renderer does not know shows its source', (
     tester,
   ) async {
@@ -112,6 +294,36 @@ void main() {
       if (end < whole) continue;
       expect(find.byType(SvgPicture), findsOneWidget, reason: shown);
       expect(find.text(tex), findsNothing, reason: shown);
+    }
+  });
+
+  testWidgets('a formula of a stored answer is drawn as it is written', (
+    tester,
+  ) async {
+    const formulas = [
+      r'A=\begin{bmatrix}1&2\\3&4\end{bmatrix}',
+      r'\begin{cases}x,&x\ge 0\\-x,&x<0\end{cases}',
+      r'\begin{aligned}a&=b\\&=c\end{aligned}',
+      '|r|<1',
+    ];
+    LatexRenderingServer.debugStartOverride = () async {};
+    await LatexRenderingServer.ensureStarted();
+    for (final tex in formulas) {
+      renders(tex, redThenPlain);
+      for (final fence in [r'$', '\n\$\$\n']) {
+        await tester.pumpWidget(
+          buildHarness(
+            prepareMarkdownContent(
+              renderSemanticMessageBlocks([
+                SemanticTextBlock.openWebUI('So $fence$tex$fence it is.'),
+              ]),
+              streaming: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SvgPicture), findsOneWidget, reason: tex);
+      }
     }
   });
 

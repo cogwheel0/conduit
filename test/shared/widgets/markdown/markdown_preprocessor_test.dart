@@ -108,19 +108,78 @@ void main() {
       check(result).not((s) => s.contains('    ```'));
     });
 
-    test('moves fence after list marker to new line', () {
-      final result = ConduitMarkdownPreprocessor.normalize(
-        '- ```python\ncode\n```',
-      );
-      // The fence should be on its own line after the list marker.
-      check(result).contains('- \n```python');
+    test('leaves alone what CommonMark reads as a fence', () {
+      for (final text in [
+        '1. Fill it:\n    - Run this:\n\n      ```sh\n      make tide\n      ```\n\n'
+            '    - Draw it:\n\n      ```mermaid\n      A --> B\n      ```\n\nEnd.',
+        '> So:\n>\n> ```sh\n> cat a\n>\n>     ls\n> ```\n\nEnd.',
+        '- > ```\n  > a\n  > ```\n\n  b\n- c',
+        '- ```\n  x\n  ```\n- ~~~\n  y\n  ~~~',
+        '-\t```\n\tx\n\t```\n',
+        '```md\n- x\n\n    ```sh\n    y\n    ```\n```\n\nEnd.',
+        '````\n```\nx```\n````',
+        '```\n- ```\n```',
+      ]) {
+        check(ConduitMarkdownPreprocessor.normalize(text)).equals(text);
+      }
+    });
+
+    test('code goes with the bullet of a step, and no further', () {
+      for (final (text, nested) in [
+        (
+          '1. One\n- a\n  ```\n  x\n  ```\n2. ~~~sh\n   y\n   ~~~\n3. Three',
+          '1. One\n   - a\n     ```\n     x\n     ```\n2. ~~~sh\n   y\n   ~~~\n'
+              '3. Three',
+        ),
+        (
+          '1. One\n- ```\n  x\n  ```\n- ~~~\n  y\n\n  z\n  ~~~\n- b\n```\nc\n```\n- d',
+          '1. One\n   - ```\n     x\n     ```\n   - ~~~\n     y\n\n     z\n     ~~~\n'
+              '   - b\n```\nc\n```\n- d',
+        ),
+        ('1. ```\n   x\n   ```\n- a', '1. ```\n   x\n   ```\n- a'),
+      ]) {
+        check(ConduitMarkdownPreprocessor.normalize(text)).equals(nested);
+      }
+    });
+
+    test('mends a fence where it stands', () {
+      for (final (text, mended) in [
+        // Behind words.
+        ('- See:```\n  a\n  ```', '- See:\n  ```\n  a\n  ```'),
+        ('> ```\n> a```\n\nb', '> ```\n> a\n> ```\n\nb'),
+        // Too far in, its code with it.
+        (
+          'So:\n        ```sh\n        a\n          b\n        ```\nc',
+          'So:\n```sh\na\n  b\n```\nc',
+        ),
+        (
+          '- So\n\n          ```\n          a\n          ```',
+          '- So\n\n  ```\n  a\n  ```',
+        ),
+        // Code at the margin.
+        (
+          '1. Run:\n   ```sh\nmake\n\nls\n   ```\n2. End',
+          '1. Run:\n   ```sh\n   make\n\n   ls\n   ```\n2. End',
+        ),
+        ('- ```js\n  a\n```\nb', '- ```js\n  a\n  ```\n\nb'),
+        // Never closed.
+        ('- ```\n  a\n\nb', '- ```\n  a\n  ```\n\nb'),
+        ('> ```\n> a\n\nb', '> ```\n> a\n> ```\n\nb'),
+        ('- ```\n  a', '- ```\n  a\n  ```'),
+      ]) {
+        check(
+          because: text,
+          ConduitMarkdownPreprocessor.normalize(text),
+        ).equals(mended);
+        check(ConduitMarkdownPreprocessor.normalize(mended)).equals(mended);
+      }
     });
 
     test('fence, heading and label rules keep each match on its line', () {
       const cases = {
-        '- ```\n  x\n  ```\n\nfoo **a**': '- \n```\n  x\n```\n\nfoo **a**',
+        '- ```\n  x\n  ```\n\nfoo **a**': '- ```\n  x\n  ```\n\nfoo **a**',
         '*\n\n```': '*\n\n```\n```',
-        '- ```\n\n  x\n  ```': '- \n```\n\n  x\n```',
+        '- ```\n\n  x\n  ```': '- ```\n\n  x\n  ```',
         '**a**\n\n---': '**a**\n\n---',
         '#\n\n1.x': '#\n\n1.x',
         '# 1.\n\n  1. word': '# 1.\n\n  1. word',
@@ -695,7 +754,11 @@ after''';
       ('```\n[t]\n```$table', '```\n[t]\n```', ''),
       ('[t\n\n]$table', '[t\n\n]', null),
       // A link holds no other, and a picture can be one.
-      ('[a [t] b][t]$table', '[a [t](https://a.example/table) b][t](https://a.example/table)', null),
+      (
+        '[a [t] b][t]$table',
+        '[a [t](https://a.example/table) b][t](https://a.example/table)',
+        null,
+      ),
       (
         '[![a](/i.png)][t]$table',
         '[![a](/i.png)](https://a.example/table)',
@@ -723,11 +786,7 @@ after''';
       ('```\nx\n```\n    [t]$table', '```\nx\n```\n    [t]', null),
       // Set in as far, but text.
       ('a\n    [t]$table', 'a\n    [t](https://a.example/table)', null),
-      (
-        '- a\n    - [t]$table',
-        '- a\n    - [t](https://a.example/table)',
-        null,
-      ),
+      ('- a\n    - [t]$table', '- a\n    - [t](https://a.example/table)', null),
       ('[the table][1]\n\n[1]: /1', '[the table](/1)', 'the table'),
       // Addresses and titles, as the same link has them inline.
       ('[a][t]\n\n[t]: javascript:go()', '[a](javascript:go%28%29)', 'a'),

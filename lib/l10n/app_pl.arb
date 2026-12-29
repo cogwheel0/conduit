@@ -173,6 +173,7 @@
   },
   "signOutDeletesChatsHere": "Czaty zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "signOutDeletesChatsAndNotesHere": "Czaty i notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
+  "signOutDeletesNotesHere": "Notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "keepServerDetails": "Zachowaj dane serwera",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."
@@ -10816,6 +10817,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Ta strona chce wczytać coś z internetu. „Otwórz podgląd” pozwala jej wczytać wszystko, o co poprosi.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Nie udało się wczytać osadzonej zawartości.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -11152,6 +11157,17 @@
   },
   "answerErrorHermesReadOnly": "Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.",
   "answerErrorHermesChatGone": "Hermes nie ma już tego czatu. Aby kontynuować, rozpocznij nowy czat.",
+  "answerErrorMaybeSent": "{name} może już mieć tę wiadomość. Zanim wyślesz ją ponownie, skopiuj ją, a potem otwórz czat jeszcze raz i sprawdź.",
+  "@answerErrorMaybeSent": {
+    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "What the person calls the server.",
+        "example": "Harbour"
+      }
+    }
+  },
   "answerErrorHermesUnsure": "Możliwe, że Hermes i tak to ukończył. Sprawdź czat, zanim wyślesz to ponownie.",
   "answerErrorHermesTooOld": "Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.",
   "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
@@ -11304,7 +11320,7 @@
   "visualizationInvalidArguments": "Argumenty wizualizacji są niekompletne lub nieprawidłowe.",
   "visualizationCouldNotStart": "Nie udało się uruchomić wizualizacji.",
   "visualizationLibrariesUnavailable": "Nie udało się wczytać bibliotek wykresów, więc nie można narysować tej wizualizacji.",
-  "visualizationSendMessageTitle": "Wysłać tę wiadomość z wizualizacji?",
+  "answerSendMessageTitle": "Wysłać tę wiadomość z odpowiedzi?",
   "subAgentFinished": "Podagent zakończył pracę",
   "subAgentStopped": "Podagent zatrzymany",
   "subAgentFailed": "Podagent zakończył pracę z błędem",

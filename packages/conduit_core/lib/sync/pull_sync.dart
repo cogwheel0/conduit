@@ -20,6 +20,7 @@ import 'package:conduit_core/services/answer_landing.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/sync/others_chats.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
@@ -781,6 +782,7 @@ class PullSync {
     // fetches, whose copies are newer. Never holds the watermark.
     final accountId = _readerAccountId?.call();
     if (accountId != null && accountId.isNotEmpty) {
+      await _db.dropOthers(_locks, accountId);
       await syncServerPinsAndArchives(
         client: _client,
         db: _db,
@@ -1021,10 +1023,14 @@ class PullSync {
     String chatId, {
     bool Function(Map<String, dynamic> response)? storeIf,
   }) async {
+    final reader = _readerAccountId?.call();
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
       if (resp == null) return null;
-      if ((storeIf != null && !storeIf(resp)) || isUnlistedChatResponse(resp)) {
+      if ((storeIf != null && !storeIf(resp)) ||
+          isUnlistedChatResponse(resp) ||
+          _readerAccountId != null &&
+              await _db.keepsOut(_locks, resp, reader: reader)) {
         final fetchedGeneration = _generationsAtFetch[resp];
         bool outdated() =>
             fetchedGeneration != null && fetchedGeneration != _locks.generation;
@@ -1076,6 +1082,10 @@ class PullSync {
       if (!pulled.readAgain) return pulled.conversation;
     }
   }
+
+  /// Lets chat [id] go if it is somebody else's, stored as the account's once.
+  Future<OthersChat> dropIfOthers(String id) =>
+      _db.dropIfOthers(_locks, id, reader: _readerAccountId?.call());
 
   /// [resp], a copy of chat [id], parsed without the messages whose delete
   /// waits or has landed here, as `readChatWithoutUnsentDeletes` reads a chat
@@ -1155,10 +1165,15 @@ class PullSync {
     required int? listLastReadAt,
     int? readStateSince,
     bool? hasPendingCreateHashes,
-  }) {
+  }) async {
     final id = resp['id'] is String ? resp['id'] as String : '';
     if (id.isEmpty) {
       throw const FormatException('ChatResponse without a string id');
+    }
+    // Not known yet, the account is the one whose lists named the chat.
+    if (_readerAccountId?.call() case final reader?
+        when await _db.keepsOut(_locks, resp, reader: reader)) {
+      return (mustPush: false, staleRead: false, deletedHere: true);
     }
     return _locks.runExclusive(id, () {
       return _upsertServerChatUnlocked(

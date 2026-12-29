@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,6 +52,7 @@ import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
@@ -70,6 +72,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
 import '../../chat/services/once_stored.dart';
+import '../../chat/services/sent_by_hand.dart';
 import '../../chat/services/clipboard_attachment_service.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
@@ -674,6 +677,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Future<void> _goToChat() async {
     if (!await _isBack()) return;
+    ref.read(sentByHandProvider).opensPage();
     ConduitHaptics.selectionClick();
     NavigationService.router.go(Routes.chat);
   }
@@ -1005,11 +1009,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
     if (Platform.isIOS) {
       unawaited(() async {
-        final files = await ref.read(userFilesProvider.future);
-        if (!mounted || files.isEmpty) {
-          return;
-        }
         try {
+          final container = ProviderScope.containerOf(context, listen: false);
+          forgetFailure(container, userFilesProvider);
+          final files = await readFirstAnswer(container, userFilesProvider);
+          if (!mounted || files.isEmpty) {
+            return;
+          }
           final selectedId = await NativeSheetBridge.instance
               .presentOptionsSelector(
                 title: AppLocalizations.of(context)!.files,
@@ -1774,9 +1780,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 previewBuilder: buildConversationTileContextPreview,
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
-                  title: conversation.title.isEmpty
-                      ? l10n.untitled
-                      : conversation.title,
+                  title: chatTitleText(l10n, conversation.title),
                   pinned: conversation.pinned,
                   selected: false,
                   isLoading: isLoadingSelected,

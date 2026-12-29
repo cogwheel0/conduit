@@ -325,6 +325,7 @@ class ChatApp {
     required this.online,
     FakeOpenWebUiServer? answering,
     bool selects = false,
+    bool knowsUser = true,
   }) {
     web.server = answering;
     final api = ApiService(
@@ -337,21 +338,14 @@ class ChatApp {
     );
     api.dio.httpClientAdapter = web;
     api.dio.interceptors.clear();
-    final session = Object();
+    if (!knowsUser) user = null;
     container = ProviderContainer(
       overrides: [
         ...also,
         ...openWebUiStorageOpenOverrides(database: db),
         directLocalDatabaseProvider.overrideWithValue(device),
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: FakeOpenWebUiServer.userId,
-            username: 'ada',
-            email: 'ada@example.test',
-            role: 'user',
-          ),
-        ),
+        currentUserProvider2.overrideWith((ref) => user),
         reviewerModeProvider.overrideWithValue(false),
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(null),
@@ -363,7 +357,7 @@ class ChatApp {
         backoffProvider.overrideWithValue(
           Backoff(baseMs: 3600000, capMs: 3600000, jitter: () => 0.9),
         ),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(session),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         if (answering == null)
           requestCompletionRunnerProvider.overrideWithValue(runner)
         else
@@ -384,6 +378,17 @@ class ChatApp {
 
   bool online;
   bool signedIn = true;
+  User? user = FakeOpenWebUiServer.user;
+  var session = Object();
+
+  /// Another account takes over, while a load from before still runs.
+  void switchTo(User other) {
+    user = other;
+    session = Object();
+    container
+      ..invalidate(currentUserProvider2)
+      ..invalidate(openWebUiAuthSessionEpochProvider);
+  }
 
   void goOnline() {
     online = true;

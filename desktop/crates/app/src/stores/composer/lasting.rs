@@ -499,6 +499,7 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
             text: None,
             items: Some(items.clone()),
+            model: None,
             account: self.accounts.in_charge.clone(),
         });
         let scope = self.scope;
@@ -610,6 +611,7 @@ impl ComposerStore {
                 folder_id: key.folder_id.clone(),
                 text: None,
                 items: Some(items),
+                model: None,
                 account: account.clone(),
             });
             async move {

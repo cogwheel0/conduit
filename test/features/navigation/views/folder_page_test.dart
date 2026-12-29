@@ -50,6 +50,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -104,8 +105,11 @@ import '../../../support/attached_router.dart';
 part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_model_for_send.dart';
+part 'folder_page_pasted_files.dart';
 part 'folder_page_project_api.dart';
+part 'folder_page_send_twice.dart';
 part 'folder_page_temporary_chat.dart';
+part 'folder_page_unnamed_chat.dart';
 
 /// Lets what the page asked of [db] finish, such as the open chat's saved draft:
 /// it waits on the test's clock, and holds back whatever is asked after it.
@@ -114,130 +118,8 @@ Future<void> _databaseIdle(WidgetTester tester, AppDatabase db) =>
 
 void main() {
   _editIconTests();
-  test('pasted attachments acknowledge before terminal uploads', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'conduit_folder_paste_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
-    final first = File('${directory.path}/first.png');
-    final second = File('${directory.path}/second.png');
-    await first.writeAsBytes([1]);
-    await second.writeAsBytes([2, 3]);
-    final uploads = <String>[];
-    final firstTerminal = Completer<void>();
-    final secondTerminal = Completer<void>();
-    addTearDown(() {
-      if (!firstTerminal.isCompleted) firstTerminal.complete();
-      if (!secondTerminal.isCompleted) secondTerminal.complete();
-    });
-    List<LocalAttachment>? added;
-    final attachments = [
-      LocalAttachment(file: first, displayName: 'first.png'),
-      LocalAttachment(file: second, displayName: 'second.png'),
-    ];
-
-    await acceptFolderPastedAttachments(
-      attachments: attachments,
-      addFiles: (value) => added = value,
-      upload: (attachment, fileSize) {
-        uploads.add('${attachment.displayName}:$fileSize');
-        return attachment.file.path == first.path
-            ? firstTerminal.future
-            : secondTerminal.future;
-      },
-      rollback: (_) async {
-        throw StateError('successful preparation must not roll back');
-      },
-    ).timeout(const Duration(seconds: 1));
-
-    check(added).identicalTo(attachments);
-    check(uploads).deepEquals(['first.png:1', 'second.png:2']);
-    check(firstTerminal.isCompleted).isFalse();
-    check(secondTerminal.isCompleted).isFalse();
-  });
-
-  test('pasted size failure rolls back ownership and staged files', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'conduit_folder_paste_rollback_',
-    );
-    addTearDown(() async {
-      if (await directory.exists()) await directory.delete(recursive: true);
-    });
-    final staged = File('${directory.path}/staged.png');
-    await staged.writeAsBytes([1]);
-    final missing = File('${directory.path}/missing.png');
-    final attachments = <LocalAttachment>[
-      LocalAttachment(file: staged, displayName: 'staged.png'),
-      LocalAttachment(file: missing, displayName: 'missing.png'),
-    ];
-    final visible = <LocalAttachment>[];
-    final rolledBack = <String>[];
-    var uploadCalls = 0;
-
-    await check(
-      acceptFolderPastedAttachments(
-        attachments: attachments,
-        addFiles: visible.addAll,
-        upload: (_, _) async => uploadCalls++,
-        rollback: (attachment) async {
-          visible.removeWhere(
-            (current) => current.file.path == attachment.file.path,
-          );
-          rolledBack.add(attachment.displayName);
-          if (await attachment.file.exists()) {
-            await attachment.file.delete();
-          }
-        },
-      ),
-    ).throws<FileSystemException>();
-
-    check(visible).isEmpty();
-    check(rolledBack).deepEquals(['staged.png', 'missing.png']);
-    check(uploadCalls).equals(0);
-    check(await staged.exists()).isFalse();
-  });
-
-  test('oversized pasted image rolls back before upload preparation', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'conduit_folder_paste_oversized_',
-    );
-    addTearDown(() async {
-      if (await directory.exists()) await directory.delete(recursive: true);
-    });
-    final oversized = File('${directory.path}/oversized.png');
-    final handle = await oversized.open(mode: FileMode.write);
-    try {
-      await handle.truncate(20 * 1024 * 1024 + 1);
-    } finally {
-      await handle.close();
-    }
-    final attachment = LocalAttachment(
-      file: oversized,
-      displayName: 'oversized.png',
-    );
-    final visible = <LocalAttachment>[];
-    var uploadCalls = 0;
-
-    await expectLater(
-      acceptFolderPastedAttachments(
-        attachments: <LocalAttachment>[attachment],
-        addFiles: visible.addAll,
-        upload: (_, _) async => uploadCalls++,
-        rollback: (value) async {
-          visible.removeWhere(
-            (current) => current.file.path == value.file.path,
-          );
-          if (await value.file.exists()) await value.file.delete();
-        },
-      ),
-      throwsA(isA<FileSystemException>()),
-    );
-
-    check(visible).isEmpty();
-    check(uploadCalls).equals(0);
-    check(await oversized.exists()).isFalse();
-  });
-
+  _unnamedChatTests();
+  _pastedFileTests();
   testWidgets('shows the chat-style top bar, folder header, and composer', (
     tester,
   ) async {
@@ -868,6 +750,7 @@ void main() {
   hermesFileTests();
   temporaryChatTests();
   modelForSendTests();
+  sendTwiceTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -2189,6 +2072,19 @@ void main() {
         expect(asked(), [('', 1), ('', 1), ('', 2), ('', 2)]);
       });
 
+      testWidgets('Retry reads the files that failed once', (tester) async {
+        await openWithServerKnowledge(tester);
+        api.filesAway = true;
+        await openPicker(tester);
+        expect(key('folder-project-option-$notesFile'), findsNothing);
+
+        api.filesAway = false;
+        api.fileReads = 0;
+        await tapAndSettle(tester, 'folder-project-picker-retry');
+        expect(key('folder-project-option-$notesFile'), findsOneWidget);
+        expect(api.fileReads, 1);
+      });
+
       testWidgets('a sign-in change while a page is held publishes nothing '
           'from it', (tester) async {
         await openWithServerKnowledge(tester);
@@ -3091,7 +2987,7 @@ ProviderContainer _createContainer({
       optimizedStorageServiceProvider.overrideWithValue(
         _FakeOptimizedStorageService(),
       ),
-      isChatStreamingProvider.overrideWith((ref) => false),
+      isChatStreamingProvider.overrideWith((ref) => ref.watch(_streams)),
       conversationsProvider.overrideWith(
         () => _TestConversations(conversations),
       ),
@@ -3127,7 +3023,7 @@ Widget _buildHarnessFromContainer(
     GoRoute(
       path: '/chat',
       name: RouteNames.chat,
-      builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
+      pageBuilder: (context, state) => container.read(_chatPage),
     ),
   ];
   final router = GoRouter(
@@ -3374,7 +3270,14 @@ class _TestUserFiles extends UserFiles {
   final List<FileInfo> files;
 
   @override
-  Future<List<FileInfo>> build() async => files;
+  Future<List<FileInfo>> build() async {
+    final api = ref.read(apiServiceProvider);
+    if (api is _ProjectApi) {
+      api.fileReads++;
+      if (api.filesAway) throw StateError('offline');
+    }
+    return files;
+  }
 }
 
 class _QuietAdapter implements HttpClientAdapter {

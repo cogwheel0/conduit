@@ -681,6 +681,11 @@ impl HermesRoomsStore {
         }
     }
 
+    /// Whether [`Self::read_failed_lists_again`] has something to read.
+    pub fn lists_failed(&self) -> bool {
+        self.bots_failed || self.rooms_failed
+    }
+
     /// The lists alone. `asked`: by somebody, who then waits for a read that
     /// is out too.
     pub fn read_failed_lists_again(&mut self, asked: bool, cx: &mut Context<Self>) {

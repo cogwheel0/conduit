@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart'
+    show proxySignInNeededProvider;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, OutboxStatus;
@@ -50,6 +52,10 @@ final class QueuedCompletionsService {
     _reason = _container.listen(queuedAlwaysRefusalProvider, (previous, next) {
       if (previous != next) _show(connectionChanged: true);
     });
+    // So can a proxy that asks for its sign-in, or lets the app through.
+    _proxy = _container.listen(proxySignInNeededProvider, (previous, next) {
+      if (previous != next) _show(connectionChanged: true);
+    });
   }
 
   final ProviderContainer _container;
@@ -58,6 +64,7 @@ final class QueuedCompletionsService {
   late final ProviderSubscription<AppDatabase?> _database;
   late final ProviderSubscription<bool> _online;
   late final ProviderSubscription<Object?> _reason;
+  late final ProviderSubscription<String?> _proxy;
   StreamSubscription<List<OutboxOp>>? _ops;
 
   /// The ops [_show] last showed: the live ops of every chat with a queued
@@ -143,6 +150,7 @@ final class QueuedCompletionsService {
           reasoningEffortRejected: await _rejectsEffort(db, chatId, value),
           alwaysRefused: _container.read(queuedAlwaysRefusalProvider)?.name,
           secrets: _container.read(apiServiceProvider)?.sentSecrets ?? const [],
+          proxyAsks: _container.read(proxySignInNeededProvider) != null,
         ),
     };
     return (queued: queued, states: states);
@@ -269,6 +277,7 @@ final class QueuedCompletionsService {
     _database.close();
     _online.close();
     _reason.close();
+    _proxy.close();
     unawaited(_ops?.cancel());
   }
 }
@@ -276,19 +285,26 @@ final class QueuedCompletionsService {
 /// [display] as the wire carries it: its error is the server's words, or
 /// none, without the account's [secrets]
 /// ([QueuedCompletionReason.serverWords]).
-/// [alwaysRefused] is said only for an answer still waiting, not one that
-/// failed.
+/// [alwaysRefused] and [proxyAsks] are said only for an answer still waiting,
+/// not one that failed, and [alwaysRefused] over [proxyAsks], as the core's
+/// `queuedCard` has it.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
   String? alwaysRefused,
   Iterable<String> secrets = const <String>[],
+  bool proxyAsks = false,
 }) {
+  final proxySignIn =
+      proxyAsks && !display.showsFailed && alwaysRefused == null;
   return QueuedCompletionDto(
     failed: display.showsFailed,
-    offline: display.isOffline,
+    // A connection coming back would not send it.
+    offline: display.isOffline && !proxySignIn,
     error: display.serverWords(secrets: secrets),
-    errorType: display.settingsUnread
+    errorType: proxySignIn
+        ? 'proxySignIn'
+        : display.settingsUnread
         ? 'settingsUnread'
         : display.httpsOnly
         ? 'httpsOnly'

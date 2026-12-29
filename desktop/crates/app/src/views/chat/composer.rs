@@ -646,7 +646,7 @@ impl ChatComposer {
         let focus = cx.focus_handle();
         subscriptions.extend(keyboard::keyboard_back(
             &focus,
-            |this: &mut Self, window, cx| this.focus_input(window, cx),
+            |this: &mut Self, window, cx| this.take_keyboard_back(window, cx),
             window,
             cx,
         ));
@@ -3284,9 +3284,17 @@ impl ChatComposer {
     }
 
     /// MCP Content › Insert: the prompt's or resource's text, at the caret.
+    /// The panel stays, and says so, when the field would hold too much.
     pub(crate) fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.takes_content(text, cx) {
+            if let Some(Panel::Mcp(p)) = &mut self.panel {
+                p.error = Some(cx.l10n().direct_mcp_content_composer_too_large());
+            }
+            return cx.notify();
+        }
         self.panel = None;
-        self.give_text(text, window, cx);
+        let ticket = self.composer.read(cx).ticket();
+        self.give_for(ticket, Given::Content(text.to_string()), window, cx);
     }
 
     pub(crate) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5300,6 +5308,7 @@ mod tests {
     mod comparison;
     mod dictation;
     mod keyboard;
+    mod mcp_content;
     mod menu_keys;
     mod placeholder;
     mod waiting_answer;
@@ -7060,8 +7069,8 @@ mod tests {
             };
             let items = p.items(cx);
             assert_eq!(items.len(), 2);
-            p.read(items[0].clone(), cx);
-            p.read(items[1].clone(), cx);
+            p.read(items[0].clone(), Default::default(), cx);
+            p.read(items[1].clone(), Default::default(), cx);
         });
         cx.run_until_parked();
         held.release();

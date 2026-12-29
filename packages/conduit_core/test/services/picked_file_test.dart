@@ -193,6 +193,19 @@ void main() {
       check(named.existsSync()).isTrue();
       check(unnamed.existsSync()).isFalse();
       check((await keptFile(copied))!.existsSync()).isFalse();
+
+      // Wanted again while the stored names are read.
+      final wanted = await takePickedFile(pick('wanted.txt').path);
+      var inUse = false;
+      await sweepStagedFiles(
+        storedNames: () async {
+          inUse = true;
+          return {name};
+        },
+        inUse: (file) => inUse,
+        runBegan: DateTime.now().add(const Duration(seconds: 1)),
+      );
+      check(wanted.existsSync()).isTrue();
       check(await cleanupTerminalAttachmentFile(named.path)).isTrue();
       check(named.existsSync()).isFalse();
     });

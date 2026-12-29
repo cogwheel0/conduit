@@ -16,6 +16,8 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart'
     show ChatMessageError, kTetherRelayErrorKey;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/shared_chat.dart'
+    show chatWriteAccessMetadata;
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -41,7 +43,7 @@ const _uuid = Uuid();
 
 Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
-  final title = _stringOr(chatData['title'], 'Chat');
+  final title = _stringOr(chatData['title'], '');
 
   final updatedAtRaw = chatData['updated_at'] ?? chatData['updatedAt'];
   final createdAtRaw = chatData['created_at'] ?? chatData['createdAt'];
@@ -91,7 +93,7 @@ Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
 
 Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
-  final title = _stringOr(chatData['title'], 'Chat');
+  final title = _stringOr(chatData['title'], '');
 
   final updatedAt = _parseTimestamp(
     chatData['updated_at'] ?? chatData['updatedAt'],
@@ -240,6 +242,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
       })
         kSavedOnDirectConnectionMetadataKey: saved,
       ..._unlistedChatMetadata(chatData),
+      ...chatWriteAccessMetadata(chatData),
     },
     'pinned': pinned,
     'archived': archived,

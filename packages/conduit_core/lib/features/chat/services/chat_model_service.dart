@@ -73,6 +73,12 @@ extension type const ModelService._(String _name) {
     _ => ModelService.saved(id, chat),
   };
 
+  /// The service that [name] was stored for ([storedAs]).
+  const ModelService.stored(String name) : this._(name);
+
+  /// Its name in what this device keeps. A Hermes connection's own is not in it.
+  String get storedAs => _name;
+
   static const _hermes = ModelService._('hermes');
   static const _libreChat = ModelService._('libreChat');
 

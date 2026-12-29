@@ -169,6 +169,7 @@ final class _Device {
         directLocalDatabaseProvider.overrideWithValue(local),
         apiServiceProvider.overrideWithValue(_api(server)),
         isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(FakeOpenWebUiServer.user),
         isOnlineProvider.overrideWithValue(true),
         socketServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWithValue(false),

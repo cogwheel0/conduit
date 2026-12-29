@@ -165,7 +165,7 @@ pub fn spawn(
             Ok(request) => request,
             Err(e) => return on_closed(TerminalEnd::Refused(e)),
         };
-        let connected = timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)).await;
+        let connected = timeout(CONNECT_TIMEOUT, crate::link::connect(request)).await;
         let mut ws = match connected {
             Ok(Ok((ws, _))) => ws,
             Ok(Err(e)) => return on_closed(TerminalEnd::Refused(e.to_string())),

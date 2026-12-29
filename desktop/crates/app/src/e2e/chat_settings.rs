@@ -835,7 +835,13 @@ async fn folder_settings(
     let want = model.to_string();
     let on_model = wait_until(cx, Duration::from_secs(20), move |cx| {
         pane(cx).is_some_and(|p| {
-            p.read(cx).composer_store.read(cx).draft_model.as_deref() == Some(want.as_str())
+            p.read(cx)
+                .composer_store
+                .read(cx)
+                .turn_options(vec![])
+                .model
+                .as_ref()
+                == Some(&want)
         })
     })
     .await;

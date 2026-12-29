@@ -227,7 +227,11 @@ Future<NewChatStart> _startNewChat(
       );
       return NewChatStart.failed;
     }
-    chat.startNewChat(ref, modelForNewConversation: model);
+    chat.startNewChat(
+      ref,
+      modelForNewConversation: model,
+      pickedFor: PickedFor.usual,
+    );
     unawaited(
       chat.takeNewChatFolderModel(
         ProviderScope.containerOf(context, listen: false),

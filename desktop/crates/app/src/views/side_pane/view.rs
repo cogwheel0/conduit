@@ -27,6 +27,7 @@ use crate::views::chat::inline_web::{InlineWebView, inline_web_fill};
 use crate::views::chat::made_artifact_chip::name_of;
 use crate::views::chat::preview::{self, PreviewKind, PreviewTheme};
 use crate::views::chat::rows::drawn_texts;
+use crate::views::chat::web_guard::{self, Guard};
 
 mod made;
 use made::MadePage;
@@ -77,6 +78,8 @@ pub struct SidePane {
     block_checked: Option<(BlockCheck, bool)>,
     /// The page, while the pane is drawn.
     web: Option<Rc<InlineWebView>>,
+    /// The page says nothing to the app, and gets no file picker.
+    _guard: Option<Guard>,
     /// The document it holds (a hash): it loads again only when this
     /// changes.
     loaded: Option<u64>,
@@ -130,6 +133,7 @@ impl SidePane {
             document: None,
             block_checked: None,
             web: None,
+            _guard: None,
             loaded: None,
             refused: None,
             _asks: None,
@@ -186,6 +190,7 @@ impl SidePane {
     /// under way goes on.
     fn drop_page(&mut self) {
         self.web = None;
+        self._guard = None;
         self.loaded = None;
         self.refused = None;
         self._held = None;
@@ -467,6 +472,7 @@ impl SidePane {
                 self.web = InlineWebView::held(builder, window, &[], &[]);
                 self.loaded = self.web.as_ref().map(|_| hash);
                 if let Some(web) = &self.web {
+                    self._guard = web_guard::guard(web.webview(), |_| {});
                     web.load(&document);
                     self._held = web.refused().map(|refused| {
                         cx.spawn(async move |this: gpui_kit::WeakEntity<Self>, cx| {
@@ -474,6 +480,7 @@ impl SidePane {
                                 this.update(cx, |s, cx| {
                                     s.refused = s.loaded.take();
                                     s.web = None;
+                                    s._guard = None;
                                     cx.notify();
                                 })
                                 .ok();

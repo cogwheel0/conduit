@@ -1,3 +1,4 @@
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -144,9 +145,6 @@ String _notShared(AppLocalizations l10n, Object error) =>
     error is chat.ChatShareForbiddenException
     ? l10n.libraryAccessAccountCantShare
     : failedOrNotReached(l10n, error, l10n.chatShareFailed);
-
-String _shownTitle(AppLocalizations l10n, Conversation chat) =>
-    chat.title.isEmpty ? l10n.untitled : chat.title;
 
 Future<void> _showNativeChatShareSheet({
   required BuildContext context,
@@ -324,7 +322,7 @@ Future<void> _showNativeChatShareSheet({
           await ResourceSharingSheet.showWith(
             context,
             audience,
-            resourceName: _shownTitle(l10n, conversation),
+            resourceName: chatTitleText(l10n, conversation.title),
           );
         }
         break;
@@ -706,7 +704,10 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                     onTap: () => ResourceSharingSheet.showWith(
                       context,
                       _audience!,
-                      resourceName: _shownTitle(l10n, widget.conversation),
+                      resourceName: chatTitleText(
+                        l10n,
+                        widget.conversation.title,
+                      ),
                     ),
                   ),
                 ],

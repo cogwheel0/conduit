@@ -12,17 +12,20 @@ import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
+import 'package:conduit_core/utils/list_repeats.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 part 'tools_providers.g.dart';
 
-@Riverpod(keepAlive: true)
+@Riverpod(keepAlive: true, retry: repeatedByListRepeats)
 class ToolsList extends _$ToolsList {
   @override
   Future<List<Tool>> build() async {
     // This build's own Ref: [ref] reads the provider's current one, so after
     // an await only this one tells whether Riverpod retired the build.
     final buildRef = ref;
+    ref.onDispose(_repeats.cancel);
     final isAuthenticated = ref.watch(isAuthenticatedProvider2);
     if (!isAuthenticated) {
       return const <Tool>[];
@@ -64,6 +67,7 @@ class ToolsList extends _$ToolsList {
     final result = await AsyncValue.guard(() => _read(toolsService, load));
     load.finish();
     if (result.hasError && !await start.answered()) {
+      if (current()) _repeatAfter(result.error!, current);
       Error.throwWithStackTrace(result.error!, result.stackTrace!);
     }
     return start.isAnswered && current()
@@ -74,6 +78,28 @@ class ToolsList extends _$ToolsList {
   /// Goes by results: a read that has one is not dropped for a later one that
   /// has none, whether that one is still under way or failed.
   final ListLoads _loads = ListLoads();
+  final ListRepeats _repeats = ListRepeats();
+
+  /// Reads the list again behind [error], until it is there or [current] no
+  /// longer is. One from before can still be held beside the error.
+  void _repeatAfter(Object error, bool Function() current) {
+    final rule = ref.container.retry;
+    _repeats.start(
+      error,
+      missing: () => current() && state.hasError,
+      read: () async {
+        try {
+          await readFromServer();
+          return null;
+        } catch (error) {
+          return error;
+        }
+      },
+      retry: (tries, error) => refusedByServer(error)
+          ? null
+          : (rule ?? ProviderContainer.defaultRetry)(tries, error),
+    );
+  }
 
   /// Reads the list again. A read already under way is not joined: it may
   /// have asked before the server's list changed. The list that is there, or

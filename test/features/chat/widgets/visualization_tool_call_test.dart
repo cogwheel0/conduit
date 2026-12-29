@@ -11,6 +11,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/assistant_detail_header.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_block_widget.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_touches.dart'
@@ -31,6 +32,7 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/web_view_features.dart';
@@ -225,7 +227,8 @@ class _Said extends Notifier<String?> {
 }
 
 Widget _harness({
-  required Widget child,
+  Widget? child,
+  GoRouter? router,
   required List<String> fetched,
   bool Function()? serverHasLibraries,
   Conversation? chat,
@@ -245,12 +248,20 @@ Widget _harness({
     if (chat != null)
       activeConversationProvider.overrideWith(() => _Active(chat)),
   ],
-  child: MaterialApp(
-    theme: AppTheme.light(TweakcnThemes.t3Chat),
-    localizationsDelegates: conduitLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: Scaffold(body: child),
-  ),
+  child: router == null
+      ? MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: child),
+        )
+      : MaterialApp.router(
+          key: ObjectKey(router),
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
 );
 
 Widget _visualization({
@@ -1155,56 +1166,6 @@ void main() {
   });
 
   group('a message a visualization asks to send', () {
-    /// Whether it was sent, what was sent, and how often the user was asked.
-    Future<String> ask({
-      String? text = 'Show June',
-      bool agree = true,
-      String? chatAfter = 'chat-1',
-      bool canSend = true,
-      bool chatTakesIt = true,
-    }) async {
-      final sent = <String>[];
-      var asked = 0;
-      var chat = 'chat-1';
-      Future<bool> send(String text) async {
-        sent.add(text);
-        return chatTakesIt;
-      }
-
-      final result = await sendVisualizationMessage(
-        text: text,
-        currentChat: () => chat,
-        sender: () => canSend ? send : null,
-        confirm: (_) async {
-          asked++;
-          chat = chatAfter ?? chat;
-          return agree;
-        },
-      );
-      return '$result $sent asked $asked';
-    }
-
-    test('is sent once the user agrees', () async {
-      expect(await ask(), 'true [Show June] asked 1');
-    });
-
-    test('is not sent when the user declines', () async {
-      expect(await ask(agree: false), 'false [] asked 1');
-    });
-
-    test('is said not sent when the chat refuses it', () async {
-      expect(await ask(chatTakesIt: false), 'false [Show June] asked 1');
-    });
-
-    test('is not sent into another chat opened meanwhile', () async {
-      expect(await ask(chatAfter: 'chat-2'), 'false [] asked 1');
-    });
-
-    test('is refused without asking where no message may be sent', () async {
-      expect(await ask(text: null), 'false [] asked 0');
-      expect(await ask(canSend: false), 'false [] asked 0');
-    });
-
     testWidgets('asked while its page starts, waits for that page to run', (
       tester,
     ) async {
@@ -1379,5 +1340,98 @@ void main() {
       expect(answers(frame), [false]);
       expect(sent, isEmpty);
     });
+
+    for (final (way, leave) in [
+      ('a link to another place', (GoRouter r, ValueNotifier<bool> _) => r.go('/other')),
+      ('a sign-out', (GoRouter _, ValueNotifier<bool> out) => out.value = true),
+      ('a navigator built anew', null),
+    ])
+      testWidgets('whose question goes with $way is not declined, and may ask '
+          'again', (tester) async {
+        final webViews = _installWebViews();
+        final signedOut = ValueNotifier(false);
+        addTearDown(signedOut.dispose);
+        GoRouter router() {
+          final router = GoRouter(
+            initialLocation: '/chat',
+            refreshListenable: signedOut,
+            redirect: (_, _) => signedOut.value ? '/other' : null,
+            routes: [
+              GoRoute(
+                path: '/chat',
+                builder: (_, _) => Scaffold(
+                  body: VisualizationMessageScope(
+                    output: null,
+                    send: (_) async => true,
+                    child: SingleChildScrollView(
+                      child: _visualization(
+                        arguments: _arguments('<button>June</button>'),
+                        result: _accepted,
+                        status: 'completed',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
+            ],
+          );
+          addTearDown(router.dispose);
+          return router;
+        }
+
+        Future<GoRouter> show(GoRouter router) async {
+          await tester.pumpWidget(
+            _harness(
+              fetched: <String>[],
+              chat: Conversation(
+                id: 'chat-1',
+                title: 'Chat',
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+              router: router,
+            ),
+          );
+          return router;
+        }
+
+        Future<void> ask() async {
+          await tester.pump();
+          // On the iPhone the page before still has its turn.
+          await tester.pump(heldWebViewTurnLimit);
+          for (var frame = 0; frame < 3; frame++) {
+            await tester.pump();
+          }
+          final frame = _Frame(webViews.built.last);
+          for (final message in [
+            {'type': 'connected'},
+            {'type': 'ready'},
+            {'type': 'initialized'},
+            {'type': 'send-message', 'requestId': '1', 'text': 'Show June'},
+          ]) {
+            frame.post(message);
+          }
+          await tester.pumpAndSettle();
+        }
+
+        final first = await show(router());
+        await ask();
+        expect(find.text('Send'), findsOneWidget);
+        if (leave == null) {
+          await show(router());
+        } else {
+          leave(first, signedOut);
+          await tester.pumpAndSettle();
+          expect(find.text('Send'), findsNothing);
+          signedOut.value = false;
+          first.go('/chat');
+          await tester.pumpAndSettle();
+        }
+        await ask();
+        expect(find.text('Send'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(heldWebViewTurnLimit);
+      }, variant: TargetPlatformVariant.mobile());
   });
 }

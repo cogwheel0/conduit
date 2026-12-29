@@ -41,6 +41,7 @@
   "signOutOptionsDescription": "При выходе с этого устройства удаляются настройки приложения, аккаунты и подключения Direct и Hermes. Чаты и данные на ваших серверах не изменяются.",
   "signOutDeletesChatsHere": "Чаты, сохранённые только на этом устройстве, будут удалены. Восстановить их нельзя.",
   "signOutDeletesChatsAndNotesHere": "Чаты и заметки, сохранённые только на этом устройстве, будут удалены. Восстановить их нельзя.",
+  "signOutDeletesNotesHere": "Заметки, сохранённые только на этом устройстве, будут удалены. Восстановить их нельзя.",
   "keepServerDetails": "Сохранить сведения о сервере",
   "keepServerDetailsDescription": "Адрес сервера и нечувствительные настройки подключения; токены и заголовки Cookie удаляются",
   "defaultModel": "Модель по умолчанию",
@@ -5895,6 +5896,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Эта страница хочет загрузить что-то из интернета. Кнопка «Открыть предпросмотр» позволит ей загрузить всё, что она запросит.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Не удалось загрузить встроенное содержимое.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5988,6 +5993,7 @@
   "answerErrorAccountBlocked": "{name} временно блокирует ваш аккаунт. Обратитесь к тому, кто управляет сервером.",
   "answerErrorHermesReadOnly": "Этот чат принадлежит другому приложению Hermes, поэтому здесь его можно только читать. Чтобы продолжить, выберите «Продолжить в копии».",
   "answerErrorHermesChatGone": "В Hermes больше нет этого чата. Чтобы продолжить, начните новый чат.",
+  "answerErrorMaybeSent": "Возможно, {name} уже получил это сообщение. Прежде чем отправлять его снова, скопируйте его, затем откройте чат ещё раз и проверьте.",
   "answerErrorHermesUnsure": "Возможно, Hermes всё же завершил это. Проверьте чат, прежде чем отправлять снова.",
   "answerErrorHermesTooOld": "Эта версия Hermes слишком старая для этого. Обновите Hermes и повторите попытку.",
   "answerErrorHermesSavedMessage": "Hermes сохранил ваше сообщение и выполнит его, когда снова заработает. Не отправляйте его повторно.",
@@ -6108,7 +6114,7 @@
   "visualizationInvalidArguments": "Аргументы визуализации неполны или недействительны.",
   "visualizationCouldNotStart": "Не удалось запустить визуализацию.",
   "visualizationLibrariesUnavailable": "Не удалось загрузить библиотеки диаграмм, поэтому эту визуализацию нельзя нарисовать.",
-  "visualizationSendMessageTitle": "Отправить это сообщение из визуализации?",
+  "answerSendMessageTitle": "Отправить это сообщение из ответа?",
   "subAgentFinished": "Субагент завершил работу",
   "subAgentStopped": "Субагент остановлен",
   "subAgentFailed": "Сбой субагента",

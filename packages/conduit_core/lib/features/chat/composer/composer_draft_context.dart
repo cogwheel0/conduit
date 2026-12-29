@@ -7,7 +7,10 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show waitingModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
@@ -213,8 +216,14 @@ Future<void> bringHermesNewChatDrafts(
 
 String _userId(ComposerDraftRead read) => read(currentUserProvider2)?.id ?? '';
 
-bool _isDirect(ComposerDraftRead read, Model? model) =>
-    model != null && read(directModelRegistryProvider).resolve(model) != null;
+/// Whether a new chat on [model] is a Direct connection's: also one whose words
+/// wait for one that is looked for, or gone.
+bool _isDirect(ComposerDraftRead read, Model? model) => model == null
+    ? switch (waitingModel(read)) {
+        final own? => ModelService.stored(own.service).isDirect,
+        null => false,
+      }
+    : read(directModelRegistryProvider).resolve(model) != null;
 
 /// The account that has the chats, as the owner of what is no Hermes draft.
 ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
@@ -305,7 +314,7 @@ final newChatDraftStoresProvider = Provider<Object>(
 
 bool _directIsSelected(Ref ref) {
   final model = ref.watch(selectedModelProvider);
-  if (model == null || !isLocallyMintedDirectModel(model)) return false;
+  if (model != null && !isLocallyMintedDirectModel(model)) return false;
   // The registry of Direct models changes without a word: discovery tells.
   ref.watch(directModelDiscoveryProvider);
   return _isDirect(ref.watch, model);

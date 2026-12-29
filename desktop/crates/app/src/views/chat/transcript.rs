@@ -2315,7 +2315,7 @@ mod tests {
         }
         let (store, transcript, cx, _daemon) = open_with(messages, cx);
         store.update(cx, |s, cx| {
-            if let Some(d) = s.detail.as_mut() {
+            if let Some(d) = s.detail.get_mut() {
                 d.abilities.branch = true;
             }
             for _ in 0..4 {

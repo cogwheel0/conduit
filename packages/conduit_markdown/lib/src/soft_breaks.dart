@@ -1,7 +1,7 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'fences.dart';
 import 'linear_inline_syntaxes.dart';
-import 'markdown_code_regions.dart';
 
 /// Where a text's paragraphs break their lines, by the lines' numbers: [after]
 /// those whose end is such a break, [end] the last whose place is certain, when
@@ -149,7 +149,7 @@ List<int> _linesToParse(
   List<String> source,
   void Function(int first, int last) paragraph,
 ) {
-  final fenced = fencedCodeLines(source);
+  final fenced = fencedLines(source, sections: false);
   bool blank(int at) => source[at].trim().isEmpty;
   bool begins(int at) =>
       blank(at - 1) &&

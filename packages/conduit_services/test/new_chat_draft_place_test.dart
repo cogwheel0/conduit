@@ -2,14 +2,17 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -23,6 +26,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/native.dart';
@@ -43,6 +48,51 @@ class _Opening extends OpenWebUiAccountStorageIsolation {
     await open.future;
     return true;
   }
+}
+
+class _Listed extends Models {
+  _Listed(this.listed);
+  final FutureOr<List<Model>> listed;
+  @override
+  Future<List<Model>> build() async => listed;
+}
+
+/// A server that offers [hidden] beside what it lists, once it answers.
+class _Api extends ApiService {
+  _Api(WorkerManager workers, this.hidden)
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'marsh',
+          name: 'Marsh',
+          url: 'https://marsh.example.test',
+        ),
+        workerManager: workers,
+      );
+
+  final List<Model> hidden;
+  final answer = Completer<void>();
+  var asked = 0;
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    asked++;
+    await answer.future;
+    return hidden;
+  }
+}
+
+class _SecretsRead extends HermesSecretsLoading {
+  @override
+  bool build() => false;
+}
+
+class _NoDirectModels extends DirectModelDiscoveryController {
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState();
 }
 
 String _principal(String name) => '${name * 8}-0000-4000-8000-000000000000';
@@ -102,6 +152,7 @@ void main() {
     AppDatabase? deviceDb,
     AppDatabase? libreChatDb,
     bool windowsPickModels = true,
+    void Function()? modelsChanged,
     AppDatabase? Function(Ref ref)? storage,
     Object Function(Ref ref)? session,
     User? Function(Ref ref)? user,
@@ -159,6 +210,7 @@ void main() {
         container,
         temporary: TemporaryChats(),
         windowsPickModels: windowsPickModels,
+        modelsChanged: modelsChanged,
       ),
     );
   }
@@ -648,6 +700,146 @@ void main() {
       const DraftSave(chatId: 'local:4f1c', text: 'Not this'),
     );
     check(passing.stored).isFalse();
+  });
+
+  group('the model somebody picked for it', () {
+    const direct = Model(id: 'direct:shore:a2l0ZXM', name: 'Kites');
+    late AppDatabase db;
+    late String? hermesOwner;
+    setUp(() {
+      db = database();
+      hermesOwner = 'shed';
+    });
+
+    /// A start of the app, whose server lists [listed], once that is known.
+    Future<DraftsService> run(
+      FutureOr<List<Model>> listed, {
+      ApiService? api,
+      void Function()? modelsChanged,
+      List<Override> also = const [],
+    }) async {
+      final (:container, :drafts) = start(
+        accountDb: db,
+        modelsChanged: modelsChanged,
+        also: [
+          modelsProvider.overrideWith(() => _Listed(listed)),
+          hermesDraftOwnerProvider.overrideWithValue(hermesOwner),
+          directModelDiscoveryProvider.overrideWith(_NoDirectModels.new),
+          apiServiceProvider.overrideWithValue(api),
+          ...also,
+        ],
+      );
+      container
+        ..listen(modelsProvider, (_, _) {})
+        ..listen(directModelDiscoveryProvider, (_, _) {})
+        ..listen(hermesDesktopModelsProvider, (_, _) {});
+      await container.read(activeServerProvider.future);
+      await pumpEventQueue();
+      return drafts;
+    }
+
+    Future<DraftModelDto?> model(DraftsService drafts) async =>
+        (await drafts.get(const DraftRef())).model;
+
+    test('is there after a start, as long as anything is unsent', () async {
+      final first = await run([account, agent]);
+      await first.save(DraftSave(text: 'Any herons?', model: agent.id));
+      check(await model(await run([account, agent]))).equals(
+        DraftModelDto(id: agent.id, name: agent.name, state: 'offered'),
+      );
+      final next = await run([account, agent]);
+      await next.save(const DraftSave(text: 'Any herons there?'));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(text: ''));
+      check(await model(next)).isNull();
+      await next.save(const DraftSave(text: 'And terns?', model: ''));
+      check(await model(next)).isNull();
+    });
+
+    // Quick Ask's words for a model of this computer, while New Chat's draft is
+    // for the server's.
+    test('is not that of a message from another box', () async {
+      const onDevice = Model(id: 'direct:apple-on-device:eA', name: 'Here');
+      const sent = SendTurn(text: 'Only here', model: 'direct:apple-on-device:eA');
+      for (final (written, expected) in [('', onDevice.id), ('Any herons?', '')]) {
+        db = database();
+        final first = await run([account, agent, onDevice]);
+        await first.save(DraftSave(text: written, model: account.id));
+        await first.keepSent(sent);
+        final next = await run([account, agent, onDevice]);
+        final draft = await next.get(const DraftRef());
+        check(draft.text).endsWith('Only here');
+        check(draft.model?.id).equals(expected);
+      }
+    });
+
+    test('is looked for while its Hermes gateway can\'t be read', () async {
+      final pricier = hermesDesktopModel(
+        modelId: 'pricier',
+        name: 'Pricier',
+        provider: 'synthetic',
+      );
+      await (await run([account, pricier])).save(
+        DraftSave(text: 'Any herons?', model: pricier.id),
+      );
+      for (final (read, state) in [
+        (() async => throw StateError('No answer.'), 'looking'),
+        (() async => const <Model>[], 'gone'),
+      ]) {
+        final drafts = await run(
+          [account],
+          also: [
+            hermesDesktopModelsProvider.overrideWith((ref) => read()),
+            hermesSecretsLoadingProvider.overrideWith(_SecretsRead.new),
+          ],
+        );
+        await pumpEventQueue();
+        check((await model(drafts))?.state).equals(state);
+      }
+    });
+
+    test('one the list leaves out is asked for once, and the windows hear of the '
+        'answer', () async {
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      await (await run([account])).save(
+        DraftSave(text: 'Any herons?', model: account.id),
+      );
+      for (final (hidden, answer) in [(true, 'offered'), (false, 'gone')]) {
+        final api = _Api(workers, [if (hidden) account]);
+        addTearDown(api.dispose);
+        var heard = 0;
+        final drafts = await run([agent], api: api, modelsChanged: () => heard++);
+        check((await model(drafts))?.state).equals('looking');
+        check((await model(drafts))?.state).equals('looking');
+        api.answer.complete();
+        await pumpEventQueue();
+        check((api.asked, heard)).equals((1, 1));
+        check((await model(drafts))?.state).equals(answer);
+        check(api.asked).equals(1);
+      }
+    });
+
+    test('is never another of its id', () async {
+      final first = await run([account, agent]);
+      Future<String?> state(FutureOr<List<Model>> listed) async =>
+          (await model(await run(listed)))?.state;
+
+      await first.save(DraftSave(text: 'Any herons?', model: agent.id));
+      hermesOwner = 'pier';
+      check(because: 'another Hermes', await state([account, agent]))
+          .equals('gone');
+
+      await first.save(DraftSave(model: direct.id));
+      check(because: "a server's of that id", await state([account, direct]))
+          .equals('gone');
+
+      await first.save(DraftSave(model: account.id));
+      check(await state([agent])).equals('gone');
+      check(await state([account])).equals('offered');
+      check(because: 'still on its way', await state(Completer<List<Model>>().future))
+          .equals('looking');
+    });
   });
 
   test("stays where the app's own message box keeps it, on a host that shows "

@@ -8,6 +8,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
+import 'package:conduit_core/providers/kept_only_here.dart'
+    show keptOnlyHereProvider;
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -875,6 +877,17 @@ final class AccountsService {
     return _result(await _settled(_outcome(outcome)), announce: true);
   }
 
+  /// What signing out deletes that no server has. LibreChat's servers have all
+  /// of their accounts' chats.
+  Future<KeptOnlyHereDto> keptOnlyHere(KeptOnlyHereQuery query) async {
+    final reader = _container.read(keptOnlyHereProvider.notifier);
+    final accountId = query.accountId;
+    final found = accountId == null
+        ? await reader.ofAccounts()
+        : await reader.ofAccount(accountId);
+    return KeptOnlyHereDto(chats: found.chats, notes: found.notes);
+  }
+
   /// Signs out of the active account, as mobile's Sign out does: the next
   /// account takes over, and the others keep their sessions and data.
   Future<AccountChangeResult> signOut(AccountSignOut request) async {
@@ -901,15 +914,7 @@ final class AccountsService {
   /// on this device runs on through the change and is not asked about. The
   /// controller asks the same of the root's own chat and of the chat scopes.
   Future<bool> _mayLeave({required bool force, bool deletes = false}) async {
-    final running = turns?.answersAnAccountChangeEnds ?? false;
-    if (!force) {
-      if (running) return false;
-      try {
-        return !_container.read(accountChangeReplyGuardProvider)();
-      } on Object {
-        return true;
-      }
-    }
+    if (!force) return !leavingEndsReply;
     // Before the wait for the answers: a call listens on meanwhile.
     _container.read(endAccountCallsProvider)(
       AccountChange.chatsAccount,
@@ -917,6 +922,17 @@ final class AccountsService {
     );
     await turns?.stopAnswersAnAccountChangeEnds();
     return true;
+  }
+
+  /// Whether an answer is being written that leaving the account in charge would
+  /// end.
+  bool get leavingEndsReply {
+    if (turns?.answersAnAccountChangeEnds ?? false) return true;
+    try {
+      return _container.read(accountChangeReplyGuardProvider)();
+    } on Object {
+      return false;
+    }
   }
 
   Future<void> _requireAccount(String accountId) async {

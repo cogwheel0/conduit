@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The pictures in the app icon's menu take the wallpaper's colors, as the
+         widget does. -->
+    <color name="shortcut_background">@color/widget_secondary_container</color>
+    <color name="shortcut_icon">@color/widget_on_secondary_container</color>
+</resources>

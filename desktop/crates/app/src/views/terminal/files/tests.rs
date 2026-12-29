@@ -10,12 +10,23 @@ fn a_disguised_file_is_renamed_to_the_name_offered_when_submitted() {
         modified_at_ms: None,
     };
     let disguised = entry("report_gnp.exe", "/srv/report\u{202e}gnp.exe");
-    let clean = "/srv/report_gnp.exe";
-    assert!(renames(&disguised, "report_gnp.exe", clean, true));
-    assert!(!renames(&disguised, "report_gnp.exe", clean, false));
-    assert!(renames(&disguised, "a.exe", "/srv/a.exe", false));
+    assert!(renames(&disguised, "report_gnp.exe", true));
+    assert!(!renames(&disguised, "report_gnp.exe", false));
+    assert!(renames(&disguised, "a.exe", false));
     let plain = entry("notes", "/srv/notes/");
-    assert!(!renames(&plain, "notes", "/srv/notes", true));
+    assert!(!renames(&plain, "notes", true));
+    // The field gives the name without its spaces: left as it was, it must
+    // not go over the file that is called so.
+    for spaced in [
+        entry("notes.txt ", "/srv/notes.txt "),
+        entry(" notes.txt", "/srv/ notes.txt"),
+        entry("notes.txt ", "/srv/notes.txt /"),
+    ] {
+        assert!(!renames(&spaced, "notes.txt", true), "{}", spaced.path);
+        assert!(!renames(&spaced, "notes.txt", false), "{}", spaced.path);
+        assert!(renames(&spaced, "neap.txt", false), "{}", spaced.path);
+    }
+    assert_eq!(last_of("/srv/tides /"), "tides ");
     assert_eq!(last_of("/srv/notes/"), "notes");
 }
 
@@ -25,6 +36,8 @@ fn paths_split_into_crumbs_and_parents() {
     assert_eq!(as_dir("/"), "/");
     assert_eq!(parent_of("/home/demo/"), "/home/");
     assert_eq!(parent_of("/home/demo/notes.txt"), "/home/demo/");
+    assert_eq!(parent_of("/home/tides /low.txt"), "/home/tides /");
+    assert_eq!(as_dir("/home/tides "), "/home/tides /");
     assert_eq!(parent_of("/home/"), "/");
     assert_eq!(parent_of("/"), "/");
     assert_eq!(

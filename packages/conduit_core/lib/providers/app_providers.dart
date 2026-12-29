@@ -99,6 +99,7 @@ import 'package:conduit_core/utils/profile_avatar.dart'
 import 'package:conduit_core/utils/after_refresh.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
+import 'package:conduit_core/utils/list_repeats.dart';
 
 import 'package:conduit_core/utils/read_settled.dart' show readFirstAnswer;
 import 'package:conduit_core/utils/server_version_compat.dart';
@@ -139,6 +140,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart'
     show draftBoxesProvider;
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show FileUploadState, queuedDraftAttachmentsProvider;
@@ -177,6 +180,7 @@ import 'package:conduit_core/database/local_conversation_loader.dart';
 
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 
+import 'package:conduit_core/sync/others_chats.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
 import 'package:conduit_core/sync/pull_sync.dart';

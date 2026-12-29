@@ -11,6 +11,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show hermesMarkAllReadProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../core/services/haptic_service.dart';
@@ -86,6 +88,9 @@ class HermesRoomsSection extends ConsumerWidget {
           SliverToBoxAdapter(
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-rooms-error'),
+              error: hermesSignedOut(roomsAsync.error)
+                  ? roomsAsync.error
+                  : capabilitiesAsync.error ?? roomsAsync.error,
               message: AppLocalizations.of(context)!.hermesRoomsLoadError,
               onRetry: () => readFailedHermesListsAgain(
                 ProviderScope.containerOf(context),

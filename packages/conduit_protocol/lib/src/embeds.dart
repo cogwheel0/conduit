@@ -252,3 +252,74 @@ abstract class ArtifactPageAnswer with _$ArtifactPageAnswer {
   @override
   String toString() => 'ArtifactPageAnswer(<redacted>)';
 }
+
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// ([VisualizationDto]).
+@freezed
+abstract class VisualizationPageQuery with _$VisualizationPageQuery {
+  const factory VisualizationPageQuery({
+    /// What the page's frame is called, for a screen reader:
+    /// [VisualizationDto.title], or the UI's word for a visualization.
+    required String title,
+  }) = _VisualizationPageQuery;
+
+  factory VisualizationPageQuery.fromJson(Map<String, dynamic> json) =>
+      _$VisualizationPageQueryFromJson(json);
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+@freezed
+abstract class VisualizationPage with _$VisualizationPage {
+  const factory VisualizationPage({
+    /// The page, to load as a string, with no address.
+    required String html,
+
+    /// Run this in every frame, before the page's own scripts.
+    required String frameScripts,
+
+    /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+    /// them before the page loads, and load none where they can't be set.
+    required String contentRules,
+
+    /// The sanitizer's source, for the page's first message.
+    required String purifier,
+  }) = _VisualizationPage;
+
+  factory VisualizationPage.fromJson(Map<String, dynamic> json) =>
+      _$VisualizationPageFromJson(json);
+}
+
+/// Params for `embeds.visualizationLibrary`.
+@freezed
+abstract class VisualizationLibraryQuery with _$VisualizationLibraryQuery {
+  const factory VisualizationLibraryQuery({
+    /// `chartjs`, for an accepted visualization with
+    /// [VisualizationDto.chartjs].
+    required String library,
+  }) = _VisualizationLibraryQuery;
+
+  factory VisualizationLibraryQuery.fromJson(Map<String, dynamic> json) =>
+      _$VisualizationLibraryQueryFromJson(json);
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+@freezed
+abstract class VisualizationLibrarySource with _$VisualizationLibrarySource {
+  const factory VisualizationLibrarySource({required String source}) =
+      _VisualizationLibrarySource;
+
+  factory VisualizationLibrarySource.fromJson(Map<String, dynamic> json) =>
+      _$VisualizationLibrarySourceFromJson(json);
+}

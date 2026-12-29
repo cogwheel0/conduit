@@ -8,6 +8,12 @@
 //! the server itself. If it does not answer as Open WebUI, the addition is
 //! undone (`accounts.cancelAdd`, or `accounts.remove` for the first
 //! account) and the form says why; otherwise the window moves on to sign-in.
+//!
+//! Behind a sign-in proxy it asks first whether to sign in there, as the
+//! editor of a saved address does: the proxy's page opens in its window, and
+//! `auth.completeExternal` proves what that captured against the server and
+//! keeps it on the new account. Left without signing in, the addition is
+//! undone too, and nothing is said.
 
 use std::rc::Rc;
 
@@ -17,8 +23,8 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, Switch, grouped, setting_row};
 use conduit_components::views::onboarding::{back_link, title_block};
 use conduit_protocol::{
-    AccountChangeOutcome, NoParams, ServerDraft, ServerHttpsOfferRequest, ServerUseHttpsRequest,
-    methods,
+    AccountChangeOutcome, AuthSnapshot, ExternalAuthCompletion, NoParams, ServerDraft,
+    ServerHttpsOfferRequest, ServerUseHttpsRequest, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -29,8 +35,10 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sso::{SsoOutcome, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
+use crate::stores::rpc::Rpc;
 use crate::views::forms::{
     self, HeaderError, HeaderRow, PemFile, PemLabels, field, field_locked, form_buttons,
     form_error, form_group, header_rows_locked, headers_from_rows, normalize_url,
@@ -391,6 +399,13 @@ pub fn advanced_section<V: HasAdvanced>(
 /// The most custom headers an address carries (the core's limit).
 pub const MAX_HEADERS: usize = 10;
 
+/// The tests' stand-in for the proxy's window: what it ends with for an
+/// address.
+#[allow(clippy::type_complexity)]
+pub struct ProxyWindow(pub Box<dyn Fn(&str) -> gpui_kit::Task<SsoOutcome>>);
+
+impl gpui_kit::Global for ProxyWindow {}
+
 pub struct ServerForm {
     stores: Stores,
     pub url: Entity<InputState>,
@@ -621,6 +636,7 @@ impl ServerForm {
                     }
                     draft.url = address;
                 }
+                let server_url = draft.url.clone();
                 // What the add says (that the new account needs a sign-in) waits
                 // for the server's check: one that fails says only that.
                 let add = accounts.update(cx, |a, cx| {
@@ -673,11 +689,24 @@ impl ServerForm {
                 };
                 // Validate against the server itself, now that it is active.
                 let status = rpc.call::<methods::ServersStatus>(&NoParams).await;
-                let problem = match &status {
-                    Ok(s) => words::server_problem(s, &l10n),
-                    Err(e) => Some(words::connect_error(e, &l10n)),
+                let mut signed_in = false;
+                let checked = match &status {
+                    Ok(s) if s.behind_proxy => {
+                        let account = added.accounts.active_account_id.clone();
+                        let through = Self::through_proxy(&server_url, account, &rpc, &l10n, cx);
+                        match through.await {
+                            Ok(snapshot) => {
+                                signed_in = snapshot.is_authenticated;
+                                session.update(cx, |s, cx| s.adopt_auth(snapshot, cx));
+                                Ok(())
+                            }
+                            Err(problem) => Err(problem),
+                        }
+                    }
+                    Ok(s) => words::server_problem(s, &l10n).map_or(Ok(()), |p| Err(Some(p))),
+                    Err(e) => Err(Some(words::connect_error(e, &l10n))),
                 };
-                if let Some(problem) = problem {
+                if let Err(problem) = checked {
                     accounts.update(cx, |a, _| a.drop_held());
                     // Undo, so the user stays on the form.
                     let undo = if added.accounts.adding_account {
@@ -713,13 +742,17 @@ impl ServerForm {
                     session.update(cx, |s, cx| s.refresh(cx));
                     let _ = this.update_in(cx, |s, window, cx| {
                         s.busy = false;
-                        s.error = Some(problem);
+                        s.error = problem;
                         s.focus_invalid(window, cx);
                         cx.notify();
                     });
                     return;
                 }
-                accounts.update(cx, |a, cx| a.tell_held(cx));
+                accounts.update(cx, |a, cx| match signed_in {
+                    // The proxy signed the user in to Open WebUI as well.
+                    true => a.drop_held(),
+                    false => a.tell_held(cx),
+                });
                 session.update(cx, |s, cx| s.refresh(cx));
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
@@ -729,6 +762,57 @@ impl ServerForm {
             },
         )
         .detach();
+    }
+
+    /// Asks, opens the page of the proxy in front of `url`, and has the daemon
+    /// keep what it captured on `account`, the one being added. Else why the
+    /// addition ends; nothing when the user left it.
+    async fn through_proxy(
+        url: &str,
+        account: Option<String>,
+        rpc: &Rpc,
+        l10n: &L10n,
+        cx: &mut AsyncWindowContext,
+    ) -> Result<AuthSnapshot, Option<String>> {
+        let spec = SheetSpec::new(
+            l10n.proxy_auth_required(),
+            l10n.proxy_auth_required_description(),
+            l10n.authenticate_through_proxy(),
+            l10n.cancel(),
+        );
+        let ask = cx
+            .update(|window, cx| present_sheet(window, spec, cx))
+            .map_err(|_| None)?;
+        if !ask.await {
+            return Err(None);
+        }
+        let title = l10n.desktop_sso_window_title(&forms::host_of(url));
+        // Its Tailscale routing is saved with it by now.
+        let opened = cx.update(|_, cx| match cx.try_global::<ProxyWindow>() {
+            Some(window) => (window.0)(url),
+            None => run_proxy_sso(url, None, title, cx),
+        });
+        let completion = match opened.map_err(|_| None)?.await {
+            SsoOutcome::Captured {
+                origin,
+                cookies,
+                token,
+            } => ExternalAuthCompletion {
+                origin,
+                cookies,
+                token,
+                account,
+            },
+            SsoOutcome::Cancelled => return Err(None),
+            failed => return Err(Some(failed.why(l10n.proxy_auth_failed(), l10n))),
+        };
+        rpc.call::<methods::AuthCompleteExternal>(&completion)
+            .await
+            .map_err(|e| {
+                log::warn!("server form: not through the sign-in proxy: {e}");
+                let refused = words::tailscale_always_refusal(&e, l10n);
+                Some(refused.unwrap_or_else(|| l10n.proxy_auth_failed()))
+            })
     }
 
     /// After a failed Connect: the field to fix, its text selected (a
@@ -1047,6 +1131,131 @@ mod undo_tests {
             t.toasts.iter().map(|t| t.message.clone()).collect()
         });
         (shown, view.read_with(vcx, |v, _| v.error.clone()))
+    }
+
+    /// Behind a sign-in proxy: Connect asks, the proxy's page opens for the
+    /// address, and what it captured goes to the new account, whose sign-in is
+    /// next. Left at either step, the addition is undone and nothing is said;
+    /// a proxy that lets nobody through says so.
+    #[gpui_kit::test]
+    fn a_server_behind_a_sign_in_proxy_is_added_through_it(cx: &mut TestAppContext) {
+        use crate::shell::sheet::AutoAnswer;
+        use std::collections::BTreeMap;
+        let l10n = L10n::new("en");
+        let captured = || SsoOutcome::Captured {
+            origin: "https://harbour.example".into(),
+            cookies: BTreeMap::from([("proxy_session".into(), "invented".into())]),
+            token: None,
+        };
+        let failed = Some(l10n.proxy_auth_failed());
+        for (yes, ended, taken, added, error) in [
+            (true, captured(), true, true, None),
+            (false, captured(), true, false, None),
+            (true, SsoOutcome::Cancelled, true, false, None),
+            (true, SsoOutcome::TimedOut, true, false, failed.clone()),
+            (true, captured(), false, false, failed),
+        ] {
+            let name = format!("{yes} {ended:?} {taken}");
+            let daemon = FakeDaemon::new();
+            let avery = account("a", "Avery", true, true);
+            let mut new = account("n", "New", true, false);
+            new.user = None;
+            let mut adding = list(vec![account("a", "Avery", false, true), new]);
+            adding.adding_account = true;
+            daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
+                outcome: AccountChangeOutcome::NeedsSignIn,
+                accounts: adding.clone(),
+            });
+            daemon.returns::<methods::AccountsCancelAdd>(AccountChangeResult {
+                outcome: AccountChangeOutcome::Done,
+                accounts: list(vec![avery.clone()]),
+            });
+            daemon.returns::<methods::AccountsList>(adding);
+            // Typed with http, it is added at the https address offered.
+            daemon.on::<methods::ServersHttpsOffer>(|_| {
+                Ok(json!({"address": "https://harbour.example"}))
+            });
+            daemon.returns::<methods::ServersUseHttps>(
+                serde_json::from_value(json!({"outcome": "done"})).unwrap(),
+            );
+            daemon.on::<methods::ServersStatus>(|_| {
+                Ok(json!({
+                    "activeServerId": "n", "reachability": "notOpenWebUi",
+                    "maxSupportedVersion": "0.13.4", "behindProxy": true,
+                }))
+            });
+            daemon.once::<methods::AuthCompleteExternal>(match taken {
+                true => Ok(serde_json::from_value(json!({
+                    "phase": "unauthenticated", "isAuthenticated": false,
+                    "hasToken": false, "isLoading": false,
+                }))
+                .unwrap()),
+                false => Err(conduit_daemon::RpcError {
+                    code: conduit_protocol::ErrorCode::ConnectionFailed,
+                    args: Default::default(),
+                    debug_message: None,
+                    retryable: true,
+                }),
+            });
+            let scratch = crate::temp_dir_kept_for_test();
+            let opened = Rc::new(std::cell::RefCell::new(vec![]));
+            let urls = opened.clone();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                cx.set_global(AutoAnswer(Some(yes)));
+                cx.set_global(ProxyWindow(Box::new(move |url| {
+                    urls.borrow_mut().push(url.to_string());
+                    gpui_kit::Task::ready(ended.clone())
+                })));
+                Stores::for_test(daemon.rpc(), &scratch, cx)
+            });
+            stores
+                .accounts
+                .update(cx, |a, cx| a.adopt(list(vec![avery]), cx));
+            let (view, vcx) =
+                cx.add_window_view(move |window, cx| ServerForm::new(stores, window, cx));
+            let connected = Rc::new(std::cell::Cell::new(false));
+            let heard = connected.clone();
+            vcx.update(|_, cx| {
+                cx.subscribe(&view, move |_, event: &ServerFormEvent, _| {
+                    heard.set(*event == ServerFormEvent::Connected)
+                })
+                .detach();
+            });
+            view.update_in(vcx, |v, window, cx| {
+                v.url.update(cx, |i, cx| {
+                    i.set_value("http://harbour.example", window, cx)
+                });
+                v.submit(window, cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(connected.get(), added, "{name}");
+            assert_eq!(opened.borrow().len(), usize::from(yes), "{name}");
+            assert!(
+                opened
+                    .borrow()
+                    .iter()
+                    .all(|u| u == "https://harbour.example")
+            );
+            assert_eq!(
+                daemon.calls::<methods::AccountsCancelAdd>().len(),
+                usize::from(!added),
+                "{name}"
+            );
+            if added {
+                assert_eq!(
+                    daemon.calls::<methods::AuthCompleteExternal>(),
+                    vec![json!({
+                        "origin": "https://harbour.example", "account": "n",
+                        "cookies": {"proxy_session": "invented"},
+                    })]
+                );
+            }
+            view.read_with(vcx, |v, _| {
+                assert_eq!(v.error, error, "{name}");
+                assert!(!v.busy, "{name}");
+            });
+        }
     }
 
     /// A second account whose server fails its check: only the failure is

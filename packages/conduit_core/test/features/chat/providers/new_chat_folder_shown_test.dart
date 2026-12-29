@@ -1,5 +1,8 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show folderForNewChat;
 import 'package:conduit_core/features/chat/providers/new_chat_folder_shown.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -14,6 +17,8 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -132,5 +137,30 @@ void main() {
 
     final without = await newChat(chosen: false);
     check(without.read(newChatFolderShownProvider)).isNull();
+  });
+
+  test('a new chat goes in no folder that is only readable, though the list '
+      'has not got it', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    await database.foldersDao.replaceServerFolders([
+      {'id': 'glaze', 'name': 'Glaze', 'shared': true, 'permission': 'read'},
+      {'id': 'jars', 'name': 'Jars', 'shared': true, 'permission': 'write'},
+    ]);
+    final c = ProviderContainer(
+      overrides: [
+        foldersProvider.overrideWith(_Folders.new),
+        ...openWebUiStorageOpenOverrides(database: database),
+      ],
+    );
+    addTearDown(c.dispose);
+    for (final (folder, goesTo) in [
+      ('glaze', null),
+      ('jars', 'jars'),
+      ('boats', 'boats'),
+      ('gone', null),
+    ]) {
+      check(because: folder, await folderForNewChat(c, folder)).equals(goesTo);
+    }
   });
 }

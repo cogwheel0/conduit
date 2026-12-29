@@ -24,6 +24,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../platform/native_chat_page.dart'
     show nativeChatPageChosenProvider;
 import '../../../shared/services/navigation_service.dart';
+import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../views/proxy_auth_page.dart';
@@ -152,6 +153,18 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     },
   );
 });
+
+/// [signInToProxyAgain] from a card in a chat.
+class ProxySignInAgainButton extends StatelessWidget {
+  const ProxySignInAgainButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => ConduitButton(
+    text: AppLocalizations.of(context)!.proxyAuthSignInAgain,
+    onPressed: () => signInToProxyAgain(NavigationService.context ?? context),
+    isCompact: true,
+  );
+}
 
 /// Renews the proxy sign-in the account in use is asked for, over the page
 /// shown, which stays. [context] outlives that page: the root navigator's.

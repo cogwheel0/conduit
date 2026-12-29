@@ -109,6 +109,12 @@ impl InterfaceStore {
         );
     }
 
+    /// Who is in charge of the chats, as the newest event said it: the
+    /// daemon's words for them, empty while they are not known.
+    pub fn in_charge(&self) -> &str {
+        &self.in_charge
+    }
+
     /// Who is in charge where events were lost. The word known stays until the
     /// answer: another one is another account's, whose settings are read anew.
     fn ask_in_charge(&mut self, cx: &mut Context<Self>) {
