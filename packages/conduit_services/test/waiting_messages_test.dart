@@ -180,6 +180,59 @@ void main() {
     });
   }
 
+  test('the files of one queued behind an answer, and sent once the server is '
+      'away, are what they were', () async {
+    const chatId = 'chat-harbour';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    Future<String> upload(String name, String type) async => (await files.upload(
+      name: name,
+      bytes: Uint8List.fromList([1, 2, 3]),
+      contentType: type,
+      session: files.session(),
+    )).id;
+    final ids = [
+      await upload('tide-times.txt', 'text/plain'),
+      await upload('slipway.png', 'image/png'),
+    ];
+    const wanted = [('tide-times.txt', false), ('slipway.png', true)];
+    List<(String, bool)> told(List<ChatFileDto> files) => [
+      for (final file in files) (file.name, file.image),
+    ];
+    final hold = chats.holdStream = Completer<void>();
+    await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Is the net dry?',
+        ),
+      ),
+    );
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    await until(() => turns.queueGet(chatId).offer);
+    final waiting = turns.queueAdd(
+      QueueAdd(chatId: chatId, text: 'When can we launch?', fileIds: ids),
+    );
+    expect(told(waiting.drafts.single.files), wanted);
+
+    final reads = chats.holdChatReads = Completer<void>();
+    hold.complete();
+    await clock.during(chats.chatReadAsked.future);
+    chats.stopServer();
+    await runtime.container.setOnline(false);
+    reads.complete();
+    await until(
+      () => turns.openMessages(chatId)!.any(
+        (message) => message.content == 'When can we launch?',
+      ),
+    );
+    await until(() => !turns.isRunning(chatId));
+    final question = turns
+        .openMessages(chatId)!
+        .lastWhere((message) => message.role == 'user');
+    expect(told(chatFileDtos(question.files)), wanted);
+  });
+
   for (final shown in [true, false]) {
     test('each follows the answer to the one before, in a chat '
         '${shown ? 'on screen' : 'nothing shows'}', () async {

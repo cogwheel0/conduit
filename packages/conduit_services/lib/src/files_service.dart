@@ -55,9 +55,6 @@ final class FilesService {
   /// and goes when the process does.
   final Map<String, UploadedFile> _uploaded = <String, UploadedFile>{};
 
-  /// The file entry for [id], if this daemon uploaded it.
-  UploadedFile? describe(String id) => _uploaded[id];
-
   /// Those of [ids] this daemon uploaded, as the core's own message box would
   /// hold them: a message sent while the server is away has nobody else to ask
   /// for their names. Null where it uploaded none.
