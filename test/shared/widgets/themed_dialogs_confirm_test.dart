@@ -232,18 +232,34 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
+  testWidgets('one that goes with its page is no system alert on iOS 26, and has '
+      'no answer then', (tester) async {
+    final router = _twoPages();
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    final answers = <bool?>[];
+    unawaited(
+      ThemedDialogs.ask(
+        tester.element(find.text('Chat')),
+        title: 'Send this?',
+        message: 'Show June',
+        goesWithPage: true,
+      ).then(answers.add),
+    );
+    await tester.pumpAndSettle();
+    expect(alertCalls, isEmpty);
+    expect(find.text('Show June'), findsOneWidget);
+
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(find.text('Show June'), findsNothing);
+    expect(answers, [null]);
+  });
+
   testWidgets('a tap beside the question says no, and one that goes with its page '
       'has no answer', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
     PlatformUiCapabilities.debugNativeIOS26Override = false;
-    final router = GoRouter(
-      initialLocation: '/chat',
-      routes: [
-        GoRoute(path: '/chat', builder: (_, _) => const Text('Chat')),
-        GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
-      ],
-    );
-    addTearDown(router.dispose);
+    final router = _twoPages();
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     final answers = <bool?>[];
     Future<void> ask() async {
@@ -265,4 +281,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(answers, [false, null]);
   });
+}
+
+/// The chat, and another place to go to.
+GoRouter _twoPages() {
+  final router = GoRouter(
+    initialLocation: '/chat',
+    routes: [
+      GoRoute(path: '/chat', builder: (_, _) => const Text('Chat')),
+      GoRoute(path: '/other', builder: (_, _) => const Text('Other')),
+    ],
+  );
+  addTearDown(router.dispose);
+  return router;
 }

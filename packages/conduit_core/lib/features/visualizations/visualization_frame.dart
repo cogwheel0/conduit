@@ -92,7 +92,7 @@ final String _frameRuntime =
   let heightFrame = 0, lastHeight = 0, requestSequence = 0;
   const requests = new Map();
   const send = (data) => { if (port) port.postMessage(data); };
-  const fail = (message) => send({ type: 'error', message: String(message).slice(0, $kVisualizationMaxErrorChars) });
+  const fail = (message) => send({ type: 'error', message: String(message).slice(0, __MAX_ERROR__) });
 
   function appendScript(source, placeholder) {
     const script = document.createElement('script');
@@ -302,7 +302,8 @@ final String _frameRuntime =
   parent.postMessage({ type: 'visualization:connect-ready' }, '*');
 })();
 '''
-        .replaceFirst('__NONCE__', kPageScriptNonce);
+        .replaceFirst('__NONCE__', kPageScriptNonce)
+        .replaceFirst('__MAX_ERROR__', '$kVisualizationMaxErrorChars');
 
 /// The frame's document: the policy, the styles and the runtime, with no
 /// content. Content arrives over the port. All of it is under [serverRule] too,

@@ -721,6 +721,7 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
                   title: l10n.answerSendMessageTitle,
                   message: text,
                   confirmText: l10n.send,
+                  goesWithPage: true,
                 );
               } finally {
                 _confirming = false;

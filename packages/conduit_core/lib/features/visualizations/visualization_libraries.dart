@@ -4,8 +4,8 @@
 /// They come from the user's own Open WebUI server, which serves them with
 /// its web client (`/visualizations/`, Open WebUI 0.13.4+), through the API
 /// client already set up for that server (its proxy and custom headers
-/// included): never from anywhere else. Each is fetched once per server while
-/// the app runs.
+/// included): never from anywhere else. Each is fetched once per account
+/// and address while the app runs.
 library;
 
 import 'dart:async';
@@ -85,8 +85,8 @@ final class VisualizationLibraries {
   }
 }
 
-/// The active Open WebUI server's [VisualizationLibraries]: a new set for another
-/// server, or for the same one at another address.
+/// The active Open WebUI server's [VisualizationLibraries]: a new set for
+/// another account, of the same server too, or for one at another address.
 final visualizationLibrariesProvider = Provider<VisualizationLibraries>((ref) {
   final server = ref.watch(
     apiServiceProvider.select(

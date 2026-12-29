@@ -194,7 +194,7 @@ void main() {
   });
 
   test(
-    'the scripts are read once for a server, and anew for another',
+    'the scripts are read once for an account, and anew for another',
     () async {
       await use('harbour');
       await pages.page(query);

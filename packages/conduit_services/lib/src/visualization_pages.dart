@@ -17,7 +17,7 @@ const String pageToHost =
 const String pageDeliverName = 'conduitDeliver';
 
 /// `embeds.visualization` and `embeds.visualizationLibrary`: what a window draws
-/// an answer's visualization in. The core keeps the scripts of the server in
+/// an answer's visualization in. The core keeps the scripts for the account in
 /// use ([visualizationLibrariesProvider]); nothing else is kept.
 final class VisualizationPages {
   const VisualizationPages(this._container, this._serverRule);
