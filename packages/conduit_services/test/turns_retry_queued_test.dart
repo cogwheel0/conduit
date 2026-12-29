@@ -51,6 +51,17 @@ final _access = NotifierProvider<_Access, OpenWebUiChatSettingsAccess>(
   _Access.new,
 );
 
+/// Whether the server can be reached, as the test sets it. The app's own word
+/// takes a late answer to an earlier read for the connection being back.
+final class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool value) => state = value;
+}
+
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
 /// Retry Without Reasoning Effort on an answer waiting in the outbox, as the
 /// phone's answer takes it: the picker's effort and the chat's saved one go
 /// back to Automatic first, best effort, and the reply says whether they did.
@@ -77,6 +88,7 @@ void main() {
       temporary,
       overrides: [
         syncClockProvider.overrideWithValue(OutboxClock()),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
         openWebUiChatSettingsAccessProvider.overrideWith(
           (ref) async => ref.watch(_access),
         ),
@@ -191,7 +203,7 @@ void main() {
     );
 
     chats.stopServer();
-    if (!tried) runtime.reportNetwork(online: false);
+    if (!tried) runtime.container.read(_online.notifier).set(false);
     final sent = await clock.during(
       turns.send(
         const SendTurn(chatId: chatId, model: 'gpt-5', text: 'And egrets?'),
@@ -204,8 +216,7 @@ void main() {
             .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
       );
     }
-    runtime.reportNetwork(online: false);
-    await until(() => !runtime.container.read(isOnlineProvider));
+    runtime.container.read(_online.notifier).set(false);
     await until(() => queued.isQueued(chatId, sent.assistantMessageId));
     return sent.assistantMessageId;
   }
@@ -293,7 +304,7 @@ void main() {
         ..chatSaveAsked = Completer<void>();
       final saving = chats.holdChatSaves = Completer<void>();
       chats.startServer();
-      runtime.reportNetwork(online: true);
+      runtime.container.read(_online.notifier).set(true);
       await clock.during(chats.chatSaveAsked.future);
 
       final retrying = turns.retryQueued(
@@ -316,7 +327,7 @@ void main() {
     final chats = owui.chats..chatSaveAsked = Completer<void>();
     final saving = chats.holdChatSaves = Completer<void>();
     chats.startServer();
-    runtime.reportNetwork(online: true);
+    runtime.container.read(_online.notifier).set(true);
     await clock.during(chats.chatSaveAsked.future);
     final retrying = expectLater(
       clock.during(
@@ -433,7 +444,7 @@ void main() {
       await db.outboxDao.markOfflineDeferred(answerSeq!, nextAttemptAt: 0);
       final asked = owui.chats.completions.length;
       owui.chats.startServer();
-      runtime.reportNetwork(online: true);
+      runtime.container.read(_online.notifier).set(true);
       await db.outboxDao.watchOpBySeq(answerSeq!).firstWhere((op) => op == null);
       expect(owui.chats.completions, hasLength(asked));
       expect(completed, isNot(contains(answerId)));
@@ -487,7 +498,7 @@ void main() {
           .watchChatQueuesWithCompletions(chatId: chatId)
           .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
     );
-    runtime.reportNetwork(online: false);
+    runtime.container.read(_online.notifier).set(false);
     await until(() => queued.isQueued(chatId, main));
     final columns = <String>[
       for (final m in turns.openMessages(chatId)!)
@@ -504,7 +515,7 @@ void main() {
     ended.clear();
 
     chats.startServer();
-    runtime.reportNetwork(online: true);
+    runtime.container.read(_online.notifier).set(true);
     await until(() => started.any((s) => s.messageId == main));
 
     final turn = started.singleWhere((s) => s.messageId == main);
