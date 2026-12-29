@@ -428,6 +428,65 @@ fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
     }
 }
 
+/// A restart can bring a chat back on another model than its files are for: they
+/// are left out as that, however often the app starts, and go along again once
+/// such a model is picked. No server gets them.
+#[gpui_kit::test]
+fn a_file_for_a_direct_model_waits_for_one_after_a_restart(cx: &mut TestAppContext) {
+    const HERMES: &str = "hermes:agent:default";
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", DIRECT, HERMES])];
+    let disk = Disk::default();
+    let run = |cx: &mut TestAppContext| {
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        disk.answer_drafts(&daemon);
+        daemon.on::<methods::ModelsSelect>(|p| {
+            let models = LISTS[0].1.iter().map(|id| json!({"id": id, "name": id}));
+            Ok(json!({"models": models.collect::<Vec<_>>(), "selectedId": p["id"]}))
+        });
+        store.update(cx, |s, cx| s.keep_items(disk.copies(), cx));
+        show(&store, chat("c-owui"), cx);
+        (daemon, store, asked)
+    };
+    let pick = |store: &Entity<ComposerStore>, id: &str, cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| s.select_model(id, cx));
+        cx.run_until_parked();
+    };
+    let on_device = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| s.attachments[0].on_device())
+    };
+    let left_out = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| {
+            let file = &s.attachments[0];
+            file.can_retry() && file.refusal() == Some(Refusal::NotYetForModel)
+        })
+    };
+    let (_daemon, store, _) = run(cx);
+    pick(&store, DIRECT, cx);
+    add(&store, "tides.txt", cx);
+    assert!(on_device(&store, cx));
+
+    let (_daemon, store, _) = run(cx);
+    assert!(left_out(&store, cx), "said to be a failure");
+    let (_daemon, store, asked) = run(cx);
+    assert!(left_out(&store, cx), "a failure at the second start");
+    for _ in 0..2 {
+        pick(&store, DIRECT, cx);
+        assert!(on_device(&store, cx), "not held again");
+        pick(&store, "kestrel", cx);
+        assert!(left_out(&store, cx));
+    }
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+
+    // Tried again for an agent that takes none here: it no longer comes along by
+    // itself, wherever the message goes at the next start.
+    pick(&store, HERMES, cx);
+    let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    let failed = disk.items("c-owui").remove(0).file.unwrap().failed;
+    assert!(failed, "sent by itself at the next start");
+}
+
 /// Taken out before its copy was made: the copy is let go of.
 #[gpui_kit::test]
 fn a_copy_that_comes_too_late_goes(cx: &mut TestAppContext) {

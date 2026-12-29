@@ -392,6 +392,8 @@ impl ComposerStore {
         let error = match &file.state {
             _ if file_id.is_some() => None,
             _ if kept.is_none() => Some(NOT_COPIED.into()),
+            // Its model may be the next one again, or after the next start.
+            UploadState::Failed { .. } if file.left_out => None,
             UploadState::Failed { error, .. } => Some(error.clone()),
             // May be on the server when the app ends: never sent again by itself.
             UploadState::Uploading { .. } | UploadState::Done { .. } if on_a_server => {
