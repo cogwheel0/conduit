@@ -307,53 +307,90 @@ void main() {
     });
   });
 
-  test('a toolset switched on Hermes stays switched, and the others listed, '
-      "when the catalog can't be read after it", () async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    final gateway = await FakeHermesGateway.start();
-    addTearDown(gateway.close);
-    gateway.answers['tools.list'] = (_) => {
-      'sections': [
-        {'name': 'web', 'label': 'Web', 'enabled': true},
-        {'name': 'files', 'label': 'Files', 'enabled': true},
-      ],
-    };
-    // Gone as soon as it took the change.
-    gateway.answers['tools.configure'] = (_) {
-      gateway.answers['tools.list'] = (_) =>
-          const FakeRpcRefusal(5000, 'starting again');
-      return <String, Object?>{};
-    };
-    final service = HermesDesktopApiService(
-      config: HermesConfig(
-        enabled: true,
-        baseUrl: gateway.baseUrl,
-        mode: HermesBackendMode.desktopGateway,
-        desktopAuthKind: HermesDesktopAuthKind.legacyToken,
-        desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
-      ),
-    );
-    addTearDown(service.close);
-    final container = ProviderContainer(
-      retry: daemonProviderRetry,
-      overrides: [
-        hermesApiServiceProvider.overrideWithValue(service),
-        hermesConfigProvider.overrideWith(_HermesOn.new),
-      ],
-    );
-    addTearDown(container.dispose);
-    final admin = HermesAdminService(container);
-    Map<String, bool> listed(HermesCatalog catalog) => {
-      for (final set in catalog.toolsets) set.name: set.enabled,
-    };
-    check(listed(await admin.catalog()))
-        .deepEquals({'web': true, 'files': true});
+  for (final (what, change, web)
+      in <(String, Future<HermesCatalog> Function(HermesAdminService), bool)>[
+        (
+          'a toolset switched on Hermes stays switched, and all else listed,',
+          (admin) => admin.setToolset(
+            const HermesToolsetToggle(name: 'web', enabled: false),
+          ),
+          false,
+        ),
+        (
+          "Hermes's skills read again leave all of them listed",
+          (admin) => admin.reloadSkills(const HermesConnectionRef()),
+          true,
+        ),
+      ]) {
+    test("$what when the catalog can't be read after it", () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = await FakeHermesGateway.start();
+      addTearDown(gateway.close);
+      gateway.answers['tools.list'] = (_) => {
+        'sections': [
+          {'name': 'web', 'label': 'Web', 'enabled': true},
+          {'name': 'files', 'label': 'Files', 'enabled': true},
+        ],
+      };
+      gateway.answers['skills.manage'] = (_) => {
+        'skills': ['tides'],
+      };
+      gateway.answers['commands.catalog'] = (_) => {
+        'pairs': [
+          ['/tides', 'When it is low'],
+        ],
+      };
+      // Gone as soon as it took the change.
+      for (final taken in [
+        'tools.configure',
+        'skills.reload',
+        'reload.skills',
+      ]) {
+        gateway.answers[taken] = (_) {
+          for (final read in [
+            'tools.list',
+            'skills.manage',
+            'commands.catalog',
+          ]) {
+            gateway.answers[read] = (_) =>
+                const FakeRpcRefusal(5000, 'starting again');
+          }
+          return <String, Object?>{};
+        };
+      }
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: gateway.baseUrl,
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+          desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+        ),
+      );
+      addTearDown(service.close);
+      final container = ProviderContainer(
+        retry: daemonProviderRetry,
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(service),
+          hermesConfigProvider.overrideWith(_HermesOn.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final admin = HermesAdminService(container);
+      void lists(HermesCatalog catalog, {required bool web}) {
+        check({for (final set in catalog.toolsets) set.name: set.enabled})
+            .deepEquals({'web': web, 'files': true});
+        check(catalog.skills.map((skill) => skill.name)).deepEquals(['tides']);
+        check(catalog.commands.map((command) => command.name))
+            .deepEquals(['tides']);
+      }
 
-    final answer = await admin.setToolset(
-      const HermesToolsetToggle(name: 'web', enabled: false),
-    );
-
-    check(listed(answer)).deepEquals({'web': false, 'files': true});
-  });
+      lists(await admin.catalog(), web: true);
+      lists(await change(admin), web: web);
+      // Once more, still not read: from what the answer before said.
+      lists(await change(admin), web: web);
+      await check(admin.catalog()).throws<Object>();
+    });
+  }
 }
