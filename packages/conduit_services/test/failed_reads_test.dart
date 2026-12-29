@@ -14,6 +14,7 @@ import 'package:conduit_core/features/workspace/models/workspace_resources.dart'
 import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
@@ -112,6 +113,13 @@ final class _NoSkills extends WorkspaceSkills {
 final class _NoFolders extends Folders {
   @override
   Future<List<Folder>> build() async => const [];
+}
+
+final class _Listed extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    Model(id: 'kestrel', name: 'Kestrel'),
+  ];
 }
 
 /// What the Mac waits for while its first read fails, by the retry rule the
@@ -272,6 +280,60 @@ void main() {
       final options = end()! as WorkspaceModelOptions;
       expect(options.filters, isEmpty);
       expect(options.tools.single.id, 'ferry');
+    });
+  });
+
+  test("a model is pinned after the account's settings couldn't be read: they "
+      'are asked for again', () {
+    for (final listed in [true, false]) {
+      fakeAsync((time) {
+        final container = containerOf(
+          overrides: [modelsProvider.overrideWith(_Listed.new)],
+        );
+        final models = ModelsService(container);
+        addTearDown(models.dispose);
+        const settings = '/api/v1/users/user/settings';
+        server.failing = settings;
+        // While somebody shows them, they are tried again until that ends.
+        container.listen(personalizationSettingsProvider, (_, _) {});
+        final first = ended(models.list(const ModelListQuery()));
+        time.elapse(const Duration(minutes: 2));
+        expect((first()! as ModelList).canPin, isFalse);
+
+        // Nobody tries any more.
+        server.failing = '';
+        final reads = server.reads(settings);
+        time.elapse(const Duration(minutes: 2));
+        expect(server.reads(settings), reads);
+
+        if (listed) {
+          final again = ended(models.list(const ModelListQuery()));
+          time.elapse(const Duration(seconds: 1));
+          expect((again()! as ModelList).canPin, isTrue);
+        }
+        final pinned = ended(
+          models.setPinned(const SetModelPinned(id: 'kestrel', pinned: true)),
+        );
+        time.elapse(const Duration(seconds: 1));
+        expect(pinned(), isA<ModelList>(), reason: 'listed: $listed');
+        expect(server.reads('$settings/update'), 1);
+      });
+    }
+  });
+
+  test('a list of models waits for no settings that failed a moment ago', () {
+    fakeAsync((time) {
+      final container = containerOf(
+        overrides: [modelsProvider.overrideWith(_Listed.new)],
+      );
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      server.failing = '/api/v1/users/user/settings';
+      ended(models.list(const ModelListQuery()));
+      time.elapse(const Duration(seconds: 10));
+      final again = ended(models.list(const ModelListQuery()));
+      time.elapse(moment);
+      expect(again(), isA<ModelList>());
     });
   });
 

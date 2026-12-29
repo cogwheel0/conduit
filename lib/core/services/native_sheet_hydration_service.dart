@@ -100,6 +100,7 @@ import '../../shared/services/navigation_service.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/utils/read_settled.dart' show forgetFailure;
 
 import '../../shared/theme/theme_providers.dart';
 import '../../shared/services/app_package_info.dart';
@@ -466,6 +467,10 @@ class NativeSheetHydrationService {
       final api = _ref.read(apiServiceProvider);
       final container = ProviderScope.containerOf(context, listen: false);
       final l10n = AppLocalizations.of(context);
+      // The sheet shows what is known as it opens: pinning is back the next time.
+      if (allowsPinning) {
+        forgetFailure(container, personalizationSettingsProvider);
+      }
       final pinnedModelIds = allowsPinning
           ? _ref.read(effectivePinnedModelIdsProvider)
           : const <String>[];
