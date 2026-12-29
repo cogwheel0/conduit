@@ -349,7 +349,7 @@ void main() {
           hermes,
           hermesSessionConnectionIdentity(hermes, 'principal').connectionIdentity,
           'session-1',
-          messages: hermes.stored['session-1'] ?? const [],
+          hermes.stored['session-1'] ?? const [],
         );
         return store.read(from.scope, from.chatId);
       }

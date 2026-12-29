@@ -668,7 +668,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
       service,
       connectionIdentity,
       session.id,
-      messages: raw,
+      raw,
     );
 
     // Connection edits rebuild the service. Never bind a transcript fetched

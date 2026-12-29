@@ -180,9 +180,9 @@ Future<void> settleHermesEdits(
   dynamic ref,
   HermesBackendService service,
   String? connectionIdentity,
-  String sessionId, {
-  required List<Map<String, dynamic>> messages,
-}) async {
+  String sessionId,
+  List<Map<String, dynamic>> messages,
+) async {
   if (connectionIdentity == null) return;
   List<String> questions(List<Map<String, dynamic>> raw) => [
     for (final message in hermesMessagesToChatMessages(
