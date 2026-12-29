@@ -173,6 +173,7 @@
   },
   "signOutDeletesChatsHere": "Czaty zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "signOutDeletesChatsAndNotesHere": "Czaty i notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
+  "signOutDeletesNotesHere": "Notatki zapisane tylko na tym urządzeniu zostaną usunięte. Nie można ich odzyskać.",
   "keepServerDetails": "Zachowaj dane serwera",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."

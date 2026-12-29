@@ -141,6 +141,12 @@ abstract final class ConduitMethodSpecs {
         params: AccountSignOut.fromJson,
         result: AccountChangeResult.fromJson,
       );
+  static const accountsKeptOnlyHere =
+      ConduitMethodSpec<KeptOnlyHereQuery, KeptOnlyHereDto>(
+        ConduitMethods.accountsKeptOnlyHere,
+        params: KeptOnlyHereQuery.fromJson,
+        result: KeptOnlyHereDto.fromJson,
+      );
   static const serversUpdate = ConduitMethodSpec<ServerDraft, ServerSummary>(
     ConduitMethods.serversUpdate,
     params: ServerDraft.fromJson,
@@ -3185,6 +3191,7 @@ abstract final class ConduitMethodSpecs {
         accountsSwitch,
         accountsRemove,
         accountsSignOut,
+        accountsKeptOnlyHere,
         serversUpdate,
         serversAddressesList,
         serversAddressesCheck,

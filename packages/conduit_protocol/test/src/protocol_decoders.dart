@@ -54,6 +54,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'accountRef': AccountRef.fromJson,
       'accountRefAskedOver': AccountRef.fromJson,
       'accountSignOut': AccountSignOut.fromJson,
+      'keptOnlyHereQuery': KeptOnlyHereQuery.fromJson,
+      'keptOnlyHere': KeptOnlyHereDto.fromJson,
       'accountChangeResult': AccountChangeResult.fromJson,
       'accountsChanged': AccountsChanged.fromJson,
       'authSnapshotSignedOut': AuthSnapshot.fromJson,

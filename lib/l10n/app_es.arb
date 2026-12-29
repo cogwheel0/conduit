@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "Al cerrar sesión se eliminan de este dispositivo las preferencias de la aplicación, las cuentas y las conexiones Direct y Hermes. Los chats y los datos de tus servidores no se verán afectados.",
   "signOutDeletesChatsHere": "Se eliminarán los chats guardados solo en este dispositivo. No se podrán recuperar.",
   "signOutDeletesChatsAndNotesHere": "Se eliminarán los chats y las notas guardados solo en este dispositivo. No se podrán recuperar.",
+  "signOutDeletesNotesHere": "Se eliminarán las notas guardadas solo en este dispositivo. No se podrán recuperar.",
   "keepServerDetails": "Conservar datos del servidor",
   "keepServerDetailsDescription": "Dirección del servidor y ajustes de conexión no sensibles; se eliminan los tokens y encabezados Cookie",
   "defaultModel": "Modelo predeterminado",

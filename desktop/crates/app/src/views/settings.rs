@@ -100,7 +100,9 @@ use crate::stores::Stores;
 use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
-use crate::views::accounts::{accounts_sections, remove_account};
+use crate::views::accounts::{
+    accounts_sections, kept_only_here, remove_account, sign_out_message, sign_outs,
+};
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
 use crate::views::forms;
@@ -2385,14 +2387,14 @@ impl SettingsView {
         .collect()
     }
 
-    /// Accounts › Sign Out, as the phone's Settings ends: the account in
-    /// use, and with more than one, every account.
+    /// Accounts › Sign Out, as the phone's Settings ends: what [`sign_outs`]
+    /// says.
     fn sign_out_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
-        let accounts = self.stores.accounts.read(cx);
-        let active = accounts.active()?.clone();
-        let several = accounts.accounts().len() > 1;
-        let name = privacy::name(&crate::stores::accounts::display_name(&active), cx);
+        let (several, in_charge) = sign_outs(self.stores.accounts.read(cx));
+        if !several && in_charge.is_none() {
+            return None;
+        }
         use conduit_components::views::primitives::{CardRow, group_card};
         // Red rows at the end of their card, each asking with its native
         // sheet (INSPIRATION.md: destructive actions as plain red rows).
@@ -2403,40 +2405,39 @@ impl SettingsView {
                 CardRow::new("sign-out-all", l10n.desktop_sign_out_all_ellipsis())
                     .icon(IconName::LogOut)
                     .destructive()
+                    .last(in_charge.is_none())
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| v.sign_out_all(window, cx));
                     }))
                     .into_any_element(),
             );
         }
-        let id = active.id.clone();
-        rows.push(
-            CardRow::new(
-                "sign-out-active",
-                if several {
-                    l10n.desktop_sign_out_of(&name)
-                } else {
-                    l10n.desktop_sign_out_ellipsis()
-                },
-            )
-            .icon(IconName::LogOut)
-            .destructive()
-            .last(true)
-            .on_click(Rc::new(move |_, window, cx| {
-                window.dispatch_action(
-                    Box::new(RemoveAccount {
-                        account_id: id.clone(),
-                    }),
-                    cx,
-                );
-            }))
-            .into_any_element(),
-        );
+        let one = in_charge.is_some();
+        if let Some((id, name)) = in_charge {
+            let label = if several {
+                l10n.desktop_sign_out_of(&privacy::name(&name, cx))
+            } else {
+                l10n.desktop_sign_out_ellipsis()
+            };
+            rows.push(
+                CardRow::new("sign-out-active", label)
+                    .icon(IconName::LogOut)
+                    .destructive()
+                    .last(true)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let account_id = id.clone();
+                        window.dispatch_action(Box::new(RemoveAccount { account_id }), cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         Some(
             settings_section(
                 SharedString::default(),
                 Some(
-                    if several {
+                    if !one {
+                        sign_out_all_message(&l10n)
+                    } else if several {
                         l10n.accounts_sign_out_confirm_message_here()
                     } else {
                         crate::l10n::mac_or_pc(
@@ -2456,20 +2457,29 @@ impl SettingsView {
     /// Sign Out of All Accounts…: asks, then signs out of each (asking
     /// again when an answer is still being written).
     pub fn sign_out_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let l10n = cx.l10n().clone();
-        let spec = SheetSpec::new(
-            l10n.desktop_sign_out_all_title(),
-            sign_out_all_message(&l10n),
-            l10n.accounts_sign_out_all(),
-            l10n.cancel(),
-        )
-        .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let Some(leave) = self.stores.accounts.update(cx, |a, _| a.ask_once()) else {
+            return;
+        };
         let rpc = self.connection.read(cx).rpc();
+        let found = kept_only_here(&rpc, None);
         let accounts = self.stores.accounts.clone();
         cx.spawn_in(
             window,
             async move |_, cx: &mut gpui_kit::AsyncWindowContext| {
+                let _leave = leave;
+                let found = found.await;
+                let ask = cx.update(|window, cx| {
+                    let l10n = cx.l10n().clone();
+                    let spec = SheetSpec::new(
+                        l10n.desktop_sign_out_all_title(),
+                        sign_out_message(&found, sign_out_all_message(&l10n), &l10n),
+                        l10n.accounts_sign_out_all(),
+                        l10n.cancel(),
+                    )
+                    .destructive();
+                    present_sheet(window, spec, cx)
+                });
+                let Ok(ask) = ask else { return };
                 if !ask.await {
                     return;
                 }

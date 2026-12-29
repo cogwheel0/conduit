@@ -36,6 +36,10 @@ class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
     return found;
   }
 
+  /// What signing out of every account would delete, where what the device
+  /// itself keeps stays.
+  Future<KeptOnlyHere> ofAccounts() => _orAll(_neverSent);
+
   /// What signing out of Open WebUI account [accountId] would delete.
   Future<KeptOnlyHere> ofAccount(String accountId) => _orAll(
     () => _neverSent(accountId),

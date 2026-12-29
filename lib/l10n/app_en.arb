@@ -209,6 +209,10 @@
   "@signOutDeletesChatsAndNotesHere": {
     "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
+  "signOutDeletesNotesHere": "Notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesNotesHere": {
+    "description": "As signOutDeletesChatsHere, where only notes would be lost."
+  },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."

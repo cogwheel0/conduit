@@ -917,6 +917,64 @@ public struct AccountRef: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `accounts.keptOnlyHere`: the account [accountId], or every one.
+public struct KeptOnlyHereQuery: Codable, Equatable, Sendable {
+  public var accountId: String?
+
+  public init(
+    accountId: String? = nil
+  ) {
+    self.accountId = accountId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
+  }
+}
+
+/// Whether there are [chats] and [notes] that no server has and that a sign-out
+/// deletes for good. A recording that waits for its note counts as a note.
+/// Where it can't be told, both are true.
+public struct KeptOnlyHereDto: Codable, Equatable, Sendable {
+  public var chats: Bool
+  public var notes: Bool
+
+  public init(
+    chats: Bool,
+    notes: Bool
+  ) {
+    self.chats = chats
+    self.notes = notes
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chats
+    case notes
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chats = try container.decode(Bool.self, forKey: .chats)
+    self.notes = try container.decode(Bool.self, forKey: .notes)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chats, forKey: .chats)
+    try container.encode(self.notes, forKey: .notes)
+  }
+}
+
 /// Params for `accounts.signOut`: signs out of the active account.
 public struct AccountSignOut: Codable, Equatable, Sendable {
   public var force: Bool
@@ -38193,13 +38251,15 @@ public struct PasswordChangeResult: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `profile.signOutAll`: signs out of every saved Open WebUI
-/// account (the phone's "Sign Out of All Accounts"), each as Sign Out signs
-/// out of one: its chats on this computer go with it. Direct and Hermes
-/// connections stay; Settings › Data › Clear Local Data removes those too.
+/// Params for `profile.signOutAll`: signs out of every saved Open WebUI and
+/// LibreChat account, each as Sign Out signs out of one: its chats and notes on
+/// this computer go with it, also those its server never got
+/// (`accounts.keptOnlyHere`). Chats with Direct connections, Apple's models and
+/// Hermes stay, and so do the Direct and Hermes connections; Settings › Data ›
+/// Clear Local Data removes what of those is on this computer.
 public struct SignOutAll: Codable, Equatable, Sendable {
   /// Stops an answer being written, which otherwise refuses the sign-out
-  /// (`blockedByActiveReply`).
+  /// before any account is gone (`blockedByActiveReply`).
   public var force: Bool
 
   public init(
@@ -52853,6 +52913,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.AccountChangeResult
   }
 
+  /// What signing out deletes that no server has ([KeptOnlyHereDto]).
+  ///
+  /// `accounts.keptOnlyHere`: KeptOnlyHereQuery -> KeptOnlyHereDto.
+  public enum AccountsKeptOnlyHere: ConduitMethod {
+    public static let name = "accounts.keptOnlyHere"
+    public typealias Params = ConduitProtocol.KeptOnlyHereQuery
+    public typealias Result = ConduitProtocol.KeptOnlyHereDto
+  }
+
   /// Edits the server an account is on: name, address, TLS and headers.
   /// Secret fields left null keep their value. Every account on that server
   /// keeps its session. The id may also be a saved server's (its
@@ -57827,6 +57896,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "accounts.switch", params: "AccountRef", result: "AccountChangeResult"),
   MethodSpec(name: "accounts.remove", params: "AccountRef", result: "AccountChangeResult"),
   MethodSpec(name: "accounts.signOut", params: "AccountSignOut", result: "AccountChangeResult"),
+  MethodSpec(name: "accounts.keptOnlyHere", params: "KeptOnlyHereQuery", result: "KeptOnlyHereDto"),
   MethodSpec(name: "servers.update", params: "ServerDraft", result: "ServerSummary"),
   MethodSpec(name: "servers.addresses.list", params: "ServerRef", result: "ServerAddresses"),
   MethodSpec(name: "servers.addresses.check", params: "ServerAddressCheckRequest", result: "ServerAddressCheckResult"),
@@ -59627,6 +59697,8 @@ public enum Conformance {
     "InterfaceSettingsDto",
     "InterfaceSettingsPatch",
     "KeptDraftFile",
+    "KeptOnlyHereDto",
+    "KeptOnlyHereQuery",
     "KnowledgeList",
     "KnowledgeQuery",
     "KnowledgeSummary",
@@ -60523,6 +60595,8 @@ public enum Conformance {
     case "InterfaceSettingsDto": return try json.roundTrip(InterfaceSettingsDto.self)
     case "InterfaceSettingsPatch": return try json.roundTrip(InterfaceSettingsPatch.self)
     case "KeptDraftFile": return try json.roundTrip(KeptDraftFile.self)
+    case "KeptOnlyHereDto": return try json.roundTrip(KeptOnlyHereDto.self)
+    case "KeptOnlyHereQuery": return try json.roundTrip(KeptOnlyHereQuery.self)
     case "KnowledgeList": return try json.roundTrip(KnowledgeList.self)
     case "KnowledgeQuery": return try json.roundTrip(KnowledgeQuery.self)
     case "KnowledgeSummary": return try json.roundTrip(KnowledgeSummary.self)
@@ -61432,6 +61506,8 @@ let wireEntries: [UInt64] = [
   0x61ad289f6474, // dto InterfaceSettingsDto
   0x0445bc04a14e, // dto InterfaceSettingsPatch
   0x13f9518a7a4b, // dto KeptDraftFile
+  0x1816ef598233, // dto KeptOnlyHereDto
+  0xedf5c4f94a29, // dto KeptOnlyHereQuery
   0x6464f5a92cc9, // dto KnowledgeList
   0xd04cdfd85c65, // dto KnowledgeQuery
   0xe9fd47c7e746, // dto KnowledgeSummary
@@ -62032,6 +62108,7 @@ let wireEntries: [UInt64] = [
   0x382d7a73958d, // method access.set
   0xd6a04fe10cca, // method accounts.add
   0x12cae14e1677, // method accounts.cancelAdd
+  0x8ae75c677fbc, // method accounts.keptOnlyHere
   0x62e4f7778fb2, // method accounts.list
   0xdf4a911535b6, // method accounts.remove
   0x90cf39e2c962, // method accounts.signOut
@@ -62688,6 +62765,7 @@ let wireEntries: [UInt64] = [
   0x69bbe6ce4b50, // name ConduitMethods.accessSet
   0xda46adcb10aa, // name ConduitMethods.accountsAdd
   0x98e6387113f3, // name ConduitMethods.accountsCancelAdd
+  0x9828e476f001, // name ConduitMethods.accountsKeptOnlyHere
   0xa10f9982e8a7, // name ConduitMethods.accountsList
   0x95ce9abff397, // name ConduitMethods.accountsPrefix
   0x1d780699416a, // name ConduitMethods.accountsRemove
