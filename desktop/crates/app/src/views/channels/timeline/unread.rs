@@ -102,6 +102,7 @@ fn nothing(id: &'static str, says: String, t: &ConduitTheme) -> gpui_kit::Statef
         .id(id)
         .role(Role::Status)
         .aria_label(SharedString::from(says.clone()))
+        .px(px(16.))
         .py(px(48.))
         .flex()
         .flex_col()
@@ -110,6 +111,7 @@ fn nothing(id: &'static str, says: String, t: &ConduitTheme) -> gpui_kit::Statef
         .child(icon(IconName::MessageSquare, 28., t.roles.text_faint))
         .child(
             div()
+                .text_center()
                 .text_size(px(t.metrics.body))
                 .text_color(t.roles.text_subtle)
                 .child(SharedString::from(says)),
