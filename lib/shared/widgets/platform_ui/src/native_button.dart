@@ -19,6 +19,23 @@ extension HostedNativeButton on CNButton {
   );
 }
 
+extension HostedNativeSegmentedControl on CNSegmentedControl {
+  /// This control, also showing what changes while iOS still makes it: see
+  /// [NativeViewHost].
+  Widget get hosted => NativeViewHost(
+    look: (
+      labels.join('\u0000'),
+      sfSymbols?.map((symbol) => symbol.name).join('|'),
+      selectedIndex,
+      enabled,
+      color,
+      semanticLabel,
+      iconColor,
+    ),
+    child: this,
+  );
+}
+
 /// Makes the native view in [child] anew when [look] changes before iOS has
 /// made it.
 ///
