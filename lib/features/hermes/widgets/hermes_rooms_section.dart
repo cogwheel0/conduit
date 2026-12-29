@@ -86,6 +86,7 @@ class HermesRoomsSection extends ConsumerWidget {
           SliverToBoxAdapter(
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-rooms-error'),
+              error: capabilitiesAsync.error ?? roomsAsync.error,
               message: AppLocalizations.of(context)!.hermesRoomsLoadError,
               onRetry: () => readFailedHermesListsAgain(
                 ProviderScope.containerOf(context),

@@ -1,5 +1,6 @@
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/features/hermes/widgets/hermes_error_card.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -54,6 +55,17 @@ HermesDesktopApiService _desktop() {
   );
   addTearDown(service.close);
   return service;
+}
+
+final class _SignIn extends HermesDashboardSignIn {
+  var outcome = HermesDashboardSignInOutcome.signedIn;
+  var opened = 0;
+
+  @override
+  Future<HermesDashboardSignInOutcome> signIn(HermesConfig config) async {
+    opened++;
+    return outcome;
+  }
 }
 
 class _Seeded extends ActiveConversationNotifier {
@@ -142,10 +154,11 @@ Future<ProviderContainer> _pumpCard(
   VoidCallback? onRetry,
   Future<void> Function()? onContinue,
   String? errorText = 'Synthetic provider error',
+  List<Override> more = const [],
 }) async {
   await tester.pumpWidget(
     _app(
-      _overrides(service),
+      [..._overrides(service), ...more],
       HermesErrorCard(
         surface: surface,
         errorText: errorText,
@@ -189,28 +202,58 @@ void main() {
     expect(retried, 1);
   });
 
-  // Conduit's own sign-in to the gateway, which only native sign-in can
-  // renew from here: a legacy token is changed in Settings.
-  testWidgets('an ended gateway sign-in offers Sign In Again on a native '
-      'connection only', (tester) async {
-    final surface = hermesApiErrorSurface(HermesGatewaySignInRequired())!;
-    final native = HermesDesktopApiService(
-      config: HermesConfig(
-        enabled: true,
-        baseUrl: 'https://desktop.example',
-        mode: HermesBackendMode.desktopGateway,
-        desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+  // Conduit's own sign-in to the gateway, by the browser or on its
+  // dashboard's page: a session token is changed in Settings.
+  testWidgets('an ended gateway sign-in offers Sign In Again where the person '
+      'signs in, and sends the turn again after it', (tester) async {
+    HermesDesktopApiService gateway(HermesDesktopAuthKind kind) {
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: 'https://desktop.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: kind,
+        ),
+      );
+      addTearDown(service.close);
+      return service;
+    }
+
+    final signIn = _SignIn();
+    var retried = 0;
+    final signedOut = HermesDashboardSignInExpired(401, signedOut: true);
+    for (final (error, service, offered) in [
+      (
+        HermesGatewaySignInRequired(),
+        gateway(HermesDesktopAuthKind.nativePkce),
+        true,
       ),
-    );
-    addTearDown(native.close);
+      (signedOut, gateway(HermesDesktopAuthKind.dashboardCookie), true),
+      (signedOut, _desktop(), false),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pumpCard(
+        tester,
+        hermesApiErrorSurface(error)!,
+        service: service,
+        onRetry: () => retried++,
+        more: [hermesDashboardSignInProvider.overrideWithValue(signIn)],
+      );
+      expect(find.text(_l10n.hermesErrorGatewaySignIn), findsOneWidget);
+      expect(find.text(_l10n.hermesErrorBlocking), findsOneWidget);
+      final again = find.text(_l10n.hermesGatewaySignInAgain);
+      expect(again, offered ? findsOneWidget : findsNothing);
+      if (error != signedOut || !offered) continue;
 
-    await _pumpCard(tester, surface, service: native, onRetry: () {});
-    expect(find.text(_l10n.hermesErrorGatewaySignIn), findsOneWidget);
-    expect(find.text(_l10n.hermesErrorBlocking), findsOneWidget);
-    expect(find.text(_l10n.hermesGatewaySignInAgain), findsOneWidget);
-
-    await _pumpCard(tester, surface, service: _desktop(), onRetry: () {});
-    expect(find.text(_l10n.hermesGatewaySignInAgain), findsNothing);
+      signIn.outcome = HermesDashboardSignInOutcome.notSignedIn;
+      await tester.tap(again);
+      await tester.pumpAndSettle();
+      expect((signIn.opened, retried), (1, 0));
+      signIn.outcome = HermesDashboardSignInOutcome.signedIn;
+      await tester.tap(again);
+      await tester.pumpAndSettle();
+      expect((signIn.opened, retried), (2, 1));
+    }
   });
 
   // The turn does not run again while an answer runs or waits: a tap would

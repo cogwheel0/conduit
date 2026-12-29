@@ -765,9 +765,10 @@ Future<void> _sendMessageInternal(
                 .where((entry) => entry.id == assistantMessageId)
                 .firstOrNull
           : null;
-      final failed = (visible ?? assistantPlaceholder).copyWith(
-        isStreaming: false,
-        error: chatMessageErrorFor(error, _hermesSource(ref)),
+      final failed = hermesFailedMessage(
+        (visible ?? assistantPlaceholder).copyWith(isStreaming: false),
+        chatMessageErrorFor(error, _hermesSource(ref)),
+        surface: hermesSignedOut(error) ? hermesApiErrorSurface(error) : null,
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);

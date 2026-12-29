@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -39,7 +41,7 @@ ChatMessageError? hermesAnswerErrorOf(
   final code = switch (error) {
     HermesStreamGuardException(:final code) => code,
     HermesDesktopGatewayStartingException() => AnswerErrorCode.serverProblem,
-    HermesGatewaySignInRequired() => AnswerErrorCode.signedOut,
+    _ when hermesSignedOut(error) => AnswerErrorCode.signedOut,
     HermesGatewayTooOld() => AnswerErrorCode.hermesTooOld,
     HermesApiException(:final code) => switch (code) {
       HermesApiErrorCode.permissionDenied => AnswerErrorCode.hermesReadOnly,
