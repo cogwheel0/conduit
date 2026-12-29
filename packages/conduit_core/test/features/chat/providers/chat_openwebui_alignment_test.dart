@@ -640,32 +640,44 @@ void main() {
         ..not((it) => it.contains(kDirectOmittedAttachmentsReplayText));
     });
 
-    test('a PDF whose pages can\'t go along is left out once, beside another '
-        'picture', () {
-      const stored =
-          'Compare.\n[User attached PDF: ferry.pdf (2 page(s))]\n'
-          '@image:$home/images/pdf_p1_1.png\n'
-          '@image:$home/images/pdf_p2_1.png\n'
-          '@image:$home/images/pier.png';
-      final read = hermesMessagesToChatMessages([
-        {
-          'id': 1,
-          'role': 'user',
-          'content': [
-            {'type': 'text', 'text': stored},
-            for (final last in ['A', 'Q', 'g'])
-              {
-                'type': 'image_url',
-                'image_url': {'url': 'data:image/png;base64,iVBORw0KGg$last='},
-              },
-          ],
-        },
-      ]);
-      check(read.single.attachmentIds).isNotNull().length.equals(3);
-      check(
-        hermesHistoryLeftOutForTest(read).map((left) => left.name),
-      ).unorderedEquals(['ferry.pdf', '']);
-    });
+    for (final (what, pages, left) in [
+      ('is left out once, beside another picture', 2, ['ferry.pdf', '']),
+      // A server wrote the number.
+      ('and don\'t add up is left out beside every picture', 9999, [
+        'ferry.pdf',
+        '',
+        '',
+        '',
+      ]),
+    ]) {
+      test('a PDF whose pages can\'t go along $what', () {
+        final stored =
+            'Compare.\n[User attached PDF: ferry.pdf ($pages page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png\n'
+            '@image:$home/images/pdf_p2_1.png\n'
+            '@image:$home/images/pier.png';
+        final read = hermesMessagesToChatMessages([
+          {
+            'id': 1,
+            'role': 'user',
+            'content': [
+              {'type': 'text', 'text': stored},
+              for (final last in ['A', 'Q', 'g'])
+                {
+                  'type': 'image_url',
+                  'image_url': {
+                    'url': 'data:image/png;base64,iVBORw0KGg$last=',
+                  },
+                },
+            ],
+          },
+        ]);
+        check(read.single.attachmentIds).isNotNull().length.equals(3);
+        check(
+          hermesHistoryLeftOutForTest(read).map((one) => one.name),
+        ).unorderedEquals(left);
+      });
+    }
 
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =

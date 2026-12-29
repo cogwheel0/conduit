@@ -159,16 +159,24 @@ HermesStoredPrompt splitHermesStoredPrompt(
 hermesFilesInPrompt(String stored) {
   final context = stored.indexOf(_attachedContext);
   final words = context < 0 ? stored : stored.substring(0, context);
-  final pageOf = <String>[
-    for (final line in words.split('\n'))
-      if (_attachedPdf.firstMatch(line.trim()) case final pdf?)
-        for (var page = int.tryParse(pdf.group(2)!) ?? 0; page > 0; page--)
-          sanitizeHermesDocumentFilename(pdf.group(1)!),
-  ];
   final named = [
     for (final line in stored.split('\n')) ?_stagedImage(line.trim()),
   ];
   final pages = named.where((one) => one.kind == _AttachmentKind.page).length;
+  final pdfs = <String>{};
+  // Never more of them than there are pictures, whatever a line claims.
+  final pageOf = <String>[];
+  var fits = true;
+  for (final line in words.split('\n')) {
+    final pdf = _attachedPdf.firstMatch(line.trim());
+    if (pdf == null) continue;
+    final name = sanitizeHermesDocumentFilename(pdf.group(1)!);
+    pdfs.add(name);
+    final count = int.parse(pdf.group(2)!);
+    fits = fits && count <= pages - pageOf.length;
+    if (fits) pageOf.addAll(Iterable.generate(count, (_) => name));
+  }
+  fits = fits && pageOf.length == pages;
   var page = 0;
   return (
     texts: {
@@ -176,12 +184,10 @@ hermesFilesInPrompt(String stored) {
         for (final match in _inlinedFile.allMatches(stored, context))
           ?_stagedAttachment(match.group(1)!)?.name,
     },
-    pdfs: pageOf.toSet(),
+    pdfs: pdfs,
     pictures: [
       for (final one in named)
-        one.kind == _AttachmentKind.page && pages == pageOf.length
-            ? pageOf[page++]
-            : null,
+        fits && one.kind == _AttachmentKind.page ? pageOf[page++] : null,
     ],
   );
 }

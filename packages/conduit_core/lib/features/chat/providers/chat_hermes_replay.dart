@@ -617,7 +617,9 @@ HermesChatInput _hermesInputFromPersistedMessage(
   }
   leftOut?.addAll([
     for (final MapEntry(key: name, value: pdf) in pdfs.entries)
-      if (leftPages.contains(name) || pageOf.isEmpty && images.isEmpty) ?pdf,
+      if (leftPages.contains(name) ||
+          !pageOf.contains(name) && images.isEmpty)
+        ?pdf,
   ]);
   final renderedDocuments = documents
       .map((document) => document.renderForPrompt())
