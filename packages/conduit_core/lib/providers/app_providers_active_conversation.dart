@@ -523,6 +523,8 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   // sync store would otherwise push edits to it and it can never appear in
   // this user's chat list.
   final currentUserId = ref.read(currentUserProvider2)?.id;
+  final undecided = ref.read(undecidedRepliesProvider);
+  final waiting = undecided.of(rawConversationId);
   Map<String, dynamic>? answered;
   var fullConversation = await fetchChatNowForOpen(
     ref,
@@ -581,12 +583,20 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     data: {'messages': fullConversation.messages.length},
   );
 
+  // Read without the sync engine, it is one branch: another can have a reply.
+  if (answered == null && undecided.hasAny(rawConversationId)) {
+    try {
+      answered = await api.getChatRaw(
+        rawConversationId,
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+    } on DioException {
+      // Not known, then: the reply goes on waiting.
+    }
+  }
+  scheduleMicrotask(undecided.tellReturned);
   return withChatStorageProvenance(
-    withUndecidedReplies(
-      ref.read(undecidedRepliesProvider),
-      fullConversation,
-      answered,
-    ),
+    undecided.settle(fullConversation, answered, waiting),
     ChatStorageKind.openWebUi,
   );
 }

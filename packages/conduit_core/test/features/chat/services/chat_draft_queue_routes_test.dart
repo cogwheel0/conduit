@@ -16,6 +16,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show DirectChatInputException, kDirectTransport;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -30,6 +32,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_sync_provide
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kMessageNotSentMessage;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -628,6 +631,30 @@ void main() {
         check(q.sent).isEmpty();
       });
     }
+
+    test('what waits in another person\'s chat is lost with the account, which '
+        'can be left all the same', () async {
+      final q = _Queue.start(
+        routes['a temporary Open WebUI chat']!.chat.copyWith(
+          id: 'chat-of-wren',
+          userId: 'wren',
+        ),
+        overrides: [
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'ada',
+              username: 'Ada',
+              email: 'ada@example.com',
+              role: 'user',
+            ),
+          ),
+        ],
+      );
+      q.queue.enqueue('Mine');
+      check(q.read(waitingMessagesProvider)()).equals((kept: false, lost: true));
+      await q.queue.keepAll((_, _) async => throw StateError('No draft here'));
+      check(q.active).isNull();
+    });
 
     for (final (what, sent) in [
       ('that still waits for the server goes to its draft', false),

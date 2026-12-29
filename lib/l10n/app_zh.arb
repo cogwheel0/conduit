@@ -4719,7 +4719,7 @@
   "accountsSwitchStopsReply": "切换账户会停止该回复。",
   "accountsSignOutStopsReply": "退出登录会停止该回复。",
   "accountsSwitchKeepsQueued": "你回来时，排队的消息会在各自聊天的输入框中。",
-  "accountsSwitchLosesQueued": "临时聊天中排队的消息将会丢失。",
+  "accountsSwitchLosesQueued": "临时聊天或分享给你的对话中排队的消息将会丢失。",
   "accountsQueuedLostTitle": "排队的消息将会丢失",
   "accountsSignOutLosesQueued": "排队的消息将会丢失。",
   "accountsSwitchAnyway": "仍然切换",

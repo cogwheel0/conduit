@@ -6868,7 +6868,7 @@
   "accountsSwitchStopsReply": "Prepnutie účtu ju zastaví.",
   "accountsSignOutStopsReply": "Odhlásenie ju zastaví.",
   "accountsSwitchKeepsQueued": "Správy vo fronte nájdete po návrate v poli na správu príslušných chatov.",
-  "accountsSwitchLosesQueued": "Správy vo fronte v dočasnom chate sa stratia.",
+  "accountsSwitchLosesQueued": "Správy vo fronte v dočasnom chate alebo v chate, ktorý s vami niekto zdieľa, sa stratia.",
   "accountsQueuedLostTitle": "Správy vo fronte sa stratia",
   "accountsSignOutLosesQueued": "Správy vo fronte sa stratia.",
   "accountsSwitchAnyway": "Napriek tomu prepnúť",

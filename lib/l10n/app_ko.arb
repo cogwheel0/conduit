@@ -4485,7 +4485,7 @@
   "accountsSwitchStopsReply": "계정을 전환하면 답변이 중지됩니다.",
   "accountsSignOutStopsReply": "로그아웃하면 답변이 중지됩니다.",
   "accountsSwitchKeepsQueued": "대기 중인 메시지는 이 계정으로 돌아오면 해당 채팅의 입력란에 있습니다.",
-  "accountsSwitchLosesQueued": "임시 채팅에서 대기 중인 메시지는 사라집니다.",
+  "accountsSwitchLosesQueued": "임시 채팅이나 공유받은 채팅에서 대기 중인 메시지는 사라집니다.",
   "accountsQueuedLostTitle": "대기 중인 메시지가 사라집니다",
   "accountsSignOutLosesQueued": "대기 중인 메시지가 사라집니다.",
   "accountsSwitchAnyway": "그래도 전환",

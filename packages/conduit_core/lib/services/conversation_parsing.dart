@@ -626,11 +626,11 @@ Map<String, dynamic>? _extractOpenWebUiMessageMetadata(
   }
   if (role == 'user') {
     final Object? asker = historyMsg?['user'] ?? msgData['user'];
-    if (asker case {
-      'id': final String id,
-      'name': final String name,
-    } when name.trim().isNotEmpty) {
-      metadata[kMessageAuthorMetadataKey] = {'id': id, 'name': name.trim()};
+    if (asker case {'name': final String name} when name.trim().isNotEmpty) {
+      metadata[kMessageAuthorMetadataKey] = {
+        'id': asker['id'] is String ? asker['id'] : null,
+        'name': name.trim(),
+      };
     }
   }
 

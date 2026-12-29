@@ -4210,12 +4210,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (serverRows != null) {
             return ContextCompactionLine.above(latestMessage, serverRows);
           }
+          final undecided = rowRef.watch(replyMayHaveArrivedProvider(messageId));
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
             readOnly:
-                rowRef.watch(activeConversationReadOnlyProvider) ||
-                rowRef.watch(activeHermesSessionReadOnlyProvider),
+                !undecided &&
+                (rowRef.watch(activeConversationReadOnlyProvider) ||
+                    rowRef.watch(activeHermesSessionReadOnlyProvider)),
             isStreaming: latestMessage.isStreaming,
             modelName: rowMetadata.displayModelName,
             onCopy: () {
@@ -4232,11 +4234,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               }
             },
-            onDelete: _messagesDeletable(rowRef)
+            onDelete: undecided || _messagesDeletable(rowRef)
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
             allowsEdit:
+                !undecided &&
                 rowRef.watch(activeChatPermissionsProvider).edit &&
                 chatMessagesEditable(
                   terminalAgentChat: rowRef.watch(

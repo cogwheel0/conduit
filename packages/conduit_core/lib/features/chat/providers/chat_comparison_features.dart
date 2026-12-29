@@ -54,7 +54,7 @@ bool _comparisonSuits(
     !_comparisonWouldBeTemporary(read, chat, temporary: temporary) &&
     (chat == null ||
         conversationUsesOpenWebUiStorage(chat) &&
-            !_isAnothersThan(
+            !isChatOfAnotherThan(
               read(currentUserProvider2.select((user) => user?.id)),
               chat,
             ));

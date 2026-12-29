@@ -10531,9 +10531,9 @@
   "@accountsSwitchKeepsQueued": {
     "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
   },
-  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat or in one shared with you will be lost.",
   "@accountsSwitchLosesQueued": {
-    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept, nor those in another person's chat that is shared with replies, as nothing of it is stored on the device."
   },
   "accountsQueuedLostTitle": "Queued messages will be lost",
   "@accountsQueuedLostTitle": {

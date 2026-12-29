@@ -4719,7 +4719,7 @@
   "accountsSwitchStopsReply": "Se cambi account, verrà interrotta.",
   "accountsSignOutStopsReply": "Se esci, verrà interrotta.",
   "accountsSwitchKeepsQueued": "Al tuo ritorno, i messaggi in coda saranno nella casella di testo delle rispettive chat.",
-  "accountsSwitchLosesQueued": "I messaggi in coda in una chat temporanea andranno persi.",
+  "accountsSwitchLosesQueued": "I messaggi in coda in una chat temporanea o in una condivisa con te andranno persi.",
   "accountsQueuedLostTitle": "I messaggi in coda andranno persi",
   "accountsSignOutLosesQueued": "I messaggi in coda andranno persi.",
   "accountsSwitchAnyway": "Cambia comunque",

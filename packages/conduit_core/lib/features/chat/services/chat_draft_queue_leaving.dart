@@ -22,7 +22,7 @@ QueuedChat queuedChatOf(dynamic ref, Conversation chat) {
     account: chatDraftQueueAccount(ref.read, kind),
     person: _personOf(ref.read, kind),
     owner: captureChatMutationOwner(ref, chat),
-    temporary: _temporary(ref.read, chat, kind),
+    temporary: _temporary(ref.read, chat, kind) || _othersChat(ref.read, chat),
   );
 }
 
@@ -51,6 +51,7 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
   Map<String, String> get _movedChats;
   ChatDraftQueue? get _active;
   void _scheduleDrain();
+  void _drop(bool Function(ChatDraftQueue queue) gone);
   void _commit(String queueId, List<String> draftIds);
   void _replace(String queueId, ChatDraftQueue Function(ChatDraftQueue) edit);
 
@@ -75,7 +76,7 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
 
   /// The account is about to be left ([leaveAccount]): [keep] stores what waits
   /// in each of its chats, which then waits no more if that says yes. A temporary
-  /// chat's can't be stored. A batch that can't be taken back any more, as it is
+  /// chat's can't be stored, nor another person's, whose goes here. A batch that can't be taken back any more, as it is
   /// being written, is waited for, [atMost] that long. When [keep] throws, the
   /// account stays, and what is left waits as it did before.
   Future<void> keepAll(
@@ -91,6 +92,7 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
     leaveAccount();
     try {
       await _keepLeft(keep, atMost);
+      _drop((queue) => queue.othersChat && _left.contains(queue.id));
     } catch (_) {
       if (ref.mounted) {
         for (final id in _left.difference(left)) {
@@ -118,7 +120,7 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
       }
       final queue = state.where((queue) => queue.id == id).firstOrNull;
       if (queue == null ||
-          queue.temporary ||
+          queue.goesWithAccount ||
           queue.kind != ChatDraftQueueChat.openWebUi &&
               queue.kind != ChatDraftQueueChat.libreChat ||
           queue.account != chatDraftQueueAccount(ref.read, queue.kind)) {

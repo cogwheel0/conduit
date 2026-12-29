@@ -1200,6 +1200,7 @@ Future<void> _sendMessageInternal(
     if (serverFiles.isNotEmpty || legacyBase64Images.isNotEmpty) {
       final allFiles = [...legacyBase64Images, ...serverFiles, ...contextFiles];
       userMessage = userMessage.copyWith(files: allFiles);
+      sendHandle._question = userMessage;
       ref
           .read(chatMessagesProvider.notifier)
           .updateMessageById(

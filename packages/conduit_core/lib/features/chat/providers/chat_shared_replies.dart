@@ -15,9 +15,10 @@ bool takesRepliesOf(Conversation? conversation, String? currentUserId) =>
 /// offered ([isReadOnlySharedConversation]), not while the app doesn't know yet
 /// who is signed in: a stored chat is this account's, and its message waits.
 bool _isAnotherPersonsChat(dynamic ref, Conversation? chat) =>
-    _isAnothersThan((ref.read(currentUserProvider2) as User?)?.id, chat);
+    isChatOfAnotherThan((ref.read(currentUserProvider2) as User?)?.id, chat);
 
-bool _isAnothersThan(String? userId, Conversation? chat) =>
+/// Whether [chat] is somebody else's than [userId]'s, where that is known.
+bool isChatOfAnotherThan(String? userId, Conversation? chat) =>
     isUnlistedChat(chat) ||
     isSharedLinkChatId(chat?.id) ||
     userId != null && isReadOnlySharedOwner(chat?.userId, userId);
@@ -30,6 +31,39 @@ final activeConversationTakesRepliesProvider = Provider<bool>(
     ref.watch(currentUserProvider2.select((user) => user?.id)),
   ),
 );
+
+/// Whether the question [questionId] is a reply that may have arrived in another
+/// person's chat: it is only on this page, and can be put away there.
+final replyMayHaveArrivedProvider = Provider.autoDispose.family<bool, String>(
+  (ref, questionId) => ref.watch(
+    chatMessagesProvider.select((messages) {
+      final at = messages.indexWhere((message) => message.id == questionId) + 1;
+      return at > 0 &&
+          at < messages.length &&
+          messages[at].error?.failure?.known == AnswerErrorCode.maybeSent;
+    }),
+  ),
+);
+
+/// Takes the reply [questionId] off the page if it is one of those
+/// ([replyMayHaveArrivedProvider]), and says whether it was.
+bool putAwayUndecidedReply(dynamic ref, String questionId) {
+  final chatId = (ref.read(activeConversationProvider) as Conversation?)?.id;
+  if (chatId == null ||
+      ref.read(replyMayHaveArrivedProvider(questionId)) != true) {
+    return false;
+  }
+  (ref.read(undecidedRepliesProvider) as UndecidedReplies).drop(
+    chatId,
+    questionId,
+  );
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final at = messages.indexWhere((message) => message.id == questionId);
+  (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier).setMessages(
+    [...messages.take(at), ...messages.skip(at + 2)],
+  );
+  return true;
+}
 
 /// Why a reply in another person's chat did not go into it.
 enum SharedReplyRefusal {
@@ -92,12 +126,10 @@ Future<void> _replyInSharedChat(
     );
   }
   // This sign-in's: another's are never reached by it.
-  final undecided = ref.read(
-    undecidedRepliesProvider,
-  ) as Map<String, List<List<ChatMessage>>>;
+  final undecided = ref.read(undecidedRepliesProvider) as UndecidedReplies;
   final Conversation? now;
   try {
-    now = await _readSharedChat(owner, chat.id);
+    now = await _readSharedChat(owner, chat.id, undecided);
   } catch (_) {
     throw SharedReplyNotSent(
       SharedReplyRefusal.unreachable,
@@ -123,20 +155,17 @@ Future<void> _replyInSharedChat(
     unawaited(shown.whenTaken.then((_) => onTaken()));
   });
   final sent = handle;
-  if (sent == null || sent.accepted || sent.failure == null) {
-    // The person went on in the chat, having seen what may have arrived.
-    if (sent?.accepted ?? false) undecided.remove(chat.id);
-    return;
-  }
+  if (sent == null || sent.accepted || sent.failure == null) return;
   final waits = await _settleSharedReply(
     ref,
     owner: owner,
     chatId: chat.id,
     handle: sent,
     turn: turn,
+    undecided: undecided,
   );
   sent._emptyTray?.call();
-  if (waits != null) (undecided[chat.id] ??= []).add(waits);
+  if (waits != null) undecided.add(chat.id, waits);
 }
 
 /// Finds out what became of a reply whose send failed before the server said
@@ -148,6 +177,7 @@ Future<List<ChatMessage>?> _settleSharedReply(
   required String chatId,
   required ChatSendPlaceholderHandle handle,
   required List<ChatMessage> turn,
+  required UndecidedReplies undecided,
 }) async {
   final cause = handle.failure!;
   final reason = chatMessageErrorFor(cause, _openWebUiSource(ref));
@@ -159,24 +189,26 @@ Future<List<ChatMessage>?> _settleSharedReply(
   if (!handle._storing) notSent(_refusalOf(cause));
   final Conversation? now;
   try {
-    now = await _readSharedChat(owner, chatId, sent: handle);
+    now = await _readSharedChat(owner, chatId, undecided, sent: handle);
   } catch (_) {
     if (_neverLeft(cause)) notSent(SharedReplyRefusal.unreachable);
     final maybeSent = answerErrorFor(
       AnswerErrorCode.maybeSent,
       _openWebUiSource(ref),
     );
-    ChatMessage undecided(ChatMessage answer) =>
+    ChatMessage unsure(ChatMessage answer) =>
         answer.copyWith(isStreaming: false, error: maybeSent);
     // The message stays on the page, where it can be read and copied.
     if (handle.ownsActiveChat(ref)) {
       (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-          .updateMessageById(handle.assistantMessageId, undecided);
+          .updateMessageById(handle.assistantMessageId, unsure);
     }
     handle.accepted = true;
     return [
       for (final message in turn)
-        message.id == handle.assistantMessageId ? undecided(message) : message,
+        message.id == handle.assistantMessageId
+            ? unsure(message)
+            : handle._question ?? message,
     ];
   }
   final question = handle.userMessageId;
@@ -210,14 +242,17 @@ bool _neverLeft(Object cause) =>
 /// account none. Throws when the server didn't say.
 ///
 /// The turn [sent] is in the copy if the server has it, though somebody went on
-/// from an earlier message since: the copy is then the chat up to that turn.
+/// from an earlier message since: the copy is then the chat up to that turn. The
+/// copy settles the [undecided] replies.
 Future<Conversation?> _readSharedChat(
   ChatMutationOwnerToken owner,
-  String chatId, {
+  String chatId,
+  UndecidedReplies undecided, {
   ChatSendPlaceholderHandle? sent,
 }) async {
   final api = owner.openWebUiApi;
   if (api is! ApiService) throw StateError('No server to read the chat from.');
+  final asked = undecided.of(chatId);
   try {
     final raw = await api.getChatRaw(
       chatId,
@@ -225,6 +260,9 @@ Future<Conversation?> _readSharedChat(
     );
     if (raw == null) return null;
     final copy = parseFullConversationModel(raw);
+    final settled = undecided.settle(copy, raw, asked);
+    // A reply never follows one that waits.
+    if (copy.metadata[kChatWriteAccessMetadataKey] != true) return settled;
     final question = sent?.userMessageId;
     if (question == null || copy.messages.any((m) => m.id == question)) {
       return copy;

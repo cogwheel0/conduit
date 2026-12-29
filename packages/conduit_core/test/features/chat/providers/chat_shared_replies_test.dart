@@ -4,13 +4,19 @@ import 'dart:io' show HttpException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
-import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/shared_chat.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullSync;
@@ -142,6 +148,13 @@ class _Web implements HttpClientAdapter {
       }
       return json(chat);
     }
+    if (options.path == '/api/v1/files/tides') {
+      return json({
+        'id': 'tides',
+        'filename': 'Tides.pdf',
+        'meta': {'name': 'Tides.pdf', 'content_type': 'application/pdf'},
+      });
+    }
     if (options.path == '/api/v1/users/user/settings') {
       return json({'ui': <String, Object?>{}});
     }
@@ -177,6 +190,34 @@ class _Web implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+class _Input implements ComposerDraftInput {
+  String text = '';
+  void Function()? _listener;
+
+  @override
+  void addListener(void Function() listener) => _listener = listener;
+  @override
+  void removeListener(void Function() listener) => _listener = null;
+  @override
+  void replacePlainText(String text) {
+    this.text = text;
+    _listener?.call();
+  }
+
+  @override
+  String snapshotDraft() => text.isEmpty
+      ? ''
+      : jsonEncode({'v': 1, 'text': text, 'mentions': const []});
+  @override
+  bool restoreDraft(String snapshot) {
+    replacePlainText(switch (snapshot) {
+      '' => '',
+      _ => (jsonDecode(snapshot) as Map)['text'] as String,
+    });
+    return true;
+  }
 }
 
 Map<String, dynamic> _message(
@@ -302,8 +343,8 @@ void main() {
     final question = app.container.read(chatMessagesProvider).first;
     check(question.otherAuthorName('heron-1', 'Heron')).equals('Wren');
     check(question.otherAuthorName('wren', 'Wren R.')).isNull();
-    // The account's own chat, brought along from another server.
-    check(question.otherAuthorName('heron-1', 'Wren')).isNull();
+    // Two accounts can go by one name.
+    check(question.otherAuthorName('heron-1', 'Wren')).equals('Wren');
     check(question.otherAuthorName(null, null)).isNull();
   });
 
@@ -426,17 +467,47 @@ void main() {
     },
   );
 
+  /// Runs [then] once no request can be under way any more.
+  Future<T> later<T>(Future<T> Function() then) => withClock(
+    Clock(() => DateTime.now().add(requestMayBeUnderWay)),
+    then,
+  );
+
+  /// What the message box holds, once it is the chat's on show.
+  Future<Future<String> Function()> openBox() async {
+    final input = _Input();
+    final binding = ComposerDraftBinding(
+      input,
+      boxes: app.container.read(messageBoxesProvider),
+      onFailure: (_, _) => fail('Nothing is read or stored.'),
+    );
+    addTearDown(binding.dispose);
+    var bound = Future<void>.value();
+    app.container.listen(
+      composerDraftContextProvider,
+      (_, chat) => bound = binding.bind(chat),
+      fireImmediately: true,
+    );
+    return () async {
+      await app.container.pump();
+      await bound;
+      return input.text;
+    };
+  }
+
   for (final (arrived, sameSignIn) in [
     (false, true),
     (true, true),
     (false, false),
   ]) {
-    test('one that can\'t be looked up either, with another chat open by then, '
+    test('one that can\'t be looked up either, with another chat open by then: '
         '${!sameSignIn
-            ? 'is gone with the sign-in'
+            ? 'its words go with the sign-in'
             : arrived
-            ? 'is there once, as it had arrived,'
-            : 'waits in its own chat'} when that is opened again', () async {
+            ? 'it is there once, as it had arrived'
+            : 'its words are in its own chat\'s box'} when that is opened '
+        'again', () async {
+      final box = await openBox();
       final herons = app.container.read(activeConversationProvider)!;
       web
         ..send = arrived ? _Send.replyLost : _Send.lost
@@ -448,28 +519,172 @@ void main() {
             );
       await send('And storks?');
       check(shown()).isEmpty();
+      check(await box()).isEmpty();
       web.readable = true;
       if (!sameSignIn) {
         app.container.invalidate(openWebUiAuthSessionEpochProvider);
       }
 
       app.container.invalidate(loadConversationProvider(_chat));
-      final again = await app.container.read(
-        loadConversationProvider(_chat).future,
+      final again = await later(
+        () => app.container.read(loadConversationProvider(_chat).future),
       );
+      check(await box()).isEmpty();
       app.container.read(activeConversationProvider.notifier).set(again);
       await pumpEventQueue();
       check(shown()).deepEquals([
         'Any herons?', 'One.', //
-        if (sameSignIn) ...['And storks?', arrived ? 'Two.' : ''],
+        if (arrived) ...['And storks?', 'Two.'],
       ]);
-      final last = app.container.read(chatMessagesProvider).last;
-      check(last.error?.failure?.known).equals(
-        sameSignIn && !arrived ? AnswerErrorCode.maybeSent : null,
-      );
+      check(await box()).equals(sameSignIn && !arrived ? 'And storks?' : '');
       await nothingKept();
     });
   }
+
+  /// Opens the chat again, as the server has it now.
+  Future<void> openAgain() async {
+    web.readable = true;
+    app.container.read(activeConversationProvider.notifier).clear();
+    app.container.invalidate(loadConversationProvider(_chat));
+    app.container
+        .read(activeConversationProvider.notifier)
+        .set(await app.container.read(loadConversationProvider(_chat).future));
+    await pumpEventQueue();
+  }
+
+  for (final laterLost in [false, true]) {
+    test('the next copy of the chat gives the words of one that did not arrive '
+        'back, whatever becomes of the one sent then'
+        '${laterLost ? ', also one found later' : ''}', () async {
+      final box = await openBox();
+      web
+        ..send = _Send.lost
+        ..readable = false;
+      await send('And storks?');
+      check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+      check(await box()).isEmpty();
+      web
+        ..readable = true
+        ..send = laterLost ? _Send.replyLost : _Send.answered;
+      check(
+        await later(() => send('Or egrets?')),
+      ).equals((taken: true, error: null));
+      final after = ['Any herons?', 'One.', 'Or egrets?', 'Two.'];
+      check(shown()).deepEquals(after);
+      check(await box()).equals('And storks?');
+      check((web.sent.last['user_message'] as Map)['parentId']).equals('a1');
+      await openAgain();
+      check(shown()).deepEquals(after);
+      check(await box()).equals('And storks?');
+      await nothingKept();
+    });
+  }
+
+  test('a copy that says nothing of it leaves one waiting', () async {
+    final chat = app.container.read(activeConversationProvider)!;
+    final reply = [
+      for (final (id, role) in [('q9', 'user'), ('a9', 'assistant')])
+        ChatMessage(
+          id: id,
+          role: role,
+          content: role == 'user' ? 'And storks?' : '',
+          timestamp: DateTime.utc(2026),
+        ),
+    ];
+    final whole = server.getChatById(_chat)!;
+    final replies = UndecidedReplies()..add(_chat, reply);
+    for (final (why, copy, response, asked) in [
+      ('asked for before', chat, whole, <List<ChatMessage>>[]),
+      ('one branch', chat, null, [reply]),
+      ('no box', withChatWriteAccess(chat, false), whole, [reply]),
+    ]) {
+      check(
+        because: why,
+        replies.settle(copy, response, asked).messages.last.id,
+      ).equals('a9');
+      check(because: why, replies.takeReturned(_chat)).isEmpty();
+    }
+    final settled = replies.settle(chat, whole, [reply]);
+    check(settled.messages).length.equals(2);
+    check(replies.takeReturned(_chat)).deepEquals(['And storks?']);
+    check(replies.takeReturned(_chat)).isEmpty();
+  });
+
+  test('the chat opened at once says that one may have arrived: its request can '
+      'still be under way', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await openAgain();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+    check(
+      app.container.read(chatMessagesProvider).last.error?.failure?.known,
+    ).equals(AnswerErrorCode.maybeSent);
+    check(await box()).isEmpty();
+    await later(openAgain);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    check(await box()).equals('And storks?');
+  });
+
+  test('one that waits can be put away', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await openAgain();
+    final messages = app.container.read(chatMessagesProvider);
+    bool canGo(ChatMessage message) =>
+        app.container.read(replyMayHaveArrivedProvider(message.id));
+    check(messages.map(canGo)).deepEquals([false, false, true, false]);
+    check(
+      await deleteChatMessageGroup(app.container, [messages[2].id]),
+    ).equals(ChatMessageDeleteOutcome.deleted);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    await later(openAgain);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    check(await box()).isEmpty();
+    await nothingKept();
+  });
+
+  test('one that waits has its file by name', () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(app.container, 'And storks?', ['tides']);
+    // With no box to go back to, it is on the page.
+    server.setTakesReplies(_chat, false);
+    await openAgain();
+    final question = app.container.read(chatMessagesProvider)[2];
+    check(question.files).isNotNull().single
+      ..has((it) => it['name'], 'name').equals('Tides.pdf')
+      ..has((it) => it['content_type'], 'type').equals('application/pdf');
+  });
+
+  test('one that arrived on a branch left since is not there twice, read '
+      'without the sync either', () async {
+    web
+      ..send = _Send.replyLost
+      ..readable = false
+      ..onStored = () {
+        final chat = server.getChatById(_chat)!['chat'] as Map;
+        server.saveFromTask(_chat, {
+          'history': {
+            'currentId': 'q2',
+            'messages': {
+              ...(chat['history'] as Map)['messages'] as Map,
+              'q2': _message('q2', parent: 'a1', content: 'And egrets?'),
+            },
+          },
+        });
+      };
+    await send('And storks?');
+    await app.engine.close();
+    await openAgain();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And egrets?']);
+  });
 
   test(
     'Stop ends one\'s own answer there, and keeps nothing of it here',
@@ -533,14 +748,15 @@ void main() {
   });
 
   test('nor one whose account leaves while the chat is read', () async {
-    var asked = 0;
+    String? reader = FakeOpenWebUiServer.userId;
     final pull = PullSync(
-      client: ChatSyncClient(server),
+      client: ChatSyncClient(server)..onRead = (_) => reader = null,
       db: db,
       locks: ConversationLocks(),
-      readerAccountId: () => asked++ == 0 ? FakeOpenWebUiServer.userId : null,
+      readerAccountId: () => reader,
     );
     check((await pull.pullChat(_chat))?.messages).isNotNull().length.equals(2);
+    check(reader).isNull();
     await nothingKept();
   });
 

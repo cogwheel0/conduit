@@ -65,6 +65,9 @@ final class ChatSendPlaceholderHandle {
   /// to have been taken after it failed.
   void Function()? _emptyTray;
 
+  /// The question as it goes out, with what its files are.
+  ChatMessage? _question;
+
   /// Completes once the message will not be lost: [accepted], or handed to a
   /// Hermes or Direct run.
   Future<void> get whenTaken => _taken.future;

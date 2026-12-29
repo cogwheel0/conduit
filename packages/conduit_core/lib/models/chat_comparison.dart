@@ -94,16 +94,17 @@ extension ChatMessageComparisonFields on ChatMessage {
   }
 
   /// What the author of this question is called, when that is somebody else
-  /// than the account [userId]. One called [userName] is taken for the account:
-  /// in a chat brought along from another server its own questions have the id
-  /// it had there.
+  /// than the account [userId], called [userName]. The name decides only where
+  /// the server gave no id: two accounts can share one.
   String? otherAuthorName(String? userId, String? userName) {
     if (userId == null) return null;
     if (metadata?[kMessageAuthorMetadataKey] case {
-      'id': final String id,
+      'id': final String? id,
       'name': final String name,
-    } when (authorUserId ?? id) != userId && name != userName) {
-      return name;
+    }) {
+      final author = authorUserId ?? id;
+      final own = author == null ? name == userName : author == userId;
+      return own ? null : name;
     }
     return null;
   }

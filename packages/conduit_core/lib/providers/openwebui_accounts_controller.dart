@@ -298,8 +298,8 @@ void fullSignOutOver(ProviderContainer container) {
 
 /// What a change of account does with the messages that wait in the app's own
 /// chats: [kept] says that some go to their message boxes
-/// ([keepWaitingMessagesProvider]), [lost] that some wait in a temporary chat,
-/// which ends with the account.
+/// ([keepWaitingMessagesProvider]), [lost] that some wait in a temporary chat
+/// or another person's, which keep nothing.
 final waitingMessagesProvider = Provider<({bool kept, bool lost}) Function()>((
   ref,
 ) {
@@ -317,8 +317,8 @@ final waitingMessagesProvider = Provider<({bool kept, bool lost}) Function()>((
               queue.account == chatDraftQueueAccount(container.read, queue.kind),
         );
     return (
-      kept: leaving.any((queue) => !queue.temporary),
-      lost: leaving.any((queue) => queue.temporary),
+      kept: leaving.any((queue) => !queue.goesWithAccount),
+      lost: leaving.any((queue) => queue.goesWithAccount),
     );
   };
 });

@@ -558,14 +558,20 @@ Future<void> durableSend(
     _refuseDeviceDocuments(attachments, sentStates);
     final model = await asked.model.find(ref, askedAs: sendMutationOwner);
     _requireChatStillOpen(ref, sendMutationOwner);
-    await _replyInSharedChat(
-      ref,
-      chat: activeAtSendStart,
-      owner: sendMutationOwner,
-      model: model,
-      send: (shown) => inlineSend(inSharedChat: shown),
-      onTaken: committed,
-    );
+    final undecided = ref.read(undecidedRepliesProvider) as UndecidedReplies;
+    try {
+      await _replyInSharedChat(
+        ref,
+        chat: activeAtSendStart,
+        owner: sendMutationOwner,
+        model: model,
+        send: (shown) => inlineSend(inSharedChat: shown),
+        onTaken: committed,
+      );
+    } finally {
+      // Behind this one's, should they come back, too.
+      undecided.tellReturned();
+    }
     return;
   }
 
