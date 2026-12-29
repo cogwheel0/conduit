@@ -8,9 +8,7 @@ import 'reserved_prefixes.dart';
 /// Namespaces are declared here as prefixes too, so new methods extend a
 /// known surface rather than inventing one.
 abstract final class ConduitMethods {
-  // ---------------------------------------------------------------------
   // system.*
-  // ---------------------------------------------------------------------
 
   /// Exchange versions and capabilities. Must be the first call on a socket;
   /// every other method fails with `rpc.protocolViolation` until it succeeds.
@@ -54,9 +52,7 @@ abstract final class ConduitMethods {
   /// choice, or a cancellation.
   static const String uiRespond = 'ui.respond';
 
-  // ---------------------------------------------------------------------
   // accounts.*, servers.* and auth.*
-  // ---------------------------------------------------------------------
 
   /// Every saved Open WebUI account, which is active, and whether one is
   /// being added.
@@ -213,9 +209,7 @@ abstract final class ConduitMethods {
   /// in.
   static const String authRenewProxy = 'auth.renewProxy';
 
-  // ---------------------------------------------------------------------
   // chats.* -- the conversation list and transcripts.
-  // ---------------------------------------------------------------------
 
   /// The first page of conversations, plus the archived count.
   static const String chatsList = 'chats.list';
@@ -423,9 +417,7 @@ abstract final class ConduitMethods {
   /// `capabilities.codeExecution` and the chat's `abilities.runCode`.
   static const String chatsRunCode = 'chats.runCode';
 
-  // ---------------------------------------------------------------------
   // messages.* -- one message of a chat.
-  // ---------------------------------------------------------------------
 
   /// Deletes messages (with the answers to them), or counts what would go.
   static const String messagesDelete = 'messages.delete';
@@ -442,9 +434,7 @@ abstract final class ConduitMethods {
   /// Adds a message and an empty answer to it without asking a model.
   static const String messagesAddPair = 'messages.addPair';
 
-  // ---------------------------------------------------------------------
   // models.* -- what the active server offers.
-  // ---------------------------------------------------------------------
 
   /// Every model the server offers, and which one is selected.
   static const String modelsList = 'models.list';
@@ -477,10 +467,8 @@ abstract final class ConduitMethods {
   /// Picks or clears an option of a model's control, for the account.
   static const String modelsSetControl = 'models.setControl';
 
-  // ---------------------------------------------------------------------
   // chatSettings.* -- a chat's own system prompt and parameters (Open
   // WebUI's `chat.params`), as mobile's Chat Settings sheet edits them.
-  // ---------------------------------------------------------------------
 
   /// The form for a chat, or for a new chat's draft.
   static const String chatSettingsGet = 'chatSettings.get';
@@ -491,10 +479,8 @@ abstract final class ConduitMethods {
   /// Saves an edit: only what changed is written.
   static const String chatSettingsSave = 'chatSettings.save';
 
-  // ---------------------------------------------------------------------
   // valves.* -- the user's own settings ("personal valves") for the tools,
   // filters and pipe a chat uses.
-  // ---------------------------------------------------------------------
 
   /// What a chat's model, tools and filters offer personal valves for.
   static const String valvesTargets = 'valves.targets';
@@ -505,10 +491,8 @@ abstract final class ConduitMethods {
   /// Saves them; answers with what the server stored.
   static const String valvesSave = 'valves.save';
 
-  // ---------------------------------------------------------------------
   // access.* -- who may read or write a resource (users and groups). One
   // API for folders now, and notes and Workspace items later.
-  // ---------------------------------------------------------------------
 
   static const String accessGet = 'access.get';
 
@@ -639,10 +623,8 @@ abstract final class ConduitMethods {
   /// still to ask for when the prompt has any and no values were sent.
   static const String promptsRender = 'prompts.render';
 
-  // ---------------------------------------------------------------------
   // direct.* -- connections the app talks to itself, not through Open
   // WebUI.
-  // ---------------------------------------------------------------------
 
   /// Every direct connection, secrets reported only as present.
   static const String directList = 'direct.list';
@@ -696,9 +678,7 @@ abstract final class ConduitMethods {
   /// Sets the context limit chats with a model are compacted at.
   static const String directSetContextLimit = 'direct.setContextLimit';
 
-  // ---------------------------------------------------------------------
   // mcp.* -- MCP servers the app talks to itself.
-  // ---------------------------------------------------------------------
 
   /// Every MCP server, secrets reported only as present.
   static const String mcpList = 'mcp.list';
@@ -739,9 +719,7 @@ abstract final class ConduitMethods {
   /// Reads one of a server's resources, to preview and insert.
   static const String mcpReadResource = 'mcp.readResource';
 
-  // ---------------------------------------------------------------------
   // webSearch.* -- the web search the app runs itself for direct models.
-  // ---------------------------------------------------------------------
 
   /// The engine, safe search and region on-device searches use.
   static const String webSearchGet = 'webSearch.get';
@@ -749,9 +727,7 @@ abstract final class ConduitMethods {
   /// Changes them; answers with all of them.
   static const String webSearchSet = 'webSearch.set';
 
-  // ---------------------------------------------------------------------
   // tailscale.* -- Conduit's embedded userspace Tailscale (`tsnet`) node.
-  // ---------------------------------------------------------------------
 
   /// Current Tailscale configuration, status, and discovered peers.
   static const String tailscaleGet = 'tailscale.get';
@@ -774,9 +750,7 @@ abstract final class ConduitMethods {
   /// Returns loopback proxy settings for an in-app WebView targeting a server.
   static const String tailscaleWebviewProxy = 'tailscale.webviewProxy';
 
-  // ---------------------------------------------------------------------
   // turns.* -- sending and stopping generation.
-  // ---------------------------------------------------------------------
 
   /// Sends a message and starts generation.
   ///
@@ -842,9 +816,7 @@ abstract final class ConduitMethods {
   /// empty answer waiting for it.
   static const String turnsRemoveQueued = 'turns.removeQueued';
 
-  // ---------------------------------------------------------------------
   // chatPrompts.* -- Open WebUI's questions and approvals in a chat.
-  // ---------------------------------------------------------------------
 
   /// The prompt waiting in a chat, if any ([ChatPromptState]): asked over
   /// the live connection, or saved in the chat by the server.
@@ -861,9 +833,7 @@ abstract final class ConduitMethods {
   /// values, declined, or cancelled.
   static const String chatPromptsElicit = 'chatPrompts.elicit';
 
-  // ---------------------------------------------------------------------
   // mcpApps.* -- MCP Apps in Open WebUI chats, hosted by the daemon.
-  // ---------------------------------------------------------------------
 
   /// Loads an app's page through the server's app RPC and starts its host.
   static const String mcpAppsOpen = 'mcpApps.open';
@@ -877,9 +847,7 @@ abstract final class ConduitMethods {
   /// The app's view is going: tells the app, then stops its host.
   static const String mcpAppsClose = 'mcpApps.close';
 
-  // ---------------------------------------------------------------------
   // embeds.* -- the HTML and web pages a tool returned in an answer.
-  // ---------------------------------------------------------------------
 
   /// An embed's page. `rpc.invalidParams` for an MCP App, or for no page.
   static const String embedsDocument = 'embeds.document';
@@ -893,9 +861,7 @@ abstract final class ConduitMethods {
   static const String embedsVisualizationLibrary =
       'embeds.visualizationLibrary';
 
-  // ---------------------------------------------------------------------
   // diagrams.* -- the Mermaid diagrams in an answer, laid out by the core.
-  // ---------------------------------------------------------------------
 
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
   /// Flutter page draws with. Refused `rpc.invalidParams` with
@@ -903,10 +869,8 @@ abstract final class ConduitMethods {
   /// `tooLarge`, and `rpc.timeout` when it takes too long to lay out.
   static const String diagramsRender = 'diagrams.render';
 
-  // ---------------------------------------------------------------------
   // notifications.* -- what notifies, and how (the phone's Notifications
   // page). The master toggle and sounds mirror to the Open WebUI account.
-  // ---------------------------------------------------------------------
 
   /// The settings ([NotificationSettingsDto]).
   static const String notificationsGet = 'notifications.get';
@@ -919,10 +883,8 @@ abstract final class ConduitMethods {
   /// knows (in front, looking at it).
   static const String notificationsRoute = 'notifications.route';
 
-  // ---------------------------------------------------------------------
   // webhooks.* -- the account's webhook destinations on its Open WebUI
   // server (Advanced, `features.webhooks`). Each reply is the [WebhookList].
-  // ---------------------------------------------------------------------
 
   static const String webhooksList = 'webhooks.list';
   static const String webhooksCreate = 'webhooks.create';
@@ -933,11 +895,9 @@ abstract final class ConduitMethods {
   static const String webhooksTest = 'webhooks.test';
   static const String webhooksDelete = 'webhooks.delete';
 
-  // ---------------------------------------------------------------------
   // integrations.* -- the account's personal connections: tool servers
   // (OpenAPI) and terminals, kept in its Open WebUI settings. A chat that
   // selects one has the daemon run its tool calls (`execute:tool`).
-  // ---------------------------------------------------------------------
 
   /// The connections ([PersonalConnections]).
   static const String integrationsList = 'integrations.list';
@@ -952,9 +912,7 @@ abstract final class ConduitMethods {
   /// The cleared-selection notice was read.
   static const String integrationsClearNotice = 'integrations.clearNotice';
 
-  // ---------------------------------------------------------------------
   // settings.* -- the app's own preferences.
-  // ---------------------------------------------------------------------
 
   /// Theme, palette and locale, as the daemon has them stored.
   static const String settingsGetApp = 'settings.getApp';
@@ -994,11 +952,9 @@ abstract final class ConduitMethods {
   /// About's server rows and Conduit's links.
   static const String settingsAbout = 'settings.about';
 
-  // ---------------------------------------------------------------------
   // settingsPages.* -- Settings as the core describes it, page by page,
   // for a client that draws rows by their kind. A phone's host serves it;
   // `conduitd` does not (`Capabilities.notOffered`).
-  // ---------------------------------------------------------------------
 
   /// A page as it is now, for the platform and the row kinds the client
   /// names, and from then on `settingsPages.changed` whenever it changes.
@@ -1016,9 +972,7 @@ abstract final class ConduitMethods {
   /// it.
   static const String settingsPagesLeave = 'settingsPages.leave';
 
-  // ---------------------------------------------------------------------
   // profile.* -- the Open WebUI account's profile.
-  // ---------------------------------------------------------------------
 
   static const String profileGet = 'profile.get';
 
@@ -1096,9 +1050,7 @@ abstract final class ConduitMethods {
   /// ([UserVariablesEdit]). The window reads them back.
   static const String profileVariablesUpdate = 'profile.variables.update';
 
-  // ---------------------------------------------------------------------
   // memories.* -- the account's memories on its Open WebUI server.
-  // ---------------------------------------------------------------------
 
   static const String memoriesList = 'memories.list';
   static const String memoriesAdd = 'memories.add';
@@ -1111,9 +1063,7 @@ abstract final class ConduitMethods {
   /// The account's "Memory" setting.
   static const String memoriesSetEnabled = 'memories.setEnabled';
 
-  // ---------------------------------------------------------------------
   // releaseNotes.* -- core's release-notes decision over the app's catalog.
-  // ---------------------------------------------------------------------
 
   /// At launch: whether the after-update banner shows, and its notes. Marks
   /// the version seen.
@@ -1126,9 +1076,7 @@ abstract final class ConduitMethods {
   /// Dismisses the banner for this update.
   static const String releaseNotesDismiss = 'releaseNotes.dismiss';
 
-  // ---------------------------------------------------------------------
   // data.* -- Chat Data Controls and the connection's health.
-  // ---------------------------------------------------------------------
 
   /// What the server-wide actions reach: local-only and unsent chats.
   static const String dataSummary = 'data.summary';
@@ -1157,9 +1105,7 @@ abstract final class ConduitMethods {
   /// after the attempt.
   static const String dataReconnect = 'data.reconnect';
 
-  // ---------------------------------------------------------------------
   // Namespace prefixes.
-  // ---------------------------------------------------------------------
 
   static const String accountsPrefix = 'accounts.';
   static const String serversPrefix = 'servers.';
