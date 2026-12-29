@@ -196,8 +196,16 @@ const _webRtc = (
 
 Future<void> _write() async {
   final folder = Directory.systemTemp.createTempSync('native-licenses-');
-  stdout.writeln('Reading into ${folder.path}');
   final client = HttpClient();
+  try {
+    await _writeWith(folder, client);
+  } finally {
+    client.close(force: true);
+    folder.deleteSync(recursive: true);
+  }
+}
+
+Future<void> _writeWith(Directory folder, HttpClient client) async {
   Future<List<int>?> find(String url) async {
     final response = await (await client.getUrl(Uri.parse(url))).close();
     final bytes = await response.fold(
@@ -210,18 +218,23 @@ Future<void> _write() async {
   Future<String> text(String url) async =>
       _decoded(await find(url) ?? (throw StateError('Nothing at $url')));
 
-  /// The files of the archive at [url] that [member] matches, by name.
-  Future<Map<String, String>> inside(String url, RegExp member) async {
+  /// The files at [member], a folder or a file, of the archive at [url], by name.
+  /// No name out of the archive is handed to a command, and no link in it is
+  /// followed.
+  Future<Map<String, String>> inside(String url, String member) async {
     final into = folder.createTempSync('archive-');
     final archive = File('${into.path}/archive.tar.gz')
       ..writeAsBytesSync(
         await find(url) ?? (throw StateError('Nothing at $url')),
       );
-    final names = LineSplitter.split(_run('tar', ['tzf', archive.path]))
-        .where(member.hasMatch)
-        .toList();
+    final out = Directory('${into.path}/out')..createSync();
+    _run('tar', ['-xzf', archive.path, '-C', out.path, '--', member]);
     return {
-      for (final name in names) name: _run('tar', ['xzOf', archive.path, name]),
+      for (final file in out.listSync(recursive: true, followLinks: false))
+        if (file is File)
+          file.path.substring(out.path.length + 1): _decoded(
+            file.readAsBytesSync(),
+          ),
     };
   }
 
@@ -308,8 +321,8 @@ Future<void> _write() async {
   );
   final pdfiumTexts = await inside(
     'https://github.com/bblanchon/pdfium-binaries/releases/download/'
-    'chromium%2F$pdfium/pdfium-android-arm64.tgz',
-    RegExp(r'licenses/.+'),
+        'chromium%2F$pdfium/pdfium-android-arm64.tgz',
+    'licenses',
   );
   _save(sharedNotices, [
     (
@@ -331,7 +344,7 @@ Future<void> _write() async {
       text:
           'The list of a build of the same WebRTC, which another project '
           'publishes:\n${_webRtc.url}\n\n'
-          '${(await inside(_webRtc.url, RegExp(r'^webrtc/NOTICE$'))).values.single}',
+          '${_fromHtml((await inside(_webRtc.url, 'webrtc/NOTICE')).values.single)}',
     ),
   ]);
   final shared = listedLibraries(File(sharedNotices).readAsStringSync());
@@ -471,8 +484,17 @@ Future<void> _write() async {
           }(),
         ),
   ]);
-  client.close();
 }
+
+/// WebRTC's build writes its list as for a page.
+String _fromHtml(String text) => const {
+  '&quot;': '"',
+  '&#x27;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+  // Last, or what it stood before would be read as one of the others.
+  '&amp;': '&',
+}.entries.fold(text, (text, e) => text.replaceAll(e.key, e.value));
 
 String? _tag(String xml, String name) =>
     RegExp('<$name>(.*?)</$name>', dotAll: true).firstMatch(xml)?[1]?.trim();
@@ -526,9 +548,10 @@ List<String> _artifacts(Library library) {
   final home =
       Platform.environment['GRADLE_USER_HOME'] ??
       '${Platform.environment['HOME']}/.gradle';
+  // Absolute, so none is read as an option.
   final folder = Directory(
     '$home/caches/modules-2/files-2.1/$group/$artifact/${library.version}',
-  );
+  ).absolute;
   final found = [
     if (folder.existsSync())
       for (final file in folder.listSync(recursive: true))
