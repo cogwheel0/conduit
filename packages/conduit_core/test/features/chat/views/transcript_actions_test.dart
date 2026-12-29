@@ -190,6 +190,23 @@ void main() {
       check(messageCopyText([split]))
           .equals('Boats:\nabout \$5 [1].\n\nHigh water\nat noon [1].');
     });
+    test('a tool call is left out, however its tag is written', () {
+      for (final tag in [
+        '<details type="openai_builtin_tool" done="true">',
+        '<details done="true" type="tool_calls">',
+        "<details type = 'tool_calls'>",
+        '<DETAILS TYPE="Tool_Calls">',
+      ]) {
+        final answer =
+            'One.\n\n$tag\n<summary>Tool</summary>\n&quot;low&quot;\n'
+            '</details>\n\nTwo.';
+        check(messageCopyText([answer])).equals('One.\n\nTwo.');
+        check(messageCopyText(['Write:\n\n```\n$tag</details>\n```']))
+            .equals('Write:\n\n```\n$tag</details>\n```');
+      }
+      const other = '<details data-type="tool_calls">x</details>';
+      check(messageCopyText([other])).equals(other);
+    });
     test('code is copied as it was written, words without their escapes', () {
       const code = 'a && b &amp; c &lt; d';
       final answer = renderSemanticMessageBlocks([
