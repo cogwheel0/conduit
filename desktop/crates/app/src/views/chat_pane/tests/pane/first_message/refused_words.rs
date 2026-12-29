@@ -1,0 +1,240 @@
+//! Words that a chat did not take, with another chat open by then: where they are
+//! back, and what is stored of them.
+
+use super::*;
+
+/// Words that were stored as they were typed, and are refused by the queue with
+/// another chat open, are in their chat's draft once, and in no other: also those that
+/// waited behind the first message of a new chat, whether that is shown then, or
+/// another, or New Chat again.
+#[gpui_kit::test]
+fn refused_words_that_were_stored_before_are_back_once(cx: &mut TestAppContext) {
+    for (made, then) in [
+        (true, "elsewhere"),
+        (false, "elsewhere"),
+        (false, "stays"),
+        (false, "new chat"),
+    ] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let wait = |vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        let mut held = Some(held);
+        if made {
+            held.take().unwrap().release();
+            vcx.run_until_parked();
+        }
+        type_text("And egrets?", &pane, vcx);
+        wait(vcx);
+        let saves = daemon.calls::<methods::DraftsSave>();
+        let stored = saves.last().expect("not stored");
+        assert_eq!(stored["text"], "And egrets?");
+        assert_eq!(stored["chatId"] == "c1", made);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                (c.streaming, c.queue_offer) = (true, true);
+                c.submit(window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| match then {
+            "elsewhere" => n.open("c9", cx),
+            "new chat" => n.new_chat(false, cx),
+            _ => {}
+        });
+        vcx.run_until_parked();
+        if let Some(held) = held {
+            held.release();
+            vcx.run_until_parked();
+        }
+        let words = |text: &str| ("c1".to_string(), text.to_string());
+        assert_eq!(queued(&daemon), [words("And egrets?")]);
+        adding.release();
+        vcx.run_until_parked();
+        wait(vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "And egrets?", "{made} {then}");
+        wait(vcx);
+        let drafts = drafts.lock().unwrap();
+        assert_eq!(drafts["c1"], "And egrets?", "{made} {then}");
+        let new_chats = drafts.get("").map_or("", String::as_str);
+        assert_eq!(new_chats, "", "{made} {then}");
+    }
+}
+
+/// The new chat that a message waited for is deleted before its queue refuses it:
+/// the words, and what went with them, are in New Chat again, where they were
+/// written, also when something newer was written there since.
+#[gpui_kit::test]
+fn refused_words_of_a_deleted_chat_are_back_in_new_chat(cx: &mut TestAppContext) {
+    for newer in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let wait = |vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        type_text("And egrets?", &pane, vcx);
+        wait(vcx);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        waits_with_knowledge(&pane, vcx);
+        if newer {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+            type_text("Or a grebe?", &pane, vcx);
+            let chosen = serde_json::json!({"id": "k2", "name": "Reeds"});
+            let chosen = serde_json::from_value(chosen).unwrap();
+            pane.update(vcx, |p, cx| {
+                p.composer_store
+                    .update(cx, |c, cx| c.add_knowledge(chosen, cx))
+            });
+            wait(vcx);
+        }
+        stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(queued(&daemon).len(), 1, "not on its way");
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.chat_deleted("c1", cx))
+        });
+        adding.release();
+        vcx.run_until_parked();
+        wait(vcx);
+        let words = match newer {
+            true => "Or a grebe?\n\nAnd egrets?",
+            false => "And egrets?",
+        };
+        assert_eq!(drafts.lock().unwrap()[""], words);
+        assert!(!drafts.lock().unwrap().contains_key("c1"));
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), words);
+        // What was chosen there since is not replaced.
+        let chosen = if newer { "k2" } else { "k1" };
+        assert_eq!(knowledge(&pane, vcx), [chosen]);
+        assert_eq!(notices(&stores, vcx), 0, "nothing is lost");
+    }
+}
+
+/// An account that may only have temporary chats: nothing of a message that its
+/// deleted chat did not take is stored. It is back in New Chat's box where that is
+/// shown, as another temporary one, and else said to be lost.
+#[gpui_kit::test]
+fn refused_words_of_a_deleted_temporary_chat_are_never_stored(cx: &mut TestAppContext) {
+    for shown in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        keeps_drafts(&daemon);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                temporary_chats_only: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        // New Chat's draft is read.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        let held = sends_first(false, false, &daemon, &stores, &pane, vcx);
+        assert_eq!(daemon.calls::<methods::TurnsSend>()[0]["temporary"], true);
+        daemon.on::<methods::QueueAdd>(|_| {
+            Err(conduit_daemon::protocol::error("internal", "refused"))
+        });
+        daemon.on::<methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({
+                "context": true, "attachmentRoute": {"destination": "openWebUi"}
+            }))
+        });
+        let adding = daemon.hold::<methods::QueueAdd>();
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |c, cx| {
+                c.refresh_options(cx);
+                c.attachments.push(uploaded("beds.pdf"))
+            })
+        });
+        vcx.run_until_parked();
+        waits_with_knowledge(&pane, vcx);
+        let open = |chat: Option<&str>, vcx: &mut VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| match chat {
+                Some(chat) => n.open(chat, cx),
+                None => n.new_chat(false, cx),
+            });
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        open(Some("c9"), vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(queued(&daemon).len(), 1, "not on its way");
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.chat_deleted("c1", cx))
+        });
+        if shown {
+            open(None, vcx);
+        }
+        adding.release();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        let nothing_is_stored = || {
+            let saves = daemon.calls::<methods::DraftsSave>();
+            let has = |what: &str| saves.iter().any(|save| save.to_string().contains(what));
+            assert!(!has("egrets") && !has("beds"), "shown: {shown}, {saves:?}");
+        };
+        nothing_is_stored();
+        assert_eq!(notices(&stores, vcx), usize::from(!shown), "{shown}");
+        let words = if shown { "And egrets?" } else { "" };
+        assert_eq!(typed(&pane, vcx), words);
+        let files = |vcx: &mut VisualTestContext| {
+            pane.read_with(vcx, |p, cx| p.composer_store.read(cx).attachments.len())
+        };
+        assert_eq!(files(vcx), usize::from(shown));
+        // Left and opened again, nothing of it is there.
+        open(Some("c9"), vcx);
+        open(None, vcx);
+        assert_eq!((typed(&pane, vcx).as_str(), files(vcx)), ("", 0));
+        nothing_is_stored();
+    }
+}
+
+/// The daemon puts the words of a first message it refuses back into New Chat's
+/// draft: with another chat open, they are there once.
+#[gpui_kit::test]
+fn a_refused_first_message_put_back_by_the_daemon_is_there_once(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    let drafts = keeps_drafts(&daemon);
+    let wait = |vcx: &mut VisualTestContext| {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+    };
+    // Refused in place once, and its draft is read by then.
+    held.release();
+    vcx.run_until_parked();
+    wait(vcx);
+    let sending = daemon.hold::<methods::TurnsSend>();
+    type_and_send("Which heron?", &pane, vcx);
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2, "not sent");
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    let put_back = "Which heron?".to_string();
+    drafts.lock().unwrap().insert(String::new(), put_back);
+    sending.release();
+    vcx.run_until_parked();
+    wait(vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "Which heron?");
+}

@@ -385,8 +385,8 @@ pub struct Along {
     /// no more.
     pub draft: Option<(DraftKey, String)>,
     /// The draft it goes out from, and the number of that send
-    /// ([`ComposerStore::draft_settled`]).
-    pub sending: Option<(DraftKey, u64)>,
+    /// ([`ComposerStore::draft_settled`]); those of each, where several became one.
+    pub sending: Vec<(DraftKey, u64)>,
 }
 
 /// What one message uses up ([`ComposerStore::one_shot`]).
@@ -534,7 +534,7 @@ impl OneShot {
             along: Along {
                 recordings: later.along.recordings.or(first.along.recordings),
                 draft: later.along.draft.or(first.along.draft),
-                sending: later.along.sending.or(first.along.sending),
+                sending: [first.along.sending, later.along.sending].concat(),
             },
             from_outside: later.from_outside,
         };
@@ -5199,7 +5199,7 @@ impl ComposerStore {
         };
         Along {
             recordings: None,
-            sending: Some(self.send_draft(&key, !stored.is_empty())),
+            sending: vec![self.send_draft(&key, !stored.is_empty())],
             draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
     }

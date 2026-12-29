@@ -178,6 +178,37 @@ fn done(name: &str) -> (String, Result<String, bool>) {
     (name.into(), Ok(format!("id of {name}")))
 }
 
+/// What went with a message from New Chat that its own chat, not opened yet, did not
+/// take is stored with that chat, and no longer with New Chat.
+#[gpui_kit::test]
+fn what_a_refused_message_held_is_stored_with_its_chat(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (_daemon, store, _slow) = disk.run(new_chat(), cx);
+    add(&store, "tides.txt", cx);
+    let stored = |chat: &str| -> Vec<String> {
+        let files = disk.files(chat).into_iter();
+        files.map(|(name, ..)| name).collect()
+    };
+    assert_eq!(stored("new"), ["tides.txt"]);
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used.with_along(s.clear_draft(cx))
+    });
+    show(&store, chat("b"), cx);
+    let home = chat("a").unwrap();
+    store.update(cx, |s, cx| {
+        s.leaves_others(&home, &used.along, cx);
+        s.keep_unsent(home, "Look", used, cx);
+    });
+    // Its chat's draft is read first.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(stored("a"), ["tides.txt"]);
+    assert!(stored("new").is_empty());
+}
+
 #[gpui_kit::test]
 fn what_each_draft_holds_is_back(cx: &mut TestAppContext) {
     let disk = Disk::default();

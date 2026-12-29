@@ -4,6 +4,8 @@
 use super::*;
 use crate::stores::rpc::fake::Hold;
 
+mod refused_words;
+
 const ACCEPTED: &str = r#"{"chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"}"#;
 
 /// A new chat with "Any herons?" just sent, its answer held.
@@ -32,6 +34,18 @@ fn sent_in(
     &mut VisualTestContext,
 ) {
     let (daemon, stores, pane, vcx) = bench(cx);
+    let held = sends_first(temporary, refused, &daemon, &stores, &pane, vcx);
+    (daemon, stores, pane, held, vcx)
+}
+
+fn sends_first(
+    temporary: bool,
+    refused: bool,
+    daemon: &FakeDaemon,
+    stores: &Stores,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) -> Hold {
     daemon.on::<methods::TurnsSend>(move |_| match refused {
         true => Err(conduit_daemon::protocol::error("internal", "refused")),
         false => Ok(serde_json::from_str(ACCEPTED).unwrap()),
@@ -51,8 +65,8 @@ fn sent_in(
     });
     vcx.run_until_parked();
     let held = daemon.hold::<methods::TurnsSend>();
-    type_and_send("Any herons?", &pane, vcx);
-    (daemon, stores, pane, held, vcx)
+    type_and_send("Any herons?", pane, vcx);
+    held
 }
 
 fn type_and_send(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
@@ -628,14 +642,12 @@ enum ByThen {
     Reading,
 }
 
-/// Files held on this computer wait with their messages. One the queue has no
-/// room for is back with its words, wherever its chat is by then, and says why on
-/// its own chip; the file of the message the queue took is the queue's.
-fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
-    let (daemon, stores, pane, held, vcx) = sent(false, cx);
-    // Each chat's draft is what was saved of it last.
-    let drafts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        Default::default();
+/// The stored words by their chat; New Chat's by an empty id.
+type Drafts = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
+
+/// Each chat's draft is what was saved of it last.
+fn keeps_drafts(daemon: &FakeDaemon) -> Drafts {
+    let drafts = Drafts::default();
     let of = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
     daemon.on::<methods::DraftsGet>({
         let drafts = drafts.clone();
@@ -644,12 +656,22 @@ fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
             Ok(serde_json::json!({"text": text.unwrap_or_default()}))
         }
     });
+    let saved = drafts.clone();
     daemon.on::<methods::DraftsSave>(move |p| {
         if let Some(text) = p["text"].as_str() {
-            drafts.lock().unwrap().insert(of(p), text.to_string());
+            saved.lock().unwrap().insert(of(p), text.to_string());
         }
         Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
     });
+    drafts
+}
+
+/// Files held on this computer wait with their messages. One the queue has no
+/// room for is back with its words, wherever its chat is by then, and says why on
+/// its own chip; the file of the message the queue took is the queue's.
+fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    keeps_drafts(&daemon);
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
     });

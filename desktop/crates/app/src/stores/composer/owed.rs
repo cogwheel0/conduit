@@ -208,6 +208,22 @@ impl OneShot {
         })
     }
 
+    /// What was picked for one message gives way to what `newer` has of its kind.
+    fn leaves_picks_of(&mut self, newer: &Self) {
+        if !newer.knowledge.is_empty() {
+            self.knowledge.clear();
+        }
+        if !newer.context.is_empty() {
+            self.context.clear();
+        }
+        if newer.mention.is_some() {
+            self.mention = None;
+        }
+        if !newer.compare_with.is_empty() {
+            self.compare_with.clear();
+        }
+    }
+
     fn holds_nothing(&self) -> bool {
         self.attachments.is_empty()
             && self.knowledge.is_empty()
@@ -300,21 +316,51 @@ impl ComposerStore {
     /// The message with `along` was `taken`, and its draft is stored as empty;
     /// or it was not, and that is still as it was.
     pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
-        let Some((key, send)) = &along.sending else {
-            return;
-        };
-        let key = self.owed.now(key);
-        if self.owed.sending.get(&key) != Some(send) {
-            return;
+        let out = self.still_out(along);
+        for key in &out {
+            self.owed.sending.remove(key);
+            if taken {
+                self.save_now(key, "", cx);
+            } else {
+                self.owed.drafts.remove(key);
+                self.owed.emptied.remove(key);
+            }
         }
-        self.owed.sending.remove(&key);
-        if taken {
-            self.save_now(&key, "", cx);
-        } else {
-            self.owed.drafts.remove(&key);
-            self.owed.emptied.remove(&key);
+        if !out.is_empty() {
+            self.store_items(cx);
         }
-        self.store_items(cx);
+    }
+
+    /// The drafts that the message with `along` went out from, and that hold no more
+    /// than its words: nothing was stored there since.
+    fn still_out(&self, along: &Along) -> Vec<DraftKey> {
+        let sent = along.sending.iter();
+        sent.map(|(key, send)| (self.owed.now(key), send))
+            .filter(|(key, send)| self.owed.sending.get(key) == Some(send))
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    /// The draft that a message for `key`'s chat goes back to if it is not sent: that
+    /// chat's, or once that is deleted the one it was written in, also with newer words.
+    /// None where neither is there.
+    pub fn home_of(&self, key: &DraftKey, along: &Along) -> Option<DraftKey> {
+        let from = along.sending.iter().map(|(key, _)| key);
+        let mut homes = std::iter::once(key)
+            .chain(from)
+            .map(|key| self.owed.now(key));
+        homes.find(|key| !self.owed.is_gone(key))
+    }
+
+    /// A message that was not sent goes back to its `home` ([`Self::home_of`]): the
+    /// drafts of others that it went out from hold its words no longer.
+    pub fn leaves_others(&mut self, home: &DraftKey, along: &Along, cx: &mut Context<Self>) {
+        let home = self.owed.now(home);
+        for key in self.still_out(along) {
+            if key != home {
+                self.save_now(&key, "", cx);
+            }
+        }
     }
 
     /// The box holds `text`, and may be gone before typing has stopped long
@@ -461,6 +507,8 @@ impl ComposerStore {
                     return;
                 };
                 let _ = call.await;
+                // What is held for a chat is stored there once that one is read.
+                let _ = this.update(cx, |s, cx| s.store_items(cx));
             }
         })
         .detach();
@@ -476,10 +524,22 @@ impl ComposerStore {
         used: OneShot,
         cx: &mut Context<Self>,
     ) {
+        let own = self.still_out(&used.along).contains(&self.owed.now(&key));
         // A stored draft is words alone.
-        let used = used.with_mentions(vec![]).with_along(Along::default());
-        self.hold_unsent(key.clone().into(), used, cx);
-        self.save_below(key, text, cx);
+        let mut used = used.with_mentions(vec![]).with_along(Along::default());
+        // What was chosen there since is newer, and stays.
+        let home = Home::from(key.clone());
+        if let Some(newer) = self.owed.unsent.get(&home) {
+            used.leaves_picks_of(newer);
+        }
+        self.hold_unsent(home, used, cx);
+        if own {
+            // It has these words already, as far as they were stored.
+            self.save_now(&self.owed.now(&key), text, cx);
+        } else {
+            self.save_below(key, text, cx);
+        }
+        self.store_items(cx);
     }
 
     fn hold_unsent(&mut self, home: Home, used: OneShot, cx: &mut Context<Self>) {

@@ -277,21 +277,32 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shown = (home.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
-        let key = DraftKey {
+        let chat = DraftKey {
             chat_id: home.chat_id,
             folder_id: home.folder,
         };
+        let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
+            return self.not_sent(vec![used], cx);
+        };
+        let temporary = home.temporary;
+        let shown = (key.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
         let store = self.composer_store.read(cx);
-        if store.finds_back(&key, shown, home.temporary, &mut used) {
-            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
-        }
-        if home.temporary || !self.composer_store.read(cx).takes_back(&used) {
+        // Words of a temporary chat are stored nowhere: they go to no box that is.
+        let unstored = !temporary || key == chat || store.is_temporary();
+        let in_box = unstored && store.finds_back(&key, shown, temporary, &mut used);
+        if !in_box && (temporary || !store.takes_back(&used)) {
             return self.not_sent(vec![used], cx);
         }
-        self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
+        // It has its place by now: only then do others let go of it.
         self.composer_store
-            .update(cx, |c, cx| c.keep_unsent(key, text, used, cx));
+            .update(cx, |c, cx| c.leaves_others(&key, &used.along, cx));
+        if in_box {
+            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
+        }
+        // First: it knows by the draft's send which words are there.
+        self.composer_store
+            .update(cx, |c, cx| c.keep_unsent(key, text, used.clone(), cx));
+        self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
     }
 
     /// Unsent messages with no place to go back to, by what they `used`.
@@ -338,6 +349,7 @@ impl ChatPane {
         for (next, mut kept) in later {
             let along = std::mem::take(&mut used.along);
             let draft = along.draft.or(kept.along.draft.take());
+            let sending = [along.sending, std::mem::take(&mut kept.along.sending)].concat();
             // Each message's recordings stay by themselves.
             self.composer.update(cx, |c, cx| c.message_kept(&kept, cx));
             kept.along = Along::default();
@@ -345,7 +357,7 @@ impl ChatPane {
             used.along = Along {
                 recordings: along.recordings,
                 draft: draft.map(|(key, _)| (key, text.clone())),
-                sending: along.sending,
+                sending,
             };
         }
         (text, used)
