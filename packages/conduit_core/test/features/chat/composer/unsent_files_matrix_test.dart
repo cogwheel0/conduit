@@ -41,6 +41,7 @@ import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' show DioException, RequestOptions;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -131,6 +132,9 @@ final class _Rig {
   /// While set, no server answers an upload; done once one has a file.
   Completer<void>? silent;
 
+  /// LibreChat gets the file, and its answer gets lost.
+  bool answerLost = false;
+
   /// The file is on the server [to], which answers it or not.
   Future<void> _arrive(_For to, Future<void> dropped) async {
     sent.add(to);
@@ -160,6 +164,12 @@ final class _Rig {
     final fake = FakeLibreChatServer()..addUser();
     fake.on('POST', '/api/files', (_, _) async {
       await rig._arrive(_For.libreChat, Completer<void>().future);
+      if (rig.answerLost) {
+        throw DioException.receiveTimeout(
+          timeout: const Duration(seconds: 1),
+          requestOptions: RequestOptions(),
+        );
+      }
       return FakeLibreChatResponse.json({
         'file_id': 'librechat-${rig.sent.length}',
         'filepath': '/uploads/tides.txt',
@@ -437,10 +447,9 @@ void main() {
   // waiting, uploading, done, failed, copyGone.
   const table = {
     _For.openWebUi: [ready, retry, ready, retry, takeOut],
-    // One that waits was on no server yet, as no model was chosen. An unsent
-    // file lives an hour on a LibreChat server, and one that is gone
+    // An unsent file lives an hour on a LibreChat server, and one that is gone
     // is left out of the message without a word: it goes up again.
-    _For.libreChat: [ready, retry, retry, retry, takeOut],
+    _For.libreChat: [ready, ready, ready, retry, takeOut],
     _For.direct: [ready, ready, ready, takeOut, takeOut],
     _For.apple: [ready, ready, ready, takeOut, takeOut],
     _For.hermes: [ready, ready, ready, takeOut, takeOut],
@@ -495,10 +504,12 @@ void main() {
           await rig.choose(to);
           await rig.decided();
           check(rig.back).equals(expected);
-          // Nothing that may be on a server goes there again unasked.
-          final goesUp =
-              state == _State.waiting &&
-              (to == _For.openWebUi || to == _For.libreChat);
+          // Nothing that may be on a server for good goes there again unasked.
+          final goesUp = switch (to) {
+            _For.openWebUi => state == _State.waiting,
+            _For.libreChat => expected == ready,
+            _ => false,
+          };
           check(rig.sent.length - before).equals(goesUp ? 1 : 0);
 
           // Nor is it forgotten the next time: what went up is done by now.
@@ -519,7 +530,7 @@ void main() {
       }
     }
 
-    if (to == _For.openWebUi || to == _For.libreChat) {
+    if (to == _For.openWebUi) {
       test('${to.name}: an interrupted upload, tried again with another model, '
           'still says that the server may have it', () async {
         final rig = await _Rig.open();
@@ -548,6 +559,29 @@ void main() {
         check(rig.back).equals(_Back.retry);
         check(uploadOutcomeUnknown(rig.files.single.error)).isTrue();
         check(rig.sent.length).equals(sent);
+      });
+    }
+
+    if (to == _For.libreChat) {
+      test('${to.name}: a try whose answer got lost still says after a restart '
+          'that the server may have it', () async {
+        final rig = await _Rig.open();
+        addTearDown(() => rig.container.dispose());
+        rig.answerLost = true;
+        await rig.attach(to, _State.done);
+        // Only Open WebUI's uploads are written down on their way.
+        check(await rig.databases['first']!.attachmentQueueDao.getAll())
+            .isEmpty();
+        rig.answerLost = false;
+        for (var restart = 1; restart <= 2; restart++) {
+          await rig.end();
+          rig.start();
+          await rig.choose(to);
+          await rig.decided();
+          check(rig.back).equals(_Back.retry);
+          check(uploadOutcomeUnknown(rig.files.single.error)).isTrue();
+          check(rig.sent).length.equals(1);
+        }
       });
     }
 
