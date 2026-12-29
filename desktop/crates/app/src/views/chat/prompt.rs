@@ -41,8 +41,10 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::date_picker::{PickerSpec, pick, wall_of};
 use crate::stores::chat::{AccountMark, ChatStore, HeldEdits};
 use crate::views::approvals::{ApprovalsView, tool_question};
+use crate::views::chat::elicitation::dates::{self, DateAct, OnDate};
 use crate::views::chat::elicitation::{self, ElicitDraft};
 use crate::views::forms;
 
@@ -319,6 +321,71 @@ impl PromptCard {
         }
     }
 
+    /// A button of the MCP form's date field `name`: picks its day or time in
+    /// a sheet, or clears it. What is picked after the form has gone is
+    /// dropped.
+    pub fn date_field(
+        &mut self,
+        name: &str,
+        act: DateAct,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(prompt) = self.drawn(cx) else {
+            return;
+        };
+        let field = prompt
+            .elicitation
+            .as_ref()
+            .and_then(|form| form.fields.iter().find(|f| f.name == name));
+        let draft = self.elicit.as_mut().filter(|d| d.prompt_id == prompt.id);
+        let (Some(field), Some(draft)) = (field, draft) else {
+            return;
+        };
+        let DateAct::Pick(mode) = act else {
+            draft.dates.remove(name);
+            cx.notify();
+            return;
+        };
+        let format = field.format;
+        let now = draft
+            .dates
+            .get(name)
+            .and_then(|text| dates::shown(text, format, &chrono::Local));
+        let Some(value) = now.or_else(|| wall_of(chrono::Local::now().timestamp())) else {
+            return;
+        };
+        let l = cx.l10n();
+        let spec = PickerSpec {
+            title: field.title.clone(),
+            mode,
+            value,
+            ok: l.done(),
+            cancel: l.cancel(),
+        };
+        let asked = pick(window, spec, cx);
+        let name = name.to_string();
+        cx.spawn(async move |this, cx| {
+            // Left as it is, a default goes as the server wrote it.
+            let Some(picked) = asked.await.filter(|picked| Some(*picked) != now) else {
+                return;
+            };
+            let _ = this.update(cx, |s, cx| {
+                // Its chat may have been left while the sheet was up.
+                let aside = s.aside.iter_mut().filter_map(|f| f.elicit.as_mut());
+                let mut drafts = s.elicit.iter_mut().chain(aside);
+                let draft = drafts.find(|d| d.prompt_id == prompt.id);
+                if let (Some(draft), Some(text)) =
+                    (draft, dates::wire(picked, format, &chrono::Local))
+                {
+                    draft.dates.insert(name, text);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Answers the MCP server's request on screen.
     fn elicit(&mut self, action: ChatElicitationAction, cx: &mut Context<Self>) -> bool {
         let Some(prompt) = self.drawn(cx) else {
@@ -512,6 +579,14 @@ impl PromptCard {
                     },
                 )
             };
+            let on_date: OnDate = {
+                let this = this.clone();
+                Rc::new(
+                    move |field: String, act, window: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |s, cx| s.date_field(&field, act, window, cx));
+                    },
+                )
+            };
             let body = match self.elicit.as_ref().filter(|d| d.prompt_id == prompt.id) {
                 Some(draft) => elicitation::body(
                     &id,
@@ -520,6 +595,7 @@ impl PromptCard {
                     draft,
                     !busy,
                     on_pick,
+                    on_date,
                     l10n,
                     window,
                     cx,
@@ -746,7 +822,7 @@ impl Render for PromptCard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use conduit_protocol::{ChatPromptOptionDto, ChatPromptQuestionDto};
+    use conduit_protocol::{ChatElicitationFormat, ChatPromptOptionDto, ChatPromptQuestionDto};
 
     fn question(id: &str, allow_other: bool) -> ChatPromptQuestionDto {
         ChatPromptQuestionDto {
@@ -1009,6 +1085,120 @@ mod tests {
         );
         assert_eq!(calls[1]["action"], "decline");
         assert_eq!(calls[1]["values"], serde_json::json!([]));
+    }
+
+    /// A form's dates come from the picker: a field with none is left out, a
+    /// day picked goes, one cleared does not, and a default opened and left
+    /// as it was goes as the server wrote it. They stay while another chat is
+    /// shown, the one picked as it was opened too.
+    #[gpui_kit::test]
+    fn an_mcp_forms_dates_are_picked_and_cleared(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+
+        use gpui_kit::AppContext as _;
+
+        use crate::shell::date_picker::{AutoPick, PickerMode, WallClock};
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        const DAY: DateAct = DateAct::Pick(PickerMode::Date);
+        const TIME: DateAct = DateAct::Pick(PickerMode::Time);
+        const SAIL: &str = "2026-12-24T18:30:45Z";
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::ChatPromptsGet>(|params| {
+            if params["chatId"] != "c1" {
+                return Ok(serde_json::json!({"chatId": params["chatId"]}));
+            }
+            Ok(serde_json::json!({"chatId": "c1", "prompt": {
+                "id": "p1", "chatId": "c1", "kind": "elicitation",
+                "title": "Harbour Desk", "message": "When?",
+                "elicitation": {"fields": [
+                    {"name": "arrival", "title": "Arrival", "kind": "text", "format": "date"},
+                    {"name": "sail", "title": "Sail", "kind": "text", "format": "dateTime",
+                     "defaultText": SAIL},
+                ]},
+            }}))
+        });
+        // Refused each time, so the form stays.
+        daemon.on::<conduit_protocol::methods::ChatPromptsElicit>(|_| {
+            Ok(serde_json::json!({"accepted": false}))
+        });
+        let chat = |id: &str, cx: &mut gpui_kit::TestAppContext| {
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            cx.new(|cx| ChatStore::new(daemon.rpc(), subscribe, id.into(), cx))
+        };
+        let (store, again, other) = (chat("c1", cx), chat("c1", cx), chat("c2", cx));
+        cx.run_until_parked();
+        let (card, vcx) = cx.add_window_view(move |window, cx| {
+            let mut card = PromptCard::new(window, cx);
+            card.set_store(Some(store), cx);
+            card
+        });
+        vcx.run_until_parked();
+        let mut sent = |field: &str, act: DateAct, answer: Option<WallClock>| {
+            card.update_in(vcx, |c, window, cx| {
+                cx.set_global(AutoPick(Some(answer)));
+                c.date_field(field, act, window, cx);
+            });
+            vcx.run_until_parked();
+            card.update(vcx, |c, cx| assert!(c.primary(cx)));
+            vcx.run_until_parked();
+            let calls = daemon.calls::<conduit_protocol::methods::ChatPromptsElicit>();
+            calls.last().unwrap()["values"].clone()
+        };
+        let picked = WallClock {
+            year: 2027,
+            month: 3,
+            day: 4,
+            hour: 9,
+            minute: 15,
+        };
+        let default = serde_json::json!({"name": "sail", "text": SAIL});
+        let arrival = serde_json::json!({"name": "arrival", "text": "2027-03-04"});
+        let shown = dates::shown(SAIL, ChatElicitationFormat::DateTime, &chrono::Local).unwrap();
+        // The picker cancelled.
+        assert_eq!(sent("arrival", DAY, None), serde_json::json!([default]));
+        assert_eq!(
+            sent("arrival", DAY, Some(picked)),
+            serde_json::json!([arrival, default])
+        );
+        // Done on the default as it was, then another time of its day.
+        assert_eq!(
+            sent("sail", DAY, Some(shown)),
+            serde_json::json!([arrival, default])
+        );
+        let moved = WallClock {
+            hour: 9,
+            minute: 15,
+            ..shown
+        };
+        let moved = dates::wire(moved, ChatElicitationFormat::DateTime, &chrono::Local);
+        assert_eq!(
+            sent("sail", TIME, Some(picked)),
+            serde_json::json!([arrival, {"name": "sail", "text": moved}])
+        );
+        assert_eq!(
+            sent("sail", DateAct::Clear, None),
+            serde_json::json!([arrival])
+        );
+        let later = WallClock { day: 5, ..picked };
+        card.update_in(vcx, |c, window, cx| {
+            cx.set_global(AutoPick(Some(Some(later))));
+            c.date_field("arrival", DAY, window, cx);
+            c.follow(Some(other), cx);
+        });
+        vcx.run_until_parked();
+        card.update(vcx, |c, cx| c.follow(Some(again), cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        let calls = daemon.calls::<conduit_protocol::methods::ChatPromptsElicit>();
+        assert_eq!(
+            calls.last().unwrap()["values"],
+            serde_json::json!([{"name": "arrival", "text": "2027-03-05"}])
+        );
     }
 
     /// Two questions of one prompt worded alike: Next and Back are each

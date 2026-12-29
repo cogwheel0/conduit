@@ -3,7 +3,8 @@
 //!
 //! * **A form:** the server's message, then each field with its title
 //!   ("Required" after a required one) and description: words and numbers
-//!   in a text field, Yes or No and a list's choices as radio rows, several
+//!   in a text field, a date or a date-time through the date picker
+//!   ([`dates`]), Yes or No and a list's choices as radio rows, several
 //!   choices as check rows. Submit sends it; the daemon checks each value
 //!   as the web form does and a field that fails is named under the form.
 //! * **A link (URL mode):** "Open this link to continue:" and the address;
@@ -14,6 +15,8 @@
 //! Every word here is the MCP server's and is drawn as plain text, never as
 //! markdown or a link. The daemon bounds its length.
 
+pub mod dates;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -21,8 +24,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
 use conduit_components::views::kit::{bare_input, field_frame, radio_dot};
 use conduit_protocol::{
-    ChatElicitationDto, ChatElicitationFieldDto, ChatElicitationFieldKind, ChatElicitationFormat,
-    ChatElicitationValueDto,
+    ChatElicitationDto, ChatElicitationFieldDto, ChatElicitationFieldKind, ChatElicitationValueDto,
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -31,6 +33,7 @@ use gpui_kit::{
     div, px, relative,
 };
 
+use self::dates::OnDate;
 use crate::l10n::L10n;
 use crate::views::forms;
 use crate::views::hermes_cards::check_mark;
@@ -41,6 +44,9 @@ pub struct ElicitDraft {
     pub prompt_id: String,
     /// Text and number fields.
     pub inputs: HashMap<String, Entity<InputState>>,
+    /// Date and date-time fields that hold one, as it goes: the server's
+    /// default as written, or what the picker wrote.
+    pub dates: HashMap<String, String>,
     /// Yes-or-no fields: none until one is picked.
     pub booleans: HashMap<String, Option<bool>>,
     /// Choice fields: the picked options' indices. A field never picked
@@ -62,17 +68,18 @@ impl ElicitDraft {
         cx: &mut Context<V>,
     ) -> Self {
         let mut inputs = HashMap::new();
+        let mut dates = HashMap::new();
         let mut booleans = HashMap::new();
         let mut choices = HashMap::new();
         for field in &form.fields {
             match field.kind {
+                _ if dates::is_date(field) => {
+                    if let Some(text) = &field.default_text {
+                        dates.insert(field.name.clone(), text.clone());
+                    }
+                }
                 ChatElicitationFieldKind::Text | ChatElicitationFieldKind::Number => {
-                    let hint = match field.format {
-                        ChatElicitationFormat::Date => "YYYY-MM-DD",
-                        ChatElicitationFormat::DateTime => "YYYY-MM-DDTHH:mm:ssZ",
-                        _ => "",
-                    };
-                    let state = forms::input(hint, false, window, cx);
+                    let state = forms::input("", false, window, cx);
                     if let Some(text) = &field.default_text {
                         let text = text.clone();
                         state.update(cx, |s, cx| s.set_value(text, window, cx));
@@ -100,6 +107,7 @@ impl ElicitDraft {
         Self {
             prompt_id: prompt_id.to_string(),
             inputs,
+            dates,
             booleans,
             choices,
             touched: HashSet::new(),
@@ -141,14 +149,18 @@ impl ElicitDraft {
 
     /// What `chatPrompts.elicit` sends with an accept.
     pub fn values(&self, form: &ChatElicitationDto, cx: &App) -> Vec<ChatElicitationValueDto> {
-        let typed = |name: &str| self.inputs.get(name).map(|s| forms::raw(s, cx));
+        let typed = |name: &str| match self.inputs.get(name) {
+            Some(input) => Some(forms::raw(input, cx)),
+            None => self.dates.get(name).cloned(),
+        };
         values(form, typed, &self.touched, &self.booleans, &self.choices)
     }
 }
 
 /// [`ElicitDraft::values`] from what each field holds, as the web form
 /// sends it: a field never set is left out; a text field typed in (or given
-/// a default) goes as it reads, emptied too; a list whose every choice was
+/// a default) goes as it reads, emptied too; a date goes as it was written,
+/// and one never picked or cleared is left out; a list whose every choice was
 /// let go goes empty. An emptied number is left out (the web's would go as
 /// `null`, which no number schema takes).
 pub fn values(
@@ -226,6 +238,7 @@ pub fn body(
     draft: &ElicitDraft,
     enabled: bool,
     on_pick: OnPick,
+    on_date: OnDate,
     l10n: &L10n,
     window: &mut Window,
     cx: &mut App,
@@ -270,7 +283,7 @@ pub fn body(
     } else {
         for (fi, field) in form.fields.iter().enumerate() {
             rows.push(field_block(
-                id, fi, field, draft, enabled, &on_pick, l10n, window, cx,
+                id, fi, field, draft, enabled, &on_pick, &on_date, l10n, window, cx,
             ));
         }
     }
@@ -294,6 +307,7 @@ fn field_block(
     draft: &ElicitDraft,
     enabled: bool,
     on_pick: &OnPick,
+    on_date: &OnDate,
     l10n: &L10n,
     window: &mut Window,
     cx: &mut App,
@@ -321,6 +335,14 @@ fn field_block(
             )
         });
     let control: AnyElement = match field.kind {
+        _ if dates::is_date(field) => dates::row(
+            format!("elicitation-{id}-{fi}"),
+            field,
+            draft.dates.get(&field.name).map(String::as_str),
+            enabled.then(|| on_date.clone()),
+            l10n,
+            cx,
+        ),
         ChatElicitationFieldKind::Text | ChatElicitationFieldKind::Number => {
             match draft.inputs.get(&field.name) {
                 Some(state) => field_frame(false, m.control_height + 2., cx)
@@ -459,7 +481,11 @@ fn choice_rows(
 
 #[cfg(test)]
 mod tests {
+    use conduit_protocol::ChatElicitationFormat;
+    use serde_json::{Value, json};
+
     use super::*;
+    use crate::shared_cases::{cases_at, verdict};
 
     fn field(
         name: &str,
@@ -517,6 +543,7 @@ mod tests {
         let mut draft = ElicitDraft {
             prompt_id: "p".into(),
             inputs: HashMap::new(),
+            dates: HashMap::new(),
             booleans: HashMap::from([("pilot".to_string(), None)]),
             choices: HashMap::new(),
             touched: HashSet::from(["note".to_string()]),
@@ -562,5 +589,62 @@ mod tests {
             ])
         );
         assert_eq!(field_title(&form, "crew"), "CREW");
+    }
+
+    /// What Submit sends after the steps of each shared case.
+    #[gpui_kit::test]
+    fn what_a_form_sends_is_the_shared_cases(cx: &mut gpui_kit::TestAppContext) {
+        const FILE: &str = "transcript/elicitation_draft.json";
+        cx.update(crate::views::test_globals);
+        let mut results = vec![];
+        for case in cases_at(FILE, "drafts") {
+            let c = case.take(&["fields", "steps", "values"]).clone();
+            let mut fields = c["fields"].clone();
+            for field in fields.as_array_mut().unwrap() {
+                field["title"] = field["name"].clone();
+            }
+            let form: ChatElicitationDto =
+                serde_json::from_value(json!({"supported": true, "fields": fields})).unwrap();
+            let (_, vcx) = cx.add_window_view(|_, _| gpui_kit::Empty);
+            let sent = vcx.update(|window, cx| {
+                let holder = cx.new(|_| ());
+                holder.update(cx, |_, cx| {
+                    let mut draft = ElicitDraft::new("p", &form, window, cx);
+                    for step in c["steps"].as_array().unwrap() {
+                        let name = step["field"].as_str().unwrap();
+                        let text = || step["text"].as_str().unwrap().to_string();
+                        match step["do"].as_str().unwrap() {
+                            "type" => match draft.inputs.get(name) {
+                                Some(input) => {
+                                    input.update(cx, |s, cx| s.set_value(text(), window, cx));
+                                    draft.touched.insert(name.to_string());
+                                }
+                                None => {
+                                    draft.dates.insert(name.to_string(), text());
+                                }
+                            },
+                            "clear" => {
+                                draft.dates.remove(name);
+                            }
+                            "pickBoolean" => {
+                                let no = step["value"] != Value::Bool(true);
+                                draft.pick(&form, name, usize::from(no));
+                            }
+                            "pick" => {
+                                let index = step["index"].as_u64().unwrap() as usize;
+                                draft.pick(&form, name, index);
+                            }
+                            other => panic!("a step this test does not know: {other}"),
+                        }
+                    }
+                    serde_json::to_value(draft.values(&form, cx)).unwrap()
+                })
+            });
+            let result = (sent == c["values"])
+                .then_some(())
+                .ok_or_else(|| format!("{sent}, not {}", c["values"]));
+            results.push((case.name.clone(), result));
+        }
+        verdict(FILE, results, &[]);
     }
 }
