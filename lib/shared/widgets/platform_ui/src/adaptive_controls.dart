@@ -13,7 +13,6 @@ import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
 import 'sf_symbols.dart';
-
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 /// Native SF Symbol extent for 44-point iOS toolbar and composer controls.
@@ -266,67 +265,55 @@ class AdaptiveButton extends StatelessWidget {
       final symbol = sfSymbol;
       if (label != null) {
         button = LayoutBuilder(
-          builder: (context, constraints) => NativeButton(
-            CNButton(
-              label: label!,
-              icon: symbol == null
-                  ? null
-                  : CNSymbol(
-                      symbol.name,
-                      size: symbol.size,
-                      color: symbol.color,
-                    ),
-              onPressed: onPressed,
-              enabled: active,
-              semanticLabel: semanticLabel,
-              tint: color ?? _accent(context),
-              // Sized to its label, the native button holds a new one until it
-              // has that label's width, or 0.3 s. A width the parent sets never
-              // comes to it, and the held label lands over a newer one.
-              config: configFor(shrinkWrap: !constraints.hasTightWidth),
-            ),
-          ),
+          builder: (context, constraints) => CNButton(
+            label: label!,
+            icon: symbol == null
+                ? null
+                : CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
+            onPressed: onPressed,
+            enabled: active,
+            semanticLabel: semanticLabel,
+            tint: color ?? _accent(context),
+            // Sized to its label, the native button holds a new one until it
+            // has that label's width, or 0.3 s. A width the parent sets never
+            // comes to it, and the held label lands over a newer one.
+            config: configFor(shrinkWrap: !constraints.hasTightWidth),
+          ).hosted,
         );
       } else if (symbol != null) {
-        button = NativeButton(
-          CNButton.icon(
-            icon: CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
-            semanticLabel: semanticLabel,
-            onPressed: onPressed,
-            enabled: active,
-            tint: color ?? _accent(context),
-            config: config,
-          ),
-        );
+        button = CNButton.icon(
+          icon: CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
+          semanticLabel: semanticLabel,
+          onPressed: onPressed,
+          enabled: active,
+          tint: color ?? _accent(context),
+          config: config,
+        ).hosted;
       } else if (icon case final iconData?) {
         final symbolName = conduitSfSymbolForIcon(iconData);
-        button = NativeButton(
-          CNButton.icon(
-            icon: symbolName == null
-                ? null
-                : CNSymbol(symbolName, size: iconSize ?? 20, color: iconColor),
-            customIcon: symbolName == null ? iconData : null,
-            semanticLabel: semanticLabel,
-            onPressed: onPressed,
-            enabled: active,
-            tint:
-                (symbolName == null ? iconColor : null) ??
-                color ??
-                _accent(context),
-            config: config,
-          ),
-        );
+        button = CNButton.icon(
+          icon: symbolName == null
+              ? null
+              : CNSymbol(symbolName, size: iconSize ?? 20, color: iconColor),
+          customIcon: symbolName == null ? iconData : null,
+          semanticLabel: semanticLabel,
+          onPressed: onPressed,
+          enabled: active,
+          tint:
+              (symbolName == null ? iconColor : null) ??
+              color ??
+              _accent(context),
+          config: config,
+        ).hosted;
       } else {
-        button = NativeButton(
-          CNButton(
-            label: label ?? '',
-            semanticLabel: semanticLabel,
-            onPressed: onPressed,
-            enabled: active,
-            tint: color ?? _accent(context),
-            config: config,
-          ),
-        );
+        button = CNButton(
+          label: label ?? '',
+          semanticLabel: semanticLabel,
+          onPressed: onPressed,
+          enabled: active,
+          tint: color ?? _accent(context),
+          config: config,
+        ).hosted;
       }
       // UIKit buttons otherwise remain above a Flutter dialog's barrier.
       button = Offstage(

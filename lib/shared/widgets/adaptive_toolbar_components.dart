@@ -1135,25 +1135,23 @@ class ConduitNativeToolbarActionGroup extends StatelessWidget {
         button: true,
         enabled: action.enabled,
         onTap: action.enabled ? action.onPressed : null,
-        child: NativeButton(
-          CNButton.icon(
-            icon: CNSymbol(
-              action.iosSymbol,
-              size: kConduitNativeSingleActionSymbolExtent,
-              color: _symbolColor(action),
-            ),
-            onPressed: action.onPressed,
-            enabled: action.enabled,
-            tint: action.tintColor,
-            config: CNButtonConfig(
-              width: extent,
-              minHeight: extent,
-              padding: EdgeInsets.zero,
-              borderRadius: extent / 2,
-              style: CNButtonStyle.glass,
-            ),
+        child: CNButton.icon(
+          icon: CNSymbol(
+            action.iosSymbol,
+            size: kConduitNativeSingleActionSymbolExtent,
+            color: _symbolColor(action),
           ),
-        ),
+          onPressed: action.onPressed,
+          enabled: action.enabled,
+          tint: action.tintColor,
+          config: CNButtonConfig(
+            width: extent,
+            minHeight: extent,
+            padding: EdgeInsets.zero,
+            borderRadius: extent / 2,
+            style: CNButtonStyle.glass,
+          ),
+        ).hosted,
       );
     }
 
@@ -1747,25 +1745,23 @@ class _ConduitToolbarActionClusterState
     // does: VoiceOver reads it once, not alongside the symbol's own
     // generated name ("compose").
     if (!action.hasMenu) {
-      return NativeButton(
-        CNButton.icon(
-          icon: CNSymbol(
-            action.iosSymbol,
-            size: kConduitNativeSingleActionSymbolExtent,
-            color: color,
-          ),
-          semanticLabel: action.accessibilityLabel,
-          onPressed: action.onPressed,
-          enabled: action.enabled,
-          tint: action.tintColor,
-          config: CNButtonConfig(
-            width: extent,
-            minHeight: extent,
-            padding: EdgeInsets.zero,
-            style: CNButtonStyle.plain,
-          ),
+      return CNButton.icon(
+        icon: CNSymbol(
+          action.iosSymbol,
+          size: kConduitNativeSingleActionSymbolExtent,
+          color: color,
         ),
-      );
+        semanticLabel: action.accessibilityLabel,
+        onPressed: action.onPressed,
+        enabled: action.enabled,
+        tint: action.tintColor,
+        config: CNButtonConfig(
+          width: extent,
+          minHeight: extent,
+          padding: EdgeInsets.zero,
+          style: CNButtonStyle.plain,
+        ),
+      ).hosted;
     }
     return AdaptivePopupMenuButton.icon<Object?>(
       icon: action.iosSymbol,
@@ -2027,31 +2023,29 @@ class _ConduitNativeModelSelectorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NativeButton(
-      CNButton(
-        label: label,
-        icon: symbolName == null
-            ? null
-            : CNSymbol(
-                symbolName!,
-                size: kConduitModelSelectorChevronExtent,
-                color: foregroundColor,
-              ),
-        onPressed: enabled ? onPressed : null,
-        enabled: enabled,
-        config: CNButtonConfig(
-          minHeight: conduitScaledControlExtent(context),
-          shrinkWrap: false,
-          style: CNButtonStyle.glass,
-          imagePlacement: CNImagePlacement.trailing,
-          imagePadding: _kConduitNativeModelChevronPadding,
-          maxLines: 1,
-          labelColor: foregroundColor,
-          // UIKit's default body style supplies the standard iOS button
-          // metrics, optical sizing, and weight.
-        ),
+    return CNButton(
+      label: label,
+      icon: symbolName == null
+          ? null
+          : CNSymbol(
+              symbolName!,
+              size: kConduitModelSelectorChevronExtent,
+              color: foregroundColor,
+            ),
+      onPressed: enabled ? onPressed : null,
+      enabled: enabled,
+      config: CNButtonConfig(
+        minHeight: conduitScaledControlExtent(context),
+        shrinkWrap: false,
+        style: CNButtonStyle.glass,
+        imagePlacement: CNImagePlacement.trailing,
+        imagePadding: _kConduitNativeModelChevronPadding,
+        maxLines: 1,
+        labelColor: foregroundColor,
+        // UIKit's default body style supplies the standard iOS button
+        // metrics, optical sizing, and weight.
       ),
-    );
+    ).hosted;
   }
 }
 

@@ -2,30 +2,21 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:flutter/rendering.dart' show RenderUiKitView;
 import 'package:flutter/widgets.dart';
 
-/// A [CNButton] that also shows what changes while iOS still makes it: see
-/// [NativeViewHost].
-class NativeButton extends StatelessWidget {
-  const NativeButton(this.button, {super.key});
-
-  final CNButton button;
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = button.icon;
-    final config = button.config;
-    return NativeViewHost(
-      look: (
-        button.enabled && button.onPressed != null,
-        button.label,
-        button.semanticLabel,
-        button.tint,
-        (icon?.name, icon?.size, icon?.color, button.customIcon),
-        config.style,
-        (config.labelColor, config.labelFontSize, config.labelFontWeight),
-      ),
-      child: button,
-    );
-  }
+extension HostedNativeButton on CNButton {
+  /// This button, also showing what changes while iOS still makes it: see
+  /// [NativeViewHost].
+  Widget get hosted => NativeViewHost(
+    look: (
+      enabled && onPressed != null,
+      label,
+      semanticLabel,
+      tint,
+      (icon?.name, icon?.size, icon?.color, customIcon),
+      config.style,
+      (config.labelColor, config.labelFontSize, config.labelFontWeight),
+    ),
+    child: this,
+  );
 }
 
 /// Makes the native view in [child] anew when [look] changes before iOS has
