@@ -394,7 +394,18 @@ Future<void> durableSend(
   // The voice has answered already: it is stored as said.
   sent ??
       (voice?.reply == null
-          ? _keepSent(ref, message, fromBox: contextAttachments == null)
+          ? _keepSent(
+              ref,
+              message,
+              fromBox: contextAttachments == null,
+              model:
+                  (askedBy?.model ??
+                          TurnModel.chosenNow(
+                            ref,
+                            ref.read(activeConversationProvider),
+                          ))
+                      .now(ref),
+            )
           : null),
   own: sent == null,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
@@ -1387,7 +1398,7 @@ Future<List<Map<String, dynamic>>> resolveDurableFilesForTest(
 
 String _titleFromText(String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty) return 'New Chat';
+  if (trimmed.isEmpty) return kNewChatTitle;
   return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
 }
 

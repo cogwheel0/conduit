@@ -71,7 +71,7 @@ void main() {
         );
       }
       await tester.pump(quiet);
-      final title = one['title'] as String? ?? en.untitled;
+      final title = one['title'] as String? ?? en.newChat;
       expect(requests.said, [
         switch (one['says']) {
           'chatChangeRefused' => en.chatChangeRefused(title),

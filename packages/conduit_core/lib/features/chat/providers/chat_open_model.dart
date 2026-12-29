@@ -763,55 +763,6 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   );
 }
 
-/// The folder [chat]'s requests name: a temporary one's own. The server reads
-/// a stored chat's from the chat, and has none for a temporary one.
-Future<String?> _temporaryChatFolderId(dynamic ref, Conversation? chat) async =>
-    isUnstoredChat(chat)
-    ? (await folderOfAccount(ref, chat?.folderId)).id
-    : null;
-
-/// The id [folderId] has now ([SyncEngine.folderIdNow]).
-String? _folderIdNow(dynamic ref, String? folderId) => folderId == null
-    ? null
-    : (ref.read(syncEngineProvider.notifier) as SyncEngine).folderIdNow(
-        folderId,
-      );
-
-/// Whether the new chat on show is still that of folder [draftFolderId]'s page
-/// ([newChatDraftFolderProvider]), wherever its chat goes: by the ids
-/// both have now, as whoever put the draft's folder back may hold the old one.
-bool _draftIsInFolder(dynamic ref, String? draftFolderId) =>
-    _folderIdNow(ref, ref.read(newChatDraftFolderProvider) as String?) ==
-    _folderIdNow(ref, draftFolderId);
-
-/// [folderId] while the account in charge has that folder, else null. A
-/// temporary chat can outlast its folder, and one on a device's own model the
-/// account it was started under. Not [known] when the account's folders cannot
-/// be read: then nobody can say whose the folder is, or that it is gone.
-Future<({String? id, bool known})> folderOfAccount(
-  dynamic ref,
-  String? folderId,
-) async {
-  folderId = _folderIdNow(ref, folderId);
-  if (folderId == null || folderId.isEmpty) return (id: null, known: true);
-  try {
-    final folders = await ref.read(foldersProvider.future) as List<Folder>;
-    if (folders.any((folder) => folder.id == folderId)) {
-      return (id: folderId, known: true);
-    }
-    // The list is empty after a failed read too, and without the account's
-    // store. The store itself says whether the folder is gone.
-    final store = _readAppDatabaseOrNull(ref);
-    if (store == null) return (id: null, known: false);
-    // One deleted here is still in it until the server has deleted it too.
-    final stored = await store.foldersDao.getFolder(folderId);
-    final there = stored != null && !stored.deleted;
-    return (id: there ? folderId : null, known: true);
-  } catch (_) {
-    return (id: null, known: false);
-  }
-}
-
 /// What [chatModelNow] says of the open chat, and past which lists: another
 /// value once [chatTurnModel] may find a model it did not. A list on its way
 /// counts as one that failed, or each try would call for the next.

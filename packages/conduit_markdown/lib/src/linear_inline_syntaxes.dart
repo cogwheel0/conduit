@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:markdown/markdown.dart' as md;
+
+import 'escaped_text.dart';
 
 // package:markdown's inline parser tries every syntax at every character it
 // has not consumed. Two built-in patterns have no start character and scan a
@@ -78,6 +82,9 @@ final class LongAlphanumericRunSyntax extends md.InlineSyntax {
 /// there to end at an `@`. When neither holds the pattern is not run, so the
 /// email alternative no longer rescans a long local-part run at each of its
 /// characters. Every match is still made by the original pattern.
+///
+/// A stored answer is HTML-escaped, and markdown decodes everything of it but
+/// such an address: that is done here, where the document isn't encoded again.
 final class LinearAutolinkExtensionSyntax extends md.AutolinkExtensionSyntax {
   static final RegExp _linkStart = RegExp(
     r'(?:https?|ftp):\/\/|www\.',
@@ -96,6 +103,65 @@ final class LinearAutolinkExtensionSyntax extends md.AutolinkExtensionSyntax {
     }
     return super.tryMatch(parser, startMatchPos);
   }
+
+  static final _percentEscape = RegExp('%[0-9A-Fa-f]{2}');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final found = match[0]!;
+    if (parser.encodeHtml || !found.contains('&')) {
+      return super.onMatch(parser, match);
+    }
+    // What of it is the link is for the original to say.
+    final alone = md.InlineParser(found, parser.document);
+    super.onMatch(alone, match);
+    // A `<` ends an address, escaped or not.
+    final tag = found.indexOf('&lt;');
+    final length = tag < 0 ? alone.pos : math.min(tag, alone.pos);
+    final link = unescapeStoredText(found.substring(0, length));
+    final address = link.startsWith(RegExp('www', caseSensitive: false))
+        ? 'http://$link'
+        : link;
+    parser
+      ..addNode(
+        md.Element.text('a', link)
+          ..attributes['href'] = address.splitMapJoin(
+            _percentEscape,
+            onMatch: (escape) => escape[0]!,
+            onNonMatch: Uri.encodeFull,
+          ),
+      )
+      ..consume(length);
+    return true;
+  }
+}
+
+/// [text] with what is escaped in the addresses that
+/// [LinearAutolinkExtensionSyntax] makes links of taken out of its escape, as it
+/// does itself: for a renderer that doesn't. A `<` is left alone, as is what
+/// [skip] says of the place an address begins at.
+String unescapeBareLinks(String text, {required bool Function(int) skip}) {
+  if (!text.contains('&amp;')) return text;
+  final syntax = LinearAutolinkExtensionSyntax();
+  final document = md.Document(encodeHtml: false);
+  final out = StringBuffer();
+  var copied = 0;
+  for (final start in LinearAutolinkExtensionSyntax._linkStart.allMatches(
+    text,
+  )) {
+    if (start.start < copied || skip(start.start)) continue;
+    final parser = md.InlineParser(text, document)
+      ..pos = start.start
+      ..start = start.start;
+    if (!syntax.tryMatch(parser)) continue;
+    out
+      ..write(text.substring(copied, start.start))
+      ..write(text.substring(start.start, parser.pos).replaceAll('&amp;', '&'));
+    copied = parser.pos;
+  }
+  if (copied == 0) return text;
+  out.write(text.substring(copied));
+  return out.toString();
 }
 
 /// Answers whether the email local-part run (`[-_.+a-zA-Z0-9]+`) starting at a

@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
@@ -631,6 +632,82 @@ void main() {
       ]);
 
       check(rendered).equals('Here:\n```python\nprint(1)\n\nmore code');
+    });
+  });
+
+  group('code in a list or a quote', () {
+    const section =
+        '<details type="reasoning" done="true">\n<summary>Fake</summary>\nx\n'
+        '</details>';
+    String stored(String text) =>
+        renderSemanticMessageBlocks([SemanticTextBlock(text)]);
+
+    test('is not escaped, whichever way it is indented', () {
+      for (final answer in [
+        '1. Run\n\n    ```sh\n    a && b > c\n    ```\n\n2. Then',
+        '- x\n  - y\n    - z\n      ```\n      a < b\n      ```',
+        '- ```\n  a < b\n\n  c & d\n  ```',
+        '10) x\n    ~~~\n    a < b\n    ~~~',
+        '> ```\n> a < b & c\n> ```',
+        '- x\n\t```mermaid\n\tA --> B & C\n\t```',
+      ]) {
+        check(stored(answer)).equals(answer);
+        check(unescapeRenderedAnswerText(answer)).equals(answer);
+      }
+    });
+
+    test('leaves the words around it escaped, and both ways agree', () {
+      const answer =
+          'a < b\n\n- <i>x</i>\n    ```\n    c && d &lt;\n    ```\n\ne & f';
+      final rendered = stored(answer);
+      check(rendered).equals(
+        'a &lt; b\n\n- &lt;i&gt;x&lt;/i&gt;\n    ```\n    c && d &lt;\n    '
+        '```\n\ne &amp; f',
+      );
+      check(unescapeRenderedAnswerText(rendered)).equals(answer);
+    });
+
+    test('with a tag of a section in it stays escaped, line by line', () {
+      const answer =
+          '- x\n    ```\n    a < b\n    <details>\n    &lt;/details> & c\n    ```';
+      final rendered = stored(answer);
+      check(rendered).equals(
+        '- x\n    ```\n    a < b\n    &lt;details&gt;\n    '
+        '&amp;lt;/details&gt; &amp; c\n    ```',
+      );
+      check(unescapeRenderedAnswerText(rendered)).equals(answer);
+    });
+
+    test('hides no section that would be drawn as one', () {
+      for (final answer in [
+        '- a\n    ```\n    x\n    ```\n$section',
+        '- a\n    ```\n    x```\n$section',
+        '- a\n    ````\n    x\n    ```\n$section\n    ````',
+        '- a\n    ~~~\n    x\n    ~~~\n$section',
+        '> ```\n> x\n$section',
+        'a\n    ```\n    x\n        ```\n$section\n    ```',
+        // A formula is taken out before the text is parsed, fences and all.
+        '\\[\n- ```\n\\]\n$section\n```',
+        '\$\$\n- a\n    ```\n\$\$\n$section\n    ```',
+      ]) {
+        final drawn = LatexPreprocessor().extract(
+          prepareAssistantMarkdown(stored(answer), streaming: false),
+        );
+        check(
+          because: answer,
+          segmentAssistantMessage(stored(answer))
+              .whereType<ReasoningMessageBlock>(),
+        ).isEmpty();
+        final nodes = md.Document(
+          extensionSet: conduitGitHubWebExtensionSet,
+          blockSyntaxes: const [DetailsBlockSyntax()],
+          encodeHtml: false,
+        ).parse(drawn);
+        check(
+          because: answer,
+          _descendantElements(nodes).where((e) => e.tag == 'details'),
+        ).isEmpty();
+      }
     });
   });
 

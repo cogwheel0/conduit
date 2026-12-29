@@ -36,6 +36,12 @@ abstract class DraftSave with _$DraftSave {
     /// All that the message holds beside its words, in order.
     List<DraftItemDto>? items,
 
+    /// The id of the model that somebody picked for this new chat, by hand, by a
+    /// handoff or a link; empty where nobody did, on whatever model it stands.
+    /// Null for one that came with the draft and is not offered now
+    /// ([DraftModelDto.state]): sent as an id, it is picked anew.
+    String? model,
+
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     String? account,
@@ -59,9 +65,35 @@ abstract class Draft with _$Draft {
     /// What it holds beside its words. Null from a host that keeps that
     /// itself, and in the reply to `drafts.save`.
     List<DraftItemDto>? items,
+
+    /// The model that somebody picked for a new chat, in the reply to
+    /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+    /// then.
+    DraftModelDto? model,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+@freezed
+abstract class DraftModelDto with _$DraftModelDto {
+  const factory DraftModelDto({
+    /// Empty where words for more than one met: somebody has to pick.
+    required String id,
+    @Default('') String name,
+
+    /// `offered`; `looking` while that is asked, or could not be found out
+    /// (`models.changed` once there is another answer: ask again); or
+    /// `gone`, also from its own service while another has one of that id. A
+    /// coding agent is always `gone` here: only a window's list
+    /// (`ModelList.agents`) has those.
+    @Default('gone') String state,
+  }) = _DraftModelDto;
+
+  factory DraftModelDto.fromJson(Map<String, dynamic> json) =>
+      _$DraftModelDtoFromJson(json);
 }
 
 /// One thing an unsent message holds beside its words: the [file] or the

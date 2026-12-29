@@ -652,6 +652,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("Chat zůstane dočasný."),
         "earlierMessagesDocuments": .text("Text vašich dokumentů zůstane v tomto zařízení."),
         "temporaryChatCannotGoOn": .text("Váš server pro váš účet vypnul dočasné chaty. Chcete-li odeslat s tímto modelem, chat uložte, nebo vyberte model, který není z tohoto serveru."),
+        "proxySignInEnded": .text("Vaše přihlášení k proxy vypršelo."),
       ])
     case "de":
       return (.oneOther, [
@@ -1294,6 +1295,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("Der Chat bleibt temporär."),
         "earlierMessagesDocuments": .text("Der Text deiner Dokumente bleibt auf diesem Gerät."),
         "temporaryChatCannotGoOn": .text("Dein Server hat temporäre Chats für dein Konto ausgeschaltet. Speichere den Chat, um mit diesem Modell zu senden, oder wähle ein Modell, das nicht von diesem Server ist."),
+        "proxySignInEnded": .text("Ihre Proxy-Anmeldung ist abgelaufen."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1936,6 +1938,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("El chat sigue siendo temporal."),
         "earlierMessagesDocuments": .text("El texto de tus documentos permanece en este dispositivo."),
         "temporaryChatCannotGoOn": .text("Tu servidor ha desactivado los chats temporales para tu cuenta. Guarda el chat para enviar con este modelo o elige uno que no sea de este servidor."),
+        "proxySignInEnded": .text("Tu inicio de sesión en el proxy ha finalizado."),
       ])
     case "fr":
       return (.french, [
@@ -2578,6 +2581,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("La conversation reste temporaire."),
         "earlierMessagesDocuments": .text("Le texte de vos documents reste sur cet appareil."),
         "temporaryChatCannotGoOn": .text("Votre serveur a désactivé les chats temporaires pour votre compte. Enregistrez le chat pour envoyer avec ce modèle, ou choisissez-en un qui ne vient pas de ce serveur."),
+        "proxySignInEnded": .text("Votre connexion au proxy a pris fin."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -3220,6 +3224,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("La chat resta temporanea."),
         "earlierMessagesDocuments": .text("Il testo dei tuoi documenti resta su questo dispositivo."),
         "temporaryChatCannotGoOn": .text("Il tuo server ha disattivato le chat temporanee per il tuo account. Salva la chat per inviare con questo modello oppure scegline uno che non sia di questo server."),
+        "proxySignInEnded": .text("L'accesso al proxy è terminato."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3862,6 +3867,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("チャットは一時的なままです。"),
         "earlierMessagesDocuments": .text("書類の本文はこのデバイスに残ります。"),
         "temporaryChatCannotGoOn": .text("サーバーがこのアカウントの一時チャットをオフにしています。このモデルで送信するにはチャットを保存するか、このサーバー以外のモデルを選んでください。"),
+        "proxySignInEnded": .text("プロキシへのサインインの有効期限が切れました。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4504,6 +4510,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("채팅은 임시로 유지됩니다."),
         "earlierMessagesDocuments": .text("문서의 텍스트는 이 기기에 남습니다."),
         "temporaryChatCannotGoOn": .text("서버에서 이 계정의 임시 채팅을 껐습니다. 이 모델로 보내려면 채팅을 저장하거나 이 서버의 모델이 아닌 다른 모델을 선택하세요."),
+        "proxySignInEnded": .text("프록시 로그인이 만료되었습니다."),
       ])
     case "nl":
       return (.oneOther, [
@@ -5146,6 +5153,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("De chat blijft tijdelijk."),
         "earlierMessagesDocuments": .text("De tekst van je documenten blijft op dit apparaat."),
         "temporaryChatCannotGoOn": .text("Je server heeft tijdelijke chats uitgeschakeld voor je account. Sla de chat op om met dit model te verzenden, of kies een model dat niet van deze server is."),
+        "proxySignInEnded": .text("Je aanmelding bij de proxy is verlopen."),
       ])
     case "pl":
       return (.polish, [
@@ -5788,6 +5796,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("Czat pozostaje tymczasowy."),
         "earlierMessagesDocuments": .text("Tekst Twoich dokumentów pozostaje na tym urządzeniu."),
         "temporaryChatCannotGoOn": .text("Twój serwer wyłączył czaty tymczasowe dla Twojego konta. Zapisz czat, aby wysłać z tym modelem, albo wybierz model, który nie pochodzi z tego serwera."),
+        "proxySignInEnded": .text("Twoje logowanie do proxy wygasło."),
       ])
     case "ru":
       return (.russian, [
@@ -6430,6 +6439,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("Чат останется временным."),
         "earlierMessagesDocuments": .text("Текст ваших документов останется на этом устройстве."),
         "temporaryChatCannotGoOn": .text("Ваш сервер отключил временные чаты для вашего аккаунта. Чтобы отправить с этой моделью, сохраните чат или выберите модель не с этого сервера."),
+        "proxySignInEnded": .text("Сеанс входа в прокси завершён."),
       ])
     case "sk":
       return (.czech, [
@@ -7072,6 +7082,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("Chat zostane dočasný."),
         "earlierMessagesDocuments": .text("Text vašich dokumentov zostane v tomto zariadení."),
         "temporaryChatCannotGoOn": .text("Váš server vypol dočasné chaty pre váš účet. Ak chcete odoslať s týmto modelom, chat uložte, alebo vyberte model, ktorý nie je z tohto servera."),
+        "proxySignInEnded": .text("Vaše prihlásenie k proxy vypršalo."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7714,6 +7725,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("此聊天仍为临时聊天。"),
         "earlierMessagesDocuments": .text("文档的文本会保留在此设备上。"),
         "temporaryChatCannotGoOn": .text("您的服务器已为您的账户关闭临时聊天。如需使用此模型发送，请先保存聊天，或选择不属于此服务器的模型。"),
+        "proxySignInEnded": .text("您的代理登录已失效。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -8356,6 +8368,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("此聊天仍為暫時聊天。"),
         "earlierMessagesDocuments": .text("文件的文字會保留在此裝置上。"),
         "temporaryChatCannotGoOn": .text("您的伺服器已為您的帳戶關閉暫時聊天。如需使用此模型傳送，請先儲存聊天，或選擇不屬於此伺服器的模型。"),
+        "proxySignInEnded": .text("您的代理伺服器登入已失效。"),
       ])
     default:
       return (.oneOther, [
@@ -8998,6 +9011,7 @@ extension ConduitStrings {
         "earlierMessagesStaysTemporary": .text("The chat stays temporary."),
         "earlierMessagesDocuments": .text("The text of your documents stays on this device."),
         "temporaryChatCannotGoOn": .text("Your server has turned off temporary chats for your account. Save the chat to send with this model, or pick one that isn't from this server."),
+        "proxySignInEnded": .text("Your proxy sign-in has ended."),
       ])
     }
   }
@@ -9567,6 +9581,7 @@ extension ConduitStrings {
     ("earlierMessagesStaysTemporary", \.earlierMessagesStaysTemporary),
     ("earlierMessagesDocuments", \.earlierMessagesDocuments),
     ("temporaryChatCannotGoOn", \.temporaryChatCannotGoOn),
+    ("proxySignInEnded", \.proxySignInEnded),
   ]
 
   /// Archived
@@ -12915,4 +12930,9 @@ extension ConduitStrings {
   ///
   /// Shown when a message is not sent in a temporary chat that a Direct connection or an Apple model answered so far: the model picked now is from the Open WebUI account, whose administrator has switched off temporary chats. Saving the chat, or a model from elsewhere, is the way on. To save is as in saveChat.
   public var temporaryChatCannotGoOn: String { self.table.text("temporaryChatCannotGoOn") }
+
+  /// Your proxy sign-in has ended.
+  ///
+  /// Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain.
+  public var proxySignInEnded: String { self.table.text("proxySignInEnded") }
 }

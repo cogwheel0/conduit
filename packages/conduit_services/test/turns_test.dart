@@ -955,17 +955,17 @@ void main() {
           null,
     );
 
-    // A file the model's terminal tool asked to show.
+    // A file the model's terminal tool asked to show, by its exact name.
     scope.container.read(terminalDisplayFileProvider.notifier).handleEvent(
       'terminal:display_file',
-      const {'path': '/work/notes.md'},
+      const {'path': '/work/notes.md '},
       modelId: 'otter',
     );
     final shown = TerminalDisplayFile.fromJson(
       of('prompted', ConduitEvents.terminalDisplayFile).single.payload,
     );
     expect(shown.chatId, accepted.chatId);
-    expect(shown.path, '/work/notes.md');
+    expect(shown.path, '/work/notes.md ');
     expect(shown.modelId, 'otter');
 
     provider.release('prompt');

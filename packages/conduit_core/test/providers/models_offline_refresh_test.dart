@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -167,6 +168,7 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
   bool Function()? online,
   Future<List<Model>> Function()? gateway,
   Future<List<Model>> Function()? libreChat,
+  Duration? Function(int, Object)? retry,
 }) async {
   final workerManager = WorkerManager();
   final api = _Api(workerManager);
@@ -175,6 +177,7 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
   // The container reports to the zone it was made in, as a host's does.
   runZonedGuarded(() {
     container = ProviderContainer(
+      retry: retry,
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
         preferredBackendProvider.overrideWith(_Preferred.new),
@@ -246,6 +249,156 @@ void main() {
       expect(escaped, isEmpty);
     });
   }
+
+  test('a first list that could not be read is told at once, and is read again '
+      'behind that until it is there', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.status = 503;
+      final began = clock.now();
+      await check(container.read(modelsProvider.future)).throws<DioException>();
+      check(clock.now()).equals(began);
+      check(container.read(modelsProvider).isLoading).isFalse();
+
+      // Somebody who asks between two tries has the server asked now.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final tries = api.calls;
+      check(tries).isGreaterThan(2);
+      await container.read(modelsProvider.notifier).readAgain(asked: true);
+      check(api.calls).equals(tries + 1);
+      check(container.read(modelsProvider).hasValue).isFalse();
+
+      api.response = const [_cached];
+      await Future<void>.delayed(const Duration(seconds: 7));
+      check(container.read(modelsProvider).value).isNotNull().length.equals(1);
+      final there = api.calls;
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(api.calls).equals(there);
+    });
+  });
+
+  test('a list that fails after a change of account is read again too, though '
+      'the one before is still held', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.response = const [_cached];
+      await container.read(modelsProvider.future);
+      api
+        ..response = null
+        ..status = 503;
+      container.invalidate(modelsProvider);
+      await check(container.read(modelsProvider.future)).throws<DioException>();
+      check(container.read(modelsProvider).hasValue).isTrue();
+
+      api
+        ..status = null
+        ..response = const [_cached];
+      await Future<void>.delayed(const Duration(seconds: 7));
+      check(container.read(modelsProvider).hasError).isFalse();
+    });
+  });
+
+  test(
+    'a repeat asks the server alone, also while the device seems offline',
+    () {
+      onFakeTime(() async {
+        final (container, api, _) = await _setup(
+          hermes: false,
+          cached: const [],
+          online: () => false,
+        );
+        api.status = 503;
+        container.read(modelsProvider.future).ignore();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(api.calls).equals(11);
+        final direct =
+            container.read(directModelDiscoveryProvider.notifier) as _Discovery;
+        check(direct.reads).equals(0);
+      });
+    },
+  );
+
+  for (final older in [false, true]) {
+    test('who asks for the list anew does not wait for a repeat'
+        "${older ? ', nor once an older one has ended' : ''}", () {
+      onFakeTime(() async {
+        final (container, api, _) = await _setup(
+          hermes: false,
+          cached: const [],
+        );
+        api.status = 503;
+        container.read(modelsProvider.future).ignore();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        check(api.calls).equals(1);
+        // The next try is never answered.
+        final first = api.held = Completer<void>();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        check(api.calls).equals(2);
+        if (older) {
+          api.held = null;
+          container.invalidate(modelsProvider);
+          container.read(modelsProvider.future).ignore();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          check(api.calls).equals(3);
+          api.held = Completer<void>();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          check(api.calls).equals(4);
+          first.complete();
+          await Future<void>.delayed(Duration.zero);
+        }
+        api
+          ..held = null
+          ..response = const [_cached];
+        final began = clock.now();
+        await container.read(modelsProvider.notifier).readAgain(asked: true);
+        check(clock.now()).equals(began);
+        check(container.read(modelsProvider).value).isNotNull().length.equals(1);
+      });
+    });
+  }
+
+  for (final held in [false, true]) {
+    test('a list the host would not read again is not read again'
+        '${held ? ', though the one before is still held' : ''}', () {
+      onFakeTime(() async {
+        final (container, api, _) = await _setup(
+          hermes: false,
+          cached: const [],
+          retry: (count, error) =>
+              error is DioException && error.response?.statusCode == 403
+              ? null
+              : ProviderContainer.defaultRetry(count, error),
+        );
+        if (held) {
+          api.response = const [_cached];
+          await container.read(modelsProvider.future);
+          api
+            ..response = null
+            ..calls = 0;
+          container.invalidate(modelsProvider);
+        }
+        api.status = 503;
+        container.read(modelsProvider.future).ignore();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(api.calls).equals(3);
+        api.status = 403;
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(api.calls).equals(4);
+      });
+    });
+  }
+
+  test('a first list that is never there is not asked for without end', () {
+    onFakeTime(() async {
+      final (container, api, _) = await _setup(hermes: false, cached: const []);
+      api.status = 503;
+      container.read(modelsProvider.future).ignore();
+      await Future<void>.delayed(const Duration(minutes: 1));
+      check(api.calls).equals(11);
+      await Future<void>.delayed(const Duration(minutes: 10));
+      check(api.calls).equals(11);
+    });
+  });
 
   test('a change of session retires a failed catalog read', () async {
     var token = 'first';
@@ -438,24 +591,27 @@ void main() {
       }
     });
 
-    test('the first answer after a failed start is held too when it is empty', () {
-      onFakeTime(() async {
-        final (container, api, _) = await _setup(hermes: false);
-        api.status = 503;
-        final models = container.read(modelsProvider.notifier);
-        await container.read(modelsProvider.future);
-        await Future<void>.delayed(Duration.zero);
-        check(api.calls).equals(1);
-        // Up again, but its own providers are not there yet.
-        api.response = const [];
-        await models.retryAfterPull();
-        check(api.calls).equals(2);
-        check(shown(container)).deepEquals(['cached-model']);
-        api.response = const [_cached, fresh];
-        await Future<void>.delayed(const Duration(seconds: 6));
-        check(shown(container)).deepEquals(['cached-model', 'new']);
-      });
-    });
+    test(
+      'the first answer after a failed start is held too when it is empty',
+      () {
+        onFakeTime(() async {
+          final (container, api, _) = await _setup(hermes: false);
+          api.status = 503;
+          final models = container.read(modelsProvider.notifier);
+          await container.read(modelsProvider.future);
+          await Future<void>.delayed(Duration.zero);
+          check(api.calls).equals(1);
+          // Up again, but its own providers are not there yet.
+          api.response = const [];
+          await models.retryAfterPull();
+          check(api.calls).equals(2);
+          check(shown(container)).deepEquals(['cached-model']);
+          api.response = const [_cached, fresh];
+          await Future<void>.delayed(const Duration(seconds: 6));
+          check(shown(container)).deepEquals(['cached-model', 'new']);
+        });
+      },
+    );
 
     test('is not taken for done by a list put together from the device', () {
       onFakeTime(() async {

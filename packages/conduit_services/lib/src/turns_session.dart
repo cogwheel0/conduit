@@ -24,6 +24,11 @@ final class _ChatSession {
 
   _PendingTurn? pending;
   _Turn? turn;
+
+  /// The answer that ended last here by coming to wait
+  /// ([TurnsService._handOffQueued]), until the next one begins. Other answers
+  /// of the chat may wait as well: a Stop that comes late means this one.
+  String? cameToWait;
   Object? stoppedToSend; // See [_StoppedWordless.noteStopToSend].
   Timer? linger;
 

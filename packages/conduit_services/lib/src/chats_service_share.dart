@@ -69,6 +69,26 @@ extension _ChatsServiceShare on ChatsService {
     if (open == null) return;
     _container.read(activeConversationProvider.notifier).set(change(open));
   }
+
+  /// The link for [shareId] on the account's server, as the core builds it.
+  String? _shareUrl(String shareId) {
+    // A LibreChat chat's link is under its web app, as the core builds it
+    // when sharing.
+    final libreChat = _container.read(libreChatFileBaseUrlProvider);
+    if (libreChat != null) {
+      final base = libreChat.endsWith('/')
+          ? libreChat.substring(0, libreChat.length - 1)
+          : libreChat;
+      return '$base/share/$shareId';
+    }
+    final server = _container.read(apiServiceProvider)?.serverConfig.url;
+    if (server == null) return null;
+    try {
+      return buildChatShareUrl(serverUrl: server, shareId: shareId);
+    } on FormatException {
+      return null;
+    }
+  }
 }
 
 const RpcError _mayNotShare = RpcError(

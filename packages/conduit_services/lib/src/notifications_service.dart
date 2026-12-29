@@ -10,6 +10,7 @@ import 'package:conduit_core/features/notifications/services/notification_event_
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
 import 'package:conduit_core/features/notifications/services/notification_prefs_sync.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -376,7 +377,7 @@ final class NotificationsService {
       final notice = AnswerNotice(
         chatId: notification.sourceId,
         messageId: messageId,
-        title: notification.title,
+        title: chatNameOf(notification.title),
       );
       // The notice carries the account it was heard under: told only while
       // that account (on the same socket) is still the one in charge, as a

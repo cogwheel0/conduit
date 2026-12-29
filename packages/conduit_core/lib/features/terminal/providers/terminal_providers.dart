@@ -728,7 +728,9 @@ class TerminalDisplayFileNotifier extends Notifier<TerminalFileRequest?> {
     Map<String, dynamic> data, {
     String? modelId,
   }) {
-    final path = data['path'] is String ? (data['path'] as String).trim() : '';
+    // As the machine names it: a space at either end is part of the name.
+    final named = data['path'];
+    final path = named is String && named.trim().isNotEmpty ? named : '';
     if (type == 'terminal:display_file') {
       if (path.isEmpty) return;
       final rawPage = data['page'];

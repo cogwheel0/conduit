@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,6 +71,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
 import '../../chat/services/once_stored.dart';
+import '../../chat/services/sent_by_hand.dart';
 import '../../chat/services/clipboard_attachment_service.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
@@ -674,6 +676,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Future<void> _goToChat() async {
     if (!await _isBack()) return;
+    ref.read(sentByHandProvider).opensPage();
     ConduitHaptics.selectionClick();
     NavigationService.router.go(Routes.chat);
   }
@@ -1774,9 +1777,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 previewBuilder: buildConversationTileContextPreview,
                 child: ConversationTile(
                   key: ValueKey<String>('folder-chat-${conversation.id}'),
-                  title: conversation.title.isEmpty
-                      ? l10n.untitled
-                      : conversation.title,
+                  title: chatTitleText(l10n, conversation.title),
                   pinned: conversation.pinned,
                   selected: false,
                   isLoading: isLoadingSelected,

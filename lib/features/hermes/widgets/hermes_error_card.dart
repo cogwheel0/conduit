@@ -8,8 +8,6 @@ import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatAnswerOwedProvider, startNewChat, startNewHermesChat;
-import 'package:conduit_core/features/hermes/models/hermes_config.dart'
-    show HermesDesktopAuthKind;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -29,6 +27,7 @@ import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../services/hermes_sign_in_again.dart';
 import 'hermes_context_usage_sheet.dart';
 
 /// A failed Hermes turn: what broke, whether the chat is blocked or can go
@@ -91,9 +90,7 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
           chatHermesBotPresentation(conversation) == null,
     HermesErrorAction.useCredits =>
       widget.onRetry != null && service is HermesDesktopApiService,
-    HermesErrorAction.signInToGateway =>
-      service is HermesDesktopApiService &&
-          service.config.desktopAuthKind == HermesDesktopAuthKind.nativePkce,
+    HermesErrorAction.signInToGateway => hermesToSignInTo(service) != null,
     HermesErrorAction.openProviderSettings ||
     HermesErrorAction.openBilling ||
     HermesErrorAction.newChat => true,
@@ -178,10 +175,11 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
         }
         return true;
       case HermesErrorAction.signInToGateway:
-        final service = ref.read(hermesApiServiceProvider);
-        if (service is! HermesDesktopApiService) return false;
+        final gateway = hermesToSignInTo(ref.read(hermesApiServiceProvider));
+        if (gateway == null) return false;
+        final container = ProviderScope.containerOf(context, listen: false);
         // The turn never reached Hermes, so running it again sends it once.
-        if (await service.signInNative() != null && mounted) {
+        if (await signInToHermesAgain(container, gateway) && mounted) {
           widget.onRetry?.call();
         }
         return true;

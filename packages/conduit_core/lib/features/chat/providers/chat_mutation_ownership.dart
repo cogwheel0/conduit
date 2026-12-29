@@ -179,10 +179,15 @@ ChatSendOwner _askedAsTemporary(ChatSendOwner asked) =>
 ChatSendOwner askedOnModel(ChatSendOwner asked, TurnModel model) =>
     _askedWith(asked, model: model);
 
+/// [asked], its new chat made in [folderId], or in none for null.
+ChatSendOwner askedInFolder(ChatSendOwner asked, String? folderId) =>
+    _askedWith(asked, folder: (id: folderId));
+
 ChatSendOwner _askedWith(
   ChatSendOwner asked, {
   bool? temporary,
   TurnModel? model,
+  ({String? id})? folder,
 }) => (
   api: asked.api,
   authSessionEpoch: asked.authSessionEpoch,
@@ -191,7 +196,7 @@ ChatSendOwner _askedWith(
   chat: asked.chat,
   tray: asked.tray,
   temporary: temporary ?? asked.temporary,
-  folderId: asked.folderId,
+  folderId: folder == null ? asked.folderId : folder.id,
   question: asked.question,
   model: model ?? asked.model,
 );

@@ -593,7 +593,7 @@ impl FilesView {
                     return;
                 };
                 let destination = format!("{}{}", self.path, name);
-                if !renames(&entry, &name, &destination, submitted) {
+                if !renames(&entry, &name, submitted) {
                     return;
                 }
                 self.selected = Some(if entry.directory {
@@ -1218,8 +1218,8 @@ fn file_row(
         .role(Role::ListBoxOption)
         .aria_label(SharedString::from(label))
         .aria_selected(is_selected)
+        .w_full()
         .h(px(ROW_HEIGHT))
-        .mx(px(6.))
         .px(px(10.))
         .flex()
         .items_center()
@@ -1251,7 +1251,6 @@ fn file_row(
             d = d
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_size(px(m.control))
@@ -1307,7 +1306,8 @@ fn file_row(
                 },
             );
     }
-    d.into_any_element()
+    // The list gives a row its own width, which a margin would not count in.
+    div().w_full().px(px(6.)).child(d).into_any_element()
 }
 
 /// The last part of `path`, a file's or a folder's.
@@ -1318,11 +1318,13 @@ fn last_of(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-/// Whether an edit that ends with `name` moves `entry` to `destination`. The
-/// name offered is the one shown, without the characters that disguise it:
-/// submitting it takes them out, a click elsewhere leaves the file alone.
-fn renames(entry: &TerminalEntry, name: &str, destination: &str, submitted: bool) -> bool {
-    destination != entry.path.trim_end_matches('/') && (submitted || name != entry.name)
+/// Whether an edit that ends with `name`, without the spaces round it, renames
+/// `entry`. The name offered is the one shown, without the characters that
+/// disguise it: submitting it takes them out, a click elsewhere leaves the file
+/// alone. A name that only lost its own spaces was not edited, and may be
+/// another file's.
+fn renames(entry: &TerminalEntry, name: &str, submitted: bool) -> bool {
+    name != last_of(&entry.path).trim() && (submitted || name != entry.name.trim())
 }
 
 #[cfg(test)]
