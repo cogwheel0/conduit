@@ -856,7 +856,7 @@ final class HermesDesktopApiService
 
   /// Each session's queue as its gateway last listed it, by runtime id
   /// (`hermes_desktop_queue.dart`), and which chats' changed.
-  final Map<String, _HermesQueueListing> _queues = {};
+  final _queues = _HermesQueueListings();
 
   /// Chats whose queue was asked for, newest last: told to read it again
   /// when a socket comes or goes.
