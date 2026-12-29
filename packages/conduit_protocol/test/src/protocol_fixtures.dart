@@ -3205,6 +3205,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     imageGeneration: false,
     codeInterpreter: true,
     toolIds: <String>[],
+    earlierMessages: 'srv-1 local:7c1f 4b',
   ),
   'chatSummary': const ChatSummary(
     id: 'chat-7c1f0b2a',

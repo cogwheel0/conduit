@@ -25,6 +25,14 @@ pub struct EarlierMessages {
     only_temporary: bool,
 }
 
+/// An answer asked for again, as Regenerate and Retry ask.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunAgain {
+    pub message_id: String,
+    pub model: Option<String>,
+    pub without_effort: bool,
+}
+
 impl EarlierMessages {
     /// `None` for any other refusal.
     pub fn of(args: &BTreeMap<String, String>) -> Option<Self> {

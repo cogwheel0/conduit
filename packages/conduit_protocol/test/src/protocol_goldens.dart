@@ -8365,7 +8365,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webSearch": true,
   "imageGeneration": false,
   "codeInterpreter": true,
-  "toolIds": []
+  "toolIds": [],
+  "earlierMessages": "srv-1 local:7c1f 4b"
 }''',
 
   'chatSummary': r'''

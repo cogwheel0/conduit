@@ -81,7 +81,7 @@ mod queue_read;
 mod queued_state;
 mod sending;
 pub use answer_group::{AnswerGroup, hover_moves, words_of};
-pub use earlier::EarlierMessages;
+pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
 
@@ -644,6 +644,12 @@ pub enum ChatStoreEvent {
         /// The rest of the daemon's refusal (a refused comparison's
         /// `models`, a Hermes file refusal's `refusal`).
         args: BTreeMap<String, String>,
+    },
+    /// `again` goes out only after a yes to `earlier`
+    /// ([`ChatStore::run_again`]).
+    AsksEarlier {
+        earlier: EarlierMessages,
+        again: RunAgain,
     },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
@@ -3152,11 +3158,17 @@ impl ChatStore {
             .is_some_and(|d| d.read_only || d.summary.read_only)
     }
 
-    /// Edit, regenerate and rate apply: a stored chat of this account with
-    /// nothing streaming (and not a Hermes session another Hermes app owns).
+    /// Edit and rate apply, too: [`Self::can_run_again`] in a stored chat.
     pub fn can_branch(&self) -> bool {
         !self.temporary
-            && !self.read_only()
+            && !self.detail.as_ref().is_some_and(|d| d.temporary)
+            && self.can_run_again()
+    }
+
+    /// An answer may be asked for again: a chat of this account with nothing
+    /// streaming (and not a Hermes session another Hermes app owns).
+    pub fn can_run_again(&self) -> bool {
+        !self.read_only()
             && !self.hermes_read_only()
             && !self.is_streaming()
             && !self.answer_queued()
@@ -3579,24 +3591,36 @@ impl ChatStore {
         without_effort: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.can_branch() {
-            return;
-        }
-        let switches = self.switches(cx);
-        cx.default_global::<ToldFailures>()
-            .run_again(&self.chat_id, message_id);
-        let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
-            chat_id: self.chat_id.clone(),
+        let again = RunAgain {
             message_id: message_id.to_string(),
             model,
-            without_reasoning_effort: without_effort,
+            without_effort,
+        };
+        self.run_again(again, None, cx);
+    }
+
+    /// `agreed` is the person's yes to [`ChatStoreEvent::AsksEarlier`].
+    pub fn run_again(&mut self, again: RunAgain, agreed: Option<String>, cx: &mut Context<Self>) {
+        if !self.can_run_again() {
+            return;
+        }
+        let (asked, went_on) = (self.chat_id.clone(), agreed.is_some());
+        let old = again.message_id.clone();
+        let switches = self.switches(cx);
+        cx.default_global::<ToldFailures>()
+            .run_again(&self.chat_id, &old);
+        let call = self.rpc.call::<methods::TurnsRegenerate>(&RegenerateTurn {
+            chat_id: self.chat_id.clone(),
+            message_id: old.clone(),
+            model: again.model.clone(),
+            without_reasoning_effort: again.without_effort,
             web_search: switches.as_ref().map(|s| s.web_search),
             image_generation: switches.as_ref().map(|s| s.image_generation),
             code_interpreter: switches.as_ref().map(|s| s.code_interpreter),
             tool_ids: switches.map(|s| s.tool_ids),
+            earlier_messages: agreed,
         });
         // Shown as an answer on its way straight away, over the old one.
-        let old = message_id.to_string();
         let stale_text = self
             .messages()
             .iter()
@@ -3634,19 +3658,28 @@ impl ChatStore {
                         s.expect_answer(&accepted.assistant_message_id, Some(old));
                     }
                     s.rebuild(cx);
+                    // The chat that took this one's place, whose `route.remap`
+                    // can come later.
+                    if went_on {
+                        s.remap(&asked, &accepted.chat_id, cx);
+                    }
                     // A Stop pressed while it was on its way goes out now.
                     if std::mem::take(&mut s.stop_requested) {
                         s.stop(cx);
                     }
                 }
                 Err(e) => {
-                    s.stop_requested = false;
+                    let stopped = std::mem::take(&mut s.stop_requested);
                     if s.live.as_ref().is_some_and(|l| l.message_id == old) {
                         s.live = None;
                     }
                     // The answer says so itself, where it is kept.
                     if e.args.contains_key("inAnswer") {
                         s.fetch(cx);
+                    } else if let Some(earlier) = EarlierMessages::of(&e.args) {
+                        if !stopped {
+                            cx.emit(ChatStoreEvent::AsksEarlier { earlier, again });
+                        }
                     } else {
                         s.failed(ChatAction::Regenerate, &e, cx);
                     }
@@ -6776,6 +6809,7 @@ mod tests {
     mod ran_out;
     mod sent_once;
     mod shown_questions;
+    mod temporary_again;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

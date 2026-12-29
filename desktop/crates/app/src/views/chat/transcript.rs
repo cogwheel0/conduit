@@ -547,6 +547,7 @@ impl Transcript {
         let store = self.store.read(cx);
         RowFlags {
             can_branch: store.can_branch(),
+            can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
             abilities: store.abilities(),
             merging: store.merging(),

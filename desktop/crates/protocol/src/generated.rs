@@ -20562,6 +20562,10 @@ pub struct RegenerateTurn {
     pub code_interpreter: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
+    /// As `SendTurn.earlierMessages`: the same refusal, the same question, and
+    /// the yes to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_messages: Option<String>,
 }
 
 /// Params for `turns.rate`: a thumb up or down on an answer.
@@ -35739,7 +35743,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
     0x15b55aa3d42c, // dto RefreshModels
-    0xb50467801fdd, // dto RegenerateTurn
+    0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
     0xb5e9af863876, // dto ReleaseNotesQuery

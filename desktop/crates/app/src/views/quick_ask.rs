@@ -704,7 +704,8 @@ impl QuickAskView {
             cx.subscribe_in(
                 &store,
                 window,
-                |this, _, event: &ChatStoreEvent, window, cx| match event {
+                |this, store, event: &ChatStoreEvent, window, cx| match event {
+                    ChatStoreEvent::AsksEarlier { .. } => this.ask_again(store, event, window, cx),
                     ChatStoreEvent::InsertText { text } => {
                         this.composer
                             .update(cx, |c, cx| c.give_text(text, window, cx));

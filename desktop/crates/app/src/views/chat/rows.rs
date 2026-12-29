@@ -223,8 +223,10 @@ impl RowHost {
 /// Per-row flags from the chat.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowFlags {
-    /// Edit, regenerate and rate apply (a stored chat, nothing streaming).
+    /// Edit and rate apply (a stored chat, nothing streaming).
     pub can_branch: bool,
+    /// Regenerate applies (a temporary chat too, nothing streaming).
+    pub can_run_again: bool,
     /// Follow-ups are offered (never in a read-only chat).
     pub can_follow_up: bool,
     /// What the chat offers (fork, delete, merge, branch, ...).
@@ -3853,14 +3855,13 @@ mod activity_tests {
             ..empty_block(MessageBlockKind::Text)
         };
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 ..Default::default()
             },
             notes: true,
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
         let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
@@ -3917,13 +3918,12 @@ mod activity_tests {
             ..empty_block(MessageBlockKind::Text)
         };
         let flags = RowFlags {
-            can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 continue_response: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let offers = |item: &RowItem, flags: &RowFlags| {
             AnswerActions::of(item, flags, true, &l10n)
@@ -4047,14 +4047,13 @@ mod activity_tests {
         }
         // The same columns in the account's own chat do offer them.
         let mine = RowFlags {
-            can_branch: true,
             abilities: conduit_protocol::ChatAbilities {
                 branch: true,
                 rate: true,
                 stop_answer: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let other = ColumnOf {
             current: false,
@@ -4098,13 +4097,12 @@ mod activity_tests {
         use MessageAction as A;
         let l10n = crate::l10n::L10n::new("en");
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 rate: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let error = conduit_protocol::MessageBlockDto {
             error: Some("The tide service did not answer in time.".into()),
@@ -4201,7 +4199,6 @@ mod activity_tests {
         item.columns = vec![Default::default(), Default::default()];
         item.mergeable = vec!["a".into(), "b".into()];
         let flags = RowFlags {
-            can_branch: true,
             can_follow_up: true,
             abilities: conduit_protocol::ChatAbilities {
                 fork: true,
@@ -4209,7 +4206,7 @@ mod activity_tests {
                 delete_messages: true,
                 ..Default::default()
             },
-            ..Default::default()
+            ..RowFlags::own_chat()
         };
         let all = vec![
             A::Copy,

@@ -1,17 +1,18 @@
 //! Asking before a temporary chat's earlier messages go to the account's
-//! server ([`EarlierMessages`]), for a message, the queue and a voice call.
+//! server ([`EarlierMessages`]), for a message, an answer asked for again,
+//! the queue and a voice call.
 //! A yes asks the daemon again with the agreement, which it can refuse anew
 //! where more has been said since. A no changes nothing.
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{CallStart, SendTurn, SendTurnAccepted};
-use gpui_kit::{App, AsyncWindowContext, Context, Entity, Task, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncWindowContext, Context, Entity, Task, Window};
 
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
-use crate::stores::chat::{ChatStore, EarlierMessages, PendingMessage};
+use crate::stores::chat::{ChatStore, EarlierMessages, PendingMessage, RunAgain};
 use crate::views::sheet::ask_for_account;
 
 /// Asks for the account in use when it was made, before the daemon was called:
@@ -71,6 +72,28 @@ pub async fn send_asking(
         result = again.await;
     }
     result
+}
+
+/// Asks before the answer `again` names is asked for again, where its question
+/// has not been yet ([`ChatStoreEvent::AsksEarlier`]). The yes counts for the
+/// account it named: the daemon asks anew in another.
+pub fn ask_to_run_again(
+    asker: Asker,
+    store: &Entity<ChatStore>,
+    earlier: EarlierMessages,
+    again: RunAgain,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    let store = store.downgrade();
+    cx.spawn(async move |cx| {
+        if let Ok(asked) = window.update(cx, |_, window, cx| asker.ask(&earlier, window, cx))
+            && asked.await
+        {
+            let _ = store.update(cx, |s, cx| s.run_again(again, Some(earlier.agreement), cx));
+        }
+    })
+    .detach();
 }
 
 impl ChatPane {
