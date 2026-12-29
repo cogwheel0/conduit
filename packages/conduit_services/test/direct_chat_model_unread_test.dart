@@ -42,12 +42,6 @@ final class _Wait implements Timer {
 /// A chat on a Direct model, in a background process that has just begun and can't
 /// read the chat yet. The account's usual model is its server's.
 void main() {
-  Future<void> until(bool Function() met) async {
-    while (!met()) {
-      await pumpEventQueue();
-    }
-  }
-
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
   late ScriptedOpenAi provider;
@@ -56,10 +50,12 @@ void main() {
   late String direct;
   var unread = false;
   final waits = <_Wait>[];
+  late Completer<void> secondWait;
 
   setUp(() async {
     unread = false;
     waits.clear();
+    secondWait = Completer<void>();
     final temporary = Directory.systemTemp.createTempSync('direct-chat-model');
     addTearDown(() => temporary.deleteSync(recursive: true));
     runtime = await startTestCore(
@@ -78,6 +74,7 @@ void main() {
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'bo@example.com': (id: 'user-bo', name: 'Bo', password: 'pw-bo'),
       },
     );
     addTearDown(owui.close);
@@ -110,6 +107,18 @@ void main() {
     addTearDown(turns.dispose);
   });
 
+  ModelsService modelsService() => ModelsService(
+    runtime.container,
+    events: events,
+    timer: (_, then) {
+      // Nothing is left to look at in between.
+      if (!unread) return Timer(Duration.zero, then);
+      waits.add(_Wait(then));
+      if (waits.length == 2) secondWait.complete();
+      return waits.last;
+    },
+  );
+
   for (final (kept, onlyHere) in [
     ('on this device alone', true),
     ('with the account', false),
@@ -118,18 +127,11 @@ void main() {
         'its place', () async {
       final service = DirectService(runtime.container);
       await service.setHistory(localOnly: onlyHere);
+      final stored = owui.chats.nextNewChat;
       final begun = await turns.send(SendTurn(model: direct, text: 'Herons?'));
       await turns.settled(begun.chatId);
       await runtime.container.read(syncEngineProvider.notifier).drainNow();
-      if (!onlyHere) await until(() => owui.chats.stored.isNotEmpty);
-      final chatId = onlyHere
-          ? begun.chatId
-          : owui.chats.stored.keys.single;
-      ModelsService modelsService() => ModelsService(
-        runtime.container,
-        events: events,
-        timer: (_, then) => (waits..add(_Wait(then))).last,
-      );
+      final chatId = onlyHere ? begun.chatId : (await stored)['id'] as String;
       final models = modelsService();
       addTearDown(models.dispose);
       await models.select('harbor-model');
@@ -162,7 +164,7 @@ void main() {
       });
       check(waits).length.equals(1);
       waits.single.end();
-      await until(() => waits.length == 2);
+      await secondWait.future;
       check(told.isCompleted).isFalse();
       unread = false;
       waits.last.end();
@@ -172,4 +174,22 @@ void main() {
       check(owui.chats.completions).isEmpty();
     });
   }
+
+  test('a wait of the account before gives way to the one signed in now', () async {
+    await DirectService(runtime.container).setHistory(localOnly: true);
+    final begun = await turns.send(SendTurn(model: direct, text: 'Herons?'));
+    await turns.settled(begun.chatId);
+    final models = modelsService();
+    addTearDown(models.dispose);
+    final query = ModelListQuery(chatId: begun.chatId);
+    unread = true;
+    await models.list(query);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'bo@example.com', password: 'pw-bo'),
+    );
+    await models.list(query);
+    check([for (final wait in waits) wait.isActive]).deepEquals([false, true]);
+  });
 }

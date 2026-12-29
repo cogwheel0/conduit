@@ -158,7 +158,7 @@ final class ModelsService {
   final Timer Function(Duration, void Function()) _timer;
 
   /// The chats being read again ([_tellOnceRead]).
-  final _unread = <String, Timer>{};
+  final _unread = <String, ({AccountScope account, Timer timer})>{};
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
 
