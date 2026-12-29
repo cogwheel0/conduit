@@ -12,6 +12,8 @@ import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -145,9 +147,13 @@ void main() {
       late _Posts api;
       late bool authenticated;
 
+      /// How soon a failed read is tried again: later than a test ends.
+      late Duration again;
+
       List<Override> account() => [
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(api),
+        isOnlineProvider.overrideWithValue(true),
         settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(null),
@@ -160,14 +166,14 @@ void main() {
 
       setUp(() async {
         authenticated = false;
+        again = const Duration(days: 1);
         api = _Posts()..post('c1', 'm1');
         if (thread != null) api.post('c1', 'r1', thread: thread);
         socket = FakeChannelSocket();
         container = ProviderContainer(
-          // What is tried again by itself is, but later than any test ends.
           retry: (count, error) => daemonProviderRetry(count, error) == null
               ? null
-              : const Duration(days: 1),
+              : again,
           overrides: account(),
         );
         addTearDown(container.dispose);
@@ -246,6 +252,48 @@ void main() {
         check(await open('c1')).deepEquals(first);
         await pumpEventQueue();
         check(await open('c1')).deepEquals(['missed', ...first]);
+      });
+
+      test('says at once why it cannot be read, asks again when it is asked, '
+          'and tells once it can', () async {
+        Future<String?> failure() async {
+          try {
+            await channels.messages(
+              ChannelMessagesQuery(channelId: 'c1', parentId: thread),
+            );
+            return null;
+          } on RpcError catch (error) {
+            return error.code;
+          } on Object {
+            return 'its own answer';
+          }
+        }
+
+        for (final (error, code) in [
+          (TimeoutException('the page'), ConduitErrorCodes.connectionFailed),
+          (StateError('no list'), 'its own answer'),
+        ]) {
+          final held = api.held = Completer<void>();
+          final failed = failure();
+          await pumpEventQueue();
+          final asked = api.asked.length;
+          held.completeError(error);
+          check(await failed).equals(code);
+          check(api.asked).length.equals(asked);
+        }
+
+        // Tried again by itself: whoever was told of the failure hears of it.
+        again = Duration.zero;
+        final held = api.held = Completer<void>();
+        final failed = failure();
+        await pumpEventQueue();
+        heard.clear();
+        api.held = null;
+        held.completeError(TimeoutException('the page'));
+        check(await failed).equals(ConduitErrorCodes.connectionFailed);
+        await pumpEventQueue();
+        check(changes()).single.has((c) => c.full, 'full').isTrue();
+        check(await failure()).isNull();
       });
 
       test('shows nothing the account before had read', () async {
@@ -517,9 +565,17 @@ void main() {
         api.refused = 403;
         await open('c1');
         await pumpEventQueue();
+        // Each time asked for once.
+        int asked(String key) =>
+            api.asked.where((other) => other == key).length;
+        api.asked.clear();
         await check(open('c1')).throws<DioException>();
+        check(asked('c1')).equals(1);
         api.refused = null;
+        api.asked.clear();
         check(await open('c1')).isNotEmpty();
+        check(asked('c1')).equals(1);
+        if (thread != null) check(asked('c1/$thread')).equals(1);
       });
 
       test(

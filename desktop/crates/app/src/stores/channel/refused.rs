@@ -128,12 +128,10 @@ fn a_channel_that_is_back_has_its_details(cx: &mut TestAppContext) {
     });
 }
 
-/// A server that fails refuses nothing, also as the channel is first opened: its
-/// page says that something went wrong, not that nobody wrote.
+/// A server that fails refuses nothing, also as the channel is first opened.
 #[gpui_kit::test]
 fn a_first_read_that_failed_is_no_refusal(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
-    let l = L10n::new("en");
     daemon.returns::<methods::ChannelsOpen>(details("c1"));
     daemon.returns::<methods::ChannelsMessages>(page(vec![], false));
     daemon.once::<methods::ChannelsOpen>(Err(RpcError::new(ErrorCode::ServerError)));
@@ -142,9 +140,9 @@ fn a_first_read_that_failed_is_no_refusal(cx: &mut TestAppContext) {
     let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
     cx.run_until_parked();
     let says =
-        |cx: &mut TestAppContext| store.read_with(cx, |s, _| (s.unavailable, s.nothing_here(&l)));
-    assert_eq!(says(cx), (false, l.error_message()));
+        |cx: &mut TestAppContext| store.read_with(cx, |s, _| (s.unavailable, s.failed.is_some()));
+    assert_eq!(says(cx), (false, true));
     store.update(cx, |s, cx| s.on_reconnected(cx));
     cx.run_until_parked();
-    assert_eq!(says(cx), (false, l.channel_no_messages()));
+    assert_eq!(says(cx), (false, false));
 }
