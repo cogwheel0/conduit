@@ -232,23 +232,40 @@ class ComposerDraftStore {
   final _lookedAt = <(String from, String scope, String chatId)>{};
 
   /// What is unsent in [chatId] was kept at [from] once, and belongs to [scope].
-  /// Looked at once in a run, before anything asked for after this.
-  void takesFrom(String from, String scope, String chatId) {
-    if (!_lookedAt.add((from, scope, chatId))) return;
-    recordings.moving = _queue(() => _bringOwn(from, scope, chatId)).then(
+  /// Looked at once in a run, before anything asked for after this; again where
+  /// that failed. It stays at [from] if [staysThere] by the time it would move.
+  void takesFrom(
+    String from,
+    String scope,
+    String chatId, {
+    required bool Function() staysThere,
+  }) {
+    final look = (from, scope, chatId);
+    if (!_lookedAt.add(look)) return;
+    recordings.moving = _queue(
+      () => _bringOwn(from, scope, chatId, staysThere),
+    ).then(
       (_) {},
-      onError: (Object error) => DebugLogger.warning(
-        'draft-not-moved',
-        scope: 'chat/drafts',
-        data: {'errorType': error.runtimeType.toString()},
-      ),
+      onError: (Object error) {
+        _lookedAt.remove(look);
+        DebugLogger.warning(
+          'draft-not-moved',
+          scope: 'chat/drafts',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      },
     );
   }
 
   /// Only the plain case: nothing is at [scope] yet, and at [from] no edit waits,
   /// no message is on its way and no draft is covered. Anything else stays where it
   /// is, as it is. Nothing goes that wasn't moved in the same write.
-  Future<void> _bringOwn(String from, String scope, String chatId) =>
+  Future<void> _bringOwn(
+    String from,
+    String scope,
+    String chatId,
+    bool Function() staysThere,
+  ) =>
       _database.transaction(() async {
         final dao = _database.composerItemsDao;
         final drafts = _database.composerDraftsDao;
@@ -261,6 +278,7 @@ class ComposerDraftStore {
         if (uncoverDraft(row?.content ?? '').covered != null) return;
         await _putBack(from, chatId);
         if (await _isIdle(from, chatId, await dao.read(from, chatId))) return;
+        if (staysThere()) return;
         await dao.replace(scope, chatId, const []);
         await dao.move(from, chatId, scope, chatId);
         await _database.composerRecordingsDao.moveChat(from, chatId, scope);

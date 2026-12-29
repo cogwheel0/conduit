@@ -86,13 +86,20 @@ String _scope(HermesConnectionProfile profile) =>
     'hermes:${HermesConnectionStore.draftOwner(profile)}';
 
 void main() {
+  final silent = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = silent,
+  );
 
   late AppDatabase device;
   late ProviderContainer app;
 
   /// Whether the connection in use lists a session of the chat's id.
   late bool twin;
+
+  /// Whether that list is still being read as the chat opens.
+  late bool listing;
 
   void start(HermesConnectionProfile inUse, {HermesConnectionProfile? of}) {
     app = ProviderContainer(
@@ -137,7 +144,7 @@ void main() {
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     device = AppDatabase(NativeDatabase.memory());
-    twin = false;
+    twin = listing = false;
   });
   tearDown(() async {
     app.dispose();
@@ -250,6 +257,10 @@ void main() {
           'the one in use has a session of that id itself',
           (_) async => twin = true,
         ),
+        (
+          'the one in use turns out to have one before it would move',
+          (_) async => twin = listing = true,
+        ),
       ]) {
     test('all stays as it is where $what', () async {
       final store = ComposerDraftStore(device);
@@ -259,11 +270,35 @@ void main() {
       await put(store);
       final before = await stored();
       start(_harbour);
-      if (twin) await app.read(hermesSessionsProvider.future);
+      if (twin && !listing) await app.read(hermesSessionsProvider.future);
+      if (twin) {
+        check(app.read(hermesSessionsProvider).isLoading).equals(listing);
+      }
       check((await shown()).$2).isEmpty();
       check(await stored()).deepEquals(before);
     });
   }
+
+  test('a move that failed is tried again as the chat is opened again', () async {
+    await ComposerDraftStore(
+      device,
+    ).save(_scope(_harbour), _chat, written('Pack the kite.'));
+    for (final change in ['INSERT', 'UPDATE']) {
+      await device.customStatement(
+        'CREATE TRIGGER full_$change BEFORE $change ON composer_drafts '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+    }
+    start(_harbour);
+    check((await shown()).$1).isNull();
+    check(await lies(_harbour)).equals(written('Pack the kite.'));
+    for (final change in ['INSERT', 'UPDATE']) {
+      await device.customStatement('DROP TRIGGER full_$change');
+    }
+    app.invalidate(composerDraftContextProvider);
+    check((await shown()).$1).equals(written('Pack the kite.'));
+    check(await lies(_harbour)).isNull();
+  });
 
   test('files stay in the box while the connection in use changes', () async {
     start(_harbour);

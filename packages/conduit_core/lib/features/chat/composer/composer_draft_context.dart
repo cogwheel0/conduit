@@ -204,7 +204,13 @@ ComposerDraftContext resolveComposerDraftContext(
       inUse != hermesOwner &&
       !_isListedHere(read, active!.id)) {
     // Once kept with the connection in use, and seen while it was.
-    store?.takesFrom('hermes:$inUse', scope, active.id);
+    final listedLater = read(_listedHereProvider);
+    store?.takesFrom(
+      'hermes:$inUse',
+      scope,
+      active.id,
+      staysThere: () => listedLater(active.id),
+    );
   }
   return (
     owner: owner,
@@ -231,6 +237,12 @@ bool _isListedHere(ComposerDraftRead read, String chatId) =>
                 false),
       ),
     );
+
+/// [_isListedHere] for a later moment, when the `read` of now may be over.
+final _listedHereProvider = Provider<bool Function(String chatId)>(
+  (ref) =>
+      (chatId) => _isListedHere(ref.container.read, chatId),
+);
 
 /// Whether the host's windows keep their drafts: as plain texts, and one for a new
 /// chat, whatever model it is for ([newChatDraftOfAnyModel]).
