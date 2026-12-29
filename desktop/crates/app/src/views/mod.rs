@@ -98,6 +98,10 @@ pub(crate) fn test_globals(cx: &mut gpui_kit::App) {
     );
     cx.set_global(conduit_components::Strings::default());
     cx.set_global(crate::l10n::L10n::new("en"));
+    // The proxy's window is tested on every system; a test without one says so.
+    cx.set_global(crate::shell::sso::proxy_sign_in::SignInOs(
+        crate::keymap::KeyOs::Mac,
+    ));
 }
 
 /// What a screen reader finds in the window, as roles with their labels: the

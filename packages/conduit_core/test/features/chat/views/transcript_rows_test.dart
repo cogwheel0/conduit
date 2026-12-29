@@ -67,6 +67,60 @@ void main() {
         ).equals(testCase['expected'] as bool);
       });
     }
+    for (final (what, holds, more) in <(String, bool, Map<String, dynamic>)>[
+      ('nothing', false, {}),
+      ('words', true, {'content': 'Low at six.'}),
+      (
+        'a picture',
+        true,
+        {
+          'files': [
+            {'type': 'image', 'url': 'tide.png'},
+          ],
+        },
+      ),
+      (
+        'a tool call',
+        true,
+        {
+          'output': [
+            {'type': 'function_call', 'name': 'tides'},
+          ],
+        },
+      ),
+      (
+        "a tool of Hermes'",
+        true,
+        {
+          'statusHistory': [
+            {'action': 'hermes_tool_tides', 'description': 'tides'},
+          ],
+        },
+      ),
+      (
+        'a notice',
+        false,
+        {
+          'statusHistory': [
+            {'action': 'hermes_run_notice', 'description': 'Not switched.'},
+          ],
+        },
+      ),
+    ]) {
+      test('an answer of $what ${holds ? 'is one' : 'is none'}', () {
+        check(
+          holdsAnswer(
+            ChatMessage.fromJson({
+              'id': 'a1',
+              'role': 'assistant',
+              'content': '',
+              'timestamp': '2026-01-01T00:00:00.000Z',
+              ...more,
+            }),
+          ),
+        ).equals(holds);
+      });
+    }
   });
 
   group('follow-ups', () {

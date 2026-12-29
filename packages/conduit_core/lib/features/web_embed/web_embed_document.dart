@@ -150,6 +150,10 @@ String webEmbedBaseUrl(String source) =>
 /// given [argsText] as `window.args`. Null for an address that names no
 /// page ([resolveRemoteWebEmbedUri]). [dark] and [serverRule] as
 /// [wrapSandboxedHtmlDocument]'s: a page at an address is under neither.
+///
+/// [toHost] is a JavaScript expression for a function that hands the host one
+/// message as JSON text: `{"type":"height","height":N}`, each time the content
+/// told another height, also one that fills the view.
 String? webEmbedPage(
   String source, {
   String argsText = '',
@@ -157,6 +161,7 @@ String? webEmbedPage(
   bool fillAvailableHeight = false,
   bool? dark,
   String serverRule = '',
+  String? toHost,
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
@@ -167,6 +172,7 @@ String? webEmbedPage(
       dark: dark,
       serverRule: serverRule,
       fillAvailableHeight: fillAvailableHeight,
+      toHost: toHost,
     );
   }
   final uri = resolveRemoteWebEmbedUri(source);
@@ -176,8 +182,21 @@ String? webEmbedPage(
           uri,
           network: network,
           fillAvailableHeight: fillAvailableHeight,
+          toHost: toHost,
         );
 }
+
+/// What a web view runs in every frame of [source]'s [webEmbedPage] before the
+/// page's own scripts, besides [webEmbedLinksScript], where its network is
+/// [WebEmbedNetwork.blocked]: what holds an inline page to loading nothing. With
+/// [reportsHeight] the content tells its height too ([webEmbedPage]'s `toHost`).
+String webEmbedFrameScripts(String source, {bool reportsHeight = false}) => [
+  if (!isRemoteWebEmbedSource(source)) ...[
+    webEmbedBlockedNetworkScript,
+    pageScriptNoncesScript,
+  ],
+  if (reportsHeight) webEmbedAllFrameBootstrapScript,
+].join('\n');
 
 const String _blockedInlinePolicy =
     "default-src 'none'; script-src 'unsafe-inline'; "
@@ -668,6 +687,7 @@ String wrapSandboxedHtmlDocument(
   bool? dark,
   String serverRule = '',
   bool tellsStoppedLoads = false,
+  String? toHost,
 }) {
   // Without scripts a page can still send itself elsewhere.
   if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
@@ -697,6 +717,7 @@ String wrapSandboxedHtmlDocument(
     ],
     script: onAppGround ? webEmbedGroundScript(dark) : '',
     fillAvailableHeight: fillAvailableHeight,
+    toHost: toHost,
   );
 }
 
@@ -705,6 +726,7 @@ String wrapSandboxedRemoteDocument(
   Uri source, {
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
+  String? toHost,
 }) {
   final encodedSource = escapeHtmlAttribute(source.toString());
   return _wrapSandboxedFrameDocument(
@@ -713,6 +735,7 @@ String wrapSandboxedRemoteDocument(
       if (network == WebEmbedNetwork.blocked) _blockedRemotePolicy(source),
     ],
     fillAvailableHeight: fillAvailableHeight,
+    toHost: toHost,
   );
 }
 
@@ -721,7 +744,13 @@ String _wrapSandboxedFrameDocument({
   required List<String> policies,
   String script = '',
   required bool fillAvailableHeight,
+  String? toHost,
 }) {
+  final tellHost = toHost == null
+      ? ''
+      : """
+          ($toHost)(JSON.stringify({type: 'height', height}));
+""";
   final policyMeta = [
     for (final policy in policies)
       '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n',
@@ -771,7 +800,7 @@ $policyMeta    <style>
 
           const height = Number(data.height);
           if (!Number.isFinite(height) || height <= 0) return;
-
+$tellHost
           if (fillAvailableHeight) return;
 
           const shown = height > wholeHeight

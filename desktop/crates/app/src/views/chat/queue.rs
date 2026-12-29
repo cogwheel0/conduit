@@ -15,7 +15,7 @@ use std::rc::Rc;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_protocol::{HermesQueuedTurnDto, QueuePhase, QueueState};
+use conduit_protocol::{HermesQueuedTurnDto, QueuePhase, QueueState, QueuedDraftDto};
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
@@ -31,6 +31,12 @@ use crate::views::chat_pane::send_refusal::queue_refusal_text;
 pub struct QueueEditing {
     pub draft_id: String,
     pub input: Entity<InputState>,
+}
+
+/// A queued message as it is drawn, and as it is edited: the core puts the names
+/// picked in it back.
+fn shown(draft: &QueuedDraftDto) -> &str {
+    draft.shown_text.as_deref().unwrap_or(&draft.text)
 }
 
 /// The queue card, or nothing while nothing is queued.
@@ -101,7 +107,7 @@ pub fn queue_panel(
                             .line_clamp(2)
                             .text_size(px(m.control))
                             .text_color(r.text)
-                            .child(SharedString::from(draft.text.clone())),
+                            .child(SharedString::from(shown(draft).to_string())),
                     )
                     .when(!draft.files.is_empty() || !draft.context.is_empty(), |d| {
                         let names: Vec<String> = draft
@@ -149,14 +155,14 @@ pub fn queue_panel(
             } else {
                 let (edit, remove, now) = (pane.clone(), pane.clone(), pane.clone());
                 let (edit_id, remove_id, now_id) = (id.clone(), id.clone(), id.clone());
-                let text = draft.text.clone();
+                let text = shown(draft).to_string();
                 vec![
                     // Named for its message: with several queued, each
                     // row's Edit says which it edits.
                     IconButton::new(
                         ElementId::NamedInteger("queue-edit".into(), i as u64),
                         IconName::Pencil,
-                        l10n.desktop_edit_queued_message(&draft.text),
+                        l10n.desktop_edit_queued_message(shown(draft)),
                     )
                     .size(26., 13.)
                     .tooltip(l10n.edit())
@@ -198,7 +204,7 @@ pub fn queue_panel(
             div()
                 .id(ElementId::NamedInteger("queued-draft".into(), i as u64))
                 .role(Role::ListItem)
-                .aria_label(SharedString::from(draft.text.clone()))
+                .aria_label(SharedString::from(shown(draft).to_string()))
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(total)
                 .min_h(px(m.row_height + 10.))
@@ -640,8 +646,10 @@ mod tests {
     /// Each queued message's Edit says which message it edits.
     #[gpui_kit::test]
     fn each_edit_names_its_message(cx: &mut TestAppContext) {
-        let nodes = nodes(cx, held(&["And the glaze firing?", "Which cone?"]), 720.);
-        for text in ["And the glaze firing?", "Which cone?"] {
+        let mut queue = held(&["And <@M:g|the glaze> firing?", "Which cone?"]);
+        queue.drafts[0].shown_text = Some("And @the glaze firing?".into());
+        let nodes = nodes(cx, queue, 720.);
+        for text in ["And @the glaze firing?", "Which cone?"] {
             let name = cx.update(|cx| cx.l10n().desktop_edit_queued_message(text));
             assert!(
                 nodes.iter().any(|n| n.role == "Button" && n.label == name),

@@ -63,7 +63,7 @@ void main() {
   late _Server server;
   late ProviderContainer container;
   late VisualizationPages pages;
-  late Future<void> Function(String? id) use;
+  late Future<void> Function(String? id, {String? at}) use;
   late Future<String> rule;
 
   setUp(() {
@@ -88,7 +88,7 @@ void main() {
     addTearDown(container.dispose);
     rule = Future.value('');
     pages = VisualizationPages(container, () => rule);
-    use = (id) async {
+    use = (id, {at}) async {
       ApiService? api;
       if (id != null) {
         final workers = WorkerManager();
@@ -97,7 +97,7 @@ void main() {
           serverConfig: ServerConfig(
             id: id,
             name: id,
-            url: 'https://$id.example',
+            url: 'https://${at ?? id}.example',
           ),
           workerManager: workers,
           authToken: 'made-up',
@@ -205,6 +205,11 @@ void main() {
         'https://harbour.example/visualizations/purify.min.js',
         'https://harbour.example/visualizations/chart.umd.min.js',
       ]);
+
+      await use('harbour-second', at: 'harbour');
+      await pages.page(query);
+      await pages.library(chart);
+      expect(server.asked.skip(2), server.asked.take(2));
 
       await use('pier');
       final next = await pages.page(query);

@@ -1,5 +1,6 @@
 /// Another person's chat this account may write in: Open WebUI shares a chat,
-/// or a folder, with Allow replies (0.12.0 and later).
+/// or a folder, with Allow replies since 0.12.0, and says so to the one who reads
+/// the chat since 0.13.4.
 library;
 
 import 'conversation.dart';

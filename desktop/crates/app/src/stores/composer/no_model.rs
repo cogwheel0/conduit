@@ -221,7 +221,7 @@ mod tests {
             store.update(cx, |s, cx| s.ask_list_again(true, cx));
             assert_eq!(told(), [true], "folder: {folder}");
             store.update(cx, |s, cx| match folder {
-                true => s.resolve_folder_model("f1".into(), cx),
+                true => s.go_by_folder(Some("f1".into()), cx),
                 false => s.suggest_model("k", cx),
             });
             store.update(cx, |s, _| s.filed_in = folder.then(|| "f1".into()));

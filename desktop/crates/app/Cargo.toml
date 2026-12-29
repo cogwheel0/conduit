@@ -130,8 +130,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
-# The vendored mermaid's pin check (views/chat/preview.rs).
-sha2 = "0.10"
 # A fresh folder per test that writes files (prefs.rs).
 tempfile = "3"
 # The Linux update notice's feed checks run on every OS's tests: feeds

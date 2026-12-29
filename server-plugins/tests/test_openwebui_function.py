@@ -503,7 +503,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.5.3"
+    assert manifest["version"] == "1.5.4"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -1329,13 +1329,40 @@ def _elapsed(fn, *args):
 @pytest.mark.parametrize(
     "text",
     ["[" * MEGABYTE, "![" * (MEGABYTE // 2), "<@U:" * (MEGABYTE // 4), "<@U:x|" * (MEGABYTE // 6),
-     "<details>" * (MEGABYTE // 9), "<think " * (MEGABYTE // 7)],
-    ids=["brackets", "images", "mentions", "labelled_mentions", "details", "think"],
+     "<details>" * (MEGABYTE // 9), "<think " * (MEGABYTE // 7), "<$x|" * (MEGABYTE // 4)],
+    ids=["brackets", "images", "mentions", "labelled_mentions", "details", "think", "skills"],
 )
 def test_preview_of_a_huge_message_is_fast(plugin, text):
     assert _elapsed(plugin._preview, text) < FAST_ENOUGH_S
     assert _elapsed(plugin._MENTION.sub, "", text) < FAST_ENOUGH_S
+    assert _elapsed(plugin._title, text) < FAST_ENOUGH_S
 
+
+def test_openings_without_an_end_take_time_by_their_length(plugin):
+    # A second or so, a few on a busy machine. Reading on to the end of the text
+    # from each opening takes many minutes.
+    assert _elapsed(plugin._names, "<$x|" * (MEGABYTE // 4)) < 30
+
+
+def test_names_are_read_as_the_app_reads_them(plugin):
+    cases = json.loads((ROOT / "packages/conduit_core/test/fixtures/question_mentions.json").read_text("utf-8"))
+    assert cases
+    for case in cases:
+        times = case.get("times", 1)
+        assert plugin._names(case["sent"] * times) == case["shown"] * times, case["name"]
+
+
+def test_a_title_made_of_a_first_message_says_the_names_picked_in_it(world, fn):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+    marked = "Ask <@M:gpt-4|GPT-4> to <$sk1|Tidy> it"
+    dispatch(fn, **finished(title=marked, message="<$sk1|Tidy> did it."))
+    payload = phone.open(world.posts_to(phone)[-1])
+    assert (payload["t"], payload["b"]) == ("Ask @GPT-4 to $Tidy it", "$Tidy did it.")
+    world.titles["c1"] = marked
+    dispatch(fn, **failed())
+    payload = phone.open(world.posts_to(phone)[-1])
+    assert (payload["k"], payload["t"]) == ("reply_failed", "Ask @GPT-4 to $Tidy it")
 
 def test_preview_reads_only_the_start_of_a_long_message(plugin):
     preview = plugin._preview("Hi <@U:b|Bob>, " + "[" * MEGABYTE)

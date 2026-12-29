@@ -115,8 +115,9 @@ class LatexPreprocessor {
   /// [text], unescaped already, with its formulas as the model wrote them.
   String _unescaped(String text) => _tokenizer.replaceTokens(
     text,
-    (_, span, {required wrapped}) =>
-        unescapeStoredText(_tokenizer.restore(span.source)),
+    (_, span, {required place}) =>
+        unescapeStoredText(_tokenizer.restore(span.source)) +
+        (place?.replaced ?? ''),
   );
 
   /// Returns `true` if [text] contains any placeholder token.

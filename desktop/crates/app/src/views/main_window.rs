@@ -57,6 +57,7 @@ use crate::stores::navigation::{Area, AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
+use crate::views::chat::export::ExportKind;
 use crate::views::chat_pane::ChatPane;
 use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
@@ -584,6 +585,7 @@ impl MainWindow {
         // A Hermes session open: the same commands, on it.
         if let Some(session) = self.open_hermes(cx) {
             let probe = conduit_protocol::ChatSummary {
+                stored_title: None,
                 id: session.chat_id.clone(),
                 title: session.title.clone(),
                 updated_at_ms: session.updated_at_ms.unwrap_or_default(),
@@ -1432,14 +1434,11 @@ impl Render for MainWindow {
                 }))
             })
             .when(
-                (offered.export
-                    && acts(ChatCommand::Export(
-                        conduit_protocol::ChatExportFormat::Json,
-                    )))
+                (offered.export && acts(ChatCommand::Export(ExportKind::Backup)))
                     || (read_only_export && !choosing),
                 |d| {
                     d.on_action(cx.listener(|this, a: &ExportChatAs, window, cx| {
-                        let command = ChatCommand::Export(a.format);
+                        let command = ChatCommand::Export(a.kind);
                         match this.read_only_export(cx) {
                             Some(id) => this
                                 .sidebar
@@ -2647,7 +2646,7 @@ pub(crate) mod chat_menu_tests {
 
     fn json_export() -> ExportChatAs {
         ExportChatAs {
-            format: conduit_protocol::ChatExportFormat::Json,
+            kind: ExportKind::Backup,
         }
     }
 

@@ -4720,7 +4720,7 @@
   "accountsSwitchStopsReply": "Le changement de compte l'arrêtera.",
   "accountsSignOutStopsReply": "La déconnexion l'arrêtera.",
   "accountsSwitchKeepsQueued": "À votre retour, les messages en file d’attente seront dans la zone de saisie de leurs conversations.",
-  "accountsSwitchLosesQueued": "Les messages en file d’attente d’un chat temporaire seront perdus.",
+  "accountsSwitchLosesQueued": "Les messages en file d’attente d’un chat temporaire ou d’une conversation partagée avec vous seront perdus.",
   "accountsQueuedLostTitle": "Les messages en file d’attente seront perdus",
   "accountsSignOutLosesQueued": "Les messages en file d’attente seront perdus.",
   "accountsSwitchAnyway": "Changer quand même",

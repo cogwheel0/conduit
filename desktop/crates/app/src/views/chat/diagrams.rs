@@ -2,32 +2,33 @@
 //! phone draws them, with Copy Code, Show Code and Open in Preview (the
 //! larger, sandboxed window, [`super::preview`]).
 //!
-//! **How they are drawn: once, to a picture.** Each window has one hidden
-//! web view (WKWebView through wry, with the embeds' `InlineWebView`), the
-//! *renderer*, which loads the bundled Mermaid and Chart.js once, under the
-//! Preview page's no-network policy. A diagram is sent to it, drawn there
-//! (Mermaid to SVG with plain-SVG labels, then onto a canvas; Chart.js onto
-//! a canvas with animation off) and comes back as a PNG at the window's
-//! scale, which the transcript draws like any other picture. Diagrams are
-//! drawn one at a time, only when their block is on screen (the list is
-//! virtualized), and kept by code, kind, theme and scale.
+//! **How they are drawn: once, to a picture**, which the transcript draws like
+//! any other, only when its block is on screen (the list is virtualized), and
+//! which is kept by code, kind, theme and scale. A Mermaid diagram is laid out
+//! by the core and painted here ([`mermaid`]). For charts each window has one
+//! hidden web view (WKWebView through wry, with the embeds' `InlineWebView`),
+//! the *renderer*, which loads the bundled Chart.js once, under the Preview
+//! page's no-network policy. A chart is sent to it, drawn onto a canvas with
+//! animation off, one at a time, and comes back as a PNG at the window's scale.
 //!
-//! Why not a live web view per diagram: each is a native view above GPUI
+//! Why not a live web view per chart: each is a native view above GPUI
 //! (moved every frame while the list scrolls) and a WebContent process's
 //! memory (tens of MB). Fifty of them cost hundreds of MB and a native view
 //! move per frame each; fifty pictures cost a few MB and scroll like text.
 //!
 //! * **Streaming:** a diagram's code shows as code until its fence closes
 //!   (or the answer ends), then it is drawn.
-//! * **Failure** (Mermaid's syntax error, a chart that is not a config, a
-//!   page that does not answer in time): the code, with a short note.
+//! * **Failure** (a diagram the core refuses, as it can't be read or is too
+//!   large or too slow; a chart that is not a config; a page that does not
+//!   answer in time): the code, with a short note.
 //! * **Charts:** a Chart.js config as JSON, or as a JavaScript object
 //!   literal (loosened to JSON here: quoted keys, double quotes, no
 //!   trailing commas or comments). A script that draws a chart never runs
 //!   in the renderer, which every chat's diagrams share: it shows as code,
 //!   and Preview runs it in its own sandbox, as before.
 //! * **Appearance:** the theme's colours are part of a picture's key, so a
-//!   change of light, dark or palette draws it again. A chart keeps
+//!   change of light, dark or palette draws it again. A diagram has Mermaid's
+//!   own light or dark colours, as on the phones. A chart keeps
 //!   Chart.js's own palette for its data, as the phone draws it; only its
 //!   text and grid take the window's tones (setting `defaults.borderColor`
 //!   would turn that palette off).
@@ -355,11 +356,10 @@ impl Cache {
     }
 }
 
-/// A diagram on its way to the renderer.
+/// A chart on its way to the renderer.
 struct Job {
     id: u64,
     key: Key,
-    kind: DiagramKind,
     code: String,
     theme: String,
     scale: f32,
@@ -412,15 +412,26 @@ fn hash_of(s: &str) -> u64 {
 
 /// The colours a picture is drawn in, as the renderer reads them.
 fn theme_json(t: &ConduitTheme) -> String {
-    let mut theme = PreviewTheme::from_theme(t).json();
-    // The lines' grey, faint: a chart's grid.
-    theme["grid"] = format!("{}40", theme["line"].as_str().unwrap_or_default()).into();
-    theme.to_string()
+    let p = PreviewTheme::from_theme(t);
+    serde_json::json!({
+        "dark": p.dark,
+        "bg": p.background,
+        "text": p.text,
+        "line": p.line,
+        "fill": p.fill,
+        "fillAlt": p.fill_alt,
+        // The lines' grey, faint: a chart's grid.
+        "grid": format!("{}40", p.line),
+    })
+    .to_string()
 }
 
-/// `code`'s picture as `kind` for this window: asks the renderer the first
-/// time.
+/// `code`'s picture as `kind` for this window: asks the core or the renderer
+/// for it the first time.
 fn drawn(kind: DiagramKind, code: &str, window: &mut Window, cx: &mut App) -> Drawn {
+    if kind == DiagramKind::Mermaid {
+        return mermaid::drawn(code, window, cx);
+    }
     let t = cx.conduit().clone();
     let theme = theme_json(&t);
     let scale = window.scale_factor().max(1.);
@@ -434,11 +445,7 @@ fn drawn(kind: DiagramKind, code: &str, window: &mut Window, cx: &mut App) -> Dr
     if let Some(hit) = CACHE.with(|c| c.borrow_mut().touch(&key, now)) {
         return hit;
     }
-    let source = match kind {
-        DiagramKind::Mermaid => Some(code.to_string()),
-        DiagramKind::Chart => chart_config(code),
-    };
-    let Some(source) = source else {
+    let Some(source) = chart_config(code) else {
         CACHE.with(|c| c.borrow_mut().put(key, Drawn::Failed, now));
         return Drawn::Failed;
     };
@@ -451,7 +458,6 @@ fn drawn(kind: DiagramKind, code: &str, window: &mut Window, cx: &mut App) -> Dr
         Job {
             id,
             key,
-            kind,
             code: source,
             theme,
             scale,
@@ -731,7 +737,7 @@ fn pump(wk: u64, cx: &mut App) {
         };
         if let Some(stuck) = stuck {
             if let Some((job, _)) = renderer.in_flight.take() {
-                log::warn!("diagram renderer: {} timed out", job.kind.name());
+                log::warn!("diagram renderer: {} timed out", job.key.kind.name());
                 CACHE.with(|c| {
                     if let Some(slot) = c.borrow_mut().drawn.get_mut(&job.key) {
                         *slot = Drawn::Failed;
@@ -750,9 +756,8 @@ fn pump(wk: u64, cx: &mut App) {
         }
         let job = renderer.queue.pop_front()?;
         let script = format!(
-            "window.conduitRender({},{},{},{},{});",
+            "window.conduitRender({},{},{},{});",
             job.id,
-            preview::js_string(job.kind.name()),
             preview::js_string(&job.code),
             job.theme,
             job.scale,
@@ -809,11 +814,11 @@ fn pump(wk: u64, cx: &mut App) {
     }
 }
 
-// Mermaid's and Chart.js's bundles: the Preview window's copies.
-use super::preview::{CHART_JS, DIAGRAM_THEME_JS, MERMAID_JS};
+// The Preview window's copy.
+use super::preview::CHART_JS;
 
-/// The renderer's own script: `conduitRender(id, kind, code, theme,
-/// scale)` draws one diagram and posts `{type:'done', id, ok, png, width,
+/// The renderer's own script: `conduitRender(id, code, theme, scale)` draws
+/// one chart and posts `{type:'done', id, ok, png, width,
 /// height}`; the page posts `{type:'ready'}` once loaded.
 const RENDERER_JS: &str = r#"(function(){
 const post=(m)=>window.ipc.postMessage(JSON.stringify(m));
@@ -823,36 +828,6 @@ if(!(Number.isFinite(w)&&Number.isFinite(h)&&w>0&&h>0))throw new Error('no size'
 const k=Math.min(1,MAX_SIDE/w,MAX_SIDE/h,Math.sqrt(MAX_AREA/(w*h)));
 return [w*k,h*k];}
 const stage=document.getElementById('stage');
-let seq=0;
-async function svgPng(text,w,h,scale,ground){
-const img=new Image();
-img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(text);
-await img.decode();
-const c=document.createElement('canvas');
-c.width=Math.max(1,Math.ceil(w*scale));c.height=Math.max(1,Math.ceil(h*scale));
-const x=c.getContext('2d');x.scale(scale,scale);
-if(ground){x.fillStyle=ground;x.fillRect(0,0,w,h);}
-x.drawImage(img,0,0,w,h);
-return c.toDataURL('image/png');}
-async function mermaidPng(code,t,scale){
-const ground=await conduitDiagramTheme(code,t);
-const id='conduit-diagram-'+(++seq);
-let out;
-try{out=await mermaid.render(id,code);}
-finally{const left=document.getElementById(id);if(left)left.remove();
-const d=document.getElementById('d'+id);if(d)d.remove();}
-const doc=new DOMParser().parseFromString(out.svg,'image/svg+xml');
-const el=doc.documentElement;
-if(!el||el.nodeName.toLowerCase()!=='svg')throw new Error('no picture');
-const vb=(el.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);
-let w=vb.length===4&&vb[2]>0?vb[2]:parseFloat(el.getAttribute('width'))||0;
-let h=vb.length===4&&vb[3]>0?vb[3]:parseFloat(el.getAttribute('height'))||0;
-if(!(w>0&&h>0))throw new Error('empty picture');
-[w,h]=bound(w,h);
-el.setAttribute('width',String(w));el.setAttribute('height',String(h));
-el.removeAttribute('style');
-const text=new XMLSerializer().serializeToString(el);
-return {png:await svgPng(text,w,h,scale,ground),width:w,height:h};}
 function chartPng(code,t,scale){
 const cfg=JSON.parse(code);
 if(!cfg||typeof cfg!=='object'||!cfg.data)throw new Error('not a chart');
@@ -872,8 +847,8 @@ c.style.width=w+'px';c.style.height=h+'px';c.width=Math.round(w*scale);c.height=
 stage.appendChild(c);
 try{new Chart(c,cfg);return {png:c.toDataURL('image/png'),width:w,height:h};}
 finally{const made=Chart.getChart(c);if(made)made.destroy();stage.innerHTML='';}}
-window.conduitRender=async function(id,kind,code,t,scale){
-try{const r=kind==='mermaid'?await mermaidPng(code,t,scale):chartPng(code,t,scale);
+window.conduitRender=function(id,code,t,scale){
+try{const r=chartPng(code,t,scale);
 post({type:'done',id,ok:true,png:r.png,width:r.width,height:r.height});}
 catch(e){post({type:'done',id,ok:false});}};
 post({type:'ready'});})();"#;
@@ -888,9 +863,8 @@ fn renderer_page() -> String {
          <style>html,body{{margin:0;background:transparent;\
          font-family:-apple-system,BlinkMacSystemFont,sans-serif}}\
          #stage{{position:absolute;left:0;top:0;width:1600px}}</style>\
-         <script>{}</script><script>{}</script><script>{DIAGRAM_THEME_JS}</script></head>\
+         <script>{}</script></head>\
          <body><div id=\"stage\"></div><script>{RENDERER_JS}</script></body></html>",
-        script_safe(MERMAID_JS),
         script_safe(CHART_JS),
     )
 }
@@ -1229,11 +1203,13 @@ pub fn diagram_block(
                 .justify_center()
                 .px(px(12.))
                 .py(px(12.))
+                // An image keeps its own height where only its width is limited.
                 .child(
-                    img(ImageSource::Render(image.clone()))
+                    div()
                         .w_full()
                         .max_w(px(*width))
-                        .aspect_ratio(width / height),
+                        .aspect_ratio(width / height)
+                        .child(img(ImageSource::Render(image.clone())).size_full()),
                 );
             let fresh = at.elapsed() < FADE_IN && !cx.reduce_motion();
             Some(if fresh {
@@ -1314,6 +1290,8 @@ pub fn diagram_block(
         .into_any_element()
 }
 
+pub mod mermaid;
+
 #[cfg(test)]
 mod renderer_tests;
 
@@ -1323,7 +1301,7 @@ mod tests {
 
     fn key_n(n: u64) -> Key {
         Key {
-            kind: DiagramKind::Mermaid,
+            kind: DiagramKind::Chart,
             code: n,
             theme: 1,
             scale: 200,
@@ -1354,8 +1332,7 @@ mod tests {
         Job {
             id: n,
             key: key_n(n),
-            kind: DiagramKind::Mermaid,
-            code: format!("graph TD; A{n}-->B"),
+            code: "{}".into(),
             theme: String::new(),
             scale: 2.,
         }
@@ -1476,7 +1453,7 @@ mod tests {
         let vcx = cx.add_empty_window();
         let wk = vcx.update(|window, _| window_key(window));
         let key = Key {
-            kind: DiagramKind::Mermaid,
+            kind: DiagramKind::Chart,
             code: 7,
             theme: 7,
             scale: 200,
@@ -1498,8 +1475,7 @@ mod tests {
                         queue: VecDeque::from([Job {
                             id: 1,
                             key: key.clone(),
-                            kind: DiagramKind::Mermaid,
-                            code: "graph TD; A-->B".into(),
+                            code: "{}".into(),
                             theme: "{}".into(),
                             scale: 2.,
                         }]),
@@ -1591,7 +1567,7 @@ mod tests {
         let page = renderer_page();
         assert!(page.contains("connect-src 'none'") && page.contains("default-src 'none'"));
         assert!(!page.contains("unsafe-eval"));
-        assert!(page.contains("window.conduitRender") && page.contains("htmlLabels: false"));
-        assert!(page.len() > 1_000_000, "mermaid is inlined");
+        assert!(page.contains("window.conduitRender"));
+        assert!(page.len() > 100_000, "Chart.js is inlined");
     }
 }

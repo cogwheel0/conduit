@@ -567,14 +567,23 @@ Future<void> durableSend(
     _refuseDeviceDocuments(attachments, sentStates);
     final model = await asked.model.find(ref, askedAs: sendMutationOwner);
     _requireChatStillOpen(ref, sendMutationOwner);
-    await _replyInSharedChat(
-      ref,
-      chat: activeAtSendStart,
-      owner: sendMutationOwner,
-      model: model,
-      send: (shown) => inlineSend(inSharedChat: shown),
-      onTaken: committed,
-    );
+    final undecided = ref.read(undecidedRepliesProvider) as UndecidedReplies;
+    try {
+      await _replyInSharedChat(
+        ref,
+        chat: activeAtSendStart,
+        owner: sendMutationOwner,
+        model: model,
+        send: (shown) => inlineSend(inSharedChat: shown),
+        onTaken: committed,
+        attachments: attachments ?? const [],
+        sentStates: sentStates,
+        ownContext: contextAttachments,
+      );
+    } finally {
+      // Behind this one's, should they come back, too.
+      undecided.tellReturned();
+    }
     return;
   }
 
@@ -1389,7 +1398,7 @@ Future<List<Map<String, dynamic>>> resolveDurableFilesForTest(
 }) => _resolveDurableFilesFor(ref, attachments, sourceApi: sourceApi);
 
 String _titleFromText(String text) {
-  final trimmed = text.trim();
+  final trimmed = shownQuestionText(text).trim();
   if (trimmed.isEmpty) return kNewChatTitle;
   return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
 }
@@ -1446,7 +1455,9 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
       : _titleSourceOf(
           messages.where((message) => message.role == 'user').lastOrNull,
         );
-  final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final trimmed = shownQuestionText(
+    source,
+  ).trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
 }

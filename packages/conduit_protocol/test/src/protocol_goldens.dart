@@ -7543,6 +7543,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "msg-earlier",
   "content": "The first answer.",
+  "shownText": "What is @Tide for?",
   "timestampMs": 1758412800000,
   "model": "llama3.2:1b",
   "modelName": "Llama 3.2 1B",
@@ -8088,6 +8089,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -8289,6 +8291,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -8297,7 +8300,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatSummaryMenu': r'''
 {
   "id": "chat-4e2a9b10",
-  "title": "Harbour tide tables",
+  "title": "@Tide bell Harbour tide tables",
+  "storedTitle": "<@M:tide-bell|Tide bell> Harbour tide tables",
   "updatedAtMs": 1758412900000,
   "pinned": false,
   "archived": false,
@@ -8315,6 +8319,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": true,
     "generateTitle": true,
     "export": true,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -8340,7 +8345,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false,
+    "export": true,
+    "exportMarkdownOnly": true,
     "tags": false,
     "delete": false
   }
@@ -8354,6 +8360,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "markUnread": true,
   "generateTitle": true,
   "export": true,
+  "exportMarkdownOnly": false,
   "tags": true,
   "delete": false
 }''',
@@ -8381,6 +8388,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -8599,6 +8607,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -8607,7 +8616,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "msg-1",
       "role": "user",
-      "content": "How does the outbox order writes?",
+      "content": "How does <@M:tide|Tide> order writes?",
+      "shownText": "How does @Tide order writes?",
       "timestampMs": 1758412700000,
       "openWebUiLinks": false,
       "questionActions": [
@@ -8636,6 +8646,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -8765,6 +8776,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": true,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": true,
       "delete": false
     }
@@ -9142,6 +9154,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -9154,6 +9167,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,
@@ -10130,14 +10144,17 @@ const Map<String, String> protocolGoldens = <String, String>{
     "kind": "html",
     "source": "<p>Tides</p>",
     "argsText": ""
-  }
+  },
+  "reportsHeight": true
 }''',
 
   'embedDocument': r'''
 {
   "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
   "baseUrl": "https://embed.conduit.local/",
-  "pageScript": ""
+  "pageScript": "",
+  "frameScripts": "(() => {})();",
+  "contentRules": "[]"
 }''',
 
   'madeArtifact': r'''
@@ -11306,6 +11323,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -11459,6 +11477,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUi": true,
   "export": true,
   "exportJsonOnly": false,
+  "exportMarkdownOnly": false,
   "rollback": false,
   "merge": true,
   "branch": true,
@@ -11514,6 +11533,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
+  "exportMarkdownOnly": false,
   "rollback": true,
   "merge": false,
   "branch": false,
@@ -11559,6 +11579,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11570,6 +11591,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -11624,6 +11646,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11635,6 +11658,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": true,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": true,
@@ -11762,6 +11786,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11773,6 +11798,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -11807,7 +11833,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'exportChat': r'''
 {
   "chatId": "chat-9a2e4d1b",
-  "format": "markdown"
+  "format": "markdown",
+  "thinking": false
 }''',
 
   'chatExportFile': r'''
@@ -11893,6 +11920,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -11904,6 +11932,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,
@@ -12021,6 +12050,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -12032,6 +12062,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,
@@ -12829,7 +12860,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "gauges": [],
     "rateLimited": true,
     "rateLimitedUntilMs": 1762851000000,
-    "usageLevel": "low"
+    "usageMultiplier": 0.4,
+    "usageBasis": "Synthetic Small"
   },
   "canCompact": true,
   "compacting": false

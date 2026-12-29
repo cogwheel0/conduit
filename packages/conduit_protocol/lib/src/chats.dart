@@ -22,6 +22,11 @@ abstract class ChatSummary with _$ChatSummary {
 
     /// Empty while the chat has no name; a UI then says "New Chat".
     required String title,
+
+    /// The title as it is stored, which Rename starts from, where [title]
+    /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+    /// skill.
+    String? storedTitle,
     required int updatedAtMs,
     @Default(false) bool pinned,
     @Default(false) bool archived,
@@ -98,6 +103,10 @@ abstract class ChatMenuAbilities with _$ChatMenuAbilities {
 
     /// Export as a JSON backup or a Markdown transcript.
     @Default(false) bool export,
+
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    @Default(false) bool exportMarkdownOnly,
 
     /// Tags… (an Open WebUI chat the server holds).
     @Default(false) bool tags,
@@ -201,6 +210,9 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     required String id,
     required String role,
     required String content,
+    /// A user's message as drawn, where [content] has markup for a picked
+    /// model or skill: with its name. Plain text; edits take [content].
+    String? shownText,
     required int timestampMs,
     String? model,
 
@@ -211,10 +223,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     AnswerPresentationDto? answer,
 
     /// The links in this answer are its Open WebUI server's (the core's
-    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-    /// `channels.resolveLink`. In any other answer a link is a web link. A
-    /// version, and an answer being written, say it for themselves
-    /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+    /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+    /// a channel. A version and an answer being written say it for themselves.
     @Default(false) bool openWebUiLinks,
 
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
@@ -246,9 +256,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// What was attached to a question, or generated with an answer.
     @Default(<ChatFileDto>[]) List<ChatFileDto> files,
 
-    /// An assistant message, ready to draw: files, status, content,
-    /// error, code executions, sources and follow-ups, in the order
-    /// [MessageBlockKind] gives. Empty for the user's messages.
+    /// An assistant message, ready to draw, in the order [MessageBlockKind]
+    /// gives. Empty for the user's messages.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
     /// An assistant message's artifacts, in order; empty for the user's
@@ -457,6 +466,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
   const factory ChatMessageVersionDto({
     required String id,
     required String content,
+
+    /// As [ChatMessageDto.shownText], for an earlier version of a question.
+    String? shownText,
     required int timestampMs,
     String? model,
 
@@ -563,6 +575,10 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Export offers the JSON backup only (a Hermes chat's file, as Hermes
     /// Desktop exports it).
     @Default(false) bool exportJsonOnly,
+
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    @Default(false) bool exportMarkdownOnly,
 
     /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
     /// at and restore (`hermes.rollback.*`).
@@ -1256,45 +1272,6 @@ abstract class ChatForked with _$ChatForked {
 
   factory ChatForked.fromJson(Map<String, dynamic> json) =>
       _$ChatForkedFromJson(json);
-}
-
-/// What `chats.export` writes.
-enum ChatExportFormat {
-  /// The whole chat, every branch, as the JSON Open WebUI imports.
-  json,
-
-  /// The branch the transcript shows, as readable Markdown.
-  markdown,
-}
-
-/// Params for `chats.export`.
-@freezed
-abstract class ExportChat with _$ExportChat {
-  const factory ExportChat({
-    required String chatId,
-    required ChatExportFormat format,
-  }) = _ExportChat;
-
-  factory ExportChat.fromJson(Map<String, dynamic> json) =>
-      _$ExportChatFromJson(json);
-}
-
-/// Reply to `chats.export`: the file to save, read from the chat's stored
-/// copy. The window asks where to save it.
-@freezed
-abstract class ChatExportFile with _$ChatExportFile {
-  const factory ChatExportFile({
-    /// The name the save panel suggests: the title, then a stamp.
-    required String fileName,
-    required String content,
-    required String mimeType,
-
-    /// Edits made here that have not reached the server yet are in it.
-    @Default(false) bool hasUnsyncedChanges,
-  }) = _ChatExportFile;
-
-  factory ChatExportFile.fromJson(Map<String, dynamic> json) =>
-      _$ChatExportFileFromJson(json);
 }
 
 /// How `chats.generateTitle` ended.

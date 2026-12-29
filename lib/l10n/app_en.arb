@@ -10535,9 +10535,9 @@
   "@accountsSwitchKeepsQueued": {
     "description": "Second sentence of the confirmation before switching accounts while a reply is still being written: messages queued behind it are kept as unsent text in the message boxes of their chats."
   },
-  "accountsSwitchLosesQueued": "Queued messages in a temporary chat will be lost.",
+  "accountsSwitchLosesQueued": "Queued messages in a temporary chat or in one shared with you will be lost.",
   "@accountsSwitchLosesQueued": {
-    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept."
+    "description": "Sentence of the confirmation before switching accounts: messages queued in a temporary chat can't be kept, nor those in another person's chat that is shared with replies, as nothing of it is stored on the device."
   },
   "accountsQueuedLostTitle": "Queued messages will be lost",
   "@accountsQueuedLostTitle": {
@@ -14889,7 +14889,7 @@
   },
   "queuedNeedsHttps": "This server only takes messages at its https address.",
   "@queuedNeedsHttps": {
-    "description": "Why a message waits, on its card above the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
+    "description": "Why a message waits, an answer failed or a message was not sent, beside the button serverHttpsOfferAccept, which moves the server to its https:// address: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. The first sentence of serverTakesHttpsOnly, which names Settings where there is no button. Keep https in lower case."
   },
   "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
   "@serverTakesHttpsOnly": {

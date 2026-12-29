@@ -649,11 +649,13 @@ void main() {
     expect(rig.sent, isEmpty);
   });
 
-  for (final (backend, model, queued) in [
-    ('Open WebUI as markup', null, 'Ask <@M:tide|Tide> next'),
-    ('a Direct model as it reads', _directModel(), 'Ask @Tide next'),
+  for (final (backend, model) in [
+    ('Open WebUI', null),
+    ('a Direct model', _directModel()),
   ]) {
-    testQueue('a name picked is queued for $backend', (tester) async {
+    testQueue('a name picked is queued as markup with $backend', (
+      tester,
+    ) async {
       final rig = await _pump(tester);
       await rig.type('Ask @Tide next');
       final field = tester.widget<TextField>(find.byType(TextField).first);
@@ -669,9 +671,35 @@ void main() {
       }
       await tester.tap(find.text(queueLabel));
       await tester.pump();
-      expect(rig.drafts.map((d) => d.text), [queued]);
+      expect(rig.drafts.map((d) => d.text), ['Ask <@M:tide|Tide> next']);
     });
   }
+
+  testQueue('a queued message shows the names picked in it, also as it is '
+      'edited, and keeps them', (tester) async {
+    final rig = await _pump(tester);
+    const marked = 'Ask <@M:tide|Tide> next';
+    rig.container.read(chatDraftQueueProvider.notifier).enqueue(marked);
+    await tester.pump();
+    // The line over the message box, then the card in the sheet.
+    expect(find.text('Ask @Tide next'), findsOneWidget);
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ask @Tide next'), findsNWidgets(2));
+    expect(find.textContaining('<@M:'), findsNothing);
+    await tester.tap(
+      find.byKey(Key('chat-draft-edit-action-${rig.drafts.single.id}')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('<@M:'), findsNothing);
+    final box = find.byKey(Key('chat-draft-edit-${rig.drafts.single.id}'));
+    await tester.enterText(box, 'Then ask @Tide next');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(rig.drafts.single.text, 'Then ask <@M:tide|Tide> next');
+  });
 
   testQueue('while one answer of a comparison still runs the composer keeps '
       'Stop and Queue, and the queue goes out when the last answer ends', (

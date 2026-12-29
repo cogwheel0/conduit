@@ -3,6 +3,7 @@
 // calls it; the rules are tested here without Flutter.
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show
@@ -65,7 +66,7 @@ String temporaryChatTitle(List<ChatMessage> messages) {
     (message) => message.role == 'user',
     orElse: () => messages.first,
   );
-  final content = first.content;
+  final content = shownQuestionText(first.content);
   if (content.isEmpty) return kNewChatTitle;
   return content.length > 50 ? '${content.substring(0, 50)}...' : content;
 }

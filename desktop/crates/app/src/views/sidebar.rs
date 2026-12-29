@@ -216,7 +216,7 @@ pub enum ChatCommand {
     /// Tags…: the chat's tags, to add and take off.
     Tags,
     /// Export › Backup (JSON)… or Transcript (Markdown)….
-    Export(conduit_protocol::ChatExportFormat),
+    Export(crate::views::chat::export::ExportKind),
     /// Duplicate Chat: a LibreChat chat copied whole, on its server.
     Duplicate,
 }
@@ -4953,20 +4953,10 @@ impl SidebarView {
     pub fn menu_items(&self, chat: &ChatSummary, cx: &App) -> Vec<(String, ChatCommand)> {
         let l = cx.l10n();
         let offered = &chat.menu;
-        let export = if offered.export {
-            vec![
-                (
-                    format!("{}…", l.chat_export_json()),
-                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
-                ),
-                (
-                    format!("{}…", l.chat_export_markdown()),
-                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Markdown),
-                ),
-            ]
-        } else {
-            vec![]
-        };
+        let export: Vec<_> = (crate::views::chat::export::ExportKind::ALL.into_iter())
+            .filter(|kind| kind.offered(offered))
+            .map(|kind| (kind.label(l), ChatCommand::Export(kind)))
+            .collect();
         // Another user's chat is only read: pin, rename, move, archive and
         // delete all fail on it, and the core's rule still offers Export.
         if chat.read_only {
@@ -5054,7 +5044,7 @@ impl SidebarView {
         let mut filed = !chat.menu.r#move || folders.is_empty();
         let mut export: Option<NativeMenu> = None;
         for (label, command) in self.menu_items(chat, cx) {
-            // Export's two formats go in one submenu, in its place.
+            // Export's formats go in one submenu, in its place.
             if let ChatCommand::Export(_) = command {
                 export = Some(export.unwrap_or_default().menu(label, action(command)));
                 continue;
@@ -5173,9 +5163,7 @@ impl SidebarView {
                 crate::views::chat::tags_sheet::open(id, window, cx);
             }
             ChatCommand::Duplicate => self.duplicate(&id, cx),
-            ChatCommand::Export(format) => {
-                crate::views::chat::export::export(id, format, window, cx)
-            }
+            ChatCommand::Export(kind) => crate::views::chat::export::export(id, kind, window, cx),
             ChatCommand::MoveTo(folder) => {
                 list.update(cx, |c, cx| c.move_to(&id, Some(&folder), cx))
                     .detach();
@@ -5297,7 +5285,8 @@ impl SidebarView {
         self.reveal_row(|r| r.chat_id() == Some(chat_id));
         self.edit_name(
             NameTarget::Chat(chat_id.to_string()),
-            chat.title,
+            // As it is stored: a name drawn otherwise would be saved as such.
+            chat.stored_title.unwrap_or(chat.title),
             window,
             cx,
         );
@@ -7507,6 +7496,7 @@ mod selection_tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    export_markdown_only: false,
                     tags: true,
                     delete: true,
                 },

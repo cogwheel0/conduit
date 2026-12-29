@@ -357,7 +357,7 @@ class ChatApp {
         backoffProvider.overrideWithValue(
           Backoff(baseMs: 3600000, capMs: 3600000, jitter: () => 0.9),
         ),
-        openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
         if (answering == null)
           requestCompletionRunnerProvider.overrideWithValue(runner)
         else
@@ -379,12 +379,10 @@ class ChatApp {
   bool online;
   bool signedIn = true;
   User? user = FakeOpenWebUiServer.user;
-  var session = Object();
 
   /// Another account takes over, while a load from before still runs.
   void switchTo(User other) {
     user = other;
-    session = Object();
     container
       ..invalidate(currentUserProvider2)
       ..invalidate(openWebUiAuthSessionEpochProvider);

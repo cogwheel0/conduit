@@ -1,14 +1,28 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
-import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/shared_chat.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullSync;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -53,7 +67,22 @@ class _Web implements HttpClientAdapter {
 
   /// Runs once the message is stored, before anything reads the chat again.
   void Function()? onStored;
+
+  /// Answers a read of the chat in the server's place, by its number.
+  ResponseBody? Function(int read)? onRead;
+  int reads = 0;
+
+  /// Runs as a read of the chat fails, from the message on.
+  void Function()? onUnread;
   final sent = <Map<String, dynamic>>[];
+  final _asked = Completer<void>();
+
+  /// The request of the message that is [sending] has come. Fails where the send
+  /// ends without one.
+  Future<void> asked(Future<Object?> sending) => Future.any([
+    _asked.future,
+    sending.then((ended) => fail('Sent nothing, and ended with $ended.')),
+  ]);
   final saves = <String>[];
 
   @override
@@ -73,6 +102,7 @@ class _Web implements HttpClientAdapter {
     if (options.path == '/api/chat/completions') {
       final body = Map<String, dynamic>.from(options.data as Map);
       sent.add(body);
+      if (!_asked.isCompleted) _asked.complete();
       _sent = true;
       if (send case _Send.answered || _Send.replyLost) {
         _write(body);
@@ -104,7 +134,9 @@ class _Web implements HttpClientAdapter {
         saves.add(options.method);
         return json({'detail': 'Prohibited'}, 401);
       }
+      if (onRead?.call(++reads) case final answer?) return answer;
       if (_sent && !readable) {
+        onUnread?.call();
         throw DioException.connectionError(
           requestOptions: options,
           reason: 'offline',
@@ -123,6 +155,13 @@ class _Web implements HttpClientAdapter {
         };
       }
       return json(chat);
+    }
+    if (options.path == '/api/v1/files/tides') {
+      return json({
+        'id': 'tides',
+        'filename': 'Tides.pdf',
+        'meta': {'name': 'Tides.pdf', 'content_type': 'application/pdf'},
+      });
     }
     if (options.path == '/api/v1/users/user/settings') {
       return json({'ui': <String, Object?>{}});
@@ -161,6 +200,34 @@ class _Web implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+class _Input implements ComposerDraftInput {
+  String text = '';
+  void Function()? _listener;
+
+  @override
+  void addListener(void Function() listener) => _listener = listener;
+  @override
+  void removeListener(void Function() listener) => _listener = null;
+  @override
+  void replacePlainText(String text) {
+    this.text = text;
+    _listener?.call();
+  }
+
+  @override
+  String snapshotDraft() => text.isEmpty
+      ? ''
+      : jsonEncode({'v': 1, 'text': text, 'mentions': const []});
+  @override
+  bool restoreDraft(String snapshot) {
+    replacePlainText(switch (snapshot) {
+      '' => '',
+      _ => (jsonDecode(snapshot) as Map)['text'] as String,
+    });
+    return true;
+  }
+}
+
 Map<String, dynamic> _message(
   String id, {
   required String? parent,
@@ -182,6 +249,7 @@ void main() {
   late AppDatabase device;
   late FakeOpenWebUiServer server;
   late ChatApp app;
+  late ChatSyncClient client;
   late _Web web;
 
   setUp(() async {
@@ -201,6 +269,7 @@ void main() {
             'messages': {
               'q1': {
                 ..._message('q1', parent: null, content: 'Any herons?'),
+                'user': {'id': 'wren', 'name': 'Wren'},
                 'childrenIds': ['a1'],
               },
               'a1': _message('a1', parent: 'q1', content: 'One.', answer: true),
@@ -211,7 +280,7 @@ void main() {
     app = ChatApp(
       db,
       device,
-      ChatSyncClient(server),
+      client = ChatSyncClient(server),
       online: true,
       answering: server,
     );
@@ -260,6 +329,8 @@ void main() {
     check(await db.chatsDao.getChat(_chat)).isNull();
     check(await db.messagesDao.getForChat(_chat)).isEmpty();
     check(await db.select(db.outboxOps).get()).isEmpty();
+    final cached = await db.select(db.appCache).get();
+    check(cached.where((row) => row.key.contains(_chat))).isEmpty();
     check(web.saves).isEmpty();
   }
 
@@ -267,7 +338,23 @@ void main() {
       'replies', () async {
     check(app.container.read(activeConversationReadOnlyProvider)).isTrue();
     check(takesReplies()).isTrue();
+    check(comparisonAvailableIn(app.container.read, null)).isTrue();
+    check(
+      comparisonAvailableIn(
+        app.container.read,
+        app.container.read(activeConversationProvider),
+      ),
+    ).isFalse();
     await nothingKept();
+  });
+
+  test('a question names its author to everybody else', () async {
+    final question = app.container.read(chatMessagesProvider).first;
+    check(question.otherAuthorName('heron-1', 'Heron')).equals('Wren');
+    check(question.otherAuthorName('wren', 'Wren R.')).isNull();
+    // Two accounts can go by one name.
+    check(question.otherAuthorName('heron-1', 'Wren')).equals('Wren');
+    check(question.otherAuthorName(null, null)).isNull();
   });
 
   test('a reply goes to the server at once, after the newest message there, '
@@ -358,9 +445,7 @@ void main() {
       final sending = send('And storks?');
       // Taken back once the chat was read before the send.
       if (!stillAllowed) {
-        while (web.sent.isEmpty) {
-          await Future<void>.delayed(Duration.zero);
-        }
+        await web.asked(sending);
         server.setTakesReplies(_chat, false);
       }
       final (:taken, :error) = await sending;
@@ -391,14 +476,399 @@ void main() {
     },
   );
 
+  /// Runs [then] once no request can be under way any more.
+  Future<T> later<T>(Future<T> Function() then) => withClock(
+    Clock(() => DateTime.now().add(requestMayBeUnderWay)),
+    then,
+  );
+
+  late _Input input;
+  late ComposerDraftBinding binding;
+
+  /// What the message box holds, once it is the chat's on show.
+  Future<Future<String> Function()> openBox() async {
+    input = _Input();
+    binding = ComposerDraftBinding(
+      input,
+      boxes: app.container.read(messageBoxesProvider),
+      onFailure: (_, _) => fail('Nothing is read or stored.'),
+    );
+    addTearDown(binding.dispose);
+    var bound = Future<void>.value();
+    app.container.listen(
+      composerDraftContextProvider,
+      (_, chat) => bound = binding.bind(chat),
+      fireImmediately: true,
+    );
+    return () async {
+      await app.container.pump();
+      await bound;
+      return input.text;
+    };
+  }
+
+  for (final (arrived, sameSignIn) in [
+    (false, true),
+    (true, true),
+    (false, false),
+  ]) {
+    test('one that can\'t be looked up either, with another chat open by then: '
+        '${!sameSignIn
+            ? 'its words go with the sign-in'
+            : arrived
+            ? 'it is there once, as it had arrived'
+            : 'its words are in its own chat\'s box'} when that is opened '
+        'again', () async {
+      final box = await openBox();
+      final herons = app.container.read(activeConversationProvider)!;
+      web
+        ..send = arrived ? _Send.replyLost : _Send.lost
+        ..readable = false
+        ..onUnread = () => app.container
+            .read(activeConversationProvider.notifier)
+            .set(
+              herons.copyWith(id: 'mine', userId: null, messages: const []),
+            );
+      await send('And storks?');
+      check(shown()).isEmpty();
+      check(await box()).isEmpty();
+      web.readable = true;
+      if (!sameSignIn) {
+        app.container.invalidate(openWebUiAuthSessionEpochProvider);
+      }
+
+      app.container.invalidate(loadConversationProvider(_chat));
+      final again = await later(
+        () => app.container.read(loadConversationProvider(_chat).future),
+      );
+      check(await box()).isEmpty();
+      app.container.read(activeConversationProvider.notifier).set(again);
+      await pumpEventQueue();
+      check(shown()).deepEquals([
+        'Any herons?', 'One.', //
+        if (arrived) ...['And storks?', 'Two.'],
+      ]);
+      check(await box()).equals(sameSignIn && !arrived ? 'And storks?' : '');
+      await nothingKept();
+    });
+  }
+
+  /// Opens the chat again, as the server has it now.
+  Future<void> openAgain() async {
+    web.readable = true;
+    app.container.read(activeConversationProvider.notifier).clear();
+    app.container.invalidate(loadConversationProvider(_chat));
+    app.container
+        .read(activeConversationProvider.notifier)
+        .set(await app.container.read(loadConversationProvider(_chat).future));
+    await pumpEventQueue();
+  }
+
+  for (final laterLost in [false, true]) {
+    test('the next copy of the chat gives the words of one that did not arrive '
+        'back, whatever becomes of the one sent then'
+        '${laterLost ? ', also one found later' : ''}', () async {
+      final box = await openBox();
+      web
+        ..send = _Send.lost
+        ..readable = false;
+      await send('And storks?');
+      check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+      check(await box()).isEmpty();
+      web
+        ..readable = true
+        ..send = laterLost ? _Send.replyLost : _Send.answered;
+      check(
+        await later(() => send('Or egrets?')),
+      ).equals((taken: true, error: null));
+      final after = ['Any herons?', 'One.', 'Or egrets?', 'Two.'];
+      check(shown()).deepEquals(after);
+      check(await box()).equals('And storks?');
+      check((web.sent.last['user_message'] as Map)['parentId']).equals('a1');
+      await openAgain();
+      check(shown()).deepEquals(after);
+      check(await box()).equals('And storks?');
+      await nothingKept();
+    });
+  }
+
+  test('words that come back while another reply goes out wait until the box is '
+      'rid of that', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    web
+      ..readable = true
+      ..send = _Send.answered;
+    check(await box()).isEmpty();
+    input.replacePlainText('Or egrets?');
+    // As the phones' message box sends what it holds.
+    await later(
+      () => binding.whileSending(() async {
+        final (origin, sent, edits) = (
+          app.container.read(composerDraftContextProvider),
+          input.snapshotDraft(),
+          binding.draftEdits,
+        );
+        check((await send('Or egrets?')).taken).isTrue();
+        await binding.markSent(origin, sent, edits: edits);
+        if (input.snapshotDraft() == sent) input.replacePlainText('');
+      }),
+    );
+    check(await box()).equals('And storks?');
+  });
+
+  test('what went with one that did not arrive comes back with its words',
+      () async {
+    final box = await openBox();
+    app.container
+        .read(contextAttachmentsProvider.notifier)
+        .addWeb(
+          displayName: 'Tides',
+          content: 'High at six.',
+          url: 'https://tides.example',
+        );
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(app.container, 'And storks?', ['tides']);
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
+    await later(openAgain);
+    check(await box()).equals('And storks?');
+    check(app.container.read(attachedFilesProvider)).single
+      ..has((it) => it.fileId, 'id').equals('tides')
+      ..has((it) => it.fileName, 'name').equals('Tides.pdf')
+      ..has(isSendableTrayFile, 'can be sent').isTrue();
+    check(
+      app.container.read(contextAttachmentsProvider),
+    ).single.has((it) => it.displayName, 'name').equals('Tides');
+  });
+
+  test('so does what a queued one had with it, which was in no box', () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(
+      app.container,
+      'And storks?',
+      null,
+      contextAttachments: const [
+        ChatContextAttachment(
+          id: 'tides',
+          type: ChatContextAttachmentType.web,
+          displayName: 'Tides',
+          url: 'https://tides.example',
+          content: 'High at six.',
+        ),
+      ],
+    );
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
+    final box = await openBox();
+    await later(openAgain);
+    check(await box()).equals('And storks?');
+    check(
+      app.container.read(contextAttachmentsProvider),
+    ).single.has((it) => it.displayName, 'name').equals('Tides');
+  });
+
+  test('one that arrives between two reads is not taken for lost', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    web.readable = true;
+    client.onRead = (_) {
+      client.onRead = null;
+      // It is there now, on a branch somebody has left; and what was just read
+      // is out of date for the sync, which gives nothing.
+      web._write(web.sent.last);
+      final chat = server.getChatById(_chat)!['chat'] as Map;
+      server.saveFromTask(_chat, {
+        'history': {
+          'currentId': 'q2',
+          'messages': {
+            ...(chat['history'] as Map)['messages'] as Map,
+            'q2': _message('q2', parent: 'a1', content: 'And egrets?'),
+          },
+        },
+      });
+      unawaited(app.container.read(chatLocksProvider).runBarrier(() async {}));
+    };
+    await later(openAgain);
+    check(client.onRead).isNull();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And egrets?']);
+    check(await box()).isEmpty();
+  });
+
+  test('a broken answer to the look for one costs nothing of the chat',
+      () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await app.engine.close();
+    web
+      ..reads = 0
+      ..onRead = (read) => read == 1
+          ? null
+          : ResponseBody.fromString(
+              '[]',
+              200,
+              headers: {
+                'content-type': ['application/json'],
+              },
+            );
+    await openAgain();
+    check(web.reads).equals(2);
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+  });
+
+  for (final fails in [false, true]) {
+    test('an account that changes during that look gets nothing of the chat'
+        '${fails ? ', though it fails' : ''}', () async {
+      web
+        ..send = _Send.lost
+        ..readable = false;
+      await send('And storks?');
+      await app.engine.close();
+      web
+        ..readable = true
+        ..reads = 0
+        ..onRead = (read) {
+          if (read == 1) return null;
+          app.switchTo(
+            const User(
+              id: 'ida',
+              username: 'ida',
+              email: 'ida@example.test',
+              role: 'user',
+            ),
+          );
+          return fails ? ResponseBody.fromString('', 500) : null;
+        };
+      app.container.invalidate(loadConversationProvider(_chat));
+      await check(
+        app.container.read(loadConversationProvider(_chat).future),
+      ).throws<OpenWebUiConversationOwnershipException>();
+      check(web.reads).equals(2);
+    });
+  }
+
+  test('a copy that says nothing of it leaves one waiting', () async {
+    final chat = app.container.read(activeConversationProvider)!;
+    final reply = [
+      for (final (id, role) in [('q9', 'user'), ('a9', 'assistant')])
+        ChatMessage(
+          id: id,
+          role: role,
+          content: role == 'user' ? 'And storks?' : '',
+          timestamp: DateTime.utc(2026),
+        ),
+    ];
+    final whole = server.getChatById(_chat)!;
+    final replies = UndecidedReplies()..add(_chat, reply);
+    for (final (why, copy, response, asked) in [
+      ('asked for before', chat, whole, <List<ChatMessage>>[]),
+      ('one branch', chat, null, [reply]),
+      ('no box', withChatWriteAccess(chat, false), whole, [reply]),
+    ]) {
+      check(
+        because: why,
+        replies.settle(copy, response, asked).messages.last.id,
+      ).equals('a9');
+      check(because: why, replies.takeReturned(_chat)).isEmpty();
+    }
+    final settled = replies.settle(chat, whole, [reply]);
+    check(settled.messages).length.equals(2);
+    check(replies.takeReturned(_chat)).deepEquals(['And storks?']);
+    check(replies.takeReturned(_chat)).isEmpty();
+  });
+
+  test('the chat opened at once says that one may have arrived: its request can '
+      'still be under way', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await openAgain();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+    check(
+      app.container.read(chatMessagesProvider).last.error?.failure?.known,
+    ).equals(AnswerErrorCode.maybeSent);
+    check(await box()).isEmpty();
+    await later(openAgain);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    check(await box()).equals('And storks?');
+  });
+
+  test('one that waits can be put away', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await openAgain();
+    final messages = app.container.read(chatMessagesProvider);
+    bool canGo(ChatMessage message) =>
+        app.container.read(replyMayHaveArrivedProvider(message.id));
+    check(messages.map(canGo)).deepEquals([false, false, true, false]);
+    check(
+      await deleteChatMessageGroup(app.container, [messages[2].id]),
+    ).equals(ChatMessageDeleteOutcome.deleted);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    await later(openAgain);
+    check(shown()).deepEquals(['Any herons?', 'One.']);
+    check(await box()).isEmpty();
+    await nothingKept();
+  });
+
+  test('one that waits has its file by name', () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(app.container, 'And storks?', ['tides']);
+    // With no box to go back to, it is on the page.
+    server.setTakesReplies(_chat, false);
+    await openAgain();
+    final question = app.container.read(chatMessagesProvider)[2];
+    check(question.files).isNotNull().single
+      ..has((it) => it['name'], 'name').equals('Tides.pdf')
+      ..has((it) => it['content_type'], 'type').equals('application/pdf');
+  });
+
+  test('one that arrived on a branch left since is not there twice, read '
+      'without the sync either', () async {
+    web
+      ..send = _Send.replyLost
+      ..readable = false
+      ..onStored = () {
+        final chat = server.getChatById(_chat)!['chat'] as Map;
+        server.saveFromTask(_chat, {
+          'history': {
+            'currentId': 'q2',
+            'messages': {
+              ...(chat['history'] as Map)['messages'] as Map,
+              'q2': _message('q2', parent: 'a1', content: 'And egrets?'),
+            },
+          },
+        });
+      };
+    await send('And storks?');
+    await app.engine.close();
+    await openAgain();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And egrets?']);
+  });
+
   test(
     'Stop ends one\'s own answer there, and keeps nothing of it here',
     () async {
       web.send = _Send.running;
       final sending = durableSend(app.container, 'And storks?', null);
-      while (web.sent.isEmpty) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await web.asked(sending);
       check(app.container.read(isOwnChatStreamingProvider)).isTrue();
       await app.container.read(stopGenerationSettledProvider)();
       await sending.then((_) {}, onError: (Object _) {});
@@ -452,5 +922,48 @@ void main() {
     final Conversation? read = await app.engine.pullChatNow(_chat);
     check(read?.messages).isNotNull().length.equals(2);
     await nothingKept();
+  });
+
+  test('nor one whose account leaves while the chat is read', () async {
+    String? reader = FakeOpenWebUiServer.userId;
+    final pull = PullSync(
+      client: ChatSyncClient(server)..onRead = (_) => reader = null,
+      db: db,
+      locks: ConversationLocks(),
+      readerAccountId: () => reader,
+    );
+    check((await pull.pullChat(_chat))?.messages).isNotNull().length.equals(2);
+    check(reader).isNull();
+    await nothingKept();
+  });
+
+  for (final readable in [true, false]) {
+    test('what went with a reply that ${readable ? 'arrived' : 'may have '
+              'arrived'} after a lost answer leaves the message box', () async {
+      final tray = app.container.read(contextAttachmentsProvider.notifier);
+      tray.addWeb(
+        displayName: 'Tides',
+        content: 'High at six.',
+        url: 'https://tides.example',
+      );
+      web
+        ..send = _Send.replyLost
+        ..readable = readable;
+      check(await send('And storks?')).equals((taken: true, error: null));
+      check(app.container.read(contextAttachmentsProvider)).isEmpty();
+      await nothingKept();
+    });
+  }
+
+  test('what went with a reply that did not arrive stays in it', () async {
+    final tray = app.container.read(contextAttachmentsProvider.notifier);
+    tray.addWeb(
+      displayName: 'Tides',
+      content: 'High at six.',
+      url: 'https://tides.example',
+    );
+    web.send = _Send.lost;
+    check((await send('And storks?')).taken).isFalse();
+    check(app.container.read(contextAttachmentsProvider)).length.equals(1);
   });
 }

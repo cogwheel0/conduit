@@ -487,7 +487,7 @@ impl HttpClient {
         );
         let (socket, _) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            tokio_tungstenite::connect_async(request),
+            crate::link::connect(request),
         )
         .await
         .map_err(|_| error(codes::DAEMON_UNAVAILABLE, "the daemon did not answer"))?

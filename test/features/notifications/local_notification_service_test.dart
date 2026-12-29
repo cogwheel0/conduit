@@ -244,6 +244,9 @@ void main() {
     check(text('', '')).equals(l10n.notificationDefaultTitle);
     check(text('   ', '')).equals(l10n.notificationDefaultTitle);
     check(
+      text('Is <@M:tide|Tide> right?', 'Yes.'),
+    ).equals('Is @Tide right?: Yes.');
+    check(
       notificationDisplayTitle(
         const AppNotification(
           kind: NotificationKind.chatCompletion,

@@ -3,6 +3,7 @@
   "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
+  "exportMarkdownOnly": false,
   "rollback": true,
   "merge": false,
   "branch": false,

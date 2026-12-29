@@ -127,7 +127,9 @@ erDiagram
       'kanban\n  todo[To do]\n    a[$words]',
       dark: false,
     );
-    final title = scene.ops.singleWhere((op) => op.text == words);
+    final title = scene.ops.singleWhere(
+      (op) => op.text?.replaceAll('\n', ' ') == words,
+    );
     const measurer = mermaid.ApproximateTextMeasurer();
     final needs = measurer.measure(
       words,
@@ -294,6 +296,15 @@ erDiagram
       expect(_contrast(number.fill!, badge.fill!), greaterThan(4), reason: own);
       expect(scene.background ?? 0, ground, reason: own);
     }
+  });
+
+  test('a label in a box of two lines comes in two lines', () {
+    final scene = DiagramsService.layOut(
+      'mindmap\n  root\n    Deckhand with a rather long name',
+      dark: false,
+    );
+    final said = scene.ops.map((op) => op.text).whereType<String>();
+    expect(said, contains('Deckhand with a rather long\nname'));
   });
 
   test('a band of a Sankey diagram goes over from one colour to the other', () {
@@ -499,6 +510,46 @@ erDiagram
             ),
             greaterThan(4),
             reason: '$own, $word',
+          );
+        }
+      }
+    }
+  });
+
+  test('lines and points can be seen in the dark, and stay as they were in the '
+      'light', () {
+    for (final (code, seen) in <(String, bool Function(DiagramOpDto))>[
+      // The axis, its arrow and the lines down to what happened.
+      (
+        'timeline\n  1890 : Oil\n  1935 : Gas',
+        (op) =>
+            op.kind == DiagramOpKind.path &&
+            (op.dash != null || op.strokeWidth == 4),
+      ),
+      (
+        'journey\n  section Morning\n    Coffee: 5: Avery',
+        (op) => op.kind == DiagramOpKind.path && op.fill != null,
+      ),
+      (
+        'quadrantChart\n  Island: [0.3, 0.4]',
+        (op) => op.kind == DiagramOpKind.ellipse,
+      ),
+      (
+        'C4Context\n  Person(k, "Keeper")\n  System(l, "Lamp")\n'
+            '  Rel(k, l, "lights")',
+        (op) =>
+            op.text == 'lights' ||
+            op.kind == DiagramOpKind.path && op.stroke != null,
+      ),
+    ]) {
+      for (final (dark, card) in [(true, 0xff141414), (false, 0xfff3f3f3)]) {
+        final ops = DiagramsService.layOut(code, dark: dark).ops.where(seen);
+        expect(ops, isNotEmpty, reason: code);
+        for (final op in ops) {
+          expect(
+            _contrast((op.fill ?? op.stroke)!, card),
+            greaterThan(dark ? 4 : 1.5),
+            reason: '$code, dark: $dark',
           );
         }
       }

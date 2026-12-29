@@ -207,7 +207,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
             ref.read(attachedFilesProvider).isEmpty)) {
       return;
     }
-    final wireText = _outgoingText();
+    final wireText = _controller.toWireFormat().trim();
     final queue = ref.read(chatDraftQueueProvider.notifier);
     try {
       if (queue.enqueue(wireText) == null) return;

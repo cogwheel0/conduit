@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../providers/undecided_replies.dart';
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart'
     show
@@ -181,12 +182,33 @@ class _Draft {
   }
 }
 
-final messageBoxesProvider = Provider((ref) => MessageBoxes());
+final messageBoxesProvider = Provider((ref) {
+  final boxes = MessageBoxes();
+  // By the container: nothing watches this provider, whose own would pause.
+  final replies = ref.container.listen(undecidedRepliesProvider, (_, replies) {
+    boxes
+      .._endReturns?.call()
+      .._replies = replies
+      .._endReturns = replies.whenReturned(boxes._takeReturned);
+  }, fireImmediately: true);
+  ref.onDispose(replies.close);
+  return boxes;
+});
 
 /// The message boxes there are, each while its composer is.
 class MessageBoxes {
   final _bindings = <ComposerDraftBinding>{};
   final _whenEmpty = <void Function()>{};
+
+  /// Whose words can go back into a box.
+  UndecidedReplies? _replies;
+  void Function()? _endReturns;
+
+  void _takeReturned() {
+    for (final binding in _bindings) {
+      binding._takeReturned();
+    }
+  }
 
   /// Whether a new chat is begun in one: words are in it, or it listens.
   bool get beginNewChat => _bindings.any((binding) => binding._beginsNewChat);
@@ -467,8 +489,40 @@ class ComposerDraftBinding {
       preserveInput: preserveInput,
       remapped: remapped,
     ));
-    if (_current(next, version) && _context == next) onBound?.call();
+    if (_current(next, version) && _context == next) {
+      _takeReturned();
+      onBound?.call();
+    }
     saveLeft();
+  }
+
+  int _sends = 0;
+
+  /// Runs [send], which takes what it sent out of the input ([markSent]). Words
+  /// that come back meanwhile wait until then: behind those on their way, they
+  /// would keep them there.
+  Future<void> whileSending(Future<void> Function() send) async {
+    _sends++;
+    try {
+      await send();
+    } finally {
+      _sends--;
+      _takeReturned();
+    }
+  }
+
+  /// The words of replies in another person's chat that did not arrive go behind
+  /// what the input holds.
+  void _takeReturned() {
+    final (context, draft) = (_context, _draft);
+    if (_disposed || _sends > 0 || context == null || draft == null) return;
+    if (context.scope != 'readonly' || _requested != context) return;
+    final words = boxes?._replies?.takeReturned(context.chatId) ?? const [];
+    if (words.isEmpty) return;
+    _observe();
+    draft.append('', words);
+    _prefill = null;
+    _show(draft);
   }
 
   /// Saves what was left in other chats before there was a store, where there

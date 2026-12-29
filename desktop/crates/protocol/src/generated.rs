@@ -5443,6 +5443,51 @@ fn default_channel_posted_alert() -> bool {
     true
 }
 
+/// What `chats.export` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatExportFormat {
+    /// The whole chat, every branch, as the JSON Open WebUI imports.
+    #[serde(rename = "json")]
+    Json,
+    /// The branch the transcript shows, as readable Markdown.
+    #[serde(rename = "markdown")]
+    Markdown,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `chats.export`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportChat {
+    pub chat_id: String,
+    pub format: ChatExportFormat,
+    /// Whether a Markdown transcript has what the models wrote before their
+    /// answers. A JSON backup always does.
+    #[serde(default = "default_export_chat_thinking")]
+    pub thinking: bool,
+}
+
+fn default_export_chat_thinking() -> bool {
+    true
+}
+
+/// Reply to `chats.export`: the file to save, read from the chat's stored
+/// copy. The window asks where to save it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatExportFile {
+    /// The name the save panel suggests: the title, then a stamp.
+    pub file_name: String,
+    pub content: String,
+    pub mime_type: String,
+    /// Edits made here that have not reached the server yet are in it.
+    #[serde(default)]
+    pub has_unsynced_changes: bool,
+}
+
 /// What an Open WebUI prompt asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChatPromptKind {
@@ -6196,6 +6241,11 @@ pub struct ChatSummary {
     pub id: String,
     /// Empty while the chat has no name; a UI then says "New Chat".
     pub title: String,
+    /// The title as it is stored, which Rename starts from, where `title`
+    /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+    /// skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_title: Option<String>,
     pub updated_at_ms: i64,
     #[serde(default)]
     pub pinned: bool,
@@ -6274,6 +6324,10 @@ pub struct ChatMenuAbilities {
     /// Export as a JSON backup or a Markdown transcript.
     #[serde(default)]
     pub export: bool,
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    #[serde(default)]
+    pub export_markdown_only: bool,
     /// Tags… (an Open WebUI chat the server holds).
     #[serde(default)]
     pub tags: bool,
@@ -6388,6 +6442,10 @@ pub struct ChatMessageDto {
     pub id: String,
     pub role: String,
     pub content: String,
+    /// A user's message as drawn, where `content` has markup for a picked
+    /// model or skill: with its name. Plain text; edits take `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -6398,10 +6456,8 @@ pub struct ChatMessageDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AnswerPresentationDto>,
     /// The links in this answer are its Open WebUI server's (the core's
-    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-    /// `channels.resolveLink`. In any other answer a link is a web link. A
-    /// version, and an answer being written, say it for themselves
-    /// (`ChatMessageVersionDto.openWebUiLinks`, `TurnBlocks.openWebUiLinks`).
+    /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+    /// a channel. A version and an answer being written say it for themselves.
     #[serde(default)]
     pub open_web_ui_links: bool,
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
@@ -6433,9 +6489,8 @@ pub struct ChatMessageDto {
     /// What was attached to a question, or generated with an answer.
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
-    /// An assistant message, ready to draw: files, status, content,
-    /// error, code executions, sources and follow-ups, in the order
-    /// `MessageBlockKind` gives. Empty for the user's messages.
+    /// An assistant message, ready to draw, in the order `MessageBlockKind`
+    /// gives. Empty for the user's messages.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
     /// An assistant message's artifacts, in order; empty for the user's
@@ -6644,6 +6699,9 @@ pub struct ChatUsageDto {
 pub struct ChatMessageVersionDto {
     pub id: String,
     pub content: String,
+    /// As `ChatMessageDto.shownText`, for an earlier version of a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -6747,6 +6805,10 @@ pub struct ChatAbilities {
     /// Desktop exports it).
     #[serde(default)]
     pub export_json_only: bool,
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    #[serde(default)]
+    pub export_markdown_only: bool,
     /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
     /// at and restore (`hermes.rollback.*`).
     #[serde(default)]
@@ -6839,6 +6901,7 @@ impl Default for ChatAbilities {
             open_web_ui: Default::default(),
             export: Default::default(),
             export_json_only: Default::default(),
+            export_markdown_only: Default::default(),
             rollback: Default::default(),
             merge: Default::default(),
             branch: Default::default(),
@@ -7465,43 +7528,6 @@ pub struct ForkChat {
 #[serde(rename_all = "camelCase")]
 pub struct ChatForked {
     pub chat_id: String,
-}
-
-/// What `chats.export` writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ChatExportFormat {
-    /// The whole chat, every branch, as the JSON Open WebUI imports.
-    #[serde(rename = "json")]
-    Json,
-    /// The branch the transcript shows, as readable Markdown.
-    #[serde(rename = "markdown")]
-    Markdown,
-    /// A value this build does not know, from a newer daemon. It decodes
-    /// only: it encodes as `"unknown"`, which the daemon refuses.
-    #[serde(other, rename = "unknown")]
-    Unknown,
-}
-
-/// Params for `chats.export`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportChat {
-    pub chat_id: String,
-    pub format: ChatExportFormat,
-}
-
-/// Reply to `chats.export`: the file to save, read from the chat's stored
-/// copy. The window asks where to save it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatExportFile {
-    /// The name the save panel suggests: the title, then a stamp.
-    pub file_name: String,
-    pub content: String,
-    pub mime_type: String,
-    /// Edits made here that have not reached the server yet are in it.
-    #[serde(default)]
-    pub has_unsynced_changes: bool,
 }
 
 /// How `chats.generateTitle` ended.
@@ -8704,7 +8730,7 @@ pub enum DiagramOpKind {
     /// A path (`DiagramOpDto.path`).
     #[serde(rename = "path")]
     Path,
-    /// Text, wrapped to its box's width and drawn inside the box.
+    /// Text, its lines broken to fit its box's width, drawn inside the box.
     #[serde(rename = "text")]
     Text,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -9301,6 +9327,11 @@ pub struct DirectContextLimit {
 #[serde(rename_all = "camelCase")]
 pub struct EmbedDocumentQuery {
     pub embed: EmbedDto,
+    /// Whether the page tells its content's height, for a window that shows it
+    /// at that height: it posts `{"type":"height","height":N}`, in points, to
+    /// the web view's message handler `conduitHost`, from its main frame.
+    #[serde(default)]
+    pub reports_height: bool,
 }
 
 /// Reply to `embeds.document`: the page an embed is shown as, made by the
@@ -9318,6 +9349,15 @@ pub struct EmbedDocument {
     /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
     #[serde(default)]
     pub page_script: String,
+    /// Run this too in every frame, before the page's own scripts; empty where
+    /// the host's network setting lets a page load.
+    #[serde(default)]
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that let the page load
+    /// nothing: set them before it loads, and load none where they can't be
+    /// set. Null for a page that may load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rules: Option<String>,
 }
 
 /// Params for `embeds.htmlFile`: a file's `text`, with the name and type its
@@ -13159,9 +13199,18 @@ pub struct HermesProviderPlanDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limited_until_ms: Option<i64>,
     /// How much the chat's model draws on the plan: `free`, `low`,
-    /// `medium` or `top_tier`.
+    /// `medium` or `top_tier`. Hermes 0.23.6 and later say only `free`, and
+    /// give `usageMultiplier` for the others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_level: Option<String>,
+    /// How many times as much of the plan a request on the chat's model draws
+    /// as one on `usageBasis`, as Hermes rounds it: `3×`, one decimal at most,
+    /// `<0.1×` below that. Both are given or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_multiplier: Option<f64>,
+    /// Hermes's name for the model `usageMultiplier` is against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_basis: Option<String>,
 }
 
 /// Params for `hermes.context.compact`: summarize the chat's older
@@ -16490,9 +16539,13 @@ pub struct KeptDraftFile {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format, for
-    /// a model on its server).
+    /// The text, with the names picked in it in Open WebUI's wire format. As
+    /// it goes out, it is written for the model it goes to.
     pub text: String,
+    /// `text` as the queue draws it, where that is not `text`
+    /// (`ChatMessageDto.shownText`), and as its editor shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
     #[serde(default)]
@@ -16751,7 +16804,8 @@ pub struct QueueFileRef {
     pub key: String,
 }
 
-/// Params for `queue.edit`.
+/// Params for `queue.edit`: `text` is what became of `QueuedDraftDto.shownText`.
+/// Each picked name it left alone stays one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueEdit {
@@ -35024,7 +35078,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0x1a7168a42986, // dto ChatAbilities
+    0xb5a86adbaab3, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -35038,9 +35092,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x79b8889b4584, // dto ChatMessageDto
-    0xb93e4334f7fe, // dto ChatMessageVersionDto
+    0x7bfaabf4cc08, // dto ChatMenuAbilities
+    0xed6c6b26e195, // dto ChatMessageDto
+    0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -35065,7 +35119,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x48a806dbab68, // dto ChatSettingsState
     0x31887429d9a6, // dto ChatShare
     0x8e672e524011, // dto ChatSourceDto
-    0x0519f73e5ff3, // dto ChatSummary
+    0x6fddef693b1d, // dto ChatSummary
     0x2bf6fecc4cb7, // dto ChatSystemPrompt
     0x3661b9d7d6f5, // dto ChatTagEdit
     0x5a753d68e806, // dto ChatTaskDto
@@ -35136,12 +35190,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x41160ffc543a, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
-    0xd7f9d2c2fc75, // dto EmbedDocument
-    0x4654565a69cc, // dto EmbedDocumentQuery
+    0xc70120777e51, // dto EmbedDocument
+    0x9d6b3293cfef, // dto EmbedDocumentQuery
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
-    0x8d2ae13c3d56, // dto ExportChat
+    0x8fcc45e5c2b4, // dto ExportChat
     0x62f848522534, // dto ExternalAuthCompletion
     0x4ebd93d6c606, // dto FetchUrl
     0x56e3925128c9, // dto FetchedUrl
@@ -35259,7 +35313,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x21a81f657dfd, // dto HermesProcessKill
     0xebab55fa6f7c, // dto HermesProcessRef
     0x0f8aba4dc58a, // dto HermesProfiles
-    0x97d1bb22b371, // dto HermesProviderPlanDto
+    0xd92deb9658df, // dto HermesProviderPlanDto
     0xbe122f9cfb5f, // dto HermesQueueResult
     0x0b200e788230, // dto HermesQueuedTurnDto
     0x9f9313ae485d, // dto HermesQueuedTurnEdit
@@ -35477,7 +35531,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
     0xd59c8cb38b73, // dto QueuedCompletionDto
-    0xc795824d4c57, // dto QueuedDraftDto
+    0x282c9b4a8ff8, // dto QueuedDraftDto
     0xa1448fc55b17, // dto QueuedTurnRef
     0xbf6b28a7f085, // dto QuickPillOption
     0xdc46bd46d326, // dto QuickPillOptions

@@ -19,10 +19,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, AsyncWindowContext, ClickEvent, Context, Role, WeakEntity, Window, div, px};
 
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sso::run_proxy_sso;
+use crate::shell::sso::{proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::views::forms::{form_buttons, form_error, form_note};
-use crate::views::proxy_sign_in_again::{Renewal, renew};
+use crate::views::proxy_sign_in_again::{Renewal, open_server_settings, renew};
 use crate::views::sign_in::server_chip;
 use crate::views::words;
 
@@ -353,6 +353,7 @@ impl Render for ConnectionIssueView {
             })
         };
         let proxy = self.can_renew_proxy(cx);
+        let window = proxy_sign_in::has_window(proxy_sign_in::os(cx));
         let idle = self.busy == Busy::Idle;
         // What went wrong: the proxy's session, or the server turning the
         // account away; a failed try says why instead.
@@ -363,7 +364,9 @@ impl Render for ConnectionIssueView {
             (Some(e), _) => form_error("connection-issue-error", e, cx).into_any_element(),
             (None, _) => form_error(
                 "connection-issue-status",
-                if proxy {
+                if proxy && !window {
+                    l10n.desktop_proxy_needs_header()
+                } else if proxy {
                     l10n.desktop_proxy_session_ended()
                 } else {
                     l10n.could_not_connect_generic()
@@ -388,7 +391,19 @@ impl Render for ConnectionIssueView {
         )
         .disabled(!idle)
         .on_click(handler(|s, window, cx| s.retry(window, cx)));
-        if proxy {
+        if proxy && !window {
+            buttons.push(retry.into_any_element());
+            buttons.push(
+                Button::new(
+                    "connection-issue-server",
+                    l10n.desktop_server_settings_ellipsis(),
+                )
+                .primary()
+                .disabled(!idle)
+                .on_click(Rc::new(|_, _, cx| open_server_settings(cx)))
+                .into_any_element(),
+            );
+        } else if proxy {
             buttons.push(retry.into_any_element());
             buttons.push(
                 Button::new(

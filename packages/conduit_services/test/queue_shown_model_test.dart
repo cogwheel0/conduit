@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -132,6 +133,7 @@ void main() {
     provider.release('kiln');
     await owui.chats.taskStarted.future;
     check(owui.chats.completions.single['model']).equals('kettle-model');
+    check(jsonEncode(owui.chats.completions.single)).contains(r'<$sk1|Tidy>');
     check(provider.requests).length.equals(1);
   });
 
@@ -162,6 +164,25 @@ void main() {
           e.has((e) => e.args['reason'], 'reason').equals('contextNotOffered'),
     );
     check(turns.queueGet(chatId).drafts).isEmpty();
+
+    // A skill goes along by its name alone.
+    await turns.queueAddToShown(
+      const QueueAdd(
+        chatId: chatId,
+        text: r'And $Tidy it',
+        mentions: [
+          ComposerMentionDto(
+            start: 4,
+            end: 9,
+            id: 'sk1',
+            label: 'Tidy',
+            kind: MentionKind.skill,
+          ),
+        ],
+      ),
+    );
+    final asked = provider.asked(r'And $Tidy it');
     hold.complete();
+    await asked;
   });
 }

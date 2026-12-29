@@ -29,8 +29,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use conduit_protocol::{
-    AccessAudience, AccessEdit, AccessRef, AccessResourceKind, AppSettingsPatch, ChatExportFormat,
-    ChatRef, ShareAudience, WorkspaceDetail, WorkspaceKind, WorkspaceRef, WorkspaceSave, methods,
+    AccessAudience, AccessEdit, AccessRef, AccessResourceKind, AppSettingsPatch, ChatRef,
+    ShareAudience, WorkspaceDetail, WorkspaceKind, WorkspaceRef, WorkspaceSave, methods,
 };
 use gpui_kit::{AsyncApp, Entity, point, px};
 
@@ -39,6 +39,7 @@ use super::*;
 use crate::stores::chat::{ChatStore, Role as MessageRole, RowItem};
 use crate::stores::composer::{PickerRow, picker_rows};
 use crate::views::chat::actions::{RowCommand, RowContext};
+use crate::views::chat::export::ExportKind;
 
 /// The second fake model, as the seed names it.
 const MODEL_B: &str = "fake-model-b";
@@ -653,18 +654,18 @@ async fn export(chat_id: &str, dir: &Path, cx: &mut AsyncApp) -> bool {
     let out = dir.join("exports");
     std::fs::create_dir_all(&out).ok();
     let mut pass = true;
-    for format in [ChatExportFormat::Json, ChatExportFormat::Markdown] {
+    for kind in [ExportKind::Backup, ExportKind::Transcript] {
         let id = chat_id.to_string();
         let out = out.clone();
         let task =
-            cx.update(move |cx| crate::views::chat::export::export_to_dir(id, format, out, cx));
+            cx.update(move |cx| crate::views::chat::export::export_to_dir(id, kind, out, cx));
         let path = task.await;
         let text = path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
-        match format {
-            ChatExportFormat::Json => {
+        match kind {
+            ExportKind::Backup => {
                 let json: Option<Value> = serde_json::from_str(&text).ok();
                 let ok_json = json.as_ref().is_some_and(|v| {
                     let v = if v.is_array() {

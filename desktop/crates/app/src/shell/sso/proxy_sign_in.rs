@@ -34,6 +34,7 @@ use url::Url;
 use super::attempt::Attempt;
 use super::web_sign_in::{EndRequest, WEB_SIGN_IN_TIMEOUT, WebSignInOutcome, finish, follow};
 use super::{SSO_TIMEOUT, origin_of};
+use crate::keymap::KeyOs;
 use crate::stores::rpc::Rpc;
 
 type Cookies = BTreeMap<String, String>;
@@ -120,6 +121,24 @@ fn is_page_of(page: &str, address: &str) -> bool {
             .strip_prefix(base.path().trim_end_matches('/'))
             .is_some_and(|rest| rest.starts_with('/'))
 }
+
+/// Whether the proxy's page has a window on `os`. Where it has none, the server's
+/// custom headers are the way through.
+pub fn has_window(os: KeyOs) -> bool {
+    os == KeyOs::Mac
+}
+
+/// The system the views offer a proxy's sign-in for.
+pub fn os(cx: &App) -> KeyOs {
+    cx.try_global::<SignInOs>()
+        .map_or(KeyOs::CURRENT, |os| os.0)
+}
+
+/// Test hook: the system [`os`] answers with.
+#[derive(Clone, Copy, Debug)]
+pub struct SignInOs(pub KeyOs);
+
+impl gpui_kit::Global for SignInOs {}
 
 /// Opens the window for `account`'s server and resolves once it signed in,
 /// was refused, closed or ran out of time. Leaving `attempt` closes it.

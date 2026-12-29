@@ -209,6 +209,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
     _shouldProtectLocalStreamingState,
   ),
   chatPicksSessionProvider.overrideWith(ChatPicksSession.new),
+  folderModelLookupProvider.overrideWith(FolderModelLookups.new),
   // The model last picked in the chat, which regenerating an answer of an
   // earlier multi-model turn uses.
   chatModelPickProvider.overrideWith(ChatModelPickNotifier.new),

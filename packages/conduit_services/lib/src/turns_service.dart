@@ -67,6 +67,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart'
     show HermesRestoredHistory, hermesRestoredHistory;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
@@ -3315,6 +3316,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             givenUp: session.pending?.drop.future,
           );
           refuseIfStopped();
+          // As it is by now: the call can have begun long before.
+          final folderId = choice == null
+              ? null
+              : await folderForNewChat(_container, choice.folderId);
+          account.require('the call\'s folder was read');
+          refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
           if (choice != null && !session.scope.isDisposed) {
@@ -3322,10 +3329,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               scope
                   .read(temporaryChatEnabledProvider.notifier)
                   .set(choice.temporary);
-              final folderId = choice.folderId;
-              if (folderId != null) {
-                scope.read(pendingFolderIdProvider.notifier).set(folderId);
-              }
+              scope.read(pendingFolderIdProvider.notifier).set(folderId);
             } else {
               session.callNewChat = null;
             }
@@ -5594,7 +5598,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           if (temporary.ownerOf(chatId, messages) == ChatOwner.device)
             'backend': kDirectTransport,
         },
-        title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
+        title: titleFromFirstMessage(messages),
         folderId: folderId,
       );
     }

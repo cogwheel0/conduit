@@ -64,15 +64,41 @@ void main() {
       expect(plain(r'$a &amp;lt; b$'), r'$a &lt; b$');
       expect(
         plain('> So\n> \$\$\n> a &lt; b\n> \$\$'),
-        contains('\$\$\na < b\n\$\$'),
+        endsWith('> \$\$\n> a < b\n> \$\$'),
       );
       expect(plain(r'\(x &gt; 0\)'), r'$x > 0$');
       expect(plain(r'$f&#x27;(x)$ or $f&#39;(x)$'), r"$f'(x)$ or $f'(x)$");
     });
 
+    test('a formula stays in its step, its quote and its row', () {
+      expect(
+        plain(
+          '1. a\n   \$\$\n   x\n   y\n   \$\$\n   b\n2. c\n   d\n\n'
+          '> e\n> \$\$z\$\$\n> f\n> g',
+        ),
+        '1. a  \n   \n   \$\$\n   x\n   y\n   \$\$\n\n   b\n2. c  \n   d\n\n'
+        '> e  \n> \n> \$\$\n> z\n> \$\$\n>\n> f  \n> g',
+      );
+      expect(
+        plain('1. a\n\n   ```\n   x\n   ```\n\n   \$\$y\$\$\n2. b'),
+        '1. a\n\n   ```\n   x\n   ```\n\n   \$\$\n   y\n   \$\$\n\n2. b',
+      );
+      expect(plain('| a |\n|---|\n| \$\$x\$\$ |'), '| a |\n|---|\n| \$x\$ |');
+    });
+
     test('leaves an address as it is', () {
       const link = r'[the $h$ page](https://a.example/Tide_\(chart\))';
       expect(plain('$link \\(h\\)'), '$link \$h\$');
+      // Whatever else the answer has.
+      for (final address in [
+        r'https://a.example/$p$',
+        r'https://a.example/$$p$$',
+        r'[it](https://a.example/$$p$$)',
+        r'- https://a.example/\[p\]',
+      ]) {
+        expect(plain(address), address);
+        expect(plain('$address\n\n\$\$x\$\$'), startsWith('$address\n'));
+      }
     });
 
     test('leaves a raw < inside math alone', () {

@@ -384,6 +384,7 @@ mod tests {
             answering: false,
             awaiting_approval: false,
             read_only: false,
+            stored_title: None,
             id: id.into(),
             title: format!("Chat {id}"),
             updated_at_ms: at,

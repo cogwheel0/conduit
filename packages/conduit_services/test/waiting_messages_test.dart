@@ -7,8 +7,6 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -16,6 +14,7 @@ import 'package:test/test.dart';
 
 import 'support/fake_owui_auth_server.dart';
 import 'support/core.dart';
+import 'support/online.dart';
 import 'support/step_clock.dart';
 import 'support/window.dart';
 
@@ -32,7 +31,10 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('turns-queue');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [onlineIsTheTests],
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -109,17 +111,6 @@ void main() {
     return clock.during(done.future);
   }
 
-  /// Reports the network [online] or not, as the window does, and completes
-  /// once the core reads it so.
-  Future<void> reportNetwork({required bool online}) {
-    final read = Completer<void>();
-    final watch = runtime.container.listen<bool>(isOnlineProvider, (_, next) {
-      if (next == online && !read.isCompleted) read.complete();
-    });
-    runtime.reportNetwork(online: online);
-    return read.future.whenComplete(watch.close);
-  }
-
   for (final shown in [true, false]) {
     test('each follows the answer to the one before, in a chat '
         '${shown ? 'on screen' : 'nothing shows'}', () async {
@@ -139,7 +130,7 @@ void main() {
       );
 
       chats.stopServer();
-      await reportNetwork(online: false);
+      await runtime.container.setOnline(false);
       final second = await send('Second with the net');
       // Until that one waits, the chat counts as answering and takes no other.
       await until(
@@ -160,7 +151,7 @@ void main() {
         ),
       );
       chats.startServer();
-      runtime.reportNetwork(online: true);
+      await runtime.container.setOnline(true);
       await asksLeft(1);
       if (shown) {
         // The last answer is being written; the one before it is there.

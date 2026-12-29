@@ -1,6 +1,7 @@
 {
   "id": "chat-4e2a9b10",
-  "title": "Harbour tide tables",
+  "title": "@Tide bell Harbour tide tables",
+  "storedTitle": "<@M:tide-bell|Tide bell> Harbour tide tables",
   "updatedAtMs": 1758412900000,
   "pinned": false,
   "archived": false,
@@ -18,6 +19,7 @@
     "markUnread": true,
     "generateTitle": true,
     "export": true,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }

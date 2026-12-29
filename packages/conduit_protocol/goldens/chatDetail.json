@@ -19,6 +19,7 @@
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -27,7 +28,8 @@
     {
       "id": "msg-1",
       "role": "user",
-      "content": "How does the outbox order writes?",
+      "content": "How does <@M:tide|Tide> order writes?",
+      "shownText": "How does @Tide order writes?",
       "timestampMs": 1758412700000,
       "openWebUiLinks": false,
       "questionActions": [
@@ -56,6 +58,7 @@
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,

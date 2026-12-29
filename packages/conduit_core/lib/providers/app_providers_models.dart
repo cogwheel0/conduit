@@ -1488,7 +1488,9 @@ class SelectedModel extends _$SelectedModel {
   /// it is only what may stand in for one that is gone.
   void offer(Model? model) => chatOwnsSelection(ref.container.read)
       ? showChatModel(ref, standIn: (model: model))
-      : set(model);
+      : ref.container
+            .read(folderModelLookupProvider.notifier)
+            .unlessSaid(() => set(model));
 
   /// Shows what the open chat uses.
   void show(Model? model) => state = model;

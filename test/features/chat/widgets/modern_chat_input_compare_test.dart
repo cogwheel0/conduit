@@ -438,6 +438,60 @@ void main() {
     );
   });
 
+  for (final edited in [false, true]) {
+    composerTest('words left in the box by a send that failed '
+        '${edited ? 'stay when they were edited' : 'go'} once their message '
+        'is answered', (tester) async {
+      late ProviderContainer container;
+      container = await pump(
+        tester,
+        draftHost: (text, _, onPrepared) async {
+          await durableSend(
+            container,
+            text,
+            null,
+            onAssistantPlaceholderCreated: onPrepared,
+          );
+          return null;
+        },
+      );
+      Future<String?> stored() => pumpDatabaseOperation(
+        tester,
+        () => ComposerDraftStore(db).read('chat', 'chat-a'),
+      );
+      await recording(tester, container, 'sent-recording');
+      await tester.enterText(find.byType(TextField), 'Four tiles');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await settle(tester);
+      if (edited) {
+        await tester.enterText(find.byType(TextField), 'Five tiles');
+        await settle(tester);
+      }
+      final words = edited ? 'Five tiles' : 'Four tiles';
+      expect(composerText(tester), words);
+      expect(await stored(), contains(words));
+
+      final messages = container.read(chatMessagesProvider);
+      container.read(chatMessagesProvider.notifier).setMessages([
+        for (final message in messages)
+          message.role == 'assistant'
+              ? message.copyWith(content: 'Fired.', isStreaming: false)
+              : message,
+      ]);
+      await settle(tester);
+      expect(composerText(tester), edited ? words : isEmpty);
+      expect(await stored(), edited ? contains(words) : anyOf(isNull, isEmpty));
+      expect(
+        await pumpDatabaseOperation(
+          tester,
+          () => db.composerRecordingsDao.readPcm('sent-recording'),
+        ),
+        isEmpty,
+      );
+    });
+  }
+
   composerTest('a send goes out though the draft\'s saved recordings cannot be '
       'read', (tester) async {
     await tester.runAsync(

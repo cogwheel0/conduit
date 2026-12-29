@@ -4720,7 +4720,7 @@
   "accountsSwitchStopsReply": "Cambiar de cuenta la detendrá.",
   "accountsSignOutStopsReply": "Cerrar sesión la detendrá.",
   "accountsSwitchKeepsQueued": "Los mensajes en cola estarán en el cuadro de mensaje de sus chats cuando vuelvas.",
-  "accountsSwitchLosesQueued": "Los mensajes en cola de un chat temporal se perderán.",
+  "accountsSwitchLosesQueued": "Los mensajes en cola de un chat temporal o de uno compartido contigo se perderán.",
   "accountsQueuedLostTitle": "Los mensajes en cola se perderán",
   "accountsSignOutLosesQueued": "Los mensajes en cola se perderán.",
   "accountsSwitchAnyway": "Cambiar de todos modos",

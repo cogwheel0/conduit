@@ -181,6 +181,25 @@ void main() {
     }
   });
 
+  test('steps with a formula each are one list', () {
+    final document = compilePreparedMarkdownSync(
+      prepareMarkdownContent(
+        '1. Depth:\n   \$\$\n   d = 3\n   \$\$\n   in metres.\n'
+        '2. Tide:\n\$\$h = 2\$\$\n3. Sum:\n   \\[ s = d + h \\]\n\nEnd.',
+        streaming: false,
+      ),
+    );
+    final [list, end] = document.nodes.cast<CompiledMarkdownElement>();
+    expect((list.tag, end.textContent), ('ol', 'End.'));
+    final steps = list.children.cast<CompiledMarkdownElement>().toList();
+    expect(
+      [for (final step in steps) step.children.first.textContent],
+      ['Depth:', 'Tide:', 'Sum:'],
+    );
+    expect(steps.first.children.last.textContent, 'in metres.');
+    expect(document.blockLatexExpressions, hasLength(3));
+  });
+
   testWidgets('a formula shows no placeholder, wherever it stands', (
     tester,
   ) async {

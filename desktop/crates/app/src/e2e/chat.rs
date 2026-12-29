@@ -266,21 +266,18 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     // Another user's chat still exports (it is read, never written).
     let out = dir.join("exports");
     std::fs::create_dir_all(&out).ok();
-    for format in [
-        conduit_protocol::ChatExportFormat::Json,
-        conduit_protocol::ChatExportFormat::Markdown,
-    ] {
+    for kind in crate::views::chat::export::ExportKind::ALL {
         let (id, out) = (chat.clone(), out.clone());
         let task =
-            cx.update(move |cx| crate::views::chat::export::export_to_dir(id, format, out, cx));
+            cx.update(move |cx| crate::views::chat::export::export_to_dir(id, kind, out, cx));
         let text = task
             .await
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
         pass &= ok(
-            &format!("another user's chat exports as {format:?}"),
-            match format {
-                conduit_protocol::ChatExportFormat::Json => text.contains("\"history\""),
+            &format!("another user's chat exports as {kind:?}"),
+            match kind {
+                crate::views::chat::export::ExportKind::Backup => text.contains("\"history\""),
                 _ => !text.trim().is_empty(),
             },
         );
@@ -413,7 +410,7 @@ async fn shared_folder(
     .unwrap_or_default();
     pass &= ok(
         &format!("its context menu is Export alone ({items:?})"),
-        items.len() == 2
+        items.len() == crate::views::chat::export::ExportKind::ALL.len()
             && items
                 .iter()
                 .all(|(_, c)| matches!(c, crate::views::sidebar::ChatCommand::Export(_))),
