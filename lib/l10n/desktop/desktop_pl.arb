@@ -2049,6 +2049,7 @@
   "desktopShareSheetUnavailable": "Nie udało się otworzyć udostępnionych elementów. Udostępnij je ponownie.",
   "desktopSignInTokenRequired": "Wklej token, aby się zalogować.",
   "desktopProxySessionEnded": "Twoja sesja w proxy logowania przed tym serwerem wygasła. Zaloguj się ponownie przez proxy, aby dalej korzystać z tego konta.",
+  "desktopProxyNeedsHeader": "Ten serwer znajduje się za proxy logowania, a Conduit nie może otworzyć strony proxy na tym komputerze. Wpisz własny nagłówek, który proxy przyjmuje, na przykład token dostępu.",
   "desktopProxySignInFailed": "Nie udało się zalogować przez proxy. Spróbuj ponownie.",
   "desktopUsageMicrophone": "Conduit słucha, gdy dyktujesz wiadomość lub mówisz w rozmowie głosowej. Nagranie dyktowania zostaje przy wersji roboczej, dopóki jej nie wyślesz.",
   "desktopUsageSpeechRecognition": "Conduit zamienia dyktowane słowa na tekst na tym Macu, gdy w Ustawienia › Głos wybierzesz „Na tym Macu”.",

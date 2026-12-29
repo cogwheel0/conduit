@@ -2049,6 +2049,7 @@
   "desktopShareSheetUnavailable": "无法打开共享的项目。请重新共享。",
   "desktopSignInTokenRequired": "请粘贴令牌以登录。",
   "desktopProxySessionEnded": "此服务器前的登录代理会话已结束。请重新通过代理登录，以继续使用此帐户。",
+  "desktopProxyNeedsHeader": "此服务器前有登录代理，而 Conduit 无法在这台电脑上打开该代理的页面。请输入代理接受的自定义标头，例如访问令牌。",
   "desktopProxySignInFailed": "无法通过代理登录。请重试。",
   "desktopUsageMicrophone": "当你听写消息或在语音通话中说话时，Conduit 会聆听。听写的录音会随草稿保留，直到你发送为止。",
   "desktopUsageSpeechRecognition": "当你在“设置 › 语音”中选择“在此 Mac 上”时，Conduit 会在此 Mac 上将你听写的内容转为文字。",

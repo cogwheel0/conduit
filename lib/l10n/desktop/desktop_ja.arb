@@ -2049,6 +2049,7 @@
   "desktopShareSheetUnavailable": "共有された項目を開けませんでした。もう一度共有してください。",
   "desktopSignInTokenRequired": "サインインするにはトークンを貼り付けてください。",
   "desktopProxySessionEnded": "このサーバーの前段にあるサインインプロキシのセッションが終了しました。このアカウントを引き続き使うには、プロキシ経由で再度サインインしてください。",
+  "desktopProxyNeedsHeader": "このサーバーの前段にはサインインプロキシがあり、このコンピューターではConduitからプロキシのページを開けません。アクセストークンなど、プロキシが受け付けるカスタムヘッダーを入力してください。",
   "desktopProxySignInFailed": "プロキシ経由でサインインできませんでした。もう一度お試しください。",
   "desktopUsageMicrophone": "Conduit は、メッセージを音声入力するときや音声通話で話すときに聞き取ります。音声入力の録音は、送信するまで下書きと一緒に保存されます。",
   "desktopUsageSpeechRecognition": "「設定」›「音声」で「この Mac」を選ぶと、Conduit は音声入力した内容をこの Mac 上でテキストに変換します。",

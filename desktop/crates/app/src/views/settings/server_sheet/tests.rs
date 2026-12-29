@@ -345,6 +345,40 @@ fn an_address_keeps_and_sends_its_tailscale_routing(cx: &mut gpui_kit::TestAppCo
     }
 }
 
+/// Where a sign-in proxy's page has no window, Save says what gets through, and
+/// opens the fields for it.
+#[gpui_kit::test]
+fn an_address_behind_a_proxy_without_its_window_asks_for_a_header(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use crate::shell::sso::proxy_sign_in::SignInOs;
+    let (daemon, stores, vcx) = bench(cx);
+    daemon.returns::<methods::ServersAddressesCheck>(
+        serde_json::from_value(json!({"outcome": "behindProxy", "checkId": "c1",
+            "url": "http://127.0.0.1:20532"}))
+        .unwrap(),
+    );
+    daemon.returns::<methods::ServersAddressesList>(seed_lab());
+    vcx.update(|_, cx| cx.set_global(SignInOs(crate::keymap::KeyOs::Windows)));
+    open_seed_lab(&stores, vcx);
+    on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(Some("e2"), w, cx));
+    vcx.run_until_parked();
+    let mut editor = None;
+    on_sheet::<ServerSheet>(vcx, |s, w, cx| {
+        let open = s.editor.clone().expect("the editor is open");
+        open.update(cx, |e, cx| e.save(w, cx));
+        editor = Some(open);
+    });
+    vcx.run_until_parked();
+    let editor = editor.unwrap();
+    let words = vcx.update(|_, cx| cx.l10n().desktop_proxy_needs_header());
+    editor.read_with(vcx, |e, _| {
+        assert_eq!(e.error, Some(words));
+        assert!(e.advanced_open && !e.busy);
+    });
+    assert!(daemon.calls::<methods::ServersAddressesSave>().is_empty());
+}
+
 fn ids(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
