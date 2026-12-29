@@ -6,7 +6,7 @@
 //! them. A change goes to the daemon and the store shows what it answers.
 //!
 //! Fetched on every daemon session, after an account change, on
-//! `settings.interfaceChanged` (another window's change) and when Settings
+//! `settings.interfaceChanged` (a change, or the server's first word) and when Settings
 //! opens (a change made on the web or the phone meanwhile).
 
 use conduit_daemon::RpcError;

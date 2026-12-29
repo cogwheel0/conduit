@@ -43545,7 +43545,8 @@ public enum ChatTextDirectionDto: Codable, Hashable, Sendable {
 /// to the web and the phone. Each is the account's own value, else the
 /// server's default for every user, else Open WebUI's. Reply to
 /// `settings.interface` and `settings.setInterface`;
-/// `settings.interfaceChanged` follows a change from any window.
+/// `settings.interfaceChanged` follows a change, from any window or found on the
+/// server, and the server's first word since the start ([keptOnly]).
 public struct InterfaceSettingsDto: Codable, Equatable, Sendable {
   /// An Open WebUI account is signed in, so these apply.
   public var available: Bool
@@ -53737,8 +53738,9 @@ public enum Methods {
   }
 
   /// The Open WebUI account's Interface settings kept on its server (auto-
-  /// generation, display, rendering, copying, input and voice switches);
-  /// `settings.interfaceChanged` follows a change.
+  /// generation, display, rendering, copying, input and voice switches). It
+  /// answers with what is known at once, and `settings.interfaceChanged` follows
+  /// if the server says something else, or says it for the first time.
   ///
   /// `settings.interface`: no params -> InterfaceSettingsDto.
   public enum SettingsInterface: ConduitMethod {
@@ -59016,8 +59018,9 @@ public enum EventNames {
   /// Core's `AppSettings` changed, from any window or the daemon itself.
   /// No payload; `settings.get` says what they are now.
   public static let settingsChanged = "settings.changed"
-  /// The account's Interface settings changed from a window. No payload;
-  /// `settings.interface` says what they are now.
+  /// The account's Interface settings are others now, whether from a window or
+  /// found so on its server, or the server has said them for the first time since
+  /// the start. No payload; `settings.interface` says what they are now.
   public static let settingsInterfaceChanged = "settings.interfaceChanged"
   /// The notification settings changed (`notifications.get` says how), from
   /// any window, the server's mirror or the daemon itself. No payload.
@@ -59327,8 +59330,9 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `settings.changed`.
   case settingsChanged
-  /// The account's Interface settings changed from a window. No payload;
-  /// `settings.interface` says what they are now.
+  /// The account's Interface settings are others now, whether from a window or
+  /// found so on its server, or the server has said them for the first time since
+  /// the start. No payload; `settings.interface` says what they are now.
   ///
   /// `settings.interfaceChanged`.
   case settingsInterfaceChanged

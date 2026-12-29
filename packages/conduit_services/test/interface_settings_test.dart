@@ -123,12 +123,9 @@ void main() {
     );
     addTearDown(container.dispose);
     final events = EventBus();
-    final told = Completer<void>();
+    var told = 0;
     events.attach('window', (envelope) {
-      if (envelope.event == ConduitEvents.settingsInterfaceChanged &&
-          !told.isCompleted) {
-        told.complete();
-      }
+      if (envelope.event == ConduitEvents.settingsInterfaceChanged) told++;
     });
     final settings = CoreSettingsService(container, events: events);
     addTearDown(settings.dispose);
@@ -140,6 +137,8 @@ void main() {
     check(read.autoTags).isTrue();
     check(read.chatDirection).equals(ChatTextDirectionDto.auto);
     check(read.detectArtifacts).isTrue();
+    await pumpEventQueue();
+    check(told, because: 'the first word of the server').equals(1);
 
     final saved = await settings.setInterface(
       const InterfaceSettingsPatch(
@@ -153,7 +152,8 @@ void main() {
         detectArtifacts: false,
       ),
     );
-    await told.future;
+    await pumpEventQueue();
+    check(told, because: 'the change').equals(2);
 
     check(server.settings['ui'] as Map<String, dynamic>).deepEquals(
       <String, dynamic>{

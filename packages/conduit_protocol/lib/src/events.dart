@@ -71,8 +71,9 @@ abstract final class ConduitEvents {
   /// No payload; `settings.get` says what they are now.
   static const String settingsChanged = 'settings.changed';
 
-  /// The account's Interface settings changed from a window. No payload;
-  /// `settings.interface` says what they are now.
+  /// The account's Interface settings are others now, whether from a window or
+  /// found so on its server, or the server has said them for the first time since
+  /// the start. No payload; `settings.interface` says what they are now.
   static const String settingsInterfaceChanged = 'settings.interfaceChanged';
 
   /// The notification settings changed (`notifications.get` says how), from
