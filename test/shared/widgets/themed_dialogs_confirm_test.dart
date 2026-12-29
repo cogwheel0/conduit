@@ -232,28 +232,55 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
-  testWidgets('one that goes with its page is no system alert on iOS 26, and has '
-      'no answer then', (tester) async {
+  testWidgets('on iOS 26 one that goes with its page is closed with it, without '
+      'an answer, and one answered before is not', (tester) async {
+    // As the plugin does: a new alert takes down the one there, unanswered, and
+    // one without an action is refused.
+    Completer<Object?>? standing;
+    messenger.setMockMethodCallHandler(alertChannel, (call) {
+      alertCalls.add(call);
+      standing?.complete(null);
+      standing = null;
+      if ((call.arguments as Map)['actions'] == null) {
+        return Future.error(PlatformException(code: 'no_enabled_action'));
+      }
+      return (standing = Completer<Object?>()).future;
+    });
     final router = _twoPages();
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     final answers = <bool?>[];
-    unawaited(
-      ThemedDialogs.ask(
-        tester.element(find.text('Chat')),
-        title: 'Send this?',
-        message: 'Show June',
-        goesWithPage: true,
-      ).then(answers.add),
-    );
-    await tester.pumpAndSettle();
-    expect(alertCalls, isEmpty);
-    expect(find.text('Show June'), findsOneWidget);
+    Future<void> ask() async {
+      unawaited(
+        ThemedDialogs.ask(
+          tester.element(find.text('Chat')),
+          title: 'Send this?',
+          message: 'Show June',
+          goesWithPage: true,
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+    }
 
+    await ask();
+    expect((alertCalls.single.arguments as Map)['message'], 'Show June');
+    expect(answers, isEmpty);
     router.go('/other');
     await tester.pumpAndSettle();
-    expect(find.text('Show June'), findsNothing);
     expect(answers, [null]);
-  });
+    expect(standing, isNull);
+
+    router.go('/chat');
+    await tester.pumpAndSettle();
+    await ask();
+    standing!.complete({'index': 1});
+    standing = null;
+    await tester.pumpAndSettle();
+    alertCalls.clear();
+    router.go('/other');
+    await tester.pumpAndSettle();
+    expect(answers, [null, true]);
+    expect(alertCalls, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a tap beside the question says no, and one that goes with its page '
       'has no answer', (tester) async {

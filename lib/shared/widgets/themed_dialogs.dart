@@ -107,7 +107,8 @@ class ThemedDialogs {
       false;
 
   /// [confirm], but null where nobody answered: the question went with the page
-  /// it was over. It never completes where the navigator itself went.
+  /// it was over. One of the app's own never completes where the navigator
+  /// itself went.
   static Future<bool?> ask(
     BuildContext context, {
     required String title,
