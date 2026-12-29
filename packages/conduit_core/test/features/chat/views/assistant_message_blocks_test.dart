@@ -931,6 +931,11 @@ void main() {
         '> ```js x```\n\$\$\n```js x```\na\n\n\\]\n\nEnd.\n',
         '- ```sh\n  a\n\n  b\n  ```\n\n\$\$\n```x``` y\n\nz\n\$\$\n\nEnd.\n',
         '- ```\n  ```\n\nw\n\n```\na\n\nb\n```\n\none\ntwo\n\nEnd.\n',
+        // A formula and the item, quote or note it stands in.
+        '1. a\n   \$\$\n   x\n   \$\$\n   b\n\n2. c\n\n   \$\$y\$\$\n\n   d\n\nEnd.\n',
+        '1. a\n\$\$x\$\$\nb\n2. c\n\nEnd.\n',
+        '> a\n> \\[\n> x\n> \\]\n> b\n\nEnd.\n',
+        '> [!NOTE]\n> \$\$x\$\$\n> b\n\nEnd.\n',
         // The end of what is closed is certain, signs or not.
         'a\n    ~~~\n\nb\n\nEnd.\n',
         'a\n~~\n\nb\n\nEnd.\n',

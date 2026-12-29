@@ -105,7 +105,11 @@ String normalizeTextForPlainMarkdown(
     return end >= 0 && end < range.end;
   });
   final tokenizer = MathTokenizer();
-  final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
+  final tokenized = tokenizeMathOutsideDetailsTags(
+    tokenizer,
+    mask.masked,
+    written: ranges.isEmpty ? null : mask.restore,
+  );
 
   var prose = _unescapeBareLinks(
     tokenizer.restoreAddresses(_escapeProse(tokenized)),
@@ -115,20 +119,20 @@ String normalizeTextForPlainMarkdown(
   // the text has there.
   final hidden = freeCharacter(mask.masked);
   final own = freeCharacter('${mask.masked}$hidden');
-  final withMath = tokenizer.replaceTokens(prose, (
-    _,
-    span, {
-    required wrapped,
-  }) {
+  final withMath = tokenizer.replaceTokens(prose, (_, span, {required place}) {
     final source = tokenizer.restore(span.source);
     if (mask.hasToken(source)) {
       // Math that would swallow code: code wins, the delimiters stay prose.
-      return _escapeProse(source);
+      return '${_escapeProse(source)}${place?.replaced ?? ''}';
     }
     final tex = unescapeStoredText(tokenizer.restore(span.tex));
     final block = span.isDisplay ? _displayMath(tex) : _inlineMath(tex);
-    final shown = wrapped ? '\n\n$block\n\n' : block;
-    return '${hidden * _newlines(source)}${shown.replaceAll('\n', own)}';
+    final shown = place == null
+        ? block
+        : '${place.before}${_inside(place.margin, block)}'
+              '${place.after}';
+    final lines = _newlines(source) + _newlines(place?.replaced ?? '');
+    return '${hidden * lines}${shown.replaceAll('\n', own)}';
   });
   final broken = text.contains('\n')
       ? _breakLines(
@@ -243,7 +247,7 @@ String _breakLines(
     number += linesIn(line);
     if (number == breaks.end || index + 1 == lines.length) break;
     if (breaks.after.contains(number) &&
-        !line.endsWith(ownBreak) &&
+        !_endsApart(line, ownBreak) &&
         !_escapedAt(line, line.length)) {
       if (!line.endsWith('  ')) out.write(line.endsWith(' ') ? ' ' : '  ');
     }
@@ -252,6 +256,28 @@ String _breakLines(
   }
   return out.toString();
 }
+
+/// [block], begun at [margin], with each further line there. One that has the
+/// indent of its item already needs none.
+String _inside(String margin, String block) {
+  if (margin.isEmpty) return block;
+  final [first, ...rest] = block.split('\n');
+  final indent = margin.trim().isEmpty;
+  return [
+    first,
+    for (final line in rest)
+      indent && line.startsWith(margin) ? line : '$margin$line',
+  ].join('\n');
+}
+
+/// Whether [line] ends with a formula and the blank line behind it, a quote's
+/// marks in that.
+bool _endsApart(String line, String ownBreak) {
+  final last = line.lastIndexOf(ownBreak);
+  return last >= 0 && _quoteMarks.hasMatch(line.substring(last + 1));
+}
+
+final _quoteMarks = RegExp(r'^[ \t>]*$');
 
 /// Escapes unclaimed `$` and unescaped `<` in masked, math-tokenized prose.
 String _escapeProse(String prose) {
