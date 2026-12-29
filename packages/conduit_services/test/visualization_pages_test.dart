@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/visualizations/visualization_frame.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -21,6 +24,16 @@ final class _Active extends Notifier<ApiService?> {
   ApiService? build() => null;
 
   void set(ApiService? api) => state = api;
+}
+
+/// A sign-in of the account's, another once it is renewed.
+final _session = NotifierProvider<_Session, Object>(_Session.new);
+
+final class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void renew() => state = Object();
 }
 
 /// Answers with a script naming its address, once [held] lets it, or not at
@@ -50,18 +63,32 @@ void main() {
   late _Server server;
   late ProviderContainer container;
   late VisualizationPages pages;
-  late void Function(String? id) use;
+  late Future<void> Function(String? id) use;
   late Future<String> rule;
 
   setUp(() {
     server = _Server();
     container = ProviderContainer(
-      overrides: [apiServiceProvider.overrideWith((ref) => ref.watch(_active))],
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => ref.watch(_active)),
+        activeServerProvider.overrideWith(
+          (ref) async => ref.watch(_active)?.serverConfig,
+        ),
+        currentUserProvider2.overrideWith((ref) {
+          final id = ref.watch(_active)?.serverConfig.id;
+          return id == null
+              ? null
+              : User(id: 'ava-$id', username: 'ava', email: '', role: 'user');
+        }),
+        openWebUiAuthSessionEpochProvider.overrideWith(
+          (ref) => ref.watch(_session),
+        ),
+      ],
     );
     addTearDown(container.dispose);
     rule = Future.value('');
     pages = VisualizationPages(container, () => rule);
-    use = (id) {
+    use = (id) async {
       ApiService? api;
       if (id != null) {
         final workers = WorkerManager();
@@ -78,6 +105,7 @@ void main() {
         addTearDown(api.dispose);
       }
       container.read(_active.notifier).set(api);
+      await container.read(activeServerProvider.future);
     };
   });
 
@@ -91,7 +119,7 @@ void main() {
 
   test('a page is the core\'s, held to no host, under the names the Mac\'s web '
       'view has', () async {
-    use('harbour');
+    await use('harbour');
     final page = await pages.page(query);
     Map<String, dynamic> fixture(String name) => jsonDecode(
       File('../conduit_core/test/fixtures/$name').readAsStringSync(),
@@ -113,7 +141,7 @@ void main() {
   test(
     "a page is under the rule of the server's admin, once it is known",
     () async {
-      use('harbour');
+      await use('harbour');
       final known = Completer<String>();
       rule = known.future;
       var made = false;
@@ -125,8 +153,25 @@ void main() {
     },
   );
 
+  test('a page is given also when the sign-in is renewed meanwhile', () async {
+    await use('harbour');
+    final (known, answer) = (Completer<String>(), Completer<void>());
+    rule = known.future;
+    server.held = answer.future;
+    final page = pages.page(query);
+    final library = pages.library(chart);
+    await pumpEventQueue();
+    container.read(_session.notifier).renew();
+    known.complete('');
+    await pumpEventQueue();
+    container.read(_session.notifier).renew();
+    answer.complete();
+    expect((await page).purifier, contains('harbour.example'));
+    expect((await library).source, contains('harbour.example'));
+  });
+
   test("the last account's rule makes no page for the next", () async {
-    use('harbour');
+    await use('harbour');
     final known = Completer<String>();
     rule = known.future;
     final refused = expectLater(
@@ -140,7 +185,7 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    use('pier');
+    await use('pier');
     known.complete('');
     await refused;
   });
@@ -148,7 +193,7 @@ void main() {
   test(
     'the scripts are read once for an account, and anew for another',
     () async {
-      use('harbour');
+      await use('harbour');
       await pages.page(query);
       final page = await pages.page(query);
       final library = await pages.library(chart);
@@ -158,18 +203,18 @@ void main() {
         'https://harbour.example/visualizations/chart.umd.min.js',
       ]);
 
-      use('pier');
+      await use('pier');
       final next = await pages.page(query);
       expect(next.purifier, isNot(page.purifier));
       expect(server.asked.last, startsWith('https://pier.example/'));
 
-      use(null);
+      await use(null);
       await expectLater(pages.page(query), unavailable);
     },
   );
 
   test('a server that gives none is said, and asked again', () async {
-    use('harbour');
+    await use('harbour');
     server.away = true;
     await expectLater(pages.page(query), unavailable);
     await expectLater(pages.library(chart), unavailable);
@@ -180,7 +225,7 @@ void main() {
   test(
     'a script read for the last account is not handed to the next',
     () async {
-      use('harbour');
+      await use('harbour');
       final answer = Completer<void>();
       server.held = answer.future;
       final page = pages.page(query);
@@ -195,14 +240,14 @@ void main() {
         ),
       );
       await pumpEventQueue();
-      use('pier');
+      await use('pier');
       answer.complete();
       await refused;
     },
   );
 
   test('no other script is given', () async {
-    use('harbour');
+    await use('harbour');
     for (final name in ['purifier', '../app.js', '']) {
       await expectLater(
         pages.library(VisualizationLibraryQuery(library: name)),
