@@ -75,6 +75,18 @@ def bundled(repo: Path, args) -> list[str]:
             ],
         )
     )
+    # AccessKit's crates refer to this file and don't carry it.
+    out.append(
+        section(
+            "Chromium's accessibility code, in AccessKit",
+            [
+                "Parts of the AccessKit crates, which GPUI uses on every system, are derived",
+                "from Chromium's accessibility code (BSD-3-Clause).",
+                "",
+                fence(read(texts / "accesskit-LICENSE.chromium")),
+            ],
+        )
+    )
     # Sparkle, AccessKit's Mac adapter and the whisper library ship in the Mac's
     # bundle only.
     if args.platform == "macos":
@@ -174,6 +186,14 @@ def bundled(repo: Path, args) -> list[str]:
             ],
         )
     )
+    # The engine's own licence, among the Dart packages, names both without
+    # their texts.
+    dagre = repo / "third_party/mermaid/packages/mermaid_core/lib/src/vendor/dagre/LICENSE"
+    for title, about, text in (
+        ("mermaid", "conduitd's diagram engine, mermaid_core, is a port of mermaid.js (MIT).", texts / "mermaid-LICENSE"),
+        ("dart_dagre", "mermaid_core includes a modified copy of dart_dagre (Apache-2.0).", dagre),
+    ):
+        out.append(section(title, [about, "", fence(read(text))]))
     novnc = read(repo / "assets/computer/novnc-LICENSE.txt")
     novnc_version = re.search(r"noVNC (\d+\.\d+\.\d+)", novnc).group(1)
     out.append(
