@@ -507,6 +507,8 @@ pub struct CodeBlock {
     footer: Option<AnyElement>,
     /// Starts folded to its header (Always Collapse Code Blocks).
     collapsed: bool,
+    /// Stands in the user's bubble.
+    in_bubble: bool,
     /// What the reader's fold choice is kept under: the block in its
     /// message, which stays the same as streamed code grows.
     fold_key: Option<SharedString>,
@@ -521,6 +523,7 @@ impl CodeBlock {
             run: None,
             footer: None,
             collapsed: false,
+            in_bubble: false,
             fold_key: None,
         }
     }
@@ -544,6 +547,10 @@ impl CodeBlock {
     /// it); otherwise open until folded.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+    pub fn in_bubble(mut self, in_bubble: bool) -> Self {
+        self.in_bubble = in_bubble;
         self
     }
     pub fn lang(mut self, lang: Option<String>) -> Self {
@@ -681,7 +688,7 @@ impl RenderOnce for CodeBlock {
             .flex_col()
             // SPEC's Code Card: the code-card fill, radius 10, no border.
             .rounded(px(t.radii().code))
-            .bg(t.roles.code)
+            .bg(t.code_fill(self.in_bubble))
             .overflow_hidden()
             .child(
                 div()

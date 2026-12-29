@@ -542,10 +542,10 @@ impl ConduitTheme {
         // Where a palette's cards are the page's own colour (Claude, T3 Chat in
         // light), its muted tone stands in, or what it fills would vanish into
         // the transcript.
-        let card_apart = if contrast_ratio(c.card, s.panel) < 1.05 {
-            c.muted
-        } else {
+        let card_apart = if stands_apart(c.card, s.panel) {
             c.card
+        } else {
+            c.muted
         };
         let content_layers = [
             s.panel,
@@ -723,6 +723,18 @@ impl ConduitTheme {
         px(self.radii().row)
     }
 
+    /// The fill of a code or diagram card: on the page, or in the user's bubble,
+    /// where the page's own tone stands in for a card of the bubble's.
+    pub fn code_fill(&self, in_bubble: bool) -> Hsla {
+        if !in_bubble {
+            self.roles.code
+        } else if stands_apart(self.colors.card, self.roles.bubble) {
+            self.colors.card
+        } else {
+            self.surfaces.panel
+        }
+    }
+
     /// Radius for cards, disclosures and code blocks.
     pub fn card_radius(&self) -> Pixels {
         px(self.radius.clamp(6., 12.))
@@ -891,6 +903,11 @@ pub fn material_backdrop(dark: bool) -> Hsla {
     } else {
         rgb(0xD6D6D6).into()
     }
+}
+
+/// Whether `fill` can be told from the `ground` it lies on.
+fn stands_apart(fill: Hsla, ground: Hsla) -> bool {
+    contrast_ratio(fill, ground) >= 1.05
 }
 
 /// `color` with only its lightness moved (darker on light layers, lighter
