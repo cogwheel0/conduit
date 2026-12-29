@@ -128,7 +128,7 @@ Future<void> _settleSharedReply(
   if (!handle._storing) notSent(_refusalOf(cause));
   final Conversation? now;
   try {
-    now = await _readSharedChat(owner, chatId);
+    now = await _readSharedChat(owner, chatId, sent: handle);
   } catch (_) {
     if (_neverLeft(cause)) notSent(SharedReplyRefusal.unreachable);
     // The message stays on the page, where it can be read and copied.
@@ -177,10 +177,14 @@ bool _neverLeft(Object cause) =>
 
 /// The server's copy of chat [chatId], read as [owner]; null when it gives this
 /// account none. Throws when the server didn't say.
+///
+/// The turn [sent] is in the copy if the server has it, though somebody went on
+/// from an earlier message since: the copy is then the chat up to that turn.
 Future<Conversation?> _readSharedChat(
   ChatMutationOwnerToken owner,
-  String chatId,
-) async {
+  String chatId, {
+  ChatSendPlaceholderHandle? sent,
+}) async {
   final api = owner.openWebUiApi;
   if (api is! ApiService) throw StateError('No server to read the chat from.');
   try {
@@ -188,7 +192,34 @@ Future<Conversation?> _readSharedChat(
       chatId,
       authSnapshot: owner.openWebUiAuthSnapshot,
     );
-    return raw == null ? null : parseFullConversationModel(raw);
+    if (raw == null) return null;
+    final copy = parseFullConversationModel(raw);
+    final question = sent?.userMessageId;
+    if (question == null || copy.messages.any((m) => m.id == question)) {
+      return copy;
+    }
+    if (raw
+        case {
+          'chat':
+              final Map<String, dynamic> chat &&
+              {
+                'history':
+                    final Map<String, dynamic> history &&
+                    {'messages': final Map stored},
+              },
+        }
+        when stored.containsKey(question)) {
+      final answer = sent!.assistantMessageId;
+      final last = stored.containsKey(answer) ? answer : question;
+      return parseFullConversationModel({
+        ...raw,
+        'chat': {
+          ...chat,
+          'history': {...history, 'currentId': last},
+        },
+      });
+    }
+    return copy;
   } on DioException catch (error) {
     if (saysChatIsGone(error.response)) return null;
     rethrow;

@@ -47,6 +47,9 @@ class _Web implements HttpClientAdapter {
   bool readable = true;
   bool _sent = false;
   bool gone = false;
+
+  /// Runs once the message is stored, before anything reads the chat again.
+  void Function()? onStored;
   final sent = <Map<String, dynamic>>[];
   final saves = <String>[];
 
@@ -70,6 +73,7 @@ class _Web implements HttpClientAdapter {
       _sent = true;
       if (send case _Send.answered || _Send.replyLost) {
         _write(body);
+        onStored?.call();
       }
       if (send == _Send.running) {
         _write(body);
@@ -294,6 +298,29 @@ void main() {
     check(app.container.read(chatMessagesProvider).last)
         .has((it) => it.error, 'error')
         .isNull();
+    await nothingKept();
+  });
+
+  test('so is one in a chat whose owner went on from an earlier message '
+      'meanwhile', () async {
+    web
+      ..send = _Send.replyLost
+      ..onStored = () {
+        final chat = server.getChatById(_chat)!['chat'] as Map;
+        final messages = (chat['history'] as Map)['messages'] as Map;
+        server.saveFromTask(_chat, {
+          'history': {
+            'currentId': 'q2',
+            'messages': {
+              ...messages,
+              'q2': _message('q2', parent: 'a1', content: 'And egrets?'),
+            },
+          },
+        });
+      };
+    check(await send('And storks?')).equals((taken: true, error: null));
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', 'Two.']);
+    check(web.sent).length.equals(1);
     await nothingKept();
   });
 
