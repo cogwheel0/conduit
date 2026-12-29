@@ -29,7 +29,7 @@ final class ChatRefusalsPort {
         ChatRefusal.moved => ChatRefusalKind.moved,
         ChatRefusal.gone => ChatRefusalKind.gone,
       },
-      title: chatNameOf(title),
+      title: shownChatNameOf(title),
     );
     if (!_reaches(refused)) _owed.add((refused, owner));
   }

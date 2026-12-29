@@ -22,6 +22,8 @@ final class QueuedChatDraft {
   });
 
   final String id;
+
+  /// With the names picked in it as Open WebUI's markup.
   final String text;
 
   /// The draft's files, in the order they were attached. Each names the
@@ -279,7 +281,7 @@ String chatDraftPreview(
   QueuedChatDraft draft,
   List<QueuedDraftAttachment> held,
 ) => draft.text.isNotEmpty
-    ? draft.text
+    ? shownQuestionText(draft.text)
     : [
         for (final file in chatDraftFiles(queue, draft, held))
           ?file?.upload.fileName,

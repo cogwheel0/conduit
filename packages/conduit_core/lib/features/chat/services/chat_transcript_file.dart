@@ -14,6 +14,7 @@ import '../../../services/semantic_message_builder.dart'
 import '../../../utils/undisguised_name.dart';
 import '../../librechat/services/librechat_answer_errors.dart'
     show isLibreChatReplyError;
+import '../utils/shown_question_text.dart';
 
 /// The name an answer shows for its [model], which stored [storedName]; null
 /// when there is none a person would know.
@@ -22,8 +23,6 @@ typedef TranscriptModelName = String? Function(
   String? storedName,
 );
 
-final _mention = RegExp(r'<@[A-Z]:[^|>]+\|([^>]+)>');
-final _skillMention = RegExp(r'<\$[^|>]+\|([^>]+)>');
 final _blankLinesFirst = RegExp(r'^(?:[ \t]*\n)+');
 final _backticks = RegExp('`+');
 
@@ -44,7 +43,7 @@ String writeChatTranscript({
   required TranscriptModelName modelName,
   bool libreChat = false,
 }) {
-  final heading = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final heading = shownQuestionText(title).replaceAll(RegExp(r'\s+'), ' ').trim();
   final sections = <String>['# ${heading.isEmpty ? 'Chat' : heading}'];
   void add(String speaker, List<String> blocks) => sections.addAll([
     '## $speaker',
@@ -90,11 +89,8 @@ String writeChatTranscript({
 String _oneLine(String text) =>
     undisguisedName(text.replaceAll(RegExp(r'\s+'), ' ').trim());
 
-String _question(String text) => picturesByName(
-  text
-      .replaceAllMapped(_mention, (match) => '@${match[1]}')
-      .replaceAllMapped(_skillMention, (match) => '\$${match[1]}'),
-).trim();
+String _question(String text) =>
+    picturesByName(shownQuestionText(text)).trim();
 
 /// Whether [content], a failed answer's text, is no answer but why it failed.
 /// LibreChat keeps that there, in words of its own ([libreChat]).

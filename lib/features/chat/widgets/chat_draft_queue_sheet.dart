@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/attachments/attached_for_now.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -324,7 +325,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
   }
 
   void _startEdit(QueuedChatDraft draft) {
-    _editController.text = draft.text;
+    _editController.text = shownQuestionText(draft.text);
     setState(() => _editingId = draft.id);
   }
 
@@ -727,7 +728,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
             )
           else if (draft.text.isNotEmpty)
             Text(
-              draft.text,
+              shownQuestionText(draft.text),
               style: theme.bodyMedium,
               maxLines: 4,
               overflow: TextOverflow.ellipsis,

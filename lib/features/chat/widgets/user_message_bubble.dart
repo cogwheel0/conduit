@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
@@ -1169,7 +1170,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                             : ChatSendFlightTarget(
                                 messageId: widget.message.id?.toString() ?? '',
                                 child: DirectedPlainText(
-                                  widget.message.content,
+                                  shownQuestionText(widget.message.content),
                                   style: AppTypography.chatMessageStyle
                                       .copyWith(
                                         color: theme.chatBubbleUserText,

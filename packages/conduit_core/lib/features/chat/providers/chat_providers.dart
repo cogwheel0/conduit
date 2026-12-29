@@ -31,6 +31,7 @@ import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
 import 'package:conduit_core/network/unanswered.dart'
     show UnansweredRequest, unansweredRequestOf;
 import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_title.dart';

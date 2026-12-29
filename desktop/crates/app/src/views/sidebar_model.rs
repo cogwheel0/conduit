@@ -1716,6 +1716,7 @@ mod tests {
             answering: false,
             awaiting_approval: false,
             read_only: false,
+            stored_title: None,
             id: id.into(),
             title: id.into(),
             updated_at_ms: now().timestamp_millis(),

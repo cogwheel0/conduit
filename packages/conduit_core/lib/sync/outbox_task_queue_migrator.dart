@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
@@ -241,32 +242,37 @@ class OutboxTaskQueueMigrator {
       final localId = 'local:${_uuid.v4()}';
       final userMsgId = _uuid.v5(Namespace.url.value, '$taskId/user');
       final asstId = _uuid.v5(Namespace.url.value, '$taskId/assistant');
-      final blob = _buildNewChatBlob(
-        userMsgId: userMsgId,
-        asstId: asstId,
-        text: text,
-        attachments: attachments,
-        now: 0,
-      );
-      final rows = ChatBlobMapper.blobToRows(
+      ChatRows rowsTitled(String title) => ChatBlobMapper.blobToRows(
         chatId: localId,
-        blob: blob,
-        title: _titleFromText(text),
+        blob: _buildNewChatBlob(
+          title: title,
+          userMsgId: userMsgId,
+          asstId: asstId,
+          text: text,
+          attachments: attachments,
+          now: 0,
+        ),
+        title: title,
         folderId: pendingFolderId,
         createdAt: now,
         updatedAt: now,
       );
+      final rows = rowsTitled(_titleFromText(text));
       final contentHash = createChatContentHash(rows);
+      // A run of an earlier version kept the markup in the title.
+      final earlierHash = createChatContentHash(rowsTitled(_cutTitle(text)));
 
       // Dedupe across partial-failure re-runs: skip if a createChat op already
       // carries this hash OR a durable marker says a prior converted op may have
       // already drained and been deleted (R7).
-      if (await _createHashAlreadyMigrated(contentHash)) {
-        return _ConvertOutcome.skippedDuplicate;
-      }
-      if (await _createOpExistsForHash(contentHash)) {
-        await _markCreateHashMigrated(contentHash);
-        return _ConvertOutcome.skippedDuplicate;
+      for (final hash in {contentHash, earlierHash}) {
+        if (await _createHashAlreadyMigrated(hash)) {
+          return _ConvertOutcome.skippedDuplicate;
+        }
+        if (await _createOpExistsForHash(hash)) {
+          await _markCreateHashMigrated(hash);
+          return _ConvertOutcome.skippedDuplicate;
+        }
       }
 
       await _chatLocks.runExclusive(localId, () async {
@@ -446,6 +452,7 @@ class OutboxTaskQueueMigrator {
   // ---- blob/row construction (mirrors the live compose) -------------------
 
   Map<String, dynamic> _buildNewChatBlob({
+    required String title,
     required String userMsgId,
     required String asstId,
     required String text,
@@ -453,7 +460,7 @@ class OutboxTaskQueueMigrator {
     required int now,
   }) {
     return <String, dynamic>{
-      'title': _titleFromText(text),
+      'title': title,
       'models': <String>[],
       'history': <String, dynamic>{
         'currentId': asstId,
@@ -540,7 +547,10 @@ class OutboxTaskQueueMigrator {
     ];
   }
 
-  static String _titleFromText(String text) {
+  static String _titleFromText(String text) =>
+      _cutTitle(shownQuestionText(text));
+
+  static String _cutTitle(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return kNewChatTitle;
     return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);

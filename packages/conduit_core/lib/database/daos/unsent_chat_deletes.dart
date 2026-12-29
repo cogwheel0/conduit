@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
@@ -153,7 +154,7 @@ extension UnsentChatDeletes on ChatsDao {
     final questions = before.where((message) => message.role == 'user');
     if (!removed.contains(questions.firstOrNull?.id)) return title;
     for (final question in questions) {
-      final words = question.content.trim();
+      final words = shownQuestionText(question.content).trim();
       if (removed.contains(question.id) || words.isEmpty) continue;
       return words.length <= 50 ? words : words.substring(0, 50);
     }
