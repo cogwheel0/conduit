@@ -237,6 +237,111 @@ void main() {
       check(at).deepEquals([0, 2]);
     });
 
+    test('counts as unanswered only once a try came to nothing, or without a '
+        'connection', () {
+      final said = <String>[];
+      tries(
+        (async, container, config) {
+          final wait = container.read(webEmbedServerRuleWaitProvider);
+          void now(String when) {
+            async.elapse(Duration.zero);
+            said.add('$when: ${wait.unanswered}');
+          }
+
+          var told = 0;
+          final hears = wait.changes.listen((_) => told++);
+          final gone = page(container);
+          now('asking');
+          async.elapse(const Duration(seconds: 5));
+          now('no answer');
+          async.elapse(const Duration(seconds: 3));
+          now('asking again');
+          container.read(_server.notifier).set('quay');
+          now('another account');
+          async.elapse(const Duration(seconds: 5));
+          container.read(_online.notifier).set(false);
+          now('offline');
+          container.read(_online.notifier).set(true);
+          now('back');
+          async.elapse(const Duration(seconds: 5));
+          now('no answer');
+          gone();
+          page(container);
+          now('a page after the last one went');
+          final before = told;
+          config.said = const BackendConfig(serverId: 'quay', embedRule: rule);
+          async.elapse(const Duration(seconds: 5));
+          now("known, so a page that still waits is another's");
+          check(told).isGreaterThan(before);
+          hears.cancel();
+        },
+        answer: () => Future.delayed(const Duration(seconds: 4)),
+      );
+      check(said).deepEquals([
+        'asking: false',
+        'no answer: true',
+        'asking again: true',
+        'another account: false',
+        'offline: true',
+        'back: false',
+        'no answer: true',
+        'a page after the last one went: false',
+        "known, so a page that still waits is another's: true",
+      ]);
+    });
+
+    for (final (how, unread) in [('comes', false), ('cannot be read', true)]) {
+      test('is still being asked for until the server in use $how: there is '
+          'nobody to ask before', () {
+        fakeAsync((async) {
+          final server = Completer<ServerConfig?>();
+          var asked = 0;
+          // As the real one without a client: it ends at once.
+          final config = _Config(null)
+            ..onAsked = () {
+              asked++;
+              return Future.value();
+            };
+          final container = ProviderContainer(
+            retry: (_, _) => null,
+            overrides: [
+              activeServerProvider.overrideWith((ref) => server.future),
+              openWebUiAuthSessionEpochProvider.overrideWithValue('harbour'),
+              primaryAccountKindProvider.overrideWithValue(
+                PrimaryAccountKind.openWebUi,
+              ),
+              backendConfigProvider.overrideWith(() => config),
+              isOnlineProvider.overrideWithValue(true),
+            ],
+          );
+          final wait = container.read(webEmbedServerRuleWaitProvider);
+          page(container);
+          async.elapse(const Duration(seconds: 1));
+          check(asked).equals(1);
+          check(wait.unanswered).isFalse();
+          // Nor by the tries that follow.
+          async.elapse(const Duration(seconds: 2));
+          check(asked).equals(2);
+          check(wait.unanswered).isFalse();
+
+          unread
+              ? server.completeError(StateError('not read'))
+              : server.complete(
+                  const ServerConfig(
+                    id: 'harbour',
+                    name: 'Harbour',
+                    url: 'https://chat.example.test',
+                  ),
+                );
+          async.elapse(Duration.zero);
+          check(asked).equals(3);
+          check(wait.unanswered).isTrue();
+          container.dispose();
+          async.flushMicrotasks();
+        });
+      });
+    }
+
     test('is asked for by nobody without a page', () {
       final at = tries((async, container, config) {
         async.elapse(const Duration(minutes: 5));
