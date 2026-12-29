@@ -31,6 +31,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::rpc::Rpc;
 use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
+use crate::views::not_loaded::{Unread, unread_section};
 
 use super::controls;
 
@@ -57,7 +58,7 @@ pub struct LibreChatMemoriesView {
     editors: u64,
     pub busy: bool,
     pub failed: bool,
-    unread: Option<controls::Unread>,
+    unread: Option<Unread>,
 }
 
 impl LibreChatMemoriesView {
@@ -86,7 +87,7 @@ impl LibreChatMemoriesView {
     }
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.unread = self.unread.map(|_| controls::Unread::AskedAgain);
+        self.unread = self.unread.map(|_| Unread::AskedAgain);
         let call = self.rpc.call::<methods::LibrechatMemoriesList>(&NoParams);
         self.run(call, None, window, cx);
     }
@@ -145,7 +146,7 @@ impl LibreChatMemoriesView {
                                 _ => s.failed = true,
                             }
                             if s.memories.is_none() {
-                                s.unread = Some(controls::Unread::Failed);
+                                s.unread = Some(Unread::Failed);
                             }
                         }
                     }
@@ -321,9 +322,10 @@ impl Render for LibreChatMemoriesView {
                 return div().into_any_element();
             };
             let view = cx.entity().downgrade();
-            return controls::unread_section(
+            return unread_section(
                 "librechat-memories-retry",
                 l10n.manage_memories(),
+                l10n.desktop_action_failed(),
                 unread,
                 Rc::new(move |_, window, cx| {
                     let _ = view.update(cx, |v, cx| v.refresh(window, cx));

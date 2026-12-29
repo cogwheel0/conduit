@@ -749,11 +749,13 @@ final class LibreChatService {
   }
 
   /// The memories controller lives only while read: it is read first, so a
-  /// write lands on a built one, and refused writes leave as the server's
+  /// write lands on a built one, a list that failed before is asked for again,
+  /// and refused writes leave as the server's
   /// words. A write is the account's it was asked for: if another account
   /// signed in while the list was read, it is refused, never sent there.
   Future<void> _write(Future<void> Function() write) async {
     final account = _container.read(libreChatApiServiceProvider);
+    forgetFailure(_container, libreChatMemoriesProvider);
     await readFirstAnswer(_container, libreChatMemoriesProvider);
     _sameAccount(account);
     try {

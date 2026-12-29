@@ -9,8 +9,7 @@ use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::focus::{ControlExt as _, Ring, pressed_fill};
-use conduit_components::views::kit::{Button, ClickHandler, settings_row};
-use conduit_components::views::settings::settings_section;
+use conduit_components::views::kit::ClickHandler;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -19,7 +18,6 @@ use gpui_kit::{
 };
 
 use crate::actions::SettingsChoice;
-use crate::l10n::ActiveL10n as _;
 
 /// One item of a [`popup`]: what it stores and what it says.
 #[derive(Clone, Debug, PartialEq)]
@@ -228,53 +226,6 @@ pub fn lead(text: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
         .line_height(relative(1.4))
         .text_color(t.roles.text_subtle)
         .says(text)
-}
-
-/// A part of a pane whose first read failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unread {
-    Failed,
-    /// Try Again was pressed.
-    AskedAgain,
-}
-
-/// The row that stands for what couldn't be read, with Try Again.
-pub fn unread_row(
-    id: &'static str,
-    unread: Unread,
-    retry: ClickHandler,
-    cx: &mut App,
-) -> AnyElement {
-    let l10n = cx.l10n().clone();
-    let asked = unread == Unread::AskedAgain;
-    let button = Button::new(id, l10n.desktop_try_again())
-        .disabled(asked)
-        .on_click(retry);
-    let says = if asked {
-        l10n.desktop_loading()
-    } else {
-        l10n.desktop_action_failed()
-    };
-    settings_row(
-        None,
-        says,
-        None,
-        div().debug_selector(|| id.into()).child(button),
-        cx,
-    )
-    .into_any_element()
-}
-
-/// The section `title` in its place, with [`unread_row`] in it.
-pub fn unread_section(
-    id: &'static str,
-    title: String,
-    unread: Unread,
-    retry: ClickHandler,
-    cx: &mut App,
-) -> AnyElement {
-    let row = unread_row(id, unread, retry, cx);
-    settings_section(title, None, vec![row], cx).into_any_element()
 }
 
 /// A row of a group that says something in place of others: why there are none,

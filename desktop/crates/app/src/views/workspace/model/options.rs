@@ -9,7 +9,7 @@ use gpui_kit::{AnyElement, AsyncApp, Context, WeakEntity};
 
 use super::{ModelEditor, Relation};
 use crate::l10n::L10n;
-use crate::views::settings::controls::{Unread, unread_row};
+use crate::views::not_loaded::{Unread, unread_row};
 
 impl ModelEditor {
     pub(super) fn load_options(&mut self, cx: &mut Context<Self>) {
@@ -55,7 +55,8 @@ impl ModelEditor {
                     cx.notify();
                 });
             });
-            rows.push(unread_row("model-options-retry", unread, retry, cx));
+            let failed = l.desktop_action_failed();
+            rows.push(unread_row("model-options-retry", failed, unread, retry, cx));
         }
         rows.extend(Relation::ALL.map(|relation| self.relation_row(relation, l, cx)));
         rows

@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
@@ -85,6 +86,55 @@ void main() {
       await expectLater(reading, _refusedForTheSwitch);
     },
   );
+
+  test('a memory is saved, deleted and switched also after the list could not '
+      'be read', () async {
+    final bench = await _Bench.start();
+    var away = true;
+    final written = <String>[];
+    FakeLibreChatResponse take(String what) {
+      written.add(what);
+      return FakeLibreChatResponse.json({'updated': true});
+    }
+
+    bench.fake
+      ..on('GET', '/api/memories', (_, _) {
+        return away
+            ? FakeLibreChatResponse.text('', statusCode: 502)
+            : _noMemories();
+      })
+      ..on('POST', '/api/memories', (_, _) => take('saved'))
+      ..on('DELETE', '/api/memories/trail_notes', (_, _) => take('deleted'))
+      ..on('PATCH', '/api/memories/preferences', (_, _) => take('switched'));
+    for (final (what, change) in [
+      (
+        'saved',
+        () => bench.service.saveMemory(
+          const LibreChatMemoryEdit(key: 'trail_notes', value: 'Ridge loop'),
+        ),
+      ),
+      (
+        'deleted',
+        () => bench.service.deleteMemory(
+          const LibreChatMemoryRef(key: 'trail_notes'),
+        ),
+      ),
+      (
+        'switched',
+        () => bench.service.setMemoriesEnabled(
+          const LibreChatMemoryToggle(enabled: true),
+        ),
+      ),
+    ]) {
+      written.clear();
+      away = true;
+      bench.container.invalidate(libreChatMemoriesProvider);
+      await expectLater(bench.service.memories(), throwsA(anything));
+      away = false;
+      await change();
+      expect(written, [what]);
+    }
+  });
 
   test('a refused memory change quotes no token to a window', () async {
     final bench = await _Bench.start(

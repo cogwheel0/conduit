@@ -27,8 +27,9 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::views::forms;
+use crate::views::not_loaded::{Unread, unread_section};
 
-use super::controls::{self, Choice, Unread, popup, unread_section};
+use super::controls::{self, Choice, popup};
 
 /// A memory being written: a new one (`id` None) or an edit.
 pub struct MemoryEditor {
@@ -879,6 +880,7 @@ impl Render for PersonalizationPane {
             sections.push(unread_section(
                 "system-prompt-retry",
                 l10n.your_system_prompt(),
+                l10n.desktop_action_failed(),
                 unread,
                 Rc::new(move |_, window, cx| {
                     let _ = view.update(cx, |v, cx| v.read_account(window, cx));
@@ -893,6 +895,7 @@ impl Render for PersonalizationPane {
             sections.push(unread_section(
                 "memories-retry",
                 l10n.manage_memories(),
+                l10n.desktop_action_failed(),
                 unread,
                 Rc::new(move |_, _, cx| {
                     let _ = view.update(cx, |v, cx| v.read_memories(cx));

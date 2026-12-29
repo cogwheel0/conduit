@@ -40,6 +40,7 @@ use crate::stores::media;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::not_loaded;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 
@@ -263,7 +264,7 @@ pub struct ModelEditor {
     initial_params: String,
     initial_builtin: String,
     options: Option<WorkspaceModelOptions>,
-    options_unread: Option<controls::Unread>,
+    options_unread: Option<not_loaded::Unread>,
     name: Entity<InputState>,
     model_id: Entity<InputState>,
     description: Entity<InputState>,
