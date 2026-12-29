@@ -171,6 +171,41 @@ impl SidePane {
     }
 }
 
+/// The web view `page` runs in, and what holds it: it stays in its place, and
+/// the app hears its main document alone (`on_message`), and where it wants to
+/// go (`on_link`).
+pub fn page_view(
+    page: &ArtifactDocument,
+    rule: Option<&TailscaleWebViewProxyDto>,
+    dark: bool,
+    on_message: impl Fn(String) + 'static,
+    on_link: impl Fn(String) + 'static,
+    window: &Window,
+) -> Option<(Rc<InlineWebView>, Guard)> {
+    // As the core's page is behind its content.
+    let ground = if dark { 0x12 } else { 0xff };
+    let builder = wry::WebViewBuilder::new()
+        .with_incognito(true)
+        .with_devtools(false)
+        .with_background_color((ground, ground, ground, 255))
+        .with_initialization_script_for_main_only(page.frame_scripts.clone(), false);
+    let rules = page.content_rules.as_deref();
+    let address = page.base_url.as_str();
+    let mut guard = None;
+    let ready = |view: &wry::WebView| {
+        guard = guard_with_links(
+            view,
+            address.to_string(),
+            page.any_site,
+            on_message,
+            on_link,
+        );
+        guard.is_some() && tailscale_proxy::attach(view, rule)
+    };
+    let view = InlineWebView::at(address, rules, &page.html, builder, window, ready)?;
+    Some((view, guard?))
+}
+
 impl MadePage {
     pub fn new(
         artifact: MadeArtifactDto,
@@ -372,39 +407,20 @@ impl MadePage {
     /// Makes the web view for the page that came, and loads it.
     fn show(&mut self, arrived: Arrived, window: &mut Window, cx: &mut Context<Self>) {
         let Arrived { page, rule } = arrived;
-        // As the core's page is behind its content.
-        let ground = if self.dark { 0x12 } else { 0xff };
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
         let (messages, mut said) = futures::channel::mpsc::unbounded::<String>();
-        let builder = wry::WebViewBuilder::new()
-            .with_incognito(true)
-            .with_devtools(false)
-            .with_background_color((ground, ground, ground, 255))
-            .with_initialization_script_for_main_only(page.frame_scripts, false);
-        let rules = page.content_rules.as_deref();
-        let mut guard = None;
-        let address = page.base_url.as_str();
-        let ready = |view: &wry::WebView| {
-            let on_link = move |url| {
-                let _ = tx.unbounded_send(url);
-            };
-            let on_message = move |payload| {
-                let _ = messages.unbounded_send(payload);
-            };
-            guard = guard_with_links(
-                view,
-                address.to_string(),
-                page.any_site,
-                on_message,
-                on_link,
-            );
-            guard.is_some() && tailscale_proxy::attach(view, rule.as_ref())
+        let on_message = move |payload| {
+            let _ = messages.unbounded_send(payload);
         };
-        let view = InlineWebView::at(address, rules, &page.html, builder, window, ready);
-        let Some(view) = view else {
+        let on_link = move |url| {
+            let _ = tx.unbounded_send(url);
+        };
+        let rule = rule.as_ref();
+        let Some((view, guard)) = page_view(&page, rule, self.dark, on_message, on_link, window)
+        else {
             return self.not_opened(cx);
         };
-        self._guard = guard;
+        self._guard = Some(guard);
         self._held = view.refused().map(|refused| {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 if refused.await.is_ok() {
