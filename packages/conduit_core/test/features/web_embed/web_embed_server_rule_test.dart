@@ -290,6 +290,58 @@ void main() {
       ]);
     });
 
+    for (final (how, unread) in [('comes', false), ('cannot be read', true)]) {
+      test('is still being asked for until the server in use $how: there is '
+          'nobody to ask before', () {
+        fakeAsync((async) {
+          final server = Completer<ServerConfig?>();
+          var asked = 0;
+          // As the real one without a client: it ends at once.
+          final config = _Config(null)
+            ..onAsked = () {
+              asked++;
+              return Future.value();
+            };
+          final container = ProviderContainer(
+            retry: (_, _) => null,
+            overrides: [
+              activeServerProvider.overrideWith((ref) => server.future),
+              openWebUiAuthSessionEpochProvider.overrideWithValue('harbour'),
+              primaryAccountKindProvider.overrideWithValue(
+                PrimaryAccountKind.openWebUi,
+              ),
+              backendConfigProvider.overrideWith(() => config),
+              isOnlineProvider.overrideWithValue(true),
+            ],
+          );
+          final wait = container.read(webEmbedServerRuleWaitProvider);
+          page(container);
+          async.elapse(const Duration(seconds: 1));
+          check(asked).equals(1);
+          check(wait.unanswered).isFalse();
+          // Nor by the tries that follow.
+          async.elapse(const Duration(seconds: 2));
+          check(asked).equals(2);
+          check(wait.unanswered).isFalse();
+
+          unread
+              ? server.completeError(StateError('not read'))
+              : server.complete(
+                  const ServerConfig(
+                    id: 'harbour',
+                    name: 'Harbour',
+                    url: 'https://chat.example.test',
+                  ),
+                );
+          async.elapse(Duration.zero);
+          check(asked).equals(3);
+          check(wait.unanswered).isTrue();
+          container.dispose();
+          async.flushMicrotasks();
+        });
+      });
+    }
+
     test('is asked for by nobody without a page', () {
       final at = tries((async, container, config) {
         async.elapse(const Duration(minutes: 5));

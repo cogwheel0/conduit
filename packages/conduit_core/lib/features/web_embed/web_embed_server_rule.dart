@@ -142,6 +142,8 @@ class WebEmbedServerRuleWait {
       return;
     }
     final asking = _asking = Object();
+    // There is nobody to ask yet. Once there is, the page asks anew.
+    final early = _container.read(activeServerProvider).isLoading;
     unawaited(
       _container
           .read(backendConfigProvider.notifier)
@@ -151,7 +153,7 @@ class WebEmbedServerRuleWait {
             if (!identical(_asking, asking)) return;
             _asking = null;
             if (_container.read(webEmbedServerRuleProvider) != null) return;
-            _setFailed(true);
+            if (!early) _setFailed(true);
             _timer = Timer(_pauses[math.min(_tries++, 3)], _ask);
           }),
     );
