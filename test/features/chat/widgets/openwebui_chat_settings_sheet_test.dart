@@ -8,7 +8,6 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
-import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -1173,17 +1172,14 @@ void main() {
   });
 
   group('unsaved edits', () {
-    testWidgets('hold the editor that the summary turned into open for a '
-        'tapped notification', (tester) async {
+    testWidgets('hold the editor open for a tapped notification, which '
+        'closes it while there are none', (tester) async {
       await openSheet(tester, active: null);
-      await tester.tap(closeButton());
+      expect(NavigationService.closeOverChat(), isTrue);
       await tester.pumpAndSettle();
-      // As the summary's own sheet, which closes.
-      ThemedSheets.showCustom<void>(
-        context: NavigationService.context!,
-        routeSettings: const ClosesForChat(),
-        builder: (_) => const OpenWebUiChatSettingsSheet(),
-      ).ignore();
+      expect(find.byType(OpenWebUiChatSettingsSheet), findsNothing);
+
+      await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await typeInto(tester, field('seed'), '3');
       expect(NavigationService.closeOverChat(), isFalse);

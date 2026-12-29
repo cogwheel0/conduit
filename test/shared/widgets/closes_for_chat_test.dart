@@ -7,11 +7,14 @@ import 'package:conduit/features/chat/widgets/openwebui_chat_settings_sheet.dart
 import 'package:conduit/features/chat/widgets/personal_valves_sheet.dart';
 import 'package:conduit/features/hermes/widgets/hermes_jobs_sheet.dart';
 import 'package:conduit/features/notes/widgets/audio_player_dialog.dart';
+import 'package:conduit/features/release_notes/release_notes_presenter.dart';
+import 'package:conduit/features/terminal/widgets/terminal_files_section.dart';
 import 'package:conduit/features/terminal/widgets/terminal_sidebar_controls_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
+import 'package:conduit/shared/widgets/markdown/markdown_config.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -20,6 +23,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/personal_valves_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -35,7 +39,34 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/attached_router.dart';
 
 void main() {
+  TerminalFileReadResult read(String name, String type) =>
+      TerminalFileReadResult(fileName: name, contentType: type, text: 'x');
   for (final (what, open) in <(String, void Function(BuildContext, WidgetRef))>[
+    (
+      'what is new',
+      (context, _) => showReleaseNotesSheet(
+        context: context,
+        currentVersion: '4.6.0',
+        notes: const [],
+      ),
+    ),
+    (
+      "a terminal's file",
+      (context, _) => showTerminalFileDialog(
+        context,
+        title: 'tides.txt',
+        preview: read('tides.txt', 'text/plain'),
+        onDownload: () {},
+      ),
+    ),
+    (
+      'a drawing in code',
+      (context, _) => ConduitMarkdown.showCodePreviewSheet(
+        context,
+        code: '<svg/>',
+        language: 'svg',
+      ),
+    ),
     (
       'Share',
       (context, _) => showChatShareSheet(
@@ -92,6 +123,38 @@ void main() {
       final route = app.pushed.routes.last;
       check(because: what, route.settings).isA<ClosesForChat>();
       // Before it is built: what it shows is not what this is about.
+      route.navigator!.removeRoute(route);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  for (final (what, open) in <(String, void Function(BuildContext))>[
+    (
+      'in a code block',
+      (context) => ConduitMarkdown.showCodePreviewSheet(
+        context,
+        code: '<input>',
+        language: 'html',
+      ),
+    ),
+    (
+      'from a terminal',
+      (context) => showTerminalFileDialog(
+        context,
+        title: 'tides.html',
+        preview: read('tides.html', 'text/html'),
+        onDownload: () {},
+      ),
+    ),
+  ]) {
+    testWidgets('a page $what, which can be in use, stays', (tester) async {
+      final app = await _pump(tester);
+      open(app.context);
+      await tester.pump();
+      final route = app.pushed.routes.last;
+      check(route.settings).not((it) => it.isA<ClosesForChat>());
+      check(route.settings).not((it) => it.isA<Page<dynamic>>());
       route.navigator!.removeRoute(route);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

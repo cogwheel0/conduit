@@ -36,6 +36,7 @@ Future<void> showOpenWebUiChatSettings(BuildContext context, WidgetRef ref) {
     case OpenWebUiChatSettingsMenuEntry.editor:
       return ThemedSheets.showCustom<void>(
         context: context,
+        routeSettings: const ClosesForChat(),
         builder: (_) => const OpenWebUiChatSettingsSheet(),
       );
     case OpenWebUiChatSettingsMenuEntry.applied:
