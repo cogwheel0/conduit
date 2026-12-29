@@ -942,13 +942,15 @@ async fn list_actions(fake: &Fake, dir: &Path, cx: &mut AsyncApp) -> bool {
                 .any(|(_, c)| matches!(c, ChatCommand::MoveTo(_) | ChatCommand::GenerateTitle)),
     );
     // The core's rule for a LibreChat chat, from the daemon: none of Open
-    // WebUI's server actions (unread mark, export).
+    // WebUI's unread mark, and no backup, which only Open WebUI reads.
     pass &= ok(
-        "a LibreChat chat's menu has no Mark as Unread or Export",
+        "a LibreChat chat's menu has no Mark as Unread or backup",
         !items.iter().any(|(_, c)| {
             matches!(
                 c,
-                ChatCommand::MarkUnread | ChatCommand::MarkRead | ChatCommand::Export(_)
+                ChatCommand::MarkUnread
+                    | ChatCommand::MarkRead
+                    | ChatCommand::Export(conduit_protocol::ChatExportFormat::Json)
             )
         }),
     );

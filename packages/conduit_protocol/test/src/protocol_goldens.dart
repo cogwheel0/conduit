@@ -8088,6 +8088,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -8289,6 +8290,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -8315,6 +8317,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": true,
     "generateTitle": true,
     "export": true,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -8340,7 +8343,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false,
+    "export": true,
+    "exportMarkdownOnly": true,
     "tags": false,
     "delete": false
   }
@@ -8354,6 +8358,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "markUnread": true,
   "generateTitle": true,
   "export": true,
+  "exportMarkdownOnly": false,
   "tags": true,
   "delete": false
 }''',
@@ -8381,6 +8386,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -8599,6 +8605,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -8636,6 +8643,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -8765,6 +8773,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": true,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": true,
       "delete": false
     }
@@ -9085,6 +9094,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -9097,6 +9107,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,
@@ -11249,6 +11260,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "markUnread": false,
     "generateTitle": false,
     "export": false,
+    "exportMarkdownOnly": false,
     "tags": false,
     "delete": false
   }
@@ -11402,6 +11414,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUi": true,
   "export": true,
   "exportJsonOnly": false,
+  "exportMarkdownOnly": false,
   "rollback": false,
   "merge": true,
   "branch": true,
@@ -11457,6 +11470,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "openWebUi": false,
   "export": true,
   "exportJsonOnly": true,
+  "exportMarkdownOnly": false,
   "rollback": true,
   "merge": false,
   "branch": false,
@@ -11502,6 +11516,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11513,6 +11528,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -11567,6 +11583,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11578,6 +11595,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": true,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": true,
@@ -11705,6 +11723,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -11716,6 +11735,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,
@@ -11750,7 +11770,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'exportChat': r'''
 {
   "chatId": "chat-9a2e4d1b",
-  "format": "markdown"
+  "format": "markdown",
+  "thinking": false
 }''',
 
   'chatExportFile': r'''
@@ -11836,6 +11857,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -11847,6 +11869,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,
@@ -11964,6 +11987,7 @@ const Map<String, String> protocolGoldens = <String, String>{
         "markUnread": false,
         "generateTitle": false,
         "export": false,
+        "exportMarkdownOnly": false,
         "tags": false,
         "delete": false
       }
@@ -11975,6 +11999,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "openWebUi": false,
       "export": false,
       "exportJsonOnly": false,
+      "exportMarkdownOnly": false,
       "rollback": false,
       "merge": false,
       "branch": false,

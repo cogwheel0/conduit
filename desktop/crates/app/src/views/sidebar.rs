@@ -4963,20 +4963,19 @@ impl SidebarView {
     pub fn menu_items(&self, chat: &ChatSummary, cx: &App) -> Vec<(String, ChatCommand)> {
         let l = cx.l10n();
         let offered = &chat.menu;
-        let export = if offered.export {
-            vec![
-                (
-                    format!("{}…", l.chat_export_json()),
-                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
-                ),
-                (
-                    format!("{}…", l.chat_export_markdown()),
-                    ChatCommand::Export(conduit_protocol::ChatExportFormat::Markdown),
-                ),
-            ]
-        } else {
-            vec![]
-        };
+        let mut export = vec![];
+        if offered.export && !offered.export_markdown_only {
+            export.push((
+                format!("{}…", l.chat_export_json()),
+                ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),
+            ));
+        }
+        if offered.export {
+            export.push((
+                format!("{}…", l.chat_export_markdown()),
+                ChatCommand::Export(conduit_protocol::ChatExportFormat::Markdown),
+            ));
+        }
         // Another user's chat is only read: pin, rename, move, archive and
         // delete all fail on it, and the core's rule still offers Export.
         if chat.read_only {
@@ -7517,6 +7516,7 @@ mod selection_tests {
                     mark_unread: true,
                     generate_title: true,
                     export: true,
+                    export_markdown_only: false,
                     tags: true,
                     delete: true,
                 },

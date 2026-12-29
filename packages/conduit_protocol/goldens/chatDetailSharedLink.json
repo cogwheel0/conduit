@@ -19,6 +19,7 @@
       "markUnread": false,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": false,
       "delete": false
     }
@@ -30,6 +31,7 @@
     "openWebUi": false,
     "export": false,
     "exportJsonOnly": false,
+    "exportMarkdownOnly": false,
     "rollback": false,
     "merge": false,
     "branch": false,

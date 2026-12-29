@@ -1366,7 +1366,8 @@ fn chat_menu_items(l10n: &L10n, state: &MenuState) -> Vec<MenuItem> {
                             ExportChatAs {
                                 format: conduit_protocol::ChatExportFormat::Json,
                             },
-                        ),
+                        )
+                        .disabled(offered.export_markdown_only),
                         MenuItem::action(
                             format!("{}…", l10n.chat_export_markdown()),
                             ExportChatAs {

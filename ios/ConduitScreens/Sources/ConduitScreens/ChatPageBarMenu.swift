@@ -204,6 +204,12 @@
           let markdown = UIAction(title: strings.chatExportMarkdown, image: UIImage(systemName: "doc.plaintext")) {
             [weak self] _ in self?.export(chatId, .markdown, conversation: conversation)
           }
+          // Only Open WebUI could read a backup of a Direct or LibreChat chat.
+          if facts?.abilities.exportMarkdownOnly == true {
+            markdown.title = strings.chatExportAction
+            markdown.image = UIImage(systemName: "arrow.down.doc")
+            return markdown
+          }
           return UIMenu(
             title: strings.chatExportAction, image: UIImage(systemName: "arrow.down.doc"),
             children: [json, markdown])

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use conduit_protocol::{ChatExportFile, ChatExportFormat, NoticeLevel};
+use conduit_protocol::{ChatExportFile, ChatExportFormat, ExportChat, NoticeLevel};
 use gpui_kit::{App, Window};
 
 use crate::l10n::ActiveL10n as _;
@@ -14,6 +14,14 @@ use crate::stores::Stores;
 
 fn stores(cx: &App) -> Option<Stores> {
     cx.try_global::<crate::AppState>().map(|s| s.stores.clone())
+}
+
+fn request(chat_id: String, format: ChatExportFormat) -> ExportChat {
+    ExportChat {
+        chat_id,
+        format,
+        thinking: true,
+    }
 }
 
 fn toast(stores: &Stores, level: NoticeLevel, text: String, cx: &mut App) {
@@ -60,7 +68,7 @@ pub fn export(chat_id: String, format: ChatExportFormat, window: &mut Window, cx
     let Some(stores) = stores(cx) else {
         return;
     };
-    let task = stores.chat_list.read(cx).export(&chat_id, format, cx);
+    let task = (stores.chat_list.read(cx)).export(&request(chat_id, format), cx);
     window
         .spawn(cx, async move |cx| {
             let file = match task.await {
@@ -99,7 +107,7 @@ pub fn export_to_dir(
     let Some(stores) = stores(cx) else {
         return gpui_kit::Task::ready(None);
     };
-    let task = stores.chat_list.read(cx).export(&chat_id, format, cx);
+    let task = (stores.chat_list.read(cx)).export(&request(chat_id, format), cx);
     cx.spawn(async move |cx| {
         let file = task.await.ok()?;
         let path = dir.join(&file.file_name);

@@ -23,6 +23,7 @@
       "markUnread": true,
       "generateTitle": false,
       "export": false,
+      "exportMarkdownOnly": false,
       "tags": true,
       "delete": false
     }

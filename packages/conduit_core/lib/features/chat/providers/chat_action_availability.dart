@@ -10,6 +10,7 @@ final class ChatActionAvailability {
   const ChatActionAvailability({
     this.fork = false,
     this.export = false,
+    this.exportMarkdownOnly = false,
     this.merge = false,
     this.branch = false,
     this.deleteMessages = false,
@@ -30,8 +31,11 @@ final class ChatActionAvailability {
   /// Fork Chat ([chatForkAvailabilityProvider] not hidden).
   final bool fork;
 
-  /// Export ([chatExportAvailableProvider]).
+  /// Export ([chatExportAvailableProvider], or [hasReadableExport]).
   final bool export;
+
+  /// Export is the readable file alone ([hasReadableExport]).
+  final bool exportMarkdownOnly;
 
   /// Merge Responses may start ([comparisonMergeCommandAvailableProvider]).
   final bool merge;
@@ -107,6 +111,7 @@ final class ChatMenuAvailability {
     this.markUnread = false,
     this.generateTitle = false,
     this.export = false,
+    this.exportMarkdownOnly = false,
     this.tags = false,
     this.delete = false,
   });
@@ -132,8 +137,12 @@ final class ChatMenuAvailability {
   /// Hermes session's).
   final bool generateTitle;
 
-  /// Export: an Open WebUI chat the account may export.
+  /// Export: an Open WebUI chat the account may export, or one saved as a
+  /// readable file.
   final bool export;
+
+  /// Export is the readable file alone ([hasReadableExport]).
+  final bool exportMarkdownOnly;
 
   /// Tags: an Open WebUI chat the server holds (Open WebUI keeps a chat's
   /// tags; LibreChat and native Hermes sessions have none).
@@ -158,6 +167,8 @@ ChatMenuAvailability libreChatConversationMenu({
       !readOnly &&
       (sharedLinks || (shareId?.isNotEmpty ?? false)),
   duplicate: !readOnly && online,
+  export: !temporary,
+  exportMarkdownOnly: !temporary,
   delete: !readOnly,
 );
 
@@ -229,12 +240,14 @@ ChatMenuAvailability _chatMenuRule(
     generateTitle: serverChat,
     tags: serverChat,
     export:
+        onDevice ||
         apiPresent &&
-        !temporary &&
-        !isSharedLinkChatId(conversation.id) &&
-        chatMutationOwnerScopeForConversation(conversation) ==
-            openWebUiChatMutationOwnerScope(conversation.id) &&
-        exportAllowed,
+            !temporary &&
+            !isSharedLinkChatId(conversation.id) &&
+            chatMutationOwnerScopeForConversation(conversation) ==
+                openWebUiChatMutationOwnerScope(conversation.id) &&
+            exportAllowed,
+    exportMarkdownOnly: onDevice,
     // One its server does not have is only here.
     delete: !readOnly && (temporary || permissions.delete),
   );
@@ -425,6 +438,7 @@ Future<ChatActionAvailability> chatActionAvailability(
     continueResponse: continueResponse,
     fork: fork,
     export: menu.export,
+    exportMarkdownOnly: menu.exportMarkdownOnly,
     merge: advanced && durableOpenWebUi && !readOnly && !mergeRunning,
     branch: branch,
     deleteMessages: !readOnly && !libreChat && permissions.deleteMessage,

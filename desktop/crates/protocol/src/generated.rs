@@ -5443,6 +5443,51 @@ fn default_channel_posted_alert() -> bool {
     true
 }
 
+/// What `chats.export` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatExportFormat {
+    /// The whole chat, every branch, as the JSON Open WebUI imports.
+    #[serde(rename = "json")]
+    Json,
+    /// The branch the transcript shows, as readable Markdown.
+    #[serde(rename = "markdown")]
+    Markdown,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Params for `chats.export`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportChat {
+    pub chat_id: String,
+    pub format: ChatExportFormat,
+    /// Whether a Markdown transcript has what the models wrote before their
+    /// answers. A JSON backup always does.
+    #[serde(default = "default_export_chat_thinking")]
+    pub thinking: bool,
+}
+
+fn default_export_chat_thinking() -> bool {
+    true
+}
+
+/// Reply to `chats.export`: the file to save, read from the chat's stored
+/// copy. The window asks where to save it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatExportFile {
+    /// The name the save panel suggests: the title, then a stamp.
+    pub file_name: String,
+    pub content: String,
+    pub mime_type: String,
+    /// Edits made here that have not reached the server yet are in it.
+    #[serde(default)]
+    pub has_unsynced_changes: bool,
+}
+
 /// What an Open WebUI prompt asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChatPromptKind {
@@ -6274,6 +6319,10 @@ pub struct ChatMenuAbilities {
     /// Export as a JSON backup or a Markdown transcript.
     #[serde(default)]
     pub export: bool,
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    #[serde(default)]
+    pub export_markdown_only: bool,
     /// Tags… (an Open WebUI chat the server holds).
     #[serde(default)]
     pub tags: bool,
@@ -6747,6 +6796,10 @@ pub struct ChatAbilities {
     /// Desktop exports it).
     #[serde(default)]
     pub export_json_only: bool,
+    /// Export offers the Markdown transcript only: a chat with a Direct,
+    /// Apple or LibreChat model, which Open WebUI could not import.
+    #[serde(default)]
+    pub export_markdown_only: bool,
     /// Checkpoints: a Hermes chat's working-directory checkpoints, to look
     /// at and restore (`hermes.rollback.*`).
     #[serde(default)]
@@ -6839,6 +6892,7 @@ impl Default for ChatAbilities {
             open_web_ui: Default::default(),
             export: Default::default(),
             export_json_only: Default::default(),
+            export_markdown_only: Default::default(),
             rollback: Default::default(),
             merge: Default::default(),
             branch: Default::default(),
@@ -7465,43 +7519,6 @@ pub struct ForkChat {
 #[serde(rename_all = "camelCase")]
 pub struct ChatForked {
     pub chat_id: String,
-}
-
-/// What `chats.export` writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ChatExportFormat {
-    /// The whole chat, every branch, as the JSON Open WebUI imports.
-    #[serde(rename = "json")]
-    Json,
-    /// The branch the transcript shows, as readable Markdown.
-    #[serde(rename = "markdown")]
-    Markdown,
-    /// A value this build does not know, from a newer daemon. It decodes
-    /// only: it encodes as `"unknown"`, which the daemon refuses.
-    #[serde(other, rename = "unknown")]
-    Unknown,
-}
-
-/// Params for `chats.export`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportChat {
-    pub chat_id: String,
-    pub format: ChatExportFormat,
-}
-
-/// Reply to `chats.export`: the file to save, read from the chat's stored
-/// copy. The window asks where to save it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatExportFile {
-    /// The name the save panel suggests: the title, then a stamp.
-    pub file_name: String,
-    pub content: String,
-    pub mime_type: String,
-    /// Edits made here that have not reached the server yet are in it.
-    #[serde(default)]
-    pub has_unsynced_changes: bool,
 }
 
 /// How `chats.generateTitle` ended.
@@ -35019,7 +35036,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0x1a7168a42986, // dto ChatAbilities
+    0xb5a86adbaab3, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -35033,7 +35050,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
-    0xa2d7dab0204b, // dto ChatMenuAbilities
+    0x7bfaabf4cc08, // dto ChatMenuAbilities
     0x79b8889b4584, // dto ChatMessageDto
     0xb93e4334f7fe, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
@@ -35136,7 +35153,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3dd687c2c911, // dto EmbedDto
     0x40d5acceca78, // dto EventEnvelope
     0xe40540ba1423, // dto EventSubscription
-    0x8d2ae13c3d56, // dto ExportChat
+    0x8fcc45e5c2b4, // dto ExportChat
     0x62f848522534, // dto ExternalAuthCompletion
     0x4ebd93d6c606, // dto FetchUrl
     0x56e3925128c9, // dto FetchedUrl

@@ -24,11 +24,11 @@
     {"chat":"directLocal","pick":"web","expected":{"picker":["web"],"mentions":true,"persist":false}}
   ],
   "menu":[
-    {"online":true,"expected":["duplicate"]},
-    {"online":true,"sharedLinks":true,"expected":["share","duplicate"]},
-    {"shareId":"existing","expected":["share"]},
-    {"shareId":"","expected":[]},
-    {"readOnly":true,"online":true,"sharedLinks":true,"shareId":"existing","expected":[]},
+    {"online":true,"expected":["duplicate","export"]},
+    {"online":true,"sharedLinks":true,"expected":["share","duplicate","export"]},
+    {"shareId":"existing","expected":["share","export"]},
+    {"shareId":"","expected":["export"]},
+    {"readOnly":true,"online":true,"sharedLinks":true,"shareId":"existing","expected":["export"]},
     {"temporary":true,"online":true,"sharedLinks":true,"expected":["duplicate"]}
   ],
   "transitions":[
