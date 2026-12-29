@@ -15,7 +15,10 @@ use crate::views::{accounts, forms, privacy};
 /// A server's line on Settings › Connections.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ServerLine {
+    /// Its row's, the same whichever account on it is in use.
     pub id: String,
+    /// What its sheet is opened by.
+    pub opens: String,
     pub name: String,
     pub url: String,
     pub email: String,
@@ -69,12 +72,15 @@ pub(super) fn libre_chat(store: &AccountsStore, busy: Option<&str>) -> Vec<Serve
     for a in store.libre_chat_accounts() {
         let known = servers.iter().position(|s| s.url == a.base_url);
         let at = known.unwrap_or_else(|| {
-            servers.push(ServerLine::default());
+            servers.push(ServerLine {
+                id: a.base_url.clone(),
+                ..Default::default()
+            });
             servers.len() - 1
         });
         let row = &mut servers[at];
         if known.is_none() || a.is_active {
-            row.id = a.id.clone();
+            row.opens = a.id.clone();
             row.name = a.title.clone();
             row.url = a.base_url.clone();
             row.email = (a.user.as_ref())
@@ -84,7 +90,8 @@ pub(super) fn libre_chat(store: &AccountsStore, busy: Option<&str>) -> Vec<Serve
             row.active_session = a.has_session;
         }
         row.any_session |= a.has_session;
-        row.busy |= accounts::signing_in(&a.id, a.is_active, a.has_session, busy, store.adding());
+        // Only an Open WebUI account is listed while it is being added.
+        row.busy |= accounts::signing_in(&a.id, a.is_active, a.has_session, busy, false);
     }
     servers
 }
@@ -132,9 +139,9 @@ impl SettingsView {
             None => {}
         }
         let view = cx.entity().downgrade();
-        let id = line.id.clone();
+        let opens = line.opens;
         row.on_click(Rc::new(move |_, window, cx| {
-            let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
+            let _ = view.update(cx, |v, cx| v.open_server(&opens, window, cx));
         }))
         .into_any_element()
     }
@@ -144,9 +151,11 @@ impl SettingsView {
 mod tests {
     use super::*;
     use crate::stores::accounts::tests::list;
+    use conduit_protocol::AccountList;
 
     /// A LibreChat server has one line, by the account in use on it, and says
-    /// when that one needs a sign-in.
+    /// when that one needs a sign-in, also while an Open WebUI account is being
+    /// added. Another account in use there leaves the row what it is.
     #[gpui_kit::test]
     fn each_libre_chat_server_has_a_line(cx: &mut gpui_kit::TestAppContext) {
         let daemon = crate::stores::rpc::fake::FakeDaemon::new();
@@ -169,16 +178,26 @@ mod tests {
             crate::views::test_globals(cx);
             crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx)
         });
-        stores.accounts.update(cx, |a, cx| a.adopt(accounts, cx));
-        let lines = stores.accounts.read_with(cx, |a, _| libre_chat(a, None));
-        let said: Vec<_> = lines
+        accounts.adding_account = true;
+        let mut lines = |accounts: &AccountList| {
+            (stores.accounts).update(cx, |a, cx| a.adopt(accounts.clone(), cx));
+            stores.accounts.read_with(cx, |a, _| libre_chat(a, None))
+        };
+        let before = lines(&accounts);
+        let said: Vec<_> = before
             .iter()
-            .map(|l| (l.name.as_str(), l.id.as_str(), server_status(l, None)))
+            .map(|l| (l.name.as_str(), l.opens.as_str(), server_status(l, None)))
             .collect();
         let signed_out = Some(ServerState::SignedOut);
         assert_eq!(
             said,
             [("quay", "fern", signed_out), ("pier", "lark", signed_out)]
         );
+
+        accounts.libre_chat_accounts[0].is_active = true;
+        accounts.libre_chat_accounts[2].is_active = false;
+        let after = lines(&accounts);
+        assert_eq!(after[0].opens, "wren");
+        assert_eq!(after[0].id, before[0].id);
     }
 }

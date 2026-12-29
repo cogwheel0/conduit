@@ -2129,6 +2129,7 @@ impl SettingsView {
                 None => {
                     servers.push(server_lines::ServerLine {
                         id: a.server_id.clone(),
+                        opens: a.server_id.clone(),
                         name: a.connection.name.clone(),
                         url: a.connection.url.clone(),
                         email: email.clone(),
@@ -4386,7 +4387,7 @@ mod redesign_tests {
         // Keyed by the connection, not its place: focus stays on the same
         // connection when one before it goes.
         for row in [
-            "connection-server-lc1",
+            "connection-server-https://quay.example.test",
             "connection-direct-d1",
             "connection-direct-d2",
             "connection-hermes-h1",
