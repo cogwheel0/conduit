@@ -5445,6 +5445,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             onCommitted,
             agreed,
             askedBy,
+            kept,
           }) => _queuedSend(
             session,
             text,
@@ -5456,6 +5457,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             onCommitted: onCommitted,
             agreed: agreed,
             askedBy: askedBy,
+            kept: kept,
           ),
         ),
         // ...once the chat has settled after the answer before it, with the

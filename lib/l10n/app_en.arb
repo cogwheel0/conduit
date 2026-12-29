@@ -9076,7 +9076,11 @@
   },
   "queuedDraftsSessionNote": "Queued messages stay only while Conduit is open. When the response finishes they're sent together as one message.",
   "@queuedDraftsSessionNote": {
-    "description": "Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued."
+    "description": "Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued, in a chat of which nothing is kept on the device: a temporary one, or one shared by another person. queuedDraftsKeptNote is for all others."
+  },
+  "queuedDraftsKeptNote": "When the response finishes, queued messages are sent together as one message. If Conduit closes first, they'll be in this chat's message box.",
+  "@queuedDraftsKeptNote": {
+    "description": "Shown under the queued messages of a chat: how they are sent, and that they are back in the message box if the app is closed or ends before that. Nothing is sent by itself then."
   },
   "queuedDraftSendNow": "Stop & Send",
   "@queuedDraftSendNow": {

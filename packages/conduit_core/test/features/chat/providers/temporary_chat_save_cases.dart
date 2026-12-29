@@ -203,6 +203,7 @@ void _saveChatCases(
       onCommitted,
       agreed,
       askedBy,
+      kept,
     }) async {
       sent.add(text);
       onCommitted?.call();

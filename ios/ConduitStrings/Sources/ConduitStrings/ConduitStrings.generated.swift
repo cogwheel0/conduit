@@ -11686,7 +11686,7 @@ extension ConduitStrings {
 
   /// Queued messages stay only while Conduit is open. When the response finishes they're sent together as one message.
   ///
-  /// Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued.
+  /// Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued, in a chat of which nothing is kept on the device: a temporary one, or one shared by another person. queuedDraftsKeptNote is for all others.
   public var queuedDraftsSessionNote: String { self.table.text("queuedDraftsSessionNote") }
 
   /// Stop & Send

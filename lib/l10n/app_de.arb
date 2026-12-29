@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "Nachrichten in der Warteschlange",
   "queuedDraftsCount": "{count, plural, one{{count} Nachricht in der Warteschlange} other{{count} Nachrichten in der Warteschlange}}",
   "queuedDraftsSessionNote": "Nachrichten in der Warteschlange bleiben nur erhalten, solange Conduit geöffnet ist. Sobald die Antwort fertig ist, werden sie gemeinsam als eine Nachricht gesendet.",
+  "queuedDraftsKeptNote": "Sobald die Antwort fertig ist, werden Nachrichten in der Warteschlange gemeinsam als eine Nachricht gesendet. Wird Conduit vorher geschlossen, stehen sie im Eingabefeld dieses Chats.",
   "queuedDraftSendNow": "Stoppen & senden",
   "queuedDraftUploading": "Warten, bis eine Datei hochgeladen ist",
   "queuedDraftFileFailed": "Eine Datei wurde nicht hochgeladen. Versuche es erneut oder entferne sie.",

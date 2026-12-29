@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "排队的消息",
   "queuedDraftsCount": "排队的消息：{count} 条",
   "queuedDraftsSessionNote": "排队的消息仅在 Conduit 保持打开时保留。回复结束后，它们会合并为一条消息一起发送。",
+  "queuedDraftsKeptNote": "回复结束后，排队的消息会合并为一条消息一起发送。如果 Conduit 在此之前关闭，它们会在此聊天的输入框中。",
   "queuedDraftSendNow": "停止并发送",
   "queuedDraftUploading": "正在等待文件上传完成",
   "queuedDraftFileFailed": "有文件未能上传。请重试或移除它。",

@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "Messages en file d’attente",
   "queuedDraftsCount": "{count, plural, one{{count} message en file d’attente} other{{count} messages en file d’attente}}",
   "queuedDraftsSessionNote": "Les messages en file d’attente ne sont conservés que tant que Conduit reste ouvert. Une fois la réponse terminée, ils sont envoyés ensemble en un seul message.",
+  "queuedDraftsKeptNote": "Une fois la réponse terminée, les messages en file d’attente sont envoyés ensemble en un seul message. Si Conduit se ferme avant, ils seront dans la zone de saisie de cette conversation.",
   "queuedDraftSendNow": "Arrêter et envoyer",
   "queuedDraftUploading": "En attente de la fin du téléversement d’un fichier",
   "queuedDraftFileFailed": "Un fichier n’a pas été téléversé. Réessayez ou supprimez-le.",

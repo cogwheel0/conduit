@@ -8042,6 +8042,7 @@
   "queuedDraftsTitle": "Wiadomości w kolejce",
   "queuedDraftsCount": "{count, plural, one{{count} wiadomość w kolejce} few{{count} wiadomości w kolejce} many{{count} wiadomości w kolejce} other{{count} wiadomości w kolejce}}",
   "queuedDraftsSessionNote": "Wiadomości w kolejce są przechowywane tylko, dopóki Conduit jest otwarty. Gdy odpowiedź się zakończy, zostaną wysłane razem jako jedna wiadomość.",
+  "queuedDraftsKeptNote": "Gdy odpowiedź się zakończy, wiadomości z kolejki zostaną wysłane razem jako jedna wiadomość. Jeśli Conduit zamknie się wcześniej, będą w polu wiadomości tego czatu.",
   "queuedDraftSendNow": "Zatrzymaj i wyślij",
   "queuedDraftUploading": "Czekam na zakończenie przesyłania pliku",
   "queuedDraftFileFailed": "Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go.",

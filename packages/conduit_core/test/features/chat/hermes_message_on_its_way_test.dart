@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -582,6 +583,29 @@ void main() {
                 words.text,
           ];
           check(left).deepEquals(['And at noon?']);
+        });
+      }
+
+      // A Desktop Gateway keeps those that wait itself.
+      if (kind == 'the API server') {
+        test('messages that wait are in the message box again, in their order',
+            () async {
+          durableSend(app, 'When is the tide low?', null).ignore();
+          await hermes.asked.future;
+          app.listen(activeChatDraftQueueProvider, (_, _) {});
+          final queue = app.read(chatDraftQueueProvider.notifier)
+            ..enqueue('And high?')
+            ..enqueue('Where to stand?');
+          final (:scope, :chatId, store: _, owner: _, temporary: _) = box();
+          await queue.keptOf(app.read(activeChatDraftQueueProvider)!);
+
+          app.dispose();
+          start();
+
+          check(await ComposerDraftStore(onDevice).read(scope, chatId))
+              .isNotNull()
+              .contains(r'And high?\n\nWhere to stand?');
+          check(hermes.said).length.equals(1);
         });
       }
 

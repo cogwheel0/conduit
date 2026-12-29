@@ -351,7 +351,7 @@ jobs:
       # actions/checkout stamps vendor/gpui-pre with the current clock, which
       # would otherwise be newer than the restored target/ and force Cargo to
       # recompile GPUI on every step. Pin vendor/ mtimes to a fixed epoch so an
-      # exact cache hit reuses gpui-pre, and clean gpui-pre on a miss/fallback
+      # exact cache hit reuses gpui-pre, and clean the vendored crates on a miss/fallback
       # so vendor changes always rebuild.
       - name: Normalize vendored crate timestamps for Cargo cache reuse
         shell: bash
@@ -365,7 +365,7 @@ jobs:
                   os.utime(os.path.join(root, name), (946684800, 946684800))
           '
           if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
-            cargo clean -p gpui-pre -p accesskit_macos
+            cargo clean -p gpui-pre -p accesskit_macos -p markdown
           fi
       - run: cargo fmt --all --check
       # With the test harness on Linux only: elsewhere the tests below compile
@@ -481,7 +481,7 @@ jobs:
                   os.utime(os.path.join(root, name), (946684800, 946684800))
           '
           if [ "${{ steps.cargo-cache.outputs.cache-hit }}" != "true" ] && [ -d target ]; then
-            cargo clean -p gpui-pre -p accesskit_macos
+            cargo clean -p gpui-pre -p accesskit_macos -p markdown
           fi
       # The release scripts' safeguards, against synthetic feeds and stubs:
       # independent of Cargo, so run it beside clippy and tests. A pull

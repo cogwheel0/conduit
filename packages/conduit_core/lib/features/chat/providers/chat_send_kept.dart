@@ -157,9 +157,12 @@ void standsFailed(SentMessage sent, ProviderContainer shownIn) {
     if (isIn(shown)) return;
     watch.close();
     if (!sent.standsIn(shownIn)) return;
-    final stays =
-        chatId != null && shownIn.read(activeConversationProvider)?.id == chatId;
-    stays ? sent.safe().ignore() : sent.notSent();
+    final open = shownIn.read(activeConversationProvider);
+    // LibreChat has no Delete for a message: read again, the chat is without one
+    // that its server never had.
+    final deleted =
+        chatId != null && open?.id == chatId && !isLibreChatConversation(open!);
+    deleted ? sent.safe().ignore() : sent.notSent();
   }
 
   try {

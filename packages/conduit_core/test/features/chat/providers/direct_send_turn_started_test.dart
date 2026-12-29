@@ -242,9 +242,16 @@ ProviderContainer _directContainer(
           onCommitted,
           agreed,
           askedBy,
+          kept,
         }) {
           onQueueGoes();
-          return durableSend(ref, text, fileIds, onCommitted: onCommitted);
+          return durableSend(
+            ref,
+            text,
+            fileIds,
+            onCommitted: onCommitted,
+            sent: kept,
+          );
         }),
       selectedModelProvider.overrideWith(() => _FixedSelectedModel(model)),
       reviewerModeProvider.overrideWithValue(false),

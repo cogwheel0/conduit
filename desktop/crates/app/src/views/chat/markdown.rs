@@ -407,7 +407,59 @@ mod tests {
 #[cfg(test)]
 mod parser_tests {
     use gpui_kit::component::text::TextViewState;
-    use gpui_kit::gpui::{self, AppContext as _, TestAppContext};
+    use gpui_kit::gpui::{self, TestAppContext};
+    use gpui_kit::prelude::*;
+    use gpui_kit::{Context, Entity, Window, div};
+
+    /// A text's view alone in a window.
+    struct Drawn(Entity<TextViewState>);
+
+    impl Render for Drawn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(super::chat_text(&self.0, "deep".into()))
+        }
+    }
+
+    /// Quotes and lists are drawn up to 10 deep with 8 marks in them, and what is
+    /// deeper as text: read on a thread like the system's smallest, which reads
+    /// the longer texts, and drawn on this one.
+    #[gpui::test]
+    fn what_is_deeper_than_the_limit_is_text(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mix = |times: usize, marks: usize| {
+            "> - ".repeat(times) + &"**a <b>b ".repeat(marks) + "tide" + &" b</b> a**".repeat(marks)
+        };
+        let around = |open: &str, close: &str| open.repeat(3_000) + "tide" + &close.repeat(3_000);
+        for (text, whole) in [
+            (mix(5, 4), true),
+            (mix(6, 4), false),
+            (mix(5, 5), false),
+            (around("> - ", ""), false),
+            (around("**a <b>b ", " b</b> a**"), false),
+            (around("<div>", "</div>"), false),
+        ] {
+            let read = text.clone();
+            std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || {
+                    gpui_kit::base::text::editor_host::parse_markdown(&read, Default::default())
+                        .is_ok()
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+            let start = &text[..12];
+            let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+            cx.run_until_parked();
+            let shown = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+            assert!(shown.contains("tide"), "{start}");
+            assert_eq!(!shown.contains(['>', '*', '<']), whole, "{start}: {shown}");
+            let (_, window) = cx.add_window_view(move |_, _| Drawn(state));
+            window.run_until_parked();
+        }
+    }
 
     /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
     /// words that are shown.

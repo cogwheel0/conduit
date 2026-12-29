@@ -222,7 +222,8 @@ Map<String, dynamic>? _draftMap(String stored) {
 /// The DAO is captured from the owning account's database, never resolved
 /// again after an asynchronous boundary.
 class ComposerDraftStore {
-  ComposerDraftStore(this._database);
+  ComposerDraftStore(this._database, {Set<String>? going})
+    : _going = going ?? {};
 
   final AppDatabase _database;
   late final recordings = ComposerRecordingStore(_database);
@@ -230,8 +231,12 @@ class ComposerDraftStore {
   int _lastUpdatedAt = 0;
 
   /// The sent messages of this run whose words are not to come back. Only who keeps
-  /// them says so (`SentMessages`); a read takes this as it is.
-  final _going = <String>{};
+  /// them says so (`SentMessages`); a read takes this as it is. One for the whole
+  /// run, as an account that is opened again has another store.
+  final Set<String> _going;
+
+  /// Those that waited and are in a draft now, in place of what was kept of them.
+  final _inDraft = <String>{};
 
   /// [words] are sent from the draft [scope]/[chatId] as message [id], with what
   /// is stored beside its words, unless not [withItems]; with [takes] that draft
@@ -261,6 +266,36 @@ class ComposerDraftStore {
       ),
     );
   }
+
+  /// Message [id] waits in the queue of the chat whose draft is [scope]/[chatId],
+  /// as [words] and [items]. Kept as one that is sent ([sending]). Whether they are
+  /// with their chat, which may not be stored yet ([placeWaiting]).
+  Future<bool> waiting(
+    String id,
+    String scope,
+    String chatId,
+    SentWords words,
+    List<String> items, {
+    StoredComposerModel? model,
+  }) {
+    _going.add(id);
+    return _queue(() async {
+      // Written once more as it was put into the draft: it is there.
+      if (_inDraft.contains(id)) return true;
+      return _database.putWaitingWords(
+        id,
+        scope,
+        chatId,
+        words,
+        items,
+        model: model?.encode(),
+      );
+    });
+  }
+
+  /// Puts the waiting message [id] with its chat [chatId], if that is stored now.
+  Future<bool> placeWaiting(String id, String chatId) =>
+      _queue(() => _database.placeWaitingWords(id, chatId));
 
   /// What became known of message [id] on its way.
   Future<void> sendingAs(String id, SentWords words) =>
@@ -351,7 +386,7 @@ class ComposerDraftStore {
       ]);
       var row = (await drafts.readDraft(scope, chatId))?.content ?? '';
       for (final (:words, items: beside) in back) {
-        if (!_shows(row, words)) {
+        if (words.place != null || !_shows(row, words)) {
           row = draftWithMessages(row, [words.text], plain: words.plain);
         }
         items.addAll(
@@ -476,6 +511,7 @@ class ComposerDraftStore {
     final onTheWay = await _database.sentWordsFrom(scope, chatId, ids: _going);
     final allGoes = onTheWay.any(
       (sent) =>
+          sent.words.place == null &&
           _isAllOf(row?.content ?? '', sent.words) &&
           items.where(_isNoModel).every(sent.items.contains),
     );
@@ -536,17 +572,22 @@ class ComposerDraftStore {
       _inTurn(() => _replaceItems(scope, chatId, items));
 
   /// [putItems], and makes [words] of the draft's row: all of it, or nothing.
-  /// [stored] is called once it is, before any later write.
+  /// [stored] is called once it is, before any later write. The messages [instead]
+  /// of which it is written, waiting ones, are kept no more.
   Future<void> putWithWords(
     String scope,
     String chatId,
     List<String> items,
     String Function(String row) words, {
     void Function()? stored,
+    Set<String> instead = const {},
   }) {
     final updatedAt = _stamp();
     return _inTurn(() async {
       await _database.transaction(() async {
+        for (final id in instead) {
+          await _database.dropSentWords(id);
+        }
         await _replaceItems(scope, chatId, items);
         final drafts = _database.composerDraftsDao;
         final row = await drafts.readDraft(scope, chatId);
@@ -557,6 +598,7 @@ class ComposerDraftStore {
           updatedAt: updatedAt,
         );
       });
+      _inDraft.addAll(instead);
       stored?.call();
     });
   }

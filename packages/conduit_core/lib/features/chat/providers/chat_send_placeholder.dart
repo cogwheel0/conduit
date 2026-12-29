@@ -387,7 +387,7 @@ Future<void> durableSend(
   EarlierMessagesYes? agreed,
 
   /// The message as a host keeps it that knows its message box better, and says
-  /// itself what becomes of one that fails.
+  /// itself what becomes of one that fails; or as it waited in a queue.
   SentMessage? sent,
 }) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () => _whileKept(
   ref,
@@ -405,7 +405,7 @@ Future<void> durableSend(
               fromBox: contextAttachments == null,
             )
           : null),
-  own: sent == null,
+  own: sent?.waited ?? true,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
   send: (onAssistantPlaceholderCreated) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
