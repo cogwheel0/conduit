@@ -2267,8 +2267,18 @@ impl ChatPane {
                     }
                     Event::ChatsChanged(changed) => {
                         let id = changed.chat_id.as_deref();
-                        self.composer_store
-                            .update(cx, |c, cx| c.chats_changed(id, cx));
+                        // A reply looked for there may have given its words back. A
+                        // message on its way from here asks as it is over.
+                        let shared = (self.chat.as_ref()).is_some_and(|c| {
+                            let s = c.store.read(cx);
+                            s.takes_replies() && id == Some(s.chat_id()) && !s.send_is_out()
+                        });
+                        self.composer_store.update(cx, |c, cx| {
+                            c.chats_changed(id, cx);
+                            if let Some(from) = c.sent_from().filter(|_| shared) {
+                                c.ask_returned_words(from, cx);
+                            }
+                        });
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),
                     Event::HandoffRequested(request) => self.ask_handoff(request.clone(), cx),

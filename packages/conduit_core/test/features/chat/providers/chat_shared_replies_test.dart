@@ -252,6 +252,9 @@ void main() {
   late ChatSyncClient client;
   late _Web web;
 
+  /// Ends the wait for the next look for a reply that may have arrived.
+  late Completer<void> nextLook;
+
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     device = AppDatabase(NativeDatabase.memory());
@@ -283,6 +286,11 @@ void main() {
       client = ChatSyncClient(server),
       online: true,
       answering: server,
+      also: [
+        undecidedReplyPauseProvider.overrideWithValue(
+          (_) => (nextLook = Completer<void>()).future,
+        ),
+      ],
     );
     web = _Web(server);
     (app.container.read(apiServiceProvider)!).dio.httpClientAdapter = web;
@@ -430,7 +438,6 @@ void main() {
   });
 
   for (final (what, how, stillAllowed, refusal) in [
-    ('that never arrived', _Send.lost, true, SharedReplyRefusal.unreachable),
     ('turned down', _Send.refused, true, SharedReplyRefusal.refused),
     (
       'turned down because the owner allows none any more',
@@ -805,6 +812,41 @@ void main() {
     check(await box()).equals('And storks?');
   });
 
+  for (final arrives in [true, false]) {
+    test('a reply whose connection broke may still be under way: it is looked '
+        'for until ${arrives ? 'it is there' : 'it can\'t be any more'}', () async {
+      final box = await openBox();
+      web.send = _Send.lost;
+      var now = DateTime.now();
+      check(
+        await withClock(Clock(() => now), () => send('And storks?')),
+      ).equals((taken: true, error: null));
+      final waiting = ['Any herons?', 'One.', 'And storks?', ''];
+      check(shown()).deepEquals(waiting);
+      check(
+        app.container.read(chatMessagesProvider).last.error?.failure?.known,
+      ).equals(AnswerErrorCode.maybeSent);
+
+      nextLook.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals(waiting);
+      check(await box()).isEmpty();
+
+      if (arrives) web._write(web.sent.single);
+      now = now.add(requestMayBeUnderWay);
+      nextLook.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals([
+        'Any herons?', 'One.', //
+        if (arrives) ...['And storks?', 'Two.'],
+      ]);
+      check(app.container.read(chatMessagesProvider).last.error).isNull();
+      check(await box()).equals(arrives ? '' : 'And storks?');
+      check(nextLook.isCompleted).isTrue();
+      await nothingKept();
+    });
+  }
+
   test('one that waits can be put away', () async {
     final box = await openBox();
     web
@@ -816,6 +858,8 @@ void main() {
     bool canGo(ChatMessage message) =>
         app.container.read(replyMayHaveArrivedProvider(message.id));
     check(messages.map(canGo)).deepEquals([false, false, true, false]);
+    check(messagesSeenToGo(messages, [messages[2].id])).equals(1);
+    check(messagesSeenToGo(messages, [messages[0].id])).equals(2);
     check(
       await deleteChatMessageGroup(app.container, [messages[2].id]),
     ).equals(ChatMessageDeleteOutcome.deleted);
@@ -955,14 +999,14 @@ void main() {
     });
   }
 
-  test('what went with a reply that did not arrive stays in it', () async {
+  test('what went with a reply turned down stays in it', () async {
     final tray = app.container.read(contextAttachmentsProvider.notifier);
     tray.addWeb(
       displayName: 'Tides',
       content: 'High at six.',
       url: 'https://tides.example',
     );
-    web.send = _Send.lost;
+    web.send = _Send.refused;
     check((await send('And storks?')).taken).isFalse();
     check(app.container.read(contextAttachmentsProvider)).length.equals(1);
   });
