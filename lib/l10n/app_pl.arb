@@ -8802,7 +8802,7 @@
   "accountsSwitchStopsReply": "Przełączenie konta ją zatrzyma.",
   "accountsSignOutStopsReply": "Wylogowanie ją zatrzyma.",
   "accountsSwitchKeepsQueued": "Po powrocie wiadomości z kolejki będą w polach wiadomości swoich czatów.",
-  "accountsSwitchLosesQueued": "Wiadomości w kolejce w czacie tymczasowym zostaną utracone.",
+  "accountsSwitchLosesQueued": "Wiadomości w kolejce w czacie tymczasowym lub udostępnionym Tobie zostaną utracone.",
   "accountsQueuedLostTitle": "Wiadomości w kolejce zostaną utracone",
   "accountsSignOutLosesQueued": "Wiadomości w kolejce zostaną utracone.",
   "accountsSwitchAnyway": "Przełącz mimo to",

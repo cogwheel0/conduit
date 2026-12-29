@@ -27,10 +27,13 @@ import 'package:dio/dio.dart'
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/models/shared_chat.dart';
+import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
+    show UndecidedReplies, undecidedRepliesProvider, uploadedFilesOf;
 import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
 import 'package:conduit_core/network/unanswered.dart'
     show UnansweredRequest, unansweredRequestOf;
 import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_title.dart';
@@ -365,7 +368,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
-    show waitingModel, waitingModelProvider;
+    show DraftsModel, draftsModel, waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
     show StoredComposerModel;

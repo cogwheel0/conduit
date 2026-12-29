@@ -1,5 +1,12 @@
 part of 'app_providers.dart';
 
+/// For a host with no message box of its own, whose windows each name their new
+/// chat's folder: the root's pending folder doesn't follow the one chosen for new
+/// chats ([newChatFolderProvider]). It would select that folder's model, and what
+/// is selected there is the account's.
+Override newChatsAreTheWindows() =>
+    pendingFolderIdProvider.overrideWith(_SessionPendingFolderId.new);
+
 /// This library's share of a chat session scope (`ChatSessionScope` in the
 /// chat library): every app-level provider that holds one conversation's own
 /// state, or is derived from it, made afresh in the scope's container.

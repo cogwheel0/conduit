@@ -53,6 +53,24 @@ void main() {
     );
   }
 
+  testWidgets('shows the names of picked models and skills as plain text', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      buildHarness(
+        ChatMessage(
+          id: 'user-1',
+          role: 'user',
+          content: r'Ask <@M:tide|**Tide**> with <$sk1|Tidy>',
+          timestamp: DateTime(2026, 12, 26),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text(r'Ask @**Tide** with $Tidy'), findsOneWidget);
+  });
+
   testWidgets('renders attached note cards from message files', (
     WidgetTester tester,
   ) async {

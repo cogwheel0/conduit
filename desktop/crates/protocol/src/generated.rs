@@ -6196,6 +6196,11 @@ pub struct ChatSummary {
     pub id: String,
     /// Empty while the chat has no name; a UI then says "New Chat".
     pub title: String,
+    /// The title as it is stored, which Rename starts from, where `title`
+    /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+    /// skill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_title: Option<String>,
     pub updated_at_ms: i64,
     #[serde(default)]
     pub pinned: bool,
@@ -6388,6 +6393,10 @@ pub struct ChatMessageDto {
     pub id: String,
     pub role: String,
     pub content: String,
+    /// A user's message as drawn, where `content` has markup for a picked
+    /// model or skill: with its name. Plain text; edits take `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -6398,10 +6407,8 @@ pub struct ChatMessageDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AnswerPresentationDto>,
     /// The links in this answer are its Open WebUI server's (the core's
-    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-    /// `channels.resolveLink`. In any other answer a link is a web link. A
-    /// version, and an answer being written, say it for themselves
-    /// (`ChatMessageVersionDto.openWebUiLinks`, `TurnBlocks.openWebUiLinks`).
+    /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+    /// a channel. A version and an answer being written say it for themselves.
     #[serde(default)]
     pub open_web_ui_links: bool,
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
@@ -6433,9 +6440,8 @@ pub struct ChatMessageDto {
     /// What was attached to a question, or generated with an answer.
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
-    /// An assistant message, ready to draw: files, status, content,
-    /// error, code executions, sources and follow-ups, in the order
-    /// `MessageBlockKind` gives. Empty for the user's messages.
+    /// An assistant message, ready to draw, in the order `MessageBlockKind`
+    /// gives. Empty for the user's messages.
     #[serde(default)]
     pub blocks: Vec<MessageBlockDto>,
     /// An assistant message's artifacts, in order; empty for the user's
@@ -6644,6 +6650,9 @@ pub struct ChatUsageDto {
 pub struct ChatMessageVersionDto {
     pub id: String,
     pub content: String,
+    /// As `ChatMessageDto.shownText`, for an earlier version of a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -8704,7 +8713,7 @@ pub enum DiagramOpKind {
     /// A path (`DiagramOpDto.path`).
     #[serde(rename = "path")]
     Path,
-    /// Text, wrapped to its box's width and drawn inside the box.
+    /// Text, its lines broken to fit its box's width, drawn inside the box.
     #[serde(rename = "text")]
     Text,
     /// A value this build does not know, from a newer daemon. It decodes
@@ -16499,9 +16508,13 @@ pub struct KeptDraftFile {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedDraftDto {
     pub id: String,
-    /// The text as it will be sent (mentions in Open WebUI's wire format, for
-    /// a model on its server).
+    /// The text, with the names picked in it in Open WebUI's wire format. As
+    /// it goes out, it is written for the model it goes to.
     pub text: String,
+    /// `text` as the queue draws it, where that is not `text`
+    /// (`ChatMessageDto.shownText`), and as its editor shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     #[serde(default)]
     pub files: Vec<ChatFileDto>,
     #[serde(default)]
@@ -16760,7 +16773,8 @@ pub struct QueueFileRef {
     pub key: String,
 }
 
-/// Params for `queue.edit`.
+/// Params for `queue.edit`: `text` is what became of `QueuedDraftDto.shownText`.
+/// Each picked name it left alone stays one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueEdit {
@@ -35048,8 +35062,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
-    0x79b8889b4584, // dto ChatMessageDto
-    0xb93e4334f7fe, // dto ChatMessageVersionDto
+    0xed6c6b26e195, // dto ChatMessageDto
+    0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -35074,7 +35088,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x48a806dbab68, // dto ChatSettingsState
     0x31887429d9a6, // dto ChatShare
     0x8e672e524011, // dto ChatSourceDto
-    0x0519f73e5ff3, // dto ChatSummary
+    0x6fddef693b1d, // dto ChatSummary
     0x2bf6fecc4cb7, // dto ChatSystemPrompt
     0x3661b9d7d6f5, // dto ChatTagEdit
     0x5a753d68e806, // dto ChatTaskDto
@@ -35486,7 +35500,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
     0xd59c8cb38b73, // dto QueuedCompletionDto
-    0xc795824d4c57, // dto QueuedDraftDto
+    0x282c9b4a8ff8, // dto QueuedDraftDto
     0xa1448fc55b17, // dto QueuedTurnRef
     0xbf6b28a7f085, // dto QuickPillOption
     0xdc46bd46d326, // dto QuickPillOptions

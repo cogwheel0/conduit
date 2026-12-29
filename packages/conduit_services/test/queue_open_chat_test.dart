@@ -529,7 +529,9 @@ void main() {
       ),
     );
 
-    check(first.drafts.single.text).equals('First <@M:k|Kiln>');
+    check(first.drafts.single)
+      ..has((d) => d.text, 'text').equals('First <@M:k|Kiln>')
+      ..has((d) => d.shownText, 'as drawn').equals('First @Kiln');
     check(first.firstInSession).isTrue();
     check(second.firstInSession).isFalse();
     emptyQueue(chatId);

@@ -4719,7 +4719,7 @@
   "accountsSwitchStopsReply": "Als je van account wisselt, wordt het gestopt.",
   "accountsSignOutStopsReply": "Als je uitlogt, wordt het gestopt.",
   "accountsSwitchKeepsQueued": "Berichten in de wachtrij staan in het invoerveld van hun chat als je terugkomt.",
-  "accountsSwitchLosesQueued": "Berichten in de wachtrij van een tijdelijke chat gaan verloren.",
+  "accountsSwitchLosesQueued": "Berichten in de wachtrij van een tijdelijke chat of een met jou gedeelde chat gaan verloren.",
   "accountsQueuedLostTitle": "Berichten in de wachtrij gaan verloren",
   "accountsSignOutLosesQueued": "Berichten in de wachtrij gaan verloren.",
   "accountsSwitchAnyway": "Toch wisselen",

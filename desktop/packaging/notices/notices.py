@@ -59,8 +59,6 @@ def bundled(repo: Path, args) -> list[str]:
     whisper_tag = re.search(r"GIT_TAG\s+(\S+)", cmake).group(1)
     chart_header = read(repo / "assets/chartjs.min.js")[:300]
     chart_version = re.search(r"Chart\.js v(\S+)", chart_header).group(1)
-    mermaid_readme = read(desktop / "crates/app/assets/preview/README.md")
-    mermaid_version = re.search(r"mermaid (\d+\.\d+\.\d+)", mermaid_readme).group(1)
     registry = registry_root(args)
     texts = Path(__file__).parent / "texts"
 
@@ -163,16 +161,6 @@ def bundled(repo: Path, args) -> list[str]:
                 "(BSD-3-Clause).",
                 "",
                 fence(read(Path(args.dart_sdk_license))),
-            ],
-        )
-    )
-    out.append(
-        section(
-            f"mermaid {mermaid_version}",
-            [
-                "Diagram rendering in the Preview window (MIT).",
-                "",
-                fence(read(desktop / "crates/app/assets/preview/MERMAID-LICENSE")),
             ],
         )
     )

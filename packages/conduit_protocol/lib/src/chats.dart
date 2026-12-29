@@ -22,6 +22,11 @@ abstract class ChatSummary with _$ChatSummary {
 
     /// Empty while the chat has no name; a UI then says "New Chat".
     required String title,
+
+    /// The title as it is stored, which Rename starts from, where [title]
+    /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+    /// skill.
+    String? storedTitle,
     required int updatedAtMs,
     @Default(false) bool pinned,
     @Default(false) bool archived,
@@ -201,6 +206,9 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     required String id,
     required String role,
     required String content,
+    /// A user's message as drawn, where [content] has markup for a picked
+    /// model or skill: with its name. Plain text; edits take [content].
+    String? shownText,
     required int timestampMs,
     String? model,
 
@@ -211,10 +219,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     AnswerPresentationDto? answer,
 
     /// The links in this answer are its Open WebUI server's (the core's
-    /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-    /// `channels.resolveLink`. In any other answer a link is a web link. A
-    /// version, and an answer being written, say it for themselves
-    /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+    /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+    /// a channel. A version and an answer being written say it for themselves.
     @Default(false) bool openWebUiLinks,
 
     /// Enabled question actions in menu order (edit, copy, delete). Ignore
@@ -246,9 +252,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// What was attached to a question, or generated with an answer.
     @Default(<ChatFileDto>[]) List<ChatFileDto> files,
 
-    /// An assistant message, ready to draw: files, status, content,
-    /// error, code executions, sources and follow-ups, in the order
-    /// [MessageBlockKind] gives. Empty for the user's messages.
+    /// An assistant message, ready to draw, in the order [MessageBlockKind]
+    /// gives. Empty for the user's messages.
     @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
 
     /// An assistant message's artifacts, in order; empty for the user's
@@ -457,6 +462,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
   const factory ChatMessageVersionDto({
     required String id,
     required String content,
+
+    /// As [ChatMessageDto.shownText], for an earlier version of a question.
+    String? shownText,
     required int timestampMs,
     String? model,
 

@@ -23,6 +23,7 @@
 pub mod abstract_socket;
 pub mod http;
 pub mod instance;
+mod link;
 pub mod logs;
 pub mod network;
 pub mod paths;

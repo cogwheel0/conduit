@@ -277,6 +277,13 @@ class AttachedFilesNotifier extends DraftBox<FileUploadState> {
     ];
   }
 
+  /// Puts [files] back, which are on the server already.
+  void addUploaded(List<FileUploadState> files) => state = [
+    ...state,
+    for (final file in files)
+      if (!state.any((held) => sameThing(held, file))) file,
+  ];
+
   /// Puts [newState] in the place of the file at [filePath]: of exactly [of],
   /// where it is given.
   void updateFileState(

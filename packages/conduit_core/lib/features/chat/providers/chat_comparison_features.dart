@@ -52,7 +52,12 @@ bool _comparisonSuits(
   bool? temporary,
 }) =>
     !_comparisonWouldBeTemporary(read, chat, temporary: temporary) &&
-    (chat == null || conversationUsesOpenWebUiStorage(chat));
+    (chat == null ||
+        conversationUsesOpenWebUiStorage(chat) &&
+            !isChatOfAnotherThan(
+              read(currentUserProvider2.select((user) => user?.id)),
+              chat,
+            ));
 
 /// Whether [chat], or the new one when null, can hold a comparison: what is in
 /// the way otherwise is the models ([comparisonLeavesOut]).

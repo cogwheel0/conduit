@@ -6563,7 +6563,7 @@
   "accountsSwitchStopsReply": "アカウントを切り替えると停止します。",
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
   "accountsSwitchKeepsQueued": "キューのメッセージは、このアカウントに戻ると各チャットの入力欄に表示されます。",
-  "accountsSwitchLosesQueued": "一時チャットのキューにあるメッセージは失われます。",
+  "accountsSwitchLosesQueued": "一時チャットや、共有されたチャットのキューにあるメッセージは失われます。",
   "accountsQueuedLostTitle": "キューのメッセージは失われます",
   "accountsSignOutLosesQueued": "キューのメッセージは失われます。",
   "accountsSwitchAnyway": "それでも切り替える",

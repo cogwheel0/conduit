@@ -354,7 +354,7 @@ class DaemonServer {
         // `StreamChannel.cast` is the whole adaptation; a binary frame would
         // throw here, which is the correct response to a client speaking
         // something other than JSON-RPC.
-        channel: socket.cast<String>(),
+        channel: withinRpcMessageLimit(socket.cast<String>()),
         system: _system,
         events: events,
         // Read on every call, so a window that connected before the core

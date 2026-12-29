@@ -46,9 +46,16 @@ typedef ChatModelRead = T Function<T>(ProviderListenable<T> provider);
 
 /// The model picked by hand in [chat], else none. In a new chat, which has no
 /// service to keep to yet, only a Direct connection's is held to: any other
-/// gives way with its backend, as when Hermes is turned off.
+/// gives way with its backend, as when Hermes is turned off. The usual one is none
+/// until the draft there has said that it is for no other.
 Model? _pickIn(ChatModelRead read, Conversation? chat) {
-  final pick = read(isManualModelSelectionProvider.notifier).pickIn(chat);
+  final picks = read(isManualModelSelectionProvider.notifier);
+  final pick = picks.pickIn(chat);
+  if (pick != null &&
+      picks.pickedFor == PickedFor.usual &&
+      _draftOf(read, chat).isAsked) {
+    return null;
+  }
   return chat == null && directBindingOf(pick) == null ? null : pick;
 }
 
@@ -69,6 +76,10 @@ bool chatOwnsSelection(ChatModelRead read) {
 /// What a new chat's words wait for: its own model, until one is picked in it.
 StoredComposerModel? _waitsIn(ChatModelRead read, Conversation? chat) =>
     chat == null ? waitingModel(read) : null;
+
+/// What the draft of [chat] says of its model, if that is a new chat.
+DraftsModel _draftOf(ChatModelRead read, Conversation? chat) =>
+    chat == null ? draftsModel(read) : DraftsModel(null);
 
 /// The model picked in [chat], else the one shown that was saved with it, as
 /// it is listed now where that is shown.
@@ -141,31 +152,33 @@ ChatModel chatModelNow(
   ChatModelRead read,
   Conversation? chat, {
   ({Model? model})? standIn,
-  ({StoredComposerModel? model})? waiting,
+  DraftsModel? draft,
 }) => chatModelOf(
   read,
   chat,
   known: _knownIn(read, chat),
   selected: read(selectedModelProvider),
   standIn: standIn,
-  waiting: waiting,
+  draft: draft,
 );
 
 /// [chatModelNow] for a chat that need not be the app's open one: [known] is
-/// the model picked in it. [waiting] is what a new chat's words were for as a turn
-/// began: it goes to that one, whatever the draft on show waits for by now.
+/// the model picked in it. [draft] is what a new chat's draft said as a turn
+/// began: it goes to that model, whatever the draft on show is for by now.
 ChatModel chatModelOf(
   ChatModelRead read,
   Conversation? chat, {
   required Model? known,
   required Model? selected,
   ({Model? model})? standIn,
-  ({StoredComposerModel? model})? waiting,
+  DraftsModel? draft,
 }) {
   final savedId = _savedModelId(chat);
   if (known == null && savedId.isEmpty) {
     // Gone, nothing takes its place.
-    return switch (waiting == null ? _waitsIn(read, chat) : waiting.model) {
+    final its = draft ?? _draftOf(read, chat);
+    if (its.isAsked) return FindingModel(() => its.answered, loading: true);
+    return switch (its.model) {
       final own? => draftModelNow(read, own),
       null => UsesModel(selected),
     };
@@ -586,8 +599,8 @@ final class TurnModel {
   Model? _selected;
 
   /// What the new chat's words are for, where that is not the one selected.
-  StoredComposerModel? get waitsFor => _waitsFor;
-  StoredComposerModel? _waitsFor;
+  StoredComposerModel? get waitsFor => _draft.model;
+  DraftsModel _draft = DraftsModel(null);
 
   /// Found, and whether it was on the server's list then.
   Model? _model;
@@ -601,7 +614,7 @@ final class TurnModel {
     _pick = read(chatModelPickProvider);
     _known = _knownIn(read, _chat);
     _selected = read(selectedModelProvider);
-    _waitsFor = _known == null ? _waitsIn(read, _chat) : null;
+    _draft = _known == null ? _draftOf(read, _chat) : DraftsModel(null);
     _model = null;
     if (_of(read) case UsesModel(:final model?)) {
       _settle(ref, model);
@@ -615,7 +628,7 @@ final class TurnModel {
     _chat,
     known: _known,
     selected: _selected,
-    waiting: (model: _waitsFor),
+    draft: _draft,
   );
 
   void _settle(dynamic ref, Model model) {
@@ -628,7 +641,7 @@ final class TurnModel {
 
   DirectConnectionProfile? _profileNow(ChatModelRead read) {
     final id = DirectModelId.decode(
-      _known?.id ?? _waitsFor?.id ?? _savedModelId(_chat),
+      _known?.id ?? waitsFor?.id ?? _savedModelId(_chat),
     );
     return id == null
         ? null
@@ -657,7 +670,8 @@ final class TurnModel {
   bool get _isOpen =>
       _model == null &&
       _known == null &&
-      _waitsFor == null &&
+      waitsFor == null &&
+      !_draft.isAsked &&
       _selected == null &&
       _savedModelId(_chat).isEmpty;
 
@@ -738,7 +752,7 @@ final class TurnModel {
         if (model != null) _settle(ref, model);
         return model;
       },
-      waitsFor: () => _waitsFor,
+      waitsFor: () => waitsFor,
     );
   }
 }
@@ -836,7 +850,7 @@ FutureOr<Model?> chatTurnModel(
 }) {
   final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
-  final waitsFor = _waitsIn(read, chat);
+  final draft = _draftOf(read, chat);
   return _askChatModel(
     ref,
     chat,
@@ -845,7 +859,7 @@ FutureOr<Model?> chatTurnModel(
       if (!(wanted?.call() ?? true)) {
         throw ChatSendNotSent('No longer wanted.');
       }
-      return chatModelNow(read, chat, waiting: (model: waitsFor));
+      return chatModelNow(read, chat, draft: draft);
     },
     (model) {
       if (!identical(read(selectedModelProvider), model)) {
@@ -854,7 +868,7 @@ FutureOr<Model?> chatTurnModel(
       return model;
     },
     // One picked since is the one it goes to.
-    waitsFor: () => _knownIn(read, chat) == null ? waitsFor : null,
+    waitsFor: () => _knownIn(read, chat) == null ? draft.model : null,
   );
 }
 
