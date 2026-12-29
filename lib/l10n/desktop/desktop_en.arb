@@ -6744,6 +6744,10 @@
   "@desktopProxySessionEnded": {
     "description": "Status on the Connection Issue page when the account's server sits behind a sign-in proxy (oauth2-proxy, Authelia and the like) whose session expired. The account is still signed in to Conduit; the button below says Sign In to Proxy Again."
   },
+  "desktopProxyNeedsHeader": "This server is behind a sign-in proxy, and Conduit can't open the proxy's page on this computer. Enter a custom header that the proxy accepts, such as an access token.",
+  "@desktopProxyNeedsHeader": {
+    "description": "Windows and Linux only, where Conduit has no window for a sign-in proxy's page (oauth2-proxy, Authelia and the like): on a message that waits, in the banner over the chats, on the Connection Issue page, and under the form where a server is added or its address changed. Custom Headers is a group of fields in that form."
+  },
   "desktopProxySignInFailed": "Couldn't sign in to the proxy. Try again.",
   "@desktopProxySignInFailed": {
     "description": "Error on the Connection Issue page when signing in to the sign-in proxy again did not finish (the proxy's page failed, or its new session was not accepted)."

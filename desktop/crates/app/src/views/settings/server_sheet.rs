@@ -50,7 +50,7 @@ use gpui_kit::{
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
-use crate::shell::sso::{SsoOutcome, run_proxy_sso};
+use crate::shell::sso::{SsoOutcome, proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::{AccountChange, display_name};
 use crate::stores::connection::ConnectionEvent;
@@ -60,7 +60,7 @@ use crate::views::forms::{self, PemFile};
 use crate::views::https_address::{self, Chosen, choose_https, confirmation_spec, reply_spec};
 use crate::views::server_form::{AdvancedFields, HasAdvanced, advanced_section};
 use crate::views::sheet::{self, SheetBody};
-use crate::views::{privacy, words};
+use crate::views::{privacy, proxy_sign_in_again, words};
 
 /// The sheet's width: an address and its badge, and the editor's fields.
 pub const WIDTH: f32 = 560.;
@@ -1292,6 +1292,7 @@ impl AddressEditor {
             .iter()
             .map(|h| h.name.clone())
             .collect();
+        let proxy_window = proxy_sign_in::has_window(proxy_sign_in::os(cx));
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -1335,13 +1336,11 @@ impl AddressEditor {
                 };
                 match found.outcome {
                     ServerAddressCheckOutcome::Answered => {}
+                    ServerAddressCheckOutcome::BehindProxy if !proxy_window => {
+                        return fail(cx, l10n.desktop_proxy_needs_header(), true);
+                    }
                     ServerAddressCheckOutcome::BehindProxy => {
-                        let spec = SheetSpec::new(
-                            l10n.proxy_auth_required(),
-                            l10n.proxy_auth_required_description(),
-                            l10n.authenticate_through_proxy(),
-                            l10n.cancel(),
-                        );
+                        let spec = proxy_sign_in_again::question(&l10n);
                         let Ok(ask) = cx.update(|window, cx| present_sheet(window, spec, cx))
                         else {
                             return;

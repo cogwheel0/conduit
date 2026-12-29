@@ -35,7 +35,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
-use crate::shell::sso::{SsoOutcome, run_proxy_sso};
+use crate::shell::sso::{SsoOutcome, proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::stores::rpc::Rpc;
@@ -53,7 +53,7 @@ fn labels(l10n: &L10n) -> PemLabels {
         clear: l10n.clear().into(),
     }
 }
-use crate::views::words;
+use crate::views::{proxy_sign_in_again, words};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerFormEvent {
@@ -742,6 +742,8 @@ impl ServerForm {
                     session.update(cx, |s, cx| s.refresh(cx));
                     let _ = this.update_in(cx, |s, window, cx| {
                         s.busy = false;
+                        let header = l10n.desktop_proxy_needs_header();
+                        s.advanced |= problem.as_ref() == Some(&header);
                         s.error = problem;
                         s.focus_invalid(window, cx);
                         cx.notify();
@@ -774,12 +776,13 @@ impl ServerForm {
         l10n: &L10n,
         cx: &mut AsyncWindowContext,
     ) -> Result<AuthSnapshot, Option<String>> {
-        let spec = SheetSpec::new(
-            l10n.proxy_auth_required(),
-            l10n.proxy_auth_required_description(),
-            l10n.authenticate_through_proxy(),
-            l10n.cancel(),
-        );
+        if !cx
+            .update(|_, cx| proxy_sign_in::has_window(proxy_sign_in::os(cx)))
+            .map_err(|_| None)?
+        {
+            return Err(Some(l10n.desktop_proxy_needs_header()));
+        }
+        let spec = proxy_sign_in_again::question(l10n);
         let ask = cx
             .update(|window, cx| present_sheet(window, spec, cx))
             .map_err(|_| None)?;
@@ -1005,6 +1008,7 @@ mod undo_tests {
     use serde_json::json;
 
     use super::*;
+    use crate::keymap::KeyOs;
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
 
@@ -1068,6 +1072,21 @@ mod undo_tests {
         reachability: &'static str,
         cx: &mut TestAppContext,
     ) -> (Vec<String>, Option<String>) {
+        let (view, vcx) = second(reachability, KeyOs::Mac, cx);
+        let toasts = view.read_with(vcx, |v, _| v.stores.toasts.clone());
+        let shown = toasts.read_with(vcx, |t, _| {
+            t.toasts.iter().map(|t| t.message.clone()).collect()
+        });
+        (shown, view.read_with(vcx, |v, _| v.error.clone()))
+    }
+
+    /// The form once Connect with a second account's server, which answers
+    /// `reachability`, is over.
+    fn second<'a>(
+        reachability: &'static str,
+        os: KeyOs,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<ServerForm>, &'a mut gpui_kit::VisualTestContext) {
         let daemon = FakeDaemon::new();
         let avery = account("a", "Avery", true, true);
         let mut added = account("n", "New", true, false);
@@ -1097,6 +1116,12 @@ mod undo_tests {
                     "maxSupportedVersion": "0.13.4",
                     "versionNotice": true,
                 }),
+                "behindProxy" => json!({
+                    "activeServerId": "n",
+                    "reachability": "notOpenWebUi",
+                    "behindProxy": true,
+                    "maxSupportedVersion": "0.13.4",
+                }),
                 _ => json!({
                     "activeServerId": "n",
                     "reachability": "unreachable",
@@ -1119,7 +1144,7 @@ mod undo_tests {
         stores
             .accounts
             .update(cx, |a, cx| a.adopt(list(vec![avery]), cx));
-        let toasts = stores.toasts.clone();
+        cx.update(|cx| cx.set_global(proxy_sign_in::SignInOs(os)));
         let (view, vcx) = cx.add_window_view(move |window, cx| ServerForm::new(stores, window, cx));
         view.update_in(vcx, |v, window, cx| {
             v.url
@@ -1127,10 +1152,7 @@ mod undo_tests {
             v.submit(window, cx);
         });
         vcx.run_until_parked();
-        let shown = toasts.read_with(vcx, |t, _| {
-            t.toasts.iter().map(|t| t.message.clone()).collect()
-        });
-        (shown, view.read_with(vcx, |v, _| v.error.clone()))
+        (view, vcx)
     }
 
     /// Behind a sign-in proxy: Connect asks, the proxy's page opens for the
@@ -1256,6 +1278,18 @@ mod undo_tests {
                 assert!(!v.busy, "{name}");
             });
         }
+    }
+
+    /// Where the proxy's page has no window, nothing is asked: the form says what
+    /// gets through, with the fields for it open.
+    #[gpui_kit::test]
+    fn a_server_behind_a_proxy_without_its_window_asks_for_a_header(cx: &mut TestAppContext) {
+        let l10n = L10n::new("en");
+        let (view, vcx) = second("behindProxy", KeyOs::Linux, cx);
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.error, Some(l10n.desktop_proxy_needs_header()));
+            assert!(v.advanced && !v.busy);
+        });
     }
 
     /// A second account whose server fails its check: only the failure is
