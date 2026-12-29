@@ -77,6 +77,11 @@ void main() {
         'x @A @B @B y',
         'x <@M:a|A @B> <@M:b|B> y',
       ),
+      (
+        'a <@M:tide|Tide> c',
+        'x @Tides and @Tide y',
+        'x @Tides and <@M:tide|Tide> y',
+      ),
       // Too much to compare: taken as it is.
       ('a <@M:tide|Tide> $pasted now', 'So $pasted then', 'So $pasted then'),
       (

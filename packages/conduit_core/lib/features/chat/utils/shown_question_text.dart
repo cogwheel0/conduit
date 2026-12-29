@@ -108,7 +108,13 @@ List<(ComposerMention, int)> _foundAgain(
   final best = [
     for (var i = 0; i <= was.length; i++) List.filled(signsAfter.length + 1, 0),
   ];
-  bool same(int i, int j) => after.startsWith(was[i].$1, signsAfter[j]);
+  bool same(int i, int j) {
+    final ((name, mention), at) = (was[i], signsAfter[j]);
+    return after.startsWith(name, at) &&
+        (mention == null ||
+            _endsAlike(before, mention.end, after, at + name.length));
+  }
+
   // The next place behind name [i] at place [j]: a name can hold a sign.
   int behind(int i, int j) {
     final end = signsAfter[j] + was[i].$1.length;
