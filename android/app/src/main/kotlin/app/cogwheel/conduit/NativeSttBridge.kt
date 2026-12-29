@@ -41,6 +41,9 @@ import kotlinx.coroutines.isActive
 
 class NativeSttBridge internal constructor(
     private val activity: MainActivity,
+    // Tests supply an engine that needs no model.
+    private val createOnDevice: (Context, Locale, OnDeviceMode) -> OnDeviceRecognizer =
+        OnDeviceSpeechEngine::create,
     // Tests supply a pipe whose recognizer never reads.
     private val createPcmPipe: () -> NativePcmPipe = { NativePcmPipe.create() },
 ) : MethodChannel.MethodCallHandler,
@@ -56,6 +59,8 @@ class NativeSttBridge internal constructor(
     private var platformEndsStillCaptions = false
     private var platformCaption = ""
     private var platformCaptionJob: kotlinx.coroutines.Job? = null
+    // Until the recognizer has opened the microphone.
+    private var platformOpeningJob: kotlinx.coroutines.Job? = null
     private var platformListener: PlatformListener? = null
     // The one whose turn ended on its caption, until it can be destroyed.
     private var endedPlatformRecognizer: AndroidSpeechRecognizer? = null
@@ -399,12 +404,13 @@ class NativeSttBridge internal constructor(
         pcmSource = source
         pcmGeneration = if (source == null) null else generation
         activeMlKitRecognizer = recognizer
-        emitStatus("listening", engineName)
         recognitionJob = scope.launch(Dispatchers.IO) {
             var committedText = ""
             var doneEmitted = false
             try {
                 source?.start(scope)
+                // Its own microphone ML Kit opens without a word.
+                if (isCurrentGeneration(generation)) emitStatus("listening", engineName)
                 recognizer.startRecognition(source?.descriptor).collect { response ->
                     if (!isCurrentGeneration(generation)) return@collect
                     when (response) {
@@ -612,7 +618,7 @@ class NativeSttBridge internal constructor(
     }
 
     private fun createRecognizer(localeId: String?, mode: OnDeviceMode): OnDeviceRecognizer {
-        return OnDeviceSpeechEngine.create(
+        return createOnDevice(
             activity.applicationContext,
             parseLocale(localeId),
             mode,
@@ -739,6 +745,23 @@ class NativeSttBridge internal constructor(
             ?: createPlatformRecognizer(allowOnlineFallback)
         activatePlatformRecognizer(recognizer)
         recognizer.startListening(platformRecognizerIntent())
+        platformOpeningJob?.cancel()
+        platformOpeningJob = scope.launch {
+            delay(MICROPHONE_OPENS_WITHIN_MS)
+            platformOpeningJob = null
+            Log.w(TAG, "The Android recognizer did not open the microphone")
+            finishPlatformError(AndroidSpeechRecognizer.ERROR_CLIENT)
+        }
+    }
+
+    /**
+     * The recognizer hears: says so the first time. Dart tells the person to
+     * speak then, and what is said before is lost.
+     */
+    private fun platformHears() {
+        val opening = platformOpeningJob ?: return
+        platformOpeningJob = null
+        opening.cancel()
         emitStatus("listening", platformEngineName)
     }
 
@@ -789,7 +812,7 @@ class NativeSttBridge internal constructor(
 
         override fun onReadyForSpeech(params: Bundle?) {
             if (over) return
-            emitStatus("listening", platformEngineName)
+            platformHears()
         }
 
         override fun onBeginningOfSpeech() {}
@@ -801,7 +824,9 @@ class NativeSttBridge internal constructor(
         override fun onEndOfSpeech() {}
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (over || !platformEmitPartialResults) return
+            if (over) return
+            platformHears()
+            if (!platformEmitPartialResults) return
             val text = firstRecognitionText(partialResults) ?: return
             val emitted = if (platformAccumulateResults) {
                 mergeText(platformCommittedText, text)
@@ -814,6 +839,7 @@ class NativeSttBridge internal constructor(
 
         override fun onResults(results: Bundle?) {
             if (over) return
+            platformHears()
             forgetPlatformCaption()
             val text = firstRecognitionText(results)
             if (text != null) {
@@ -835,6 +861,9 @@ class NativeSttBridge internal constructor(
                 return
             }
             forgetPlatformCaption()
+            if (error == AndroidSpeechRecognizer.ERROR_NO_MATCH ||
+                error == AndroidSpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            ) platformHears()
             if (isRestartablePlatformError(error)) {
                 restartPlatformRecognizerIfActive(delayMs = 300L)
                 return
@@ -901,6 +930,8 @@ class NativeSttBridge internal constructor(
 
     private fun finishPlatformError(error: Int) {
         platformStopRequested = true
+        platformOpeningJob?.cancel()
+        platformOpeningJob = null
         platformRestartJob?.cancel()
         platformRestartJob = null
         val code = platformErrorCode(error, platformAllowOnlineFallback)
@@ -1190,6 +1221,8 @@ class NativeSttBridge internal constructor(
         activePlatformRecognizer = null
         endedPlatformRecognizer = null
         platformStopRequested = true
+        platformOpeningJob?.cancel()
+        platformOpeningJob = null
         platformRestartJob?.cancel()
         platformRestartJob = null
         withContext(Dispatchers.Main.immediate) {
@@ -1419,6 +1452,7 @@ class NativeSttBridge internal constructor(
         // to about two seconds, so their own final result comes first.
         private const val STILL_CAPTION_MS = 2500L
         private const val STALE_GENERATION_CHECK_MS = 50L
+        private const val MICROPHONE_OPENS_WITHIN_MS = 10_000L
         private const val PLATFORM_SUPPORT_CHECK_TIMEOUT_MS = 1200L
     }
 }

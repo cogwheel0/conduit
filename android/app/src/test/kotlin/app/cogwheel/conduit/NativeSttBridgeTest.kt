@@ -3,6 +3,7 @@ package app.cogwheel.conduit
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
+import android.media.AudioRecord
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.os.Bundle
@@ -20,6 +21,10 @@ import io.flutter.plugin.common.MethodChannel
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.Semaphore
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +59,7 @@ class NativeSttBridgeTest {
     private var pipeFactory: () -> NativePcmPipe = { NativePcmPipe.create() }
     private val pipes = mutableListOf<NativePcmPipe>()
     private var gate: ChunkGate? = null
+    private var hasOnDeviceModel = false
 
     @Before
     fun setUp() {
@@ -67,7 +74,10 @@ class NativeSttBridgeTest {
                 }
             }
         )
-        bridge = NativeSttBridge(Robolectric.buildActivity(MainActivity::class.java).get()) {
+        bridge = NativeSttBridge(
+            Robolectric.buildActivity(MainActivity::class.java).get(),
+            createOnDevice = { _, _, _ -> HeldRecognizer(there = hasOnDeviceModel) },
+        ) {
             pipeFactory().also(pipes::add)
         }
         bridge.onListen(null, object : EventChannel.EventSink {
@@ -105,6 +115,87 @@ class NativeSttBridgeTest {
             putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("hello"))
         })
         assertEquals("hello", events.last { it["type"] == "result" }["text"])
+    }
+
+    private fun listenings() =
+        events.count { it["type"] == "status" && it["message"] == "listening" }
+
+    @Test
+    fun saysThatItListensOnceTheMicrophoneIsOpen() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        assertEquals(0, listenings())
+        shadow.triggerOnReadyForSpeech(Bundle())
+        assertEquals(1, listenings())
+
+        // The next utterance begins no new listen.
+        shadow.triggerOnResults(recognized("four tiles"))
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(250))
+        shadow.triggerOnReadyForSpeech(Bundle())
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+        assertEquals(1, listenings())
+        assertFalse(events.any { it["type"] == "error" })
+    }
+
+    /** Not every recognizer says when it is ready. */
+    @Test
+    fun aRecognizerThatHearsHasOpenedTheMicrophone() {
+        val signs = listOf<(ShadowSpeechRecognizer) -> Unit>(
+            { it.triggerOnPartialResults(recognized("four")) },
+            { it.triggerOnResults(recognized("four tiles")) },
+            { it.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT) },
+        )
+        signs.forEachIndexed { sign, give ->
+            events.clear()
+            give(Shadow.extract(start(null)))
+            ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+            assertEquals("sign $sign", 1, listenings())
+            assertFalse("sign $sign", events.any { it["type"] == "error" })
+        }
+    }
+
+    @Test
+    fun aRecognizerThatNeverOpensTheMicrophoneHasFailed() {
+        start(null)
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(9))
+        assertFalse(events.any { it["type"] == "error" })
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(2))
+        assertEquals("ANDROID_SPEECH_5", events.single { it["type"] == "error" }["code"])
+        assertEquals("done", events.last()["type"])
+        assertEquals(0, listenings())
+    }
+
+    @Test
+    fun aStopWhileTheMicrophoneOpensIsNoFailure() {
+        start(null)
+        bridge.onMethodCall(MethodCall("stop", null), IgnoreResult())
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+        assertFalse(events.any { it["type"] == "error" })
+    }
+
+    private fun startOnDevice() {
+        assumeTrue(OnDeviceSpeechEngine.isIncluded)
+        hasOnDeviceModel = true
+        bridge.onMethodCall(
+            MethodCall("start", mapOf("localeId" to "en-US", "preserveAudioSession" to true)),
+            IgnoreResult(),
+        )
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun theOnDeviceModelListensOnceItsMicrophoneRecords() {
+        gate = ChunkGate().also { ShadowAudioRecord.setSourceProvider { _ -> it } }
+        startOnDevice()
+        idleUntil { listenings() == 1 }
+        assertFalse(events.any { it["type"] == "error" })
+    }
+
+    @Test
+    @Config(sdk = [34], shadows = [RefusingAudioRecord::class])
+    fun theOnDeviceModelDoesNotListenWhereNoMicrophoneRecords() {
+        startOnDevice()
+        idleUntil { events.any { it["type"] == "error" } }
+        assertEquals(0, listenings())
     }
 
     @Test
@@ -585,6 +676,17 @@ class NativeSttBridgeTest {
         putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text))
     }
 
+    /** A model that hears nothing until it is stopped. */
+    private class HeldRecognizer(private val there: Boolean) : OnDeviceRecognizer {
+        override suspend fun checkStatus() =
+            if (there) OnDeviceStatus.AVAILABLE else OnDeviceStatus.UNAVAILABLE
+        override fun download(): Flow<OnDeviceDownload> = emptyFlow()
+        override fun startRecognition(input: ParcelFileDescriptor?): Flow<OnDeviceSpeechEvent> =
+            flow { awaitCancellation() }
+        override suspend fun stopRecognition() {}
+        override fun close() {}
+    }
+
     /** Hands the recorder one chunk per permit. */
     private class ChunkGate : ShadowAudioRecord.AudioRecordSource {
         private val permits = Semaphore(0)
@@ -668,5 +770,18 @@ class RefusingRecognizer : ShadowSpeechRecognizer() {
 
     companion object {
         lateinit var refusal: RuntimeException
+    }
+}
+
+/** A microphone another app keeps: it opens, and records nothing. */
+@Implements(AudioRecord::class)
+internal class RefusingAudioRecord {
+    @Implementation
+    fun native_start(syncEvent: Int, sessionId: Int): Int = AudioRecord.ERROR
+
+    companion object {
+        @JvmStatic
+        @Implementation
+        fun native_get_min_buff_size(sampleRate: Int, channels: Int, format: Int): Int = 640
     }
 }

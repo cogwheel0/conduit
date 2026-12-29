@@ -104,7 +104,6 @@ extension _NativeRecognition on VoiceCapture {
     if (_startingLocalStt != null) {
       await _startingLocalStt;
     }
-    final listenGeneration = _listenGeneration;
     final completer = Completer<void>();
     _startingLocalStt = completer.future;
     _localSttActive = false;
@@ -124,11 +123,6 @@ extension _NativeRecognition on VoiceCapture {
         allowOnlineFallback: allowOnlineFallback,
       );
       _localSttActive = true;
-      if (host == PhoneVoiceHost.android &&
-          _isListening &&
-          listenGeneration == _listenGeneration) {
-        onCaptureStarted();
-      }
     } catch (error) {
       _localSttActive = false;
       await _ensureLocalSttReset();
@@ -222,6 +216,8 @@ extension _NativeRecognition on VoiceCapture {
       case 'status':
         if (event.message == 'listening') {
           _localSttActive = true;
+          // Android's bridge says so once, when the microphone is open.
+          if (host == PhoneVoiceHost.android) onCaptureStarted();
         }
       case 'result':
         final text = event.text;
