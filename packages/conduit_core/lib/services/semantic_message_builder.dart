@@ -333,6 +333,8 @@ final _semanticDetailsBlockStart = RegExp(
   caseSensitive: false,
 );
 
+final _quoteLine = RegExp(r'^(?:[ \t]|[-*+][ \t]|\d{1,9}[.)][ \t])*>');
+
 /// The marks a line begins with: of quotes, whose `&gt;` was escaped, and of list
 /// items.
 final escapedContainerMarks = RegExp(
@@ -730,6 +732,9 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
   final indentedCodeLines = _parserConfirmedIndentedCodeLines(parserValue);
   final result = <String>[];
   var inIndentedCode = false;
+  // The parser gives a quote the first line of indented code right behind it,
+  // so that the code begins anew with the next, which can be a tag then.
+  var codeBehindQuote = false;
   var sourceStart = 0;
   var multilineSpanIndex = 0;
 
@@ -764,7 +769,9 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
         // The parser is asked without the fences, and the lists they are in.
         (fences.indented.contains(index) || !_sectionTag.hasMatch(line));
     if (inIndentedCode) {
-      if (isBlank || isIndented) {
+      if (isBlank ||
+          isIndented &&
+              !(codeBehindQuote && _semanticDetailsBlockStart.hasMatch(line))) {
         result.add(line);
         continue;
       }
@@ -775,6 +782,7 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
         !_semanticDetailsBlockStart.hasMatch(line) &&
         indentedCodeLines.contains(index)) {
       inIndentedCode = true;
+      codeBehindQuote = index > 0 && _quoteLine.hasMatch(lines[index - 1]);
       result.add(line);
       continue;
     }

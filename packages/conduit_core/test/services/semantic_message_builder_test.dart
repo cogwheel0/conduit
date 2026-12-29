@@ -732,8 +732,13 @@ void main() {
     });
 
     test('hides no section that would be drawn as one', () {
+      final line = section.replaceAll('\n', '');
       for (final answer in [
         '- a\n    ```\n    x\n    ```\n$section',
+        // The quote takes the first line of the code behind it.
+        '> ```\n    x\n\t$line',
+        '> # So\n    x\n\t$line',
+        '- > # So\n      x\n  \t$line',
         '- a\n    ```\n    x```\n$section',
         '- a\n    ````\n    x\n    ```\n$section\n    ````',
         '- a\n    ~~~\n    x\n    ~~~\n$section',
