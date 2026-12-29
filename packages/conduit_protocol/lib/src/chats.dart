@@ -231,6 +231,10 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// unknown ids. Absent or empty means no actions.
     List<String>? questionActions,
 
+    /// Who asked this question, where that was somebody else than the account:
+    /// a chat shared with replies has questions of several people.
+    String? authorName,
+
     /// True while the daemon is still appending to [content].
     @Default(false) bool streaming,
 
@@ -680,6 +684,11 @@ abstract class ChatAbilities with _$ChatAbilities {
     /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
     /// on a server with context compaction on. Refused while it answers.
     @Default(false) bool compact,
+
+    /// Another person's chat ([ChatDetail.readOnly]) that takes this account's
+    /// messages: its message box is there. Nothing else its owner may do is
+    /// offered with it.
+    @Default(false) bool takesReplies,
   }) = _ChatAbilities;
 
   factory ChatAbilities.fromJson(Map<String, dynamic> json) =>

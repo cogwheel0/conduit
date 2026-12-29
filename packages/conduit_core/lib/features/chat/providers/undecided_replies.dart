@@ -141,11 +141,14 @@ class UndecidedReplies {
   }
 
   /// The words that go back to chat [chatId]'s message box, for who shows it.
-  /// What went with them is put there.
-  List<String> takeReturned(String chatId) {
+  /// What went with them is put there, or given to [into], for a box elsewhere.
+  List<String> takeReturned(
+    String chatId, {
+    void Function(SentAlong along)? into,
+  }) {
     final replies = _returned.remove(chatId) ?? const [];
     for (final reply in replies) {
-      if (_along[reply] case final along?) _putBack?.call(along);
+      if (_along[reply] case final along?) (into ?? _putBack)?.call(along);
     }
     return [
       for (final reply in replies)

@@ -15021,6 +15021,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// Enabled question actions in menu order (edit, copy, delete). Ignore
   /// unknown ids. Absent or empty means no actions.
   public var questionActions: [String]?
+  /// Who asked this question, where that was somebody else than the account:
+  /// a chat shared with replies has questions of several people.
+  public var authorName: String?
   /// True while the daemon is still appending to [content].
   public var streaming: Bool
   /// Set when the turn failed; localized in the UI like every other code.
@@ -15132,6 +15135,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     answer: AnswerPresentationDto? = nil,
     openWebUiLinks: Bool = false,
     questionActions: [String]? = nil,
+    authorName: String? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
     versions: [ChatMessageVersionDto] = [],
@@ -15169,6 +15173,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.answer = answer
     self.openWebUiLinks = openWebUiLinks
     self.questionActions = questionActions
+    self.authorName = authorName
     self.streaming = streaming
     self.errorCode = errorCode
     self.versions = versions
@@ -15208,6 +15213,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case answer
     case openWebUiLinks
     case questionActions
+    case authorName
     case streaming
     case errorCode
     case versions
@@ -15248,6 +15254,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
     self.openWebUiLinks = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLinks) ?? false
     self.questionActions = try container.decodeIfPresent([String].self, forKey: .questionActions)
+    self.authorName = try container.decodeIfPresent(String.self, forKey: .authorName)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.versions = try container.decodeIfPresent([ChatMessageVersionDto].self, forKey: .versions) ?? []
@@ -15288,6 +15295,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.answer, forKey: .answer)
     try container.encode(self.openWebUiLinks, forKey: .openWebUiLinks)
     try container.encodeIfPresent(self.questionActions, forKey: .questionActions)
+    try container.encodeIfPresent(self.authorName, forKey: .authorName)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.versions, forKey: .versions)
@@ -15914,6 +15922,10 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
   /// Compact (`chats.compact`): the account's own stored Open WebUI chat,
   /// on a server with context compaction on. Refused while it answers.
   public var compact: Bool
+  /// Another person's chat ([ChatDetail.readOnly]) that takes this account's
+  /// messages: its message box is there. Nothing else its owner may do is
+  /// offered with it.
+  public var takesReplies: Bool
 
   public init(
     fork: Bool = false,
@@ -15941,7 +15953,8 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     hermesContext: Bool = false,
     continueResponse: Bool = false,
     runCode: Bool = false,
-    compact: Bool = false
+    compact: Bool = false,
+    takesReplies: Bool = false
   ) {
     self.fork = fork
     self.openWebUi = openWebUi
@@ -15969,6 +15982,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.continueResponse = continueResponse
     self.runCode = runCode
     self.compact = compact
+    self.takesReplies = takesReplies
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -15998,6 +16012,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     case continueResponse
     case runCode
     case compact
+    case takesReplies
   }
 
   public init(from decoder: Decoder) throws {
@@ -16028,6 +16043,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     self.continueResponse = try container.decodeIfPresent(Bool.self, forKey: .continueResponse) ?? false
     self.runCode = try container.decodeIfPresent(Bool.self, forKey: .runCode) ?? false
     self.compact = try container.decodeIfPresent(Bool.self, forKey: .compact) ?? false
+    self.takesReplies = try container.decodeIfPresent(Bool.self, forKey: .takesReplies) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -16058,6 +16074,7 @@ public struct ChatAbilities: Codable, Equatable, Sendable {
     try container.encode(self.continueResponse, forKey: .continueResponse)
     try container.encode(self.runCode, forKey: .runCode)
     try container.encode(self.compact, forKey: .compact)
+    try container.encode(self.takesReplies, forKey: .takesReplies)
   }
 }
 
@@ -61661,7 +61678,7 @@ let wireEntries: [UInt64] = [
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
-  0xb5a86adbaab3, // dto ChatAbilities
+  0x243ba0b41570, // dto ChatAbilities
   0x2ee814e793ca, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
@@ -61676,7 +61693,7 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0x7bfaabf4cc08, // dto ChatMenuAbilities
-  0xed6c6b26e195, // dto ChatMessageDto
+  0x85264bbf4e94, // dto ChatMessageDto
   0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x65489d1927aa, // dto ChatPictureDto

@@ -3276,6 +3276,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         content: 'How does <@M:tide|Tide> order writes?',
         shownText: 'How does @Tide order writes?',
         questionActions: ['copy'],
+        authorName: 'Wren',
         timeLineMs: 1700000000000,
         timestampMs: 1758412700000,
       ),
@@ -4524,6 +4525,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     undoLastTurn: true,
     continueResponse: true,
     runCode: true,
+    takesReplies: true,
   ),
   'runCode': const RunCode(
     chatId: 'chat-7c1f0b2a',
