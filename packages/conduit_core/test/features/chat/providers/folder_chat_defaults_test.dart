@@ -30,11 +30,14 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
+
+import 'lost_direct_model_test.dart' show localId;
 
 part 'folder_chat_defaults_fakes.dart';
 
@@ -1123,6 +1126,84 @@ void main() {
         check(owner.model.now(c)?.id).equals(takes.id);
       });
     }
+
+    test('is not waited for where the words there have a model of their own '
+        'already', () async {
+      modelsGate = Completer();
+      final c = await newChat(saved: ['m-b']);
+      startNewChat(c);
+      c
+          .read(waitingModelProvider.notifier)
+          .wait(storedModel(c.read, _modelA));
+      final asked = restoreFolderDraftModel(c, 'f-1');
+      check(folderModelToCome(c.read)).isNull();
+      modelsGate.complete(_offered);
+      await asked;
+      check((await c.read(_callProvider.future)).model?.id).equals(_modelA.id);
+    });
+
+    test('gives way to the draft\'s own for a call, too, which goes to no other '
+        'while that one is looked for', () async {
+      Future<ProviderContainer> written(Model own) async {
+        modelsGate = Completer();
+        final c = await newChat();
+        startNewChat(c);
+        c.read(waitingModelProvider.notifier).wait(storedModel(c.read, own));
+        return c;
+      }
+
+      final c = await written(_modelA);
+      VoiceCallEligibility? found;
+      final call = c.read(_callProvider.future).then((it) => found = it);
+      await settle();
+      check(found).isNull();
+      modelsGate.complete(_offered);
+      check((await call).model?.id).equals(_modelA.id);
+
+      // Its time is up.
+      check((await (await written(_modelA)).read(_hastyCall.future)).refusal)
+          .equals(VoiceCallRefusal.modelsUnread);
+
+      // Its list could not be read; read, and without it.
+      _GatedModels.fromServer = true;
+      addTearDown(() => _GatedModels.fromServer = false);
+      for (final (list, told) in [
+        (null, VoiceCallRefusal.modelsUnread),
+        (const [_modelB], VoiceCallRefusal.modelRequired),
+      ]) {
+        api.offers = list ?? _offered;
+        final c = await written(_modelA);
+        final call = c.read(_callProvider.future);
+        await settle();
+        list == null
+            ? modelsGate.completeError(StateError('models unavailable'))
+            : modelsGate.complete(list);
+        check((await call).refusal).equals(told);
+      }
+      api.offers = _offered;
+
+      // The words there are for another one before the first is found, or gone.
+      for (final list in [
+        _offered,
+        const [_modelB],
+      ]) {
+        api.offers = list;
+        final c = await written(_modelA);
+        final call = c.read(_callProvider.future);
+        await settle();
+        c
+            .read(waitingModelProvider.notifier)
+            .wait(storedModel(c.read, _modelB));
+        modelsGate.complete(list);
+        check((await call).model?.id).equals(_modelB.id);
+      }
+      api.offers = _offered;
+
+      final gone = await written(Model(id: localId, name: 'Local'));
+      modelsGate.complete(_offered);
+      check((await gone.read(_callProvider.future)).refusal)
+          .equals(VoiceCallRefusal.directUnavailable);
+    });
 
     test('waits for no list that is just read again', () async {
       modelsGate = Completer()..complete(_offered);
