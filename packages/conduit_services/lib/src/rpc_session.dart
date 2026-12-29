@@ -1061,7 +1061,7 @@ class RpcSession {
       // models chosen for it, whatever became of the chat's own.
       final model = r.openChat || r.compareModels.isNotEmpty
           ? r.model
-          : r.model ?? await models?.modelOf(sending!);
+          : await models?.modelOf(sending!, r.model) ?? r.model;
       final accepted = await _requireTurns().send(r.copyWith(model: model));
       if (sending != null) {
         models!.sent(sending, toChat: accepted.chatId, model: model);

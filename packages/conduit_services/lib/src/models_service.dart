@@ -304,7 +304,9 @@ final class ModelsService {
       _revision,
     );
     if (fromChat != null) return send;
+    send._saidPicked = picked;
     await _checkNewChat(account, temporary: temporary);
+    if (send._slot case _Pick(gone: true, :final model?)) send._gone = model.id;
     if (picked == null || send._slot?.model?.id == picked) return send;
     // What waits in the slot is another box's, and stays there.
     send._slot = null;
@@ -312,27 +314,19 @@ final class ModelsService {
     // Another box's pick took the place of this one's.
     if (!isTerminalAgentModelId(picked)) {
       send._picked = await _model(picked);
-    } else if (!await _agentGone(_agentById(picked))) {
+    } else if (await _agentGone(_agentById(picked))) {
+      send._gone = picked;
+    } else {
       send._picked = _agentById(picked);
     }
     account.require("the box's pick is read");
     return send;
   }
 
-  /// The model the turn of [send] runs with when it names none ([modelFor]):
-  /// its box's pick, where another's took its place. A box that says none was
-  /// picked may only not have it listed, so the one kept is not passed over.
-  Future<String> modelOf(ModelSend send) async {
-    final temporary = send._slotKey == _temporaryNewChat;
-    final picked = send._picked;
-    return picked == null || temporary && isTerminalAgentModelId(picked.id)
-        ? await modelFor(send._fromChat, temporary: temporary)
-        : picked.id;
-  }
-
   /// A coding agent known by its id alone.
   static core.Model _agentById(String id) =>
       core.Model(id: id, name: terminalAgentDisplayName(id) ?? id);
+  static core.Model? _named(String? id) => id == null ? null : _agentById(id);
 
   /// [send] was admitted and went to [toChat], with [model].
   ///
@@ -360,6 +354,9 @@ final class ModelsService {
       _announce();
     }
     final taken = slot == null || slot.gone ? send._picked : slot.model;
+    if (send._isTemporary && isTerminalAgentModel(taken ?? _named(model))) {
+      return;
+    }
     final made = taken != null
         // A coding agent New Chat picked, as New Chat's terminal offered it:
         // the chat knows it by its id alone, its controls asked of its own.
@@ -368,8 +365,8 @@ final class ModelsService {
             slot?.revision ?? send._revision,
             idOnly: isTerminalAgentModelId(taken.id),
           )
-        : model != null && isTerminalAgentModelId(model)
-        ? _Pick(_agentById(model), send._revision, idOnly: true)
+        : model != send._gone && isTerminalAgentModel(_named(model))
+        ? _Pick(_named(model)!, send._revision, idOnly: true)
         : null;
     if (made != null) _land(picks, toChat, made);
   }
@@ -1469,27 +1466,4 @@ final class _Pick {
   /// ([ModelsService._checkNewChat]): a send that took this pick before then
   /// ran without it, and leaves it to no chat.
   bool gone = false;
-}
-
-/// A turn on its way ([ModelsService.sending]): the account and chat it
-/// was sent from, New Chat's pick then, and the newest revision then.
-final class ModelSend {
-  ModelSend._(
-    this._account,
-    this._fromChat,
-    this._slotKey,
-    this._slot,
-    this._revision,
-  );
-
-  final AccountScope _account;
-  final String? _fromChat;
-
-  /// Where the pick it may take is kept ([ModelsService._slotOf]).
-  final String? _slotKey;
-  _Pick? _slot;
-
-  /// Its own box's pick, where that is not the one kept there.
-  core.Model? _picked;
-  final int _revision;
 }
