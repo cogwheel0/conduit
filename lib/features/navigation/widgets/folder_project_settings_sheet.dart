@@ -481,7 +481,6 @@ class _FolderProjectSettingsSheetState
         picker.fixedFailed = false;
         picker.fixedLoading = true;
       });
-      ref.invalidate(userFilesProvider);
       unawaited(_loadFiles(picker));
     }
     if (picker.collectionsFailed) {

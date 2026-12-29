@@ -13,6 +13,7 @@ import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 import 'package:conduit_core/utils/list_repeats.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 part 'tools_providers.g.dart';
@@ -81,19 +82,24 @@ class ToolsList extends _$ToolsList {
 
   /// Reads the list again behind [error], until it is there or [current] no
   /// longer is. One from before can still be held beside the error.
-  void _repeatAfter(Object error, bool Function() current) => _repeats.start(
-    error,
-    missing: () => current() && state.hasError,
-    read: () async {
-      try {
-        await readFromServer();
-        return null;
-      } catch (error) {
-        return error;
-      }
-    },
-    retry: ref.container.retry,
-  );
+  void _repeatAfter(Object error, bool Function() current) {
+    final rule = ref.container.retry;
+    _repeats.start(
+      error,
+      missing: () => current() && state.hasError,
+      read: () async {
+        try {
+          await readFromServer();
+          return null;
+        } catch (error) {
+          return error;
+        }
+      },
+      retry: (tries, error) => refusedByServer(error)
+          ? null
+          : (rule ?? ProviderContainer.defaultRetry)(tries, error),
+    );
+  }
 
   /// Reads the list again. A read already under way is not joined: it may
   /// have asked before the server's list changed. The list that is there, or

@@ -94,9 +94,12 @@ class ChannelsList extends _$ChannelsList {
     unawaited(_request(api, asked));
     final answer = await asked.answer.future;
     // Dropped: another build or a state set since stands in its place.
-    return answer == null
-        ? state.value ?? const <Channel>[]
-        : answer.requireValue;
+    if (answer == null) return state.value ?? const <Channel>[];
+    // `requireValue` wraps a failure, and the retry rules go by what it is.
+    if (answer case AsyncError(:final error, :final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return answer.requireValue;
   }
 
   /// Whose list it is: the server, the sign-in and its session.

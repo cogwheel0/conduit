@@ -1493,11 +1493,6 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
             : workspaceKnowledgeFormPageId(form.kind, editor.key, form.target);
         final draft = pageId == null ? null : editor.forms[pageId];
         if (form == null || draft == null) return true;
-        // Kept alive, a failed read of the account's files stays the answer
-        // until it is dropped.
-        if (draft.query.isEmpty && _ref.read(userFilesProvider).hasError) {
-          _ref.invalidate(userFilesProvider);
-        }
         await _readAttachFiles(editor, form.kind, form.target, draft.query);
       case 'attach-pick' when row.extra != null:
         final bar = row.extra!.indexOf('|');

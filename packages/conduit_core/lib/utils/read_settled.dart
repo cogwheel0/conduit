@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/error/api_error.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/misc.dart' show ProviderBase, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
@@ -71,4 +73,32 @@ void forgetFailure(
   ProviderBase<AsyncValue<Object?>> provider,
 ) {
   if (container.read(provider).hasError) container.invalidate(provider);
+}
+
+/// Whether [error] is the server's own answer, a 4xx, which asking again does
+/// not change.
+bool refusedByServer(Object error) {
+  final status = switch (error) {
+    DioException(:final response) => response?.statusCode,
+    ApiError(:final statusCode) => statusCode,
+    _ => null,
+  };
+  return status != null && status >= 400 && status < 500;
+}
+
+extension WhenRead<T> on AsyncValue<T> {
+  /// [when] for a view with Retry. A read that failed is tried again by itself
+  /// for half a minute, as loading: it stays [error] meanwhile. Only
+  /// [retryPressed], until that is answered, shows [loading] in its place.
+  R whenRead<R>({
+    required bool retryPressed,
+    required R Function(T data) data,
+    required R Function() loading,
+    required R Function(Object error, StackTrace stackTrace) error,
+  }) => when(
+    skipLoadingOnReload: retrying,
+    data: data,
+    loading: loading,
+    error: retryPressed ? (_, _) => loading() : error,
+  );
 }

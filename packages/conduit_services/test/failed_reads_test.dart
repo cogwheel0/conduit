@@ -4,6 +4,8 @@ library;
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart'
+    show retryUnlessTailscaleRefused;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show toolsListProvider;
 import 'package:conduit_core/models/folder.dart';
@@ -47,6 +49,8 @@ final class _Server implements HttpClientAdapter {
         '/api/v1/auths/' => '{"id":"me","name":"Robin"}',
         '/api/v1/folders/shed' =>
           '{"id":"shed","name":"Shed","data":{"terminal_id":"loom"}}',
+        '/api/v1/users/user/settings' => '{"ui":{}}',
+        '/api/v1/terminals/' => '[{"id":"loom","name":"Loom room"}]',
         _ => '{}',
       },
       fails ? status : 200,
@@ -84,7 +88,9 @@ final class _NoFolders extends Folders {
 void main() {
   late _Server server;
 
-  ProviderContainer containerOf() {
+  ProviderContainer containerOf({
+    Duration? Function(int, Object) retry = daemonProviderRetry,
+  }) {
     server = _Server();
     final api = ApiService(
       serverConfig: const ServerConfig(
@@ -98,7 +104,7 @@ void main() {
     api.dio.httpClientAdapter = server;
     addTearDown(api.dispose);
     final container = ProviderContainer(
-      retry: daemonProviderRetry,
+      retry: retry,
       overrides: [
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(api),
@@ -216,6 +222,19 @@ void main() {
     });
   });
 
+  test('tools that were refused are not asked for again on the phones, whose '
+      'rule goes on', () {
+    fakeAsync((time) {
+      final container = containerOf(retry: retryUnlessTailscaleRefused);
+      server
+        ..failing = '/api/v1/tools'
+        ..status = 403;
+      container.read(toolsListProvider.future).ignore();
+      time.elapse(const Duration(minutes: 1));
+      expect(server.reads('/api/v1/tools'), 1);
+    });
+  });
+
   test('tools that were refused are not asked for again', () {
     fakeAsync((time) {
       final container = containerOf();
@@ -227,6 +246,38 @@ void main() {
       server.status = 403;
       time.elapse(const Duration(minutes: 1));
       expect(server.reads('/api/v1/tools'), tries + 1);
+    });
+  });
+
+  test('the message box hears when the terminals have their names', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      server.failing = '/api/v1/users/user/settings';
+      final events = EventBus();
+      final models = ModelsService(container, events: events);
+      addTearDown(models.dispose);
+      var heard = 0;
+      events.tap((event, _, _) {
+        if (event == ConduitEventSpecs.modelsChanged.name) heard++;
+      });
+      final composer = ComposerService(container);
+      String? machine() {
+        final end = ended(
+          composer.options(const ComposerOptionsQuery(folderId: 'shed')),
+        );
+        time.elapse(moment);
+        return (end() as ComposerOptions?)?.folderTerminal?.name;
+      }
+
+      expect(machine(), 'loom');
+      time.elapse(const Duration(seconds: 5));
+      heard = 0;
+      time.elapse(const Duration(seconds: 7));
+      expect(heard, 0);
+      server.failing = '';
+      time.elapse(const Duration(seconds: 7));
+      expect(heard, 1);
+      expect(machine(), 'Loom room');
     });
   });
 
