@@ -13,8 +13,11 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
+import 'package:conduit_core/persistence/last_interface_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -45,6 +48,10 @@ final class CoreSettingsService {
         newChatFolderProvider,
         (_, _) => _announceIfChanged(),
       );
+      // Weak: no check of the connection starts for it.
+      _watchOnline = _container.listen<bool>(isOnlineProvider, (was, online) {
+        if (was == false && online) _onlineAgain();
+      }, weak: true);
     }
   }
 
@@ -52,6 +59,7 @@ final class CoreSettingsService {
   final EventBus? _events;
   ProviderSubscription<AppSettings>? _watch;
   ProviderSubscription<String?>? _watchFolder;
+  ProviderSubscription<bool>? _watchOnline;
 
   /// Set by [dispose]: a save still waiting on storage then finishes
   /// without announcing.
@@ -63,6 +71,8 @@ final class CoreSettingsService {
     _watch = null;
     _watchFolder?.close();
     _watchFolder = null;
+    _watchOnline?.close();
+    _watchOnline = null;
   }
 
   /// What the windows were last told the settings are.
@@ -433,17 +443,63 @@ final class CoreSettingsService {
 
   // ---- The account's Interface settings on its server ----
 
+  /// The Interface settings of each account whose server said them in this run.
+  final _said = <String, InterfaceSettings>{};
+
   /// `settings.interface`: what applies to the account in use (its own
-  /// values, else the server's defaults, else Open WebUI's).
+  /// values, else the server's defaults, else Open WebUI's). Until its server
+  /// answers, and where it can't, what it said last.
   Future<InterfaceSettingsDto> interface() async {
     final api = _container.read(apiServiceProvider);
     if (api == null) return const InterfaceSettingsDto();
-    final snapshot = api.captureAuthSnapshot();
-    final server = await api.getServerInterfaceDefaults();
-    final settings = await api.getUserSettings(authSnapshot: snapshot);
-    return interfaceDto(
-      InterfaceSettings.fromUserSettings(settings, serverDefaults: server.ui),
+    final account = api.serverConfig.id;
+    final said = _said[account];
+    final read = _readInterface(api);
+    if (said != null) {
+      return interfaceDto(await read.catchError((Object _) => said));
+    }
+    final kept = lastInterfaceSettings(account);
+    if (kept == null) return interfaceDto(await read);
+    // A server that is away can take its time to say so.
+    unawaited(
+      read.then<void>((now) {
+        if (now != kept) _tellInterfaceChanged();
+      }, onError: (Object _) {}),
     );
+    return interfaceDto(kept);
+  }
+
+  Future<InterfaceSettings> _readInterface(ApiService api) async {
+    final snapshot = api.captureAuthSnapshot();
+    final defaults = interfaceDefaultsOf(
+      api.serverConfig.id,
+      await api.getServerInterfaceDefaults(),
+    );
+    final settings = InterfaceSettings.fromUserSettings(
+      await api.getUserSettings(authSnapshot: snapshot),
+      serverDefaults: defaults,
+    );
+    if (defaults != null) await _serverSaid(api, settings);
+    return settings;
+  }
+
+  Future<void> _serverSaid(ApiService api, InterfaceSettings settings) {
+    final account = api.serverConfig.id;
+    _said[account] = settings;
+    return keepInterfaceSettings(account, settings);
+  }
+
+  void _tellInterfaceChanged() {
+    if (_disposed) return;
+    _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);
+  }
+
+  /// The server can be reached again: the windows ask for what it hasn't said.
+  void _onlineAgain() {
+    final account = _container.read(apiServiceProvider)?.serverConfig.id;
+    if (account != null && !_said.containsKey(account)) {
+      _tellInterfaceChanged();
+    }
   }
 
   /// `settings.setInterface`: writes what [patch] names into the account's
@@ -479,20 +535,22 @@ final class CoreSettingsService {
     InterfaceSettingsPatch patch,
   ) async {
     final change = interfaceChange(patch);
-    final server = await api.getServerInterfaceDefaults();
+    final defaults = interfaceDefaultsOf(
+      api.serverConfig.id,
+      await api.getServerInterfaceDefaults(),
+    );
     final saved = change.isEmpty
         ? InterfaceSettings.fromUserSettings(
             await api.getUserSettings(authSnapshot: snapshot),
-            serverDefaults: server.ui,
+            serverDefaults: defaults,
           )
         : await api.updateUserInterfaceSettings(
             change,
-            serverDefaults: server.ui,
+            serverDefaults: defaults ?? const {},
             authSnapshot: snapshot,
           );
-    if (!change.isEmpty && !_disposed) {
-      _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);
-    }
+    if (defaults != null) await _serverSaid(api, saved);
+    if (!change.isEmpty) _tellInterfaceChanged();
     return interfaceDto(saved);
   }
 

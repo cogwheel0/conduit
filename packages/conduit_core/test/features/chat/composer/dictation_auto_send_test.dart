@@ -365,6 +365,29 @@ void main() {
       check(await direction(account)).equals(ChatTextDirection.leftToRight);
     });
 
+    test('the reading direction is what the account\'s was last while its '
+        'server can\'t be asked', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      Future<ChatTextDirection> direction({bool away = false}) async {
+        final container = open(adapter: away ? _Down() : null);
+        container.listen(chatReadingDirectionProvider, (_, _) {});
+        await pumpEventQueue();
+        final now = container.read(chatReadingDirectionProvider);
+        container.dispose();
+        return now;
+      }
+
+      server.settings = {
+        'ui': {'chatDirection': 'RTL'},
+      };
+      check(await direction()).equals(ChatTextDirection.rightToLeft);
+      check(await direction(away: true)).equals(ChatTextDirection.rightToLeft);
+      server.settings = {'ui': <String, dynamic>{}};
+      check(await direction()).equals(ChatTextDirection.auto);
+      check(await direction(away: true)).equals(ChatTextDirection.auto);
+    });
+
     test('reading finished answers is the account\'s in its chats, this '
         'device\'s in others, and off in both at first', () async {
       server.settings = {
