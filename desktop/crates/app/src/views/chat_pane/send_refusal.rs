@@ -73,6 +73,8 @@ fn known_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
     match arg("reason") {
         Some("httpsOnly") => Some(l10n.server_takes_https_only()),
         Some("settingsUnread") => Some(l10n.settings_unread()),
+        // Its file is held anew: nothing is wrong with that.
+        Some("heldForAnother") => Some(l10n.desktop_channel_send_failed()),
         Some("answerFailure") => failure_lines(arg("failure")?, arg("name"), arg("words"), l10n)
             .map(|lines| lines.join(" ")),
         _ => tailscale_always_words(args, l10n),

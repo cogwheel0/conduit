@@ -1343,9 +1343,9 @@ impl ChatComposer {
     }
 
     /// A turn's send that failed with `error`: [`Self::give_back`], and a
-    /// refusal naming one of its files ([`ComposerStore::refused_at_send`])
-    /// marks that file's chip with its sentence. Every turn send's failure
-    /// comes here. True when a chip took the refusal: it says so itself.
+    /// refusal naming one of its files ([`OneShot::refused_with`])
+    /// marks that file's chip with its sentence. True when a chip took the
+    /// refusal: it says so itself.
     pub fn send_failed(
         &mut self,
         text: &str,
@@ -1354,25 +1354,14 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.give_back(text, used.unresolved(error), window, cx);
-        self.refused_at_send(error, cx)
-    }
-
-    /// [`ComposerStore::refused_at_send`], also for a message given back that
-    /// waits for its draft to be read.
-    pub fn refused_at_send(
-        &mut self,
-        error: &conduit_daemon::RpcError,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let mut waits = false;
-        for (_, given) in &mut self.waiting {
-            if let Given::Refused(_, used, _) = given {
-                waits |= used.refused_at_send(error);
-            }
-        }
-        let shown = (self.composer).update(cx, |c, cx| c.refused_at_send(error, cx));
-        waits || shown
+        let mut used = used.unresolved(error);
+        let refused = used.refused_with(error);
+        self.give_back(text, used, window, cx);
+        let Some(file) = refused else {
+            return false;
+        };
+        (self.composer).update(cx, |c, cx| c.file_refused(file, cx));
+        true
     }
 
     /// What the last message took along from the draft, held until its send

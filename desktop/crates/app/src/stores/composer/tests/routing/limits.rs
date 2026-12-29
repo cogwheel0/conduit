@@ -362,7 +362,7 @@ fn a_file_the_daemon_refuses_at_send_comes_back_marked_with_its_reason(cx: &mut 
         let two = a_file("Moon phases.txt");
         store.update(cx, |s, cx| s.add_paths(&[one, two], cx));
         cx.run_until_parked();
-        let used = store.update(cx, |s, cx| {
+        let mut used = store.update(cx, |s, cx| {
             let used = s.one_shot();
             assert!(s.take_turn(vec![], cx).is_some(), "not sent");
             used
@@ -375,8 +375,9 @@ fn a_file_the_daemon_refuses_at_send_comes_back_marked_with_its_reason(cx: &mut 
             .args
             .insert("fileId".into(), "direct-local:held-Moon phases.txt".into());
         store.update(cx, |s, cx| {
+            let refused = used.refused_with(&refusal);
             assert!(s.give_back(used, cx));
-            assert!(s.refused_at_send(&refusal, cx), "{reason}: not marked");
+            s.file_refused(refused.expect("not marked"), cx);
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
@@ -454,16 +455,9 @@ fn a_file_over_the_limits_goes_once_another_is_removed(cx: &mut TestAppContext) 
 
 /// Review (4877531633): a file held on this computer that is gone when
 /// the message is sent (a cleaner, a sweep) comes back failed with Try
-/// Again, which holds it anew from the composer's own copy. So it does when it
-/// is the queue that finds it gone.
+/// Again, which holds it anew from the composer's own copy.
 #[gpui_kit::test]
 fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
-    for queued in [false, true] {
-        gone_is_back(queued, cx);
-    }
-}
-
-fn gone_is_back(queued: bool, cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
     let (_daemon, store, asked) = routed_store(LISTS, true, cx);
     let seen = events(&store, cx);
@@ -481,12 +475,9 @@ fn gone_is_back(queued: bool, cx: &mut TestAppContext) {
     gone.args
         .insert("fileId".into(), "direct-local:held-Tide table.txt".into());
     store.update(cx, |s, cx| {
-        let marked = queued.then(|| used.refused_by_queue(&gone).expect("not marked"));
+        let refused = used.refused_with(&gone);
         assert!(s.give_back(used, cx));
-        match marked {
-            Some(file) => s.file_refused(file, cx),
-            None => assert!(s.refused_at_send(&gone, cx), "not marked"),
-        }
+        s.file_refused(refused.expect("not marked"), cx);
     });
     let id = store.read_with(cx, |s, _| {
         let a = &s.attachments[0];
@@ -613,7 +604,7 @@ fn a_file_the_queue_refuses_is_judged_again_in_its_box(cx: &mut TestAppContext) 
                 open_chat(&store, "c-other", cx);
             }
             store.update(cx, |s, cx| {
-                let refused = used.refused_by_queue(&full).expect("not marked");
+                let refused = used.refused_with(&full).expect("not marked");
                 match elsewhere {
                     true => s.keep_unsent(
                         DraftKey {
@@ -646,6 +637,57 @@ fn a_file_the_queue_refuses_is_judged_again_in_its_box(cx: &mut TestAppContext) 
             let held = format!("direct-local:held-{name}");
             assert!(released(&daemon).contains(&held), "{what}");
         }
+    }
+}
+
+/// The chat's model was changed elsewhere as the message went out: nothing is wrong
+/// with its file, which is held anew once it is in its box, with nothing to press.
+#[gpui_kit::test]
+fn a_file_held_for_the_model_before_is_held_anew_by_itself(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
+    for elsewhere in [false, true] {
+        let (daemon, store, asked) = routed_store(LISTS, true, cx);
+        let seen = events(&store, cx);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let mut used = store.update(cx, |s, cx| {
+            let used = s.one_shot();
+            assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+            used
+        });
+        let mut other = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::Conflict);
+        let held = "direct-local:held-Tide table.txt";
+        other.args.insert("reason".into(), "heldForAnother".into());
+        other.args.insert("fileId".into(), held.into());
+        assert!(used.refused_with(&other).is_none(), "said to be refused");
+        if elsewhere {
+            open_chat(&store, "c-other", cx);
+            let key = DraftKey {
+                chat_id: Some("c-direct".into()),
+                folder_id: None,
+            };
+            store.update(cx, |s, cx| s.keep_unsent(key, "Look", used, cx));
+            cx.run_until_parked();
+            open_chat(&store, "c-direct", cx);
+        } else {
+            store.update(cx, |s, cx| assert!(s.give_back(used, cx)));
+            cx.run_until_parked();
+        }
+        assert_eq!(released(&daemon), [held], "elsewhere: {elsewhere}");
+        assert_eq!(sent_to(&asked, UploadTo::Device).len(), 2);
+        store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
+        let seen = seen.lock().unwrap();
+        assert!(
+            !seen.iter().any(|e| matches!(
+                e,
+                ComposerEvent::DirectFileRefused { .. }
+                    | ComposerEvent::AttachmentFailed { .. }
+                    | ComposerEvent::LeftOutForAnotherModel { .. }
+            )),
+            "elsewhere: {elsewhere}"
+        );
     }
 }
 
