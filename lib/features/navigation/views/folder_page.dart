@@ -70,6 +70,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
 import '../../chat/services/once_stored.dart';
+import '../../chat/services/sent_by_hand.dart';
 import '../../chat/services/clipboard_attachment_service.dart';
 import '../../chat/services/file_attachment_service.dart';
 import '../../chat/widgets/chat_comparison_widgets.dart'
@@ -674,6 +675,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Future<void> _goToChat() async {
     if (!await _isBack()) return;
+    ref.read(sentByHandProvider).opensPage();
     ConduitHaptics.selectionClick();
     NavigationService.router.go(Routes.chat);
   }

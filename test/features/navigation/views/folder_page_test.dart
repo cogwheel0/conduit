@@ -50,6 +50,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -105,6 +106,7 @@ part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_model_for_send.dart';
 part 'folder_page_project_api.dart';
+part 'folder_page_send_twice.dart';
 part 'folder_page_temporary_chat.dart';
 
 /// Lets what the page asked of [db] finish, such as the open chat's saved draft:
@@ -868,6 +870,7 @@ void main() {
   hermesFileTests();
   temporaryChatTests();
   modelForSendTests();
+  sendTwiceTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -3091,7 +3094,7 @@ ProviderContainer _createContainer({
       optimizedStorageServiceProvider.overrideWithValue(
         _FakeOptimizedStorageService(),
       ),
-      isChatStreamingProvider.overrideWith((ref) => false),
+      isChatStreamingProvider.overrideWith((ref) => ref.watch(_streams)),
       conversationsProvider.overrideWith(
         () => _TestConversations(conversations),
       ),
@@ -3127,7 +3130,7 @@ Widget _buildHarnessFromContainer(
     GoRoute(
       path: '/chat',
       name: RouteNames.chat,
-      builder: (context, state) => const Scaffold(body: SizedBox.shrink()),
+      pageBuilder: (context, state) => container.read(_chatPage),
     ),
   ];
   final router = GoRouter(

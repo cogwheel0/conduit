@@ -1,7 +1,6 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
-import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -41,6 +40,7 @@ import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
 import '../services/ios_native_paste_service.dart';
 import '../services/ios_keyboard_attachment_bridge.dart';
+import '../services/sent_by_hand.dart';
 import 'speech_playback_bar.dart';
 
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -352,6 +352,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   String get _composerTextInsertionTargetId =>
       widget.composerTextInsertionTargetId ?? _generatedInsertionTargetId;
   late final ComposerTextInsertionNotifier _insertions;
+  late final SentByHand _sentByHand;
   late final _shownTargetId = _composerTextInsertionTargetId;
   bool _holdsText() => _controller.text.trim().isNotEmpty;
 
@@ -487,6 +488,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
+    _sentByHand = ref.read(sentByHandProvider);
 
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -5248,55 +5250,46 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
-  /// The message that went out from here, until Stop comes for it: none for a
-  /// command the app answers itself.
-  ChatSendPlaceholderHandle? _justSent;
+  /// The message that went out from here last: none for a command the app
+  /// answers itself.
+  ChatSendPlaceholderHandle? _sent;
   bool _stopDrawn = false;
-
-  /// When Stop took Send's place, and for which message.
-  ({DateTime at, ChatSendPlaceholderHandle message})? _sendsPlaceTaken;
 
   /// A finger or a pointer went down on Stop, and its press hasn't come yet.
   bool _pointerOnStop = false;
 
+  /// This message box, for [_sentByHand].
+  final Object _box = Object();
+
+  /// A send can outlast this box: nothing here asks for [ref].
   void _noteSent(ChatSendPlaceholderHandle message) {
-    _justSent = message;
-    if (_stopDrawn) _noteSendsPlaceTaken();
+    _sent = message;
+    _sentByHand.sent(_box, message);
+    if (_stopDrawn) _sentByHand.stopCame(_box);
   }
 
-  /// Notes when Stop comes. Not one that comes with a chat whose answer
-  /// already runs.
   void _noteStop(bool stops, {required bool refused}) {
-    if (!stops) {
-      _sendsPlaceTaken = null;
+    if (stops) {
+      if (!_stopDrawn) _sentByHand.stopCame(_box);
+    } else {
       _pointerOnStop = false;
-      if (refused) _justSent = null;
-    } else if (!_stopDrawn) {
-      _noteSendsPlaceTaken();
+      if (_stopDrawn) _sentByHand.stopWent(_box);
+      if (_sent case final sent? when refused) {
+        _sentByHand.refused(sent);
+        _sent = null;
+      }
     }
     _stopDrawn = stops;
   }
 
-  void _noteSendsPlaceTaken() {
-    final message = _justSent;
-    _justSent = null;
-    _sendsPlaceTaken = message == null
-        ? null
-        : (at: clock.now(), message: message);
-  }
-
-  /// Whether a press on Stop now is a second one on Send, in the chat its
-  /// message went to. A key's is not, nor a screen reader's: it activates what
-  /// it has just named.
+  /// Whether a press on Stop now is a second one on Send. A key's is not, nor a
+  /// screen reader's: it activates what it has just named.
   bool _pressMeantForSend() {
     final byPointer = _pointerOnStop;
     _pointerOnStop = false;
-    final taken = _sendsPlaceTaken;
     return byPointer &&
-        taken != null &&
-        clock.now().difference(taken.at) < kStopTakesSendsPlace &&
-        taken.message.ownsActiveChat(ref) &&
-        !MediaQuery.accessibleNavigationOf(context);
+        !MediaQuery.accessibleNavigationOf(context) &&
+        _sentByHand.pressMeantForSend(_box, ref);
   }
 
   Widget _buildPrimaryButton(
