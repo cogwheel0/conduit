@@ -729,10 +729,6 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
   final multilineCodeSpans = _parserConfirmedMultilineCodeSpans(parserValue);
   final indentedCodeLines = _parserConfirmedIndentedCodeLines(parserValue);
   final result = <String>[];
-  // Behind such a fence a line can be drawn further out than it stands.
-  final mayMove = fences.lines.any(
-    (line) => line == FencedLine.nested || line == FencedLine.words,
-  );
   var inIndentedCode = false;
   var sourceStart = 0;
   var multilineSpanIndex = 0;
@@ -765,7 +761,8 @@ String _blankFencesAndBlocks(List<String> rawLines, FencedText fences) {
     final isBlank = line.trim().isEmpty;
     final isIndented =
         _indentedCodeLine.hasMatch(line) &&
-        !(mayMove && _sectionTag.hasMatch(line));
+        // The parser is asked without the fences, and the lists they are in.
+        (fences.indented.contains(index) || !_sectionTag.hasMatch(line));
     if (inIndentedCode) {
       if (isBlank || isIndented) {
         result.add(line);

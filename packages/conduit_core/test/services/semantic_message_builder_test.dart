@@ -719,6 +719,18 @@ void main() {
       check(stored(others)).equals(others);
     });
 
+    test('leaves code by its indent alone as it is, wherever that is', () {
+      const code = '    const html = "<details>";';
+      const fence = '> ~~~\n> a < b\n> ~~~';
+      for (final answer in ['# So\n$code\n\n$fence', '$fence\n\n# So\n$code']) {
+        check(stored(answer)).equals(answer);
+        check(unescapeRenderedAnswerText(answer)).equals(answer);
+      }
+      // In the item it stands in, this is no code.
+      check(stored('- ```\n  a\n  ```\n    <details>'))
+          .equals('- ```\n  a\n  ```\n    &lt;details&gt;');
+    });
+
     test('hides no section that would be drawn as one', () {
       for (final answer in [
         '- a\n    ```\n    x\n    ```\n$section',

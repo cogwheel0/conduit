@@ -41,6 +41,7 @@ final class FenceScanner {
 
   List<_Container> _open = [];
   bool _paragraph = false;
+  bool _indentedCode = false;
   final bool sections;
 
   /// How many sections are open, and how many were as the fence was opened.
@@ -56,6 +57,9 @@ final class FenceScanner {
 
   /// Whether a list item or a quote is open.
   bool get inContainer => _open.isNotEmpty;
+
+  /// Whether the last line was code by its indent alone, in its container.
+  bool get inIndentedCode => _indentedCode;
 
   /// Whether the last line was a paragraph's, which goes on in the next one
   /// wherever that begins.
@@ -103,6 +107,7 @@ final class FenceScanner {
       _open.skip(depth).map((it) => ' ' * it.width).join();
 
   FenceRole read(String line) {
+    _indentedCode = false;
     if (sections && line.contains('<') && _readTags(line)) {
       return FenceRole.none;
     }
@@ -143,6 +148,7 @@ final class FenceScanner {
         return FenceRole.none;
       }
       if (indent > 3) {
+        _indentedCode = !_paragraph;
         if (!_paragraph) _open.length = depth;
         return FenceRole.none;
       }
@@ -293,16 +299,20 @@ final class FenceScanner {
 }
 
 /// Which of [lines] belong to fenced code, its fences included, wherever it is.
-List<bool> fencedLines(List<String> lines) {
+List<bool> fencedLines(List<String> lines) => [
+  for (final role in fenceRoles(lines)) role != FenceRole.none,
+];
+
+/// What each of [lines] is to a fence.
+List<FenceRole> fenceRoles(List<String> lines) {
   if (!lines.any((line) => line.contains('```') || line.contains('~~~'))) {
-    return List<bool>.filled(lines.length, false);
+    return List<FenceRole>.filled(lines.length, FenceRole.none);
   }
   final scanner = FenceScanner();
   return [
     for (final line in lines)
       scanner.read(
-            line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
-          ) !=
-          FenceRole.none,
+        line.endsWith('\r') ? line.substring(0, line.length - 1) : line,
+      ),
   ];
 }

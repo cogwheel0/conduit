@@ -124,6 +124,24 @@ void main() {
       }
     });
 
+    test('code goes with the bullet of a step, and no further', () {
+      for (final (text, nested) in [
+        (
+          '1. One\n- a\n  ```\n  x\n  ```\n2. ~~~sh\n   y\n   ~~~\n3. Three',
+          '1. One\n   - a\n     ```\n     x\n     ```\n2. ~~~sh\n   y\n   ~~~\n'
+              '3. Three',
+        ),
+        (
+          '1. One\n- ```\n  x\n  ```\n- ~~~\n  y\n\n  z\n  ~~~\n- b\n```\nc\n```\n- d',
+          '1. One\n   - ```\n     x\n     ```\n   - ~~~\n     y\n\n     z\n     ~~~\n'
+              '   - b\n```\nc\n```\n- d',
+        ),
+        ('1. ```\n   x\n   ```\n- a', '1. ```\n   x\n   ```\n- a'),
+      ]) {
+        check(ConduitMarkdownPreprocessor.normalize(text)).equals(nested);
+      }
+    });
+
     test('mends a fence where it stands', () {
       for (final (text, mended) in [
         // Behind words.

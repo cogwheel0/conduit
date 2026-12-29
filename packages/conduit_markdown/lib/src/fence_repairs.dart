@@ -21,6 +21,9 @@ typedef FencedText = ({
   /// What each line is, of the lines it had before.
   List<FencedLine> lines,
 
+  /// The lines that are code by their indent alone, where they stand.
+  Set<int> indented,
+
   /// The sections that stand outside code, first line to last.
   Map<int, int> sections,
 
@@ -102,6 +105,7 @@ final class _FenceRepair {
 
   FencedText run() {
     final roles = List<FencedLine>.filled(_lines.length, FencedLine.none);
+    final indented = <int>{};
     final sections = <int, int>{};
     for (var index = 0; index < _lines.length; index++) {
       final line = _lines[index];
@@ -124,6 +128,7 @@ final class _FenceRepair {
         roles[index] = FencedLine.words;
       } else {
         _glued = glued;
+        if (_scanner.inIndentedCode) indented.add(index);
       }
     }
     final fence = _scanner.fence;
@@ -136,6 +141,7 @@ final class _FenceRepair {
     return (
       text: text == _text ? _text : text,
       lines: roles,
+      indented: indented,
       sections: sections,
       open: open,
     );

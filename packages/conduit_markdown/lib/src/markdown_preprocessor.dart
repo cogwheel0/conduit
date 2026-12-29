@@ -437,7 +437,7 @@ class ConduitMarkdownPreprocessor {
     }
 
     final lines = input.split('\n');
-    final fenced = fencedLines(lines);
+    final fences = fenceRoles(lines);
     // Marker indent and content column of the numbered item that owns the
     // current run of lines, if any.
     int? orderedMarkerIndent;
@@ -445,6 +445,8 @@ class ConduitMarkdownPreprocessor {
     // Indent of the first nested bullet and the spaces added to the run.
     int? nestBulletIndent;
     String? nestPrefix;
+    // What was added to the line that opened the fence, and is to its code.
+    var codePrefix = '';
     var changed = false;
 
     void reset() {
@@ -454,29 +456,12 @@ class ConduitMarkdownPreprocessor {
       nestPrefix = null;
     }
 
-    for (var index = 0; index < lines.length; index += 1) {
-      final line = lines[index];
-      if (fenced[index]) {
-        // Code of the item it is nested in goes along with it. Any other ends
-        // the list.
-        final prefix = nestPrefix;
-        final goesAlong =
-            prefix != null &&
-            (index > 0 && fenced[index - 1] ||
-                _leadingIndent(line) > nestBulletIndent!);
-        if (!goesAlong) {
-          reset();
-        } else if (line.trim().isNotEmpty) {
-          lines[index] = '$prefix$line';
-          changed = true;
-        }
-        continue;
-      }
+    /// The spaces that [line], no code, is moved in by.
+    String nest(String line, {required bool opensFence}) {
       if (line.trim().isEmpty) {
         reset();
-        continue;
+        return '';
       }
-
       final indent = _leadingIndent(line);
       final ordered = _orderedItemLine.firstMatch(line);
       if (ordered != null &&
@@ -487,40 +472,51 @@ class ConduitMarkdownPreprocessor {
             orderedMarkerIndent! + ordered[2]!.length + ordered[3]!.length;
         nestBulletIndent = null;
         nestPrefix = null;
-        continue;
+        return '';
       }
 
+      final isBullet = _isBulletLine(line);
+      final startsBlock =
+          _blockStartLine.hasMatch(line) || opensFence && !isBullet;
       final prefix = nestPrefix;
       if (prefix != null) {
         if (indent > nestBulletIndent! ||
-            (indent == nestBulletIndent && _isBulletLine(line))) {
+            (indent == nestBulletIndent && isBullet)) {
           // A sibling bullet, or content nested deeper inside one.
-          lines[index] = '$prefix$line';
-          changed = true;
-        } else if (_blockStartLine.hasMatch(line)) {
-          reset();
+          return prefix;
         }
         // Anything else is lazy paragraph continuation, which joins the
         // nested item's paragraph without indentation.
-        continue;
+        if (startsBlock) reset();
+        return '';
       }
 
-      final bullet = _isBulletLine(line)
-          ? _bulletItemLine.firstMatch(line)
-          : null;
+      final bullet = isBullet ? _bulletItemLine.firstMatch(line) : null;
       if (bullet != null &&
           orderedMarkerIndent != null &&
           bullet[1]!.length == orderedMarkerIndent) {
         nestBulletIndent = bullet[1]!.length;
-        final added = ' ' * (orderedContentColumn! - orderedMarkerIndent!);
-        nestPrefix = added;
-        lines[index] = '$added$line';
-        changed = true;
-        continue;
+        return nestPrefix =
+            ' ' * (orderedContentColumn! - orderedMarkerIndent!);
       }
-      if (_blockStartLine.hasMatch(line)) {
-        reset();
+      if (startsBlock) reset();
+      return '';
+    }
+
+    for (final (index, line) in lines.indexed) {
+      final fence = fences[index];
+      final String added;
+      if (fence == FenceRole.code || fence == FenceRole.closing) {
+        added = line.trim().isEmpty ? '' : codePrefix;
+        // Behind code of its own a numbered item takes in no bullets.
+        if (codePrefix.isEmpty) reset();
+      } else {
+        added = nest(line, opensFence: fence == FenceRole.opening);
+        codePrefix = added;
       }
+      if (added.isEmpty) continue;
+      lines[index] = '$added$line';
+      changed = true;
     }
 
     return changed ? lines.join('\n') : input;
