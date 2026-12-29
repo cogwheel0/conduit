@@ -2506,7 +2506,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         return;
       }
 
-      if (!isPlaceholderChatTitle(conversation.title)) {
+      if (!awaitsGeneratedTitle(conversation.title)) {
         onChatTitleUpdated?.call(conversation.title);
       }
 

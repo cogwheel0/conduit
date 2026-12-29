@@ -5346,7 +5346,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     return NativeChatFacts(
       chatId: activeConversation?.id,
-      title: chatHeaderTitle(activeConversation?.title),
+      title: nativeChatTitle(
+        AppLocalizations.of(context)!,
+        activeConversation,
+      ),
       model: modelLabel,
       showsModel: shouldShowChatModelDropdown(
         selectedModel: selectedModel,
@@ -6404,6 +6407,12 @@ String? chatHeaderTitle(String? title) {
   if (title == null || isPlaceholderChatTitle(title)) return null;
   return title.trim();
 }
+
+/// The title the native chat page shows, which says "Untitled" itself where it
+/// is given none: only without a chat.
+@visibleForTesting
+String? nativeChatTitle(AppLocalizations l10n, Conversation? chat) =>
+    chat == null ? null : chatTitleText(l10n, chat.title).trim();
 
 /// Whether the header should name the chat: once the first message has
 /// slipped under the bar, or older messages wait above. Hysteresis keeps a

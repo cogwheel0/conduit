@@ -1611,8 +1611,7 @@ Future<void> _sendMessageInternal(
             .length;
         shouldGenerateTitle =
             (conv == null) ||
-            (isPlaceholderChatTitle(conv.title) &&
-                nonSystemCount == 1);
+            (awaitsGeneratedTitle(conv.title) && nonSystemCount == 1);
       } catch (_) {}
     }
 

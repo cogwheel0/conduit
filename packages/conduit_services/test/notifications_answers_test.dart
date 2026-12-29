@@ -147,12 +147,9 @@ void main() {
       socket.chat(frame('tides', 'reply-1'));
       grace(async);
       expectOneNotice(answered());
-    });
-  });
-
-  test('an answer in a chat still called New Chat gives no title', () {
-    fakeAsync((async) {
-      socket.chat(frame('tides', 'reply-1', title: 'New Chat'));
+      // A chat still called New Chat has no title to give.
+      heard.clear();
+      socket.chat(frame('unnamed', 'reply-2', title: 'New Chat'));
       grace(async);
       expect(answered().single.title, '');
     });

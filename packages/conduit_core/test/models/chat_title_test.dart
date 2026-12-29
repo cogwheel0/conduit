@@ -1,27 +1,22 @@
+import 'package:checks/checks.dart';
 import 'package:conduit_core/models/chat_title.dart';
-import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('a chat has no name while its title is empty or the stored '
-      'placeholder', () {
-    for (final title in ['', '  ', kNewChatTitle, ' new chat ']) {
-      expect(chatNameOf(title), '', reason: '"$title"');
-    }
-    for (final title in ['New chat recipes', 'Neuer Chat', ' Tides ']) {
-      expect(chatNameOf(title), title);
-    }
-  });
-
-  test('a chat read without a title gets no word in its place', () {
-    for (final titled in [
-      <String, dynamic>{},
-      {'title': null},
-      {'title': ''},
+  test('a chat shows no name while its title is empty or the stored '
+      'placeholder, and gets a generated one only for exactly these', () {
+    for (final (title, name, awaits) in [
+      ('', '', true),
+      (kNewChatTitle, '', true),
+      ('  ', '', false),
+      ('new chat', '', false),
+      (' New Chat ', '', false),
+      ('New chat recipes', 'New chat recipes', false),
+      ('Neuer Chat', 'Neuer Chat', false),
+      (' Tides ', ' Tides ', false),
     ]) {
-      final chat = {'id': 'x', ...titled};
-      expect(parseConversationSummary(chat)['title'], '', reason: '$titled');
-      expect(parseFullConversation(chat)['title'], '', reason: '$titled');
+      check(because: '"$title"', chatNameOf(title)).equals(name);
+      check(because: '"$title"', awaitsGeneratedTitle(title)).equals(awaits);
     }
   });
 }

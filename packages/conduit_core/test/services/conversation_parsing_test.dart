@@ -24,6 +24,12 @@ void main() {
         check(result['title']).equals('My Chat');
       });
 
+      test('gives a chat without a title no word of its own', () {
+        for (final read in [parseConversationSummary, parseFullConversation]) {
+          check(read({'id': 'x'})['title']).equals('');
+        }
+      });
+
       test('defaults id to empty string when missing', () {
         final result = parseConversationSummary({});
 
