@@ -32,17 +32,18 @@ String picturesByName(
   String? section,
 }) {
   final used = <String>{};
-  // Without one of them, what follows may be code no longer.
+  // Without one of them, or without a reference, what follows may be code no
+  // longer.
   var text = markdown.replaceAll('\r\n', '\n');
   final cut = section == null ? null : RegExp('\\s*${RegExp.escape(section)}');
   while (true) {
-    final named = _named(text, used, cut);
-    if (named == text) break;
-    text = named;
+    var next = _named(text, used, cut);
+    if (next == text && (used.isNotEmpty || hidesUnused)) {
+      next = _withoutReferences(text, used, all: hidesUnused);
+    }
+    if (next == text) return text;
+    text = next;
   }
-  return used.isEmpty && !hidesUnused
-      ? text
-      : _withoutReferences(text, used, all: hidesUnused);
 }
 
 /// A line that says where a reference leads, with its title, which may be on
@@ -59,31 +60,60 @@ final _definition = RegExp(
 String _withoutReferences(String text, Set<String> used, {required bool all}) {
   if (!text.contains(']:')) return text;
   final lines = [
-    for (final match in definitionsToHide(text, _definition.allMatches(text)))
-      if (all || used.contains(_label(match[2]!))) match,
+    for (final found in definitionsToHide(text, _definition.allMatches(text)))
+      if (all || used.contains(_label(found.line[2]!))) found,
   ];
-  final inCode = offsetsInCode(text, [
-    for (final line in lines) line.start + line[0]!.indexOf('['),
-  ]);
-  lines.removeWhere(
-    (line) => inCode.contains(line.start + line[0]!.indexOf('[')),
-  );
+  int bracket(_Definition found) =>
+      found.line.start + found.line[0]!.indexOf('[');
+  final inCode = offsetsInCode(text, lines.map(bracket).toList());
+  lines.removeWhere((found) => inCode.contains(bracket(found)));
   if (lines.isEmpty) return text;
   final linked = _linked(text, lines);
+  lines.removeWhere((found) => linked.contains(_label(found.line[2]!)));
+  final rest = _without(text, lines);
+  // A pipe's marker goes in any case, also where it is shown.
+  final unmarked = _without(text, [
+    for (final found in lines)
+      if (isPipeMarker(found.line[0]!)) found,
+  ]);
+  // Without its line, the next one can be read as another thing.
+  return _words(rest) == _words(unmarked) ? rest : unmarked;
+}
+
+/// [text] without [lines].
+String _without(String text, List<_Definition> lines) {
+  if (lines.isEmpty) return text;
   final out = StringBuffer();
   var cursor = 0;
-  for (final line in lines) {
-    if (linked.contains(_label(line[2]!)) || line.start < cursor) continue;
-    final before = text.substring(cursor, line.start);
-    out.write(before);
-    final after = _blankAfter.matchAsPrefix(text, line.end)![0]!;
+  for (final (:line, :end) in lines) {
+    if (line.start < cursor) continue;
+    out.write(text.substring(cursor, line.start));
+    final after = _blankAfter.matchAsPrefix(text, end)![0]!;
     final onItsOwn = _blankBefore.hasMatch(text.substring(0, line.start));
     // With its line goes the space after it, where there is space before it.
-    cursor = line.end + (onItsOwn || after.isEmpty ? after.length : 1);
+    cursor = end + (onItsOwn || after.isEmpty ? after.length : 1);
   }
   out.write(text.substring(cursor));
   return out.toString();
 }
+
+/// What is shown of [text], or null where the parser fails on it.
+String? _words(String text) {
+  try {
+    return md.Document(extensionSet: conduitGitHubWebExtensionSet)
+        .parse(text)
+        .map((node) => node.textContent)
+        .join('\n')
+        .replaceAll(_space, ' ')
+        .trim();
+  } catch (_) {
+    return null;
+  }
+}
+
+final _space = RegExp(r'\s+');
+
+typedef _Definition = ({RegExpMatch line, int end});
 
 final _blankBefore = RegExp(r'(?:^|\n)[ \t]*\n$|^$');
 final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
@@ -91,16 +121,16 @@ final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
 /// The labels of [lines], definitions in [text], that a link there uses: each
 /// is made to lead to a place of its own, and looked for in what the parser
 /// made of it.
-Set<String> _linked(String text, List<RegExpMatch> lines) {
-  final labels = {for (final line in lines) _label(line[2]!)}.toList();
+Set<String> _linked(String text, List<_Definition> lines) {
+  final labels = {for (final found in lines) _label(found.line[2]!)}.toList();
   final marked = StringBuffer();
   var cursor = 0;
-  for (final line in lines) {
+  for (final (:line, :end) in lines) {
     final label = line[0]!.indexOf(']:') + 2;
     marked
       ..write(text.substring(cursor, line.start + label))
       ..write(' $_place${labels.indexOf(_label(line[2]!))}');
-    cursor = line.end;
+    cursor = end;
   }
   marked.write(text.substring(cursor));
   final found = <String>{};

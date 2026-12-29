@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_tags.dart' show PictureSyntax;
 import 'escaped_text.dart';
 
 // package:markdown's inline parser tries every syntax at every character it
@@ -22,7 +23,7 @@ import 'escaped_text.dart';
 /// [LinearAutolinkExtensionSyntax], and with [EntityBehindBacktickSyntax].
 ///
 /// Use with [LongAlphanumericRunSyntax] first in the document's inline
-/// syntaxes.
+/// syntaxes. With [PictureSyntax], so not for making HTML of a text.
 final md.ExtensionSet conduitGitHubWebExtensionSet = md.ExtensionSet(
   md.ExtensionSet.gitHubWeb.blockSyntaxes,
   List<md.InlineSyntax>.unmodifiable(<md.InlineSyntax>[
@@ -31,6 +32,7 @@ final md.ExtensionSet conduitGitHubWebExtensionSet = md.ExtensionSet(
       syntax is md.AutolinkExtensionSyntax
           ? LinearAutolinkExtensionSyntax()
           : syntax,
+    PictureSyntax(),
   ]),
 );
 

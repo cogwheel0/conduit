@@ -6,7 +6,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         FenceScanner,
         farthestFence,
         fenceBehindWords,
-        isMarkedCode;
+        isMarkedCode,
+        verbatimInline;
 
 import 'semantic_message_builder.dart' show escapedContainerMarks;
 
@@ -17,13 +18,6 @@ final _cursorOpeningBacktickFence = RegExp(r'^ {0,3}(`{3,})[^`]*$');
 final _cursorOpeningTildeFence = RegExp(r'^ {0,3}(~{3,}).*$');
 final _cursorClosingFence = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
 final _cursorIndentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
-final _cursorSafeInlineMarkdown = RegExp(
-  r'(?<!`)(`+(?!`))(.*?[^`])\1(?!`)|'
-  r'<(?:[a-zA-Z][a-zA-Z\-\+\.]+):(?://)?[^\s>]*>|'
-  r'''<[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9]'''
-  r'''(?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'''
-  r'''(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>''',
-);
 const _cursorElementEscape = HtmlEscape(HtmlEscapeMode.element);
 // A line that starts like a fence may be one once it is complete.
 final _cursorFenceRunStart = RegExp(r'^ {0,3}(?:`{3,}|~{3,})');
@@ -303,7 +297,7 @@ final class _AnswerTailLine {
     return _AnswerTailLine(
       paragraphMayContinueCodeSpan:
           paragraphMayContinueCodeSpan ||
-          line.replaceAll(_cursorSafeInlineMarkdown, '').contains('`'),
+          line.replaceAll(verbatimInline, '').contains('`'),
       htmlSeen: html,
       fences: fences,
       behindFence: behindFence,
@@ -393,7 +387,7 @@ _cursorRenderInlineLine(String text, {bool atLineStart = true}) {
     }
   }
 
-  for (final match in _cursorSafeInlineMarkdown.allMatches(text)) {
+  for (final match in verbatimInline.allMatches(text)) {
     final gap = text.substring(consumed, match.start);
     final matched = match[0]!;
     if (settled) {

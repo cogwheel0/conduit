@@ -384,9 +384,10 @@ class ConduitMarkdownPreprocessor {
       reply.contains('[')
       ? _maskCodeAndTransform(
           reply.replaceAll('\r\n', '\n'),
-          (text, [Object? _]) => withoutDefinitions(
+          (text, unmask) => withoutDefinitions(
             text,
             atMargin: _linkReferenceDefinition,
+            asWritten: unmask,
             growing: growing,
           ),
         )
@@ -600,12 +601,13 @@ class ConduitMarkdownPreprocessor {
       final kept = StringBuffer();
       final references = <String, Reference>{};
       var end = 0;
-      for (final line in definitionsToHide(
+      for (final (:line, end: lineEnd) in definitionsToHide(
         content,
         _linkReferenceDefinition.allMatches(content),
+        asWritten: unmask,
       )) {
         kept.write(content.substring(end, line.start));
-        end = line.end;
+        end = lineEnd;
         // A bare `#` is a pipe's marker and leads nowhere.
         if (line[2] == '#') continue;
         final reference = inlineReference(line[2]!, line[3] ?? '');
