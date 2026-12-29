@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/chat_search.dart';
@@ -28,6 +29,8 @@ void main() {
     const stored = '<@M:tide_bell.tide-bell|Tide bell> Tide reader when?';
     check(shownChatNameOf(stored)).equals('@Tide bell Tide reader when?');
     check(chatNameOf(stored)).equals(stored);
+    check(chatExportFileName(stored, DateTime.utc(2026), 'md'))
+        .startsWith('@Tide bell');
   });
 
   test('a line a search found shows the name of a picked model', () {

@@ -1107,7 +1107,7 @@ final class _Queue {
               handle.accepted = true;
               await stored.future;
             }
-            q.sent.add(text);
+            q.sent.add(queuedTextNow(ref.read, text));
             if (q.sendStartsAnswer) q.startAnswer();
             onCommitted?.call();
           } finally {

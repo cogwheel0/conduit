@@ -462,6 +462,9 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
   const factory ChatMessageVersionDto({
     required String id,
     required String content,
+
+    /// As [ChatMessageDto.shownText], for an earlier version of a question.
+    String? shownText,
     required int timestampMs,
     String? model,
 

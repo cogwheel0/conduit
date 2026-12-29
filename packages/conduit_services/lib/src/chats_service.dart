@@ -944,9 +944,9 @@ final class ChatsService {
         }
         final window = hermes.pagedWindow(sessionId);
         final named = other?.title ?? await hermes.titleOf(sessionId) ?? '';
-        final title = named.isNotEmpty || messages.isEmpty
+        final title = named.isNotEmpty
             ? named
-            : messages.first.content.split('\n').first;
+            : titleFromFirstMessage(messages);
         final state = other == null
             ? hermes.chatState(sessionId)
             : HermesChatDto(sessionId: sessionId);
@@ -993,9 +993,7 @@ final class ChatsService {
       final account = captureAccount();
       final messages = _temporary.transcript(id);
       final now = DateTime.now();
-      final title = messages.isEmpty
-          ? ''
-          : messages.first.content.split('\n').first;
+      final title = titleFromFirstMessage(messages);
       final conversation = Conversation(
         id: id,
         title: title,

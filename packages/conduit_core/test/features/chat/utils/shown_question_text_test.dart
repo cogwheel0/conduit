@@ -30,6 +30,15 @@ void main() {
       (r'Ask @Tide to $Tidy it, please', '$sent, please'),
       (r'Ask @Tid to $Tidy it', r'Ask @Tid to <$sk1|Tidy> it'),
       (r'Ask $Tidy it', r'Ask <$sk1|Tidy> it'),
+      // Two edits with names between them.
+      (
+        r'Now ask @Tide to $Tidy it, please',
+        r'Now ask <@M:tide|Tide> to <$sk1|Tidy> it, please',
+      ),
+      (r'Tell @Tide to $Tidy this', r'Tell <@M:tide|Tide> to <$sk1|Tidy> this'),
+      (r'Tell @Tide to tidy this', 'Tell <@M:tide|Tide> to tidy this'),
+      (r'Tell @Tides to $Tidy this', r'Tell @Tides to <$sk1|Tidy> this'),
+      (r'$Tidy it, @Tide', r'<$sk1|Tidy> it, @Tide'),
       ('Ask nobody', 'Ask nobody'),
       // From a page that edits the text as it is stored.
       ('Ask <@M:tide|Tide> now', 'Ask <@M:tide|Tide> now'),
@@ -40,6 +49,26 @@ void main() {
       ).equals(after);
     }
     check(withEditedQuestionText('a < b', 'a < c')).equals('a < c');
+    // One name within another, one typed as well as picked, one picked twice.
+    for (final (sent, edited, after) in [
+      (
+        '<@M:g|GPT> or <@M:g4|GPT-4> now',
+        'So @GPT or @GPT-4 then',
+        'So <@M:g|GPT> or <@M:g4|GPT-4> then',
+      ),
+      (
+        '@Tide and <@M:tide|Tide> now',
+        'So @Tide and @Tide then',
+        'So @Tide and <@M:tide|Tide> then',
+      ),
+      (
+        'a <@M:tide|Tide> b <@M:tide|Tide> c',
+        'x b @Tide y',
+        'x b <@M:tide|Tide> y',
+      ),
+    ]) {
+      check(because: edited, withEditedQuestionText(sent, edited)).equals(after);
+    }
   });
 
   test('what the message box writes reads as it was picked', () {

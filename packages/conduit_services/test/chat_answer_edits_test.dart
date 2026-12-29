@@ -147,7 +147,7 @@ void main() {
     await signIn();
     await answeredChat(pull: false);
     const longMultiline =
-        'First line about drying stoneware bowls before bisque firing.\n\n'
+        'First line about <@M:clay|Clay> bowls before bisque firing.\n\n'
         '  Second paragraph with leading indentation and enough detail to '
         'cross the one hundred sixty character preview cutoff without '
         'losing line breaks or the closing words.';
@@ -221,6 +221,11 @@ void main() {
       for (final version in question.versions) version.id: version.content,
     };
     expect(byId['alternate'], longMultiline);
+    expect(
+      question.versions.first.shownText,
+      longMultiline.replaceFirst('<@M:clay|Clay>', '@Clay'),
+    );
+    expect(question.versions.last.shownText, isNull);
     expect(
       byId['parts-root'],
       'Line one\n'

@@ -15129,6 +15129,8 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
 public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var id: String
   public var content: String
+  /// As [ChatMessageDto.shownText], for an earlier version of a question.
+  public var shownText: String?
   public var timestampMs: Int
   public var model: String?
   /// Its model's name when it answered, as [ChatMessageDto.modelName], and
@@ -15157,6 +15159,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public init(
     id: String,
     content: String,
+    shownText: String? = nil,
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
@@ -15173,6 +15176,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   ) {
     self.id = id
     self.content = content
+    self.shownText = shownText
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
@@ -15191,6 +15195,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case content
+    case shownText
     case timestampMs
     case model
     case modelName
@@ -15210,6 +15215,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.content = try container.decode(String.self, forKey: .content)
+    self.shownText = try container.decodeIfPresent(String.self, forKey: .shownText)
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
@@ -15229,6 +15235,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.content, forKey: .content)
+    try container.encodeIfPresent(self.shownText, forKey: .shownText)
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
@@ -60934,7 +60941,7 @@ let wireEntries: [UInt64] = [
   0xa362ec6f1e1a, // dto ChatList
   0xa2d7dab0204b, // dto ChatMenuAbilities
   0xed6c6b26e195, // dto ChatMessageDto
-  0xb93e4334f7fe, // dto ChatMessageVersionDto
+  0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
   0x7eb2e271c557, // dto ChatPromptAnswerItem

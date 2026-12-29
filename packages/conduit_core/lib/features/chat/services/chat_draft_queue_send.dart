@@ -1,7 +1,8 @@
 part of 'chat_draft_queue.dart';
 
 /// How a queue hands its batch over: the send every ordinary message uses
-/// ([durableSend]), with [ref] the queue's own. [attachmentStates] are the
+/// ([durableSend]), with [ref] the queue's own. [text] has the names picked in
+/// it as markup: [queuedTextNow] is what goes. [attachmentStates] are the
 /// batch's files, held by the queue, whose ids are [fileIds]: the send checks
 /// and takes those, not the composer's. [onCommitted] runs once the send
 /// has committed the batch ([durableSend]'s own): from then on the batch is
@@ -46,6 +47,13 @@ final chatDraftQueueAdmissionWaitProvider =
 ChatDraftQueueAdmissionWait _turnGateAdmissionWait(Ref ref) =>
     () => untilChatQuietForTurn(ref);
 
+/// A batch's [text] as the model selected now reads it, which may be another
+/// than as it was queued ([mentionsGoAsMarkup]).
+String queuedTextNow(ComposerAvailabilityRead read, String text) =>
+    mentionsGoAsMarkup(read(selectedModelProvider))
+    ? text
+    : shownQuestionText(text);
+
 Future<void> _durableQueueSend(
   dynamic ref,
   String text,
@@ -60,7 +68,7 @@ Future<void> _durableQueueSend(
   ChatSendOwner? askedBy,
 }) => durableSend(
   ref,
-  text,
+  queuedTextNow(ref.read, text),
   fileIds,
   attachmentStates: attachmentStates,
   toolIds: toolIds,

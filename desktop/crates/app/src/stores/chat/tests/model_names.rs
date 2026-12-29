@@ -24,6 +24,7 @@ fn an_answer_row_carries_the_name_its_model_went_by(cx: &mut TestAppContext) {
         error_code: None,
         id: id.into(),
         content: "Rosemary.".into(),
+        shown_text: None,
         timestamp_ms: 1,
         model: model.map(Into::into),
         model_name: None,

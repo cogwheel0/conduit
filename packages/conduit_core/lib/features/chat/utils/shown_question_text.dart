@@ -20,26 +20,127 @@ final RegExp _lineEnd = RegExp(r'[\r\n]');
 String shownQuestionText(String content) => _read(content).shown;
 
 /// [content] after an edit of it as it is drawn ([shownQuestionText]) to
-/// [edited]: each name the edit didn't touch is Open WebUI's markup again, as
-/// in the message box. An [edited] with markup of its own is taken as it is: it
-/// was made from [content] itself.
+/// [edited]: each name the edit left alone is Open WebUI's markup again,
+/// wherever else and however often it was changed. As in the message box, a
+/// name with something typed right behind it is none any more. An [edited] with
+/// markup of its own is taken as it is: it was made from [content] itself.
 String withEditedQuestionText(String content, String edited) {
-  final names = ComposerMentionTracker();
   final (:shown, :mentions) = _read(content);
   if (edited == shown) return content;
   if (mentions.isEmpty || shownQuestionText(edited) != edited) return edited;
-  for (final it in mentions) {
-    names.add(
-      it.start,
-      it.end,
-      idType: it.idType,
-      id: it.id,
-      label: it.label,
-      kind: it.kind,
-    );
+  final names = {
+    for (final it in mentions) shown.substring(it.start, it.end),
+  }.toList()..sort((a, b) => b.length.compareTo(a.length));
+  final picked = {for (final it in mentions) it.start: it};
+  final after = StringBuffer();
+  var copied = 0;
+  for (final (was, now) in _pairs(
+    _namesIn(shown, names),
+    _namesIn(edited, names),
+    shown,
+    edited,
+  )) {
+    final mention = picked[was.start];
+    if (mention == null || !_endsAlike(shown, was.end, edited, now.end)) {
+      continue;
+    }
+    after
+      ..write(edited.substring(copied, now.start))
+      ..write(mention.wireToken);
+    copied = now.end;
   }
-  return (names..reconcile(shown, edited)).toWireFormat(edited);
+  return (after..write(edited.substring(copied))).toString();
 }
+
+typedef _Name = ({int start, int end, String text});
+
+/// Where [names], the longest first, stand in [text].
+List<_Name> _namesIn(String text, List<String> names) {
+  final found = <_Name>[];
+  var at = 0;
+  while (at < text.length) {
+    final unit = text[at];
+    final name = unit == '@' || unit == r'$'
+        ? names.where((name) => text.startsWith(name, at)).firstOrNull
+        : null;
+    if (name != null) found.add((start: at, end: at + name.length, text: name));
+    at += name?.length ?? 1;
+  }
+  return found;
+}
+
+/// Which of the names [was] in [before] is which of [now] in [after]: those of
+/// the text both begin and end with, and between them the most that come in the
+/// same order.
+List<(_Name, _Name)> _pairs(
+  List<_Name> was,
+  List<_Name> now,
+  String before,
+  String after,
+) {
+  final shorter = before.length < after.length ? before.length : after.length;
+  var head = 0;
+  while (head < shorter && before[head] == after[head]) {
+    head++;
+  }
+  var tail = 0;
+  while (tail < shorter - head &&
+      before[before.length - 1 - tail] == after[after.length - 1 - tail]) {
+    tail++;
+  }
+  final pairs = <(_Name, _Name)>[];
+  var first = 0;
+  while (first < was.length &&
+      first < now.length &&
+      was[first].end <= head &&
+      now[first].end <= head) {
+    pairs.add((was[first], now[first]));
+    first++;
+  }
+  final ending = <(_Name, _Name)>[];
+  var lastWas = was.length;
+  var lastNow = now.length;
+  while (lastWas > first &&
+      lastNow > first &&
+      was[lastWas - 1].start >= before.length - tail &&
+      now[lastNow - 1].start >= after.length - tail) {
+    ending.add((was[--lastWas], now[--lastNow]));
+  }
+  // How many can be paired from each place on.
+  final best = [
+    for (var i = first; i <= lastWas; i++) List.filled(lastNow - first + 1, 0),
+  ];
+  for (var i = lastWas - 1; i >= first; i--) {
+    for (var j = lastNow - 1; j >= first; j--) {
+      final [row, below] = [best[i - first], best[i - first + 1]];
+      final k = j - first;
+      row[k] = was[i].text == now[j].text
+          ? below[k + 1] + 1
+          : below[k] > row[k + 1]
+          ? below[k]
+          : row[k + 1];
+    }
+  }
+  var (i, j) = (first, first);
+  while (i < lastWas && j < lastNow) {
+    if (was[i].text == now[j].text) {
+      pairs.add((was[i++], now[j++]));
+    } else if (best[i - first + 1][j - first] >=
+        best[i - first][j - first + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return pairs..addAll(ending.reversed);
+}
+
+/// Whether what follows the name ending at [end] in [text] is what followed it
+/// before, or the space that ends a name.
+bool _endsAlike(String before, int endBefore, String text, int end) =>
+    end == text.length ||
+    _space.hasMatch(text[end]) ||
+    endBefore < before.length && before[endBefore] == text[end];
 
 ({String shown, List<ComposerMention> mentions}) _read(String content) {
   final mentions = <ComposerMention>[];

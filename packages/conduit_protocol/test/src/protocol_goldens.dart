@@ -7508,6 +7508,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "msg-earlier",
   "content": "The first answer.",
+  "shownText": "What is @Tide for?",
   "timestampMs": 1758412800000,
   "model": "llama3.2:1b",
   "modelName": "Llama 3.2 1B",

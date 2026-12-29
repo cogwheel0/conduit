@@ -65,6 +65,9 @@ extension _ChatsServiceMessage on ChatsService {
           ChatMessageVersionDto(
             id: version.id,
             content: version.content,
+            shownText: message.role == 'user'
+                ? shownTextOf(version.content)
+                : null,
             timestampMs: version.timestamp.millisecondsSinceEpoch,
             model: version.model,
             modelName: _nonEmpty(version.modelName),

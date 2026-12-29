@@ -6632,6 +6632,9 @@ pub struct ChatUsageDto {
 pub struct ChatMessageVersionDto {
     pub id: String,
     pub content: String,
+    /// As `ChatMessageDto.shownText`, for an earlier version of a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_text: Option<String>,
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -34876,7 +34879,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa362ec6f1e1a, // dto ChatList
     0xa2d7dab0204b, // dto ChatMenuAbilities
     0xed6c6b26e195, // dto ChatMessageDto
-    0xb93e4334f7fe, // dto ChatMessageVersionDto
+    0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem

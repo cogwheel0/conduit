@@ -506,6 +506,7 @@ mod tests {
                 artifacts: vec![],
                 id: "a1v".into(),
                 content: shown.content.clone(),
+                shown_text: None,
                 timestamp_ms: 1,
                 model: None,
                 model_name: None,
