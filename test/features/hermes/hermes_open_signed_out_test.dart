@@ -97,6 +97,8 @@ void main() {
         addTearDown(service.close);
         final signIn = _SignIn();
         late WidgetRef ref;
+        final row = ValueNotifier(true);
+        addTearDown(row.dispose);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -109,11 +111,16 @@ void main() {
             child: MaterialApp(
               localizationsDelegates: conduitLocalizationsDelegates,
               home: Scaffold(
-                body: Consumer(
-                  builder: (_, given, _) {
-                    ref = given;
-                    return const SizedBox.shrink();
-                  },
+                body: ValueListenableBuilder(
+                  valueListenable: row,
+                  builder: (_, listed, _) => listed
+                      ? Consumer(
+                          builder: (_, given, _) {
+                            ref = given;
+                            return const SizedBox.shrink();
+                          },
+                        )
+                      : const SizedBox.shrink(),
                 ),
               ),
             ),
@@ -145,6 +152,10 @@ void main() {
         );
         expect(again, signedOut ? findsOneWidget : findsNothing);
         if (signedOut) {
+          // Its list was folded, or another page came.
+          row.value = false;
+          await tester.pump();
+          expect(context.mounted, isFalse);
           await tester.tap(again);
           await tester.pump();
           expect(signIn.opened, 1);

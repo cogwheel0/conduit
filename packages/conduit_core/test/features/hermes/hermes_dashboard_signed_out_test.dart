@@ -25,6 +25,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 HermesConfig _config(String baseUrl) => HermesConfig(
   enabled: true,
   name: 'Gate pier',
@@ -142,11 +144,12 @@ final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
 void main() {
   late List<String> wire;
   late ProviderContainer app;
+  late Future<void> Function() close;
 
   // The phones send from a hidden page, the Mac's service with the cookies.
   for (final page in [true, false]) {
     group(page ? 'over the page:' : 'with the cookies:', () {
-      setUp(() async {
+      Future<void> open() async {
         PreferencesStore.debugOverride(InMemoryKeyValueStore());
         HermesLocalDocumentTrustStore.debugResetRuntimeState();
         wire = [];
@@ -197,16 +200,31 @@ void main() {
             reviewerModeProvider.overrideWithValue(false),
           ],
         )..read(hermesConfigProvider);
-        addTearDown(() async {
+        close = () async {
           app.dispose();
           service.close();
           await database.close();
           HermesLocalDocumentTrustStore.debugResetRuntimeState();
           PreferencesStore.debugReset();
-        });
-      });
+        };
+      }
 
-      test(
+      // The page's reload takes time, which is fake. A real socket can't have
+      // that, and nothing waits on the clock there.
+      void told(String description, Future<void> Function() body) {
+        Future<void> whole() async {
+          await open();
+          try {
+            await body();
+          } finally {
+            await close();
+          }
+        }
+
+        test(description, page ? () => onFakeTime(whole) : whole);
+      }
+
+      told(
         'a message says that the sign-in ended, and its card offers the next',
         () async {
           ChatMessage? answer;
@@ -228,14 +246,14 @@ void main() {
         },
       );
 
-      test('the list of chats says so, too', () async {
+      told('the list of chats says so, too', () async {
         app.listen(hermesSessionsProvider, (_, _) {});
         await check(app.read(hermesSessionsProvider.future)).throws<Object>();
         check(hermesSignedOut(app.read(hermesSessionsProvider).error)).isTrue();
         check(wire.where((sent) => sent != 'page')).length.equals(2);
       });
 
-      test('both at once, they wait for one another', () async {
+      told('both at once, they wait for one another', () async {
         app.listen(hermesSessionsProvider, (_, _) {});
         ChatMessage? answer;
         app.listen(chatMessagesProvider, (_, messages) {

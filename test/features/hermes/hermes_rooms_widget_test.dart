@@ -9,6 +9,7 @@ import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
 import 'package:conduit/features/navigation/widgets/conversation_tile.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
@@ -507,6 +508,7 @@ void main() {
       var chatsGone = false;
       var none = false;
       var noRooms = false;
+      var signedOut = false;
       final search = TextEditingController();
       addTearDown(search.dispose);
       Future<T> read<T extends Object>(T rows) async =>
@@ -528,7 +530,13 @@ void main() {
                 ? null
                 : await read(HermesRoomCapabilities.fromJson(const {})),
           ),
-          hermesRoomsProvider.overrideWith((ref) => read(none ? [] : [_room])),
+          hermesRoomsProvider.overrideWith(
+            (ref) => signedOut
+                ? Future.error(
+                    HermesDashboardSignInExpired(401, signedOut: true),
+                  )
+                : read(none ? [] : [_room]),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -571,7 +579,15 @@ void main() {
 
       await readAgain();
       expectShown(rows: false, failed: true);
-      gone = false;
+      // An ended sign-in is told, whatever failed beside it.
+      final ended = find.text(
+        AppLocalizationsEn().answerErrorSignedOut('Hermes'),
+      );
+      expect(ended, findsNothing);
+      signedOut = true;
+      await readAgain();
+      expect(ended, findsOneWidget);
+      signedOut = gone = false;
       await readAgain();
       expectShown(rows: true, failed: false);
       gone = true;

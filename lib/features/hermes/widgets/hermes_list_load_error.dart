@@ -84,7 +84,7 @@ class HermesListRetry extends ConsumerWidget {
     return AdaptiveButton(
       onPressed: gateway == null
           ? onPressed
-          : () => unawaited(_signIn(context, gateway)),
+          : _signInFrom(context, gateway),
       label: gateway == null ? l10n.retry : l10n.hermesGatewaySignInAgain,
       style: AdaptiveButtonStyle.tinted,
       size: AdaptiveButtonSize.small,
@@ -92,15 +92,24 @@ class HermesListRetry extends ConsumerWidget {
   }
 }
 
-Future<void> _signIn(
+/// Signs in to [gateway] again. What [context] shows may be gone by the time
+/// that is tapped or fails, so nothing is taken from it later.
+VoidCallback _signInFrom(
   BuildContext context,
+  HermesDesktopApiService gateway,
+) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final app = Navigator.of(context, rootNavigator: true).context;
+  return () => unawaited(_signIn(container, app, gateway));
+}
+
+Future<void> _signIn(
+  ProviderContainer container,
+  BuildContext app,
   HermesDesktopApiService gateway,
 ) async {
   try {
-    await signInToHermesAgain(
-      ProviderScope.containerOf(context, listen: false),
-      gateway,
-    );
+    await signInToHermesAgain(container, gateway);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'sign-in-again-failed',
@@ -108,10 +117,10 @@ Future<void> _signIn(
       error: error,
       stackTrace: stackTrace,
     );
-    if (!context.mounted) return;
+    if (!app.mounted) return;
     AdaptiveSnackBar.show(
-      context,
-      message: AppLocalizations.of(context)!.hermesErrorActionFailed,
+      app,
+      message: AppLocalizations.of(app)!.hermesErrorActionFailed,
       type: AdaptiveSnackBarType.error,
     );
   }
@@ -139,10 +148,6 @@ void sayHermesNotOpened(
     ),
     type: AdaptiveSnackBarType.error,
     action: gateway == null ? null : l10n.hermesGatewaySignInAgain,
-    onActionPressed: gateway == null
-        ? null
-        : () {
-            if (context.mounted) unawaited(_signIn(context, gateway));
-          },
+    onActionPressed: gateway == null ? null : _signInFrom(context, gateway),
   );
 }
