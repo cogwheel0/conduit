@@ -1,14 +1,40 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
+import 'package:conduit_core/models/answer_failure.dart';
+import 'package:conduit_core/models/chat_message.dart' show ChatMessageError;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../auth/services/https_address_question.dart';
 import '../../auth/services/server_address_wording.dart';
+
+/// [child], what an answer's [error] says, and [UseHttpsButton] below it where
+/// the server's http address is why, as long as that is in use. A temporary
+/// chat's message doesn't wait: it is asked again by hand.
+class UseHttpsOffer extends ConsumerWidget {
+  const UseHttpsOffer({super.key, required this.error, required this.child});
+
+  final ChatMessageError? error;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (error?.failure?.known != AnswerErrorCode.httpsOnly) return child;
+    final server = ref.watch(activeServerProvider).asData?.value;
+    if (server == null || !Uri.parse(server.url).isScheme('http')) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: Spacing.sm,
+      children: [child, const UseHttpsButton()],
+    );
+  }
+}
 
 /// Moves the address in use to its https one, for an answer that waits because
 /// the server takes messages only there. The outbox sends it once it has moved.

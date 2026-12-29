@@ -2005,9 +2005,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           Icon(Icons.info_outline, size: 20, color: errorColor),
           const SizedBox(width: Spacing.sm),
           Expanded(
-            child: Text(
-              displayText,
-              style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
+            child: UseHttpsOffer(
+              error: widget.readOnly ? null : error,
+              child: Text(
+                displayText,
+                style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
+              ),
             ),
           ),
         ],
