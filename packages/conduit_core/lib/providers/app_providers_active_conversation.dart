@@ -580,6 +580,8 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
       );
     }
+    // What the sync engine read is older than this copy.
+    answered = null;
     if (!isReadOnlySharedConversation(
       fullConversation,
       ref.read(currentUserProvider2)?.id,
