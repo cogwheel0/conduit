@@ -525,6 +525,160 @@ void main() {
       check(jsonEncode(history.last['content'])).contains('And tomorrow?');
     });
 
+    // As agent/context_references.py and pdf.attach write them.
+    const home = '/home/owl/.hermes';
+    const context = '\n\n--- Attached Context ---\n\n';
+    const page = 'data:image/png;base64,iVBORw0KGgo=';
+    for (final (what, stored, images, pictures, left) in [
+      (
+        'a text whose contents are in it',
+        'Summarize this.\n@file:$home/attachments/tides.txt$context'
+            '📄 @file:$home/attachments/tides.txt (5 tokens)\n'
+            '```\nHigh tide at noon.\n```',
+        const <String>[],
+        true,
+        false,
+      ),
+      (
+        'one with a blank in its name',
+        'Summarize this.\n@file:`$home/attachments/spring tides.csv`$context'
+            '📄 @file:`$home/attachments/spring tides.csv` (5 tokens)\n'
+            '```csv\nnoon,high\n```',
+        const <String>[],
+        true,
+        false,
+      ),
+      (
+        'a file that lies on its machine',
+        'Summarize this.\n@file:$home/attachments/tides.xlsx$context'
+            '📎 @file:$home/attachments/tides.xlsx (application/vnd.ms-excel, '
+            '12.0 KB) — binary file, not inlined as text. It is available on '
+            'disk at `$home/attachments/tides.xlsx`. Use your tools to work '
+            'with it.',
+        const <String>[],
+        true,
+        true,
+      ),
+      (
+        'both',
+        'Compare.\n@file:$home/attachments/a.txt\n'
+            '@file:$home/attachments/b.xlsx$context'
+            '📄 @file:$home/attachments/a.txt (2 tokens)\n```\nalpha\n```\n\n'
+            '📎 @file:$home/attachments/b.xlsx (application/vnd.ms-excel, '
+            '12.0 KB) — binary file, not inlined as text. It is available on '
+            'disk at `$home/attachments/b.xlsx`. Use your tools to work with it.',
+        const <String>[],
+        true,
+        true,
+      ),
+      (
+        'a PDF sent as pages',
+        'Summarize this.\n[User attached PDF: ferry.pdf (1 page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png',
+        [page],
+        true,
+        false,
+      ),
+      (
+        'a PDF whose pages can\'t go along',
+        'Summarize this.\n[User attached PDF: ferry.pdf (1 page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png',
+        [page],
+        false,
+        true,
+      ),
+    ]) {
+      test('a stored prompt with $what ${left ? 'says' : 'does not say'} that '
+          'something was left out', () {
+        final read = hermesMessagesToChatMessages([
+          {
+            'id': 1,
+            'role': 'user',
+            'content': images.isEmpty
+                ? stored
+                : [
+                    {'type': 'text', 'text': stored},
+                    for (final image in images)
+                      {
+                        'type': 'image_url',
+                        'image_url': {'url': image},
+                      },
+                  ],
+          },
+        ]);
+        check(read.single.files).isNotNull().isNotEmpty();
+        final history = buildHermesVisibleHistoryForTest(
+          read,
+          inputImagesSupported: pictures,
+        );
+        final sentence = check(jsonEncode(history.single['content']));
+        left
+            ? sentence.contains(kDirectOmittedAttachmentsReplayText)
+            : sentence.not(
+                (it) => it.contains(kDirectOmittedAttachmentsReplayText),
+              );
+      });
+    }
+
+    test('a picture that Open WebUI has goes along once, and is not said to be '
+        'left out', () {
+      const address = 'https://webui.example/api/v1/files/img-1/content';
+      final history = buildHermesVisibleHistoryForTest([
+        ChatMessage(
+          id: 'q',
+          role: 'user',
+          content: 'Which pier?',
+          timestamp: DateTime.utc(2026, 7, 14),
+          attachmentIds: const ['img-1'],
+          files: const [
+            {'type': 'image', 'url': address, 'name': 'pier.png'},
+          ],
+        ),
+      ]);
+      check(jsonEncode(history.single['content']))
+        ..contains(address)
+        ..not((it) => it.contains(kDirectOmittedAttachmentsReplayText));
+    });
+
+    for (final (what, pages, left) in [
+      ('is left out once, beside another picture', 2, ['ferry.pdf', '']),
+      // A server wrote the number.
+      ('and don\'t add up is left out beside every picture', 9999, [
+        'ferry.pdf',
+        '',
+        '',
+        '',
+      ]),
+    ]) {
+      test('a PDF whose pages can\'t go along $what', () {
+        final stored =
+            'Compare.\n[User attached PDF: ferry.pdf ($pages page(s))]\n'
+            '@image:$home/images/pdf_p1_1.png\n'
+            '@image:$home/images/pdf_p2_1.png\n'
+            '@image:$home/images/pier.png';
+        final read = hermesMessagesToChatMessages([
+          {
+            'id': 1,
+            'role': 'user',
+            'content': [
+              {'type': 'text', 'text': stored},
+              for (final last in ['A', 'Q', 'g'])
+                {
+                  'type': 'image_url',
+                  'image_url': {
+                    'url': 'data:image/png;base64,iVBORw0KGg$last=',
+                  },
+                },
+            ],
+          },
+        ]);
+        check(read.single.attachmentIds).isNotNull().length.equals(3);
+        check(
+          hermesHistoryLeftOutForTest(read).map((one) => one.name),
+        ).unorderedEquals(left);
+      });
+    }
+
     test('direct assistant history stays raw when switching to Hermes', () {
       const raw =
           '  literal <tag data="a&b"> & &lt;entity&gt; '
@@ -558,26 +712,63 @@ void main() {
       check(assistant['content']).not((it) => it.equals(presentation));
     });
 
-    test(
-      'Hermes history omits images when the current server lacks support',
-      () {
-        const image = 'data:image/png;base64,AQID';
+    test('Hermes history without pictures says where one was, also where a '
+        'question was no more than files', () {
+      const image = 'data:image/png;base64,AQID';
+      const picture = {'type': 'image', 'url': image};
+      const file = {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': 'tides.csv',
+      };
+      for (final (content, ids, files, said) in [
+        (
+          'What is shown?',
+          [image],
+          [picture],
+          'What is shown?\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
+        ('', [image], [picture], kDirectOmittedAttachmentsReplayText),
+        ('', [image], const <Map<String, dynamic>>[],
+            kDirectOmittedAttachmentsReplayText),
+        ('', const <String>[], [file], kDirectOmittedAttachmentsReplayText),
+        (
+          '',
+          const <String>[],
+          [
+            {...file, 'source': 'hermes_local'},
+          ],
+          kDirectOmittedAttachmentsReplayText,
+        ),
+        (
+          'Summarize this.',
+          const <String>[],
+          [file],
+          'Summarize this.\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
+        (
+          'Summarize this.',
+          ['file-1'],
+          const <Map<String, dynamic>>[],
+          'Summarize this.\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
+        ('', const <String>[], const <Map<String, dynamic>>[], null),
+      ]) {
         final messages = buildHermesVisibleHistoryForTest([
           ChatMessage(
             id: 'prior-image-user',
             role: 'user',
-            content: 'What is shown?',
+            content: content,
             timestamp: DateTime.utc(2026, 7, 14),
-            attachmentIds: const [image],
-            files: const [
-              {'type': 'image', 'url': image},
-            ],
+            attachmentIds: ids,
+            files: files,
           ),
         ], inputImagesSupported: false);
 
-        check(messages.single['content']).equals('What is shown?');
-      },
-    );
+        check(messages.map((message) => message['content']))
+            .deepEquals([?said]);
+      }
+    });
 
     test('Hermes replay bounds aggregate images and keeps the newest', () {
       final images = <String>[
