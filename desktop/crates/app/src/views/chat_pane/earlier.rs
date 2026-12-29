@@ -10,10 +10,10 @@ use gpui_kit::{AnyWindowHandle, App, AsyncWindowContext, Context, Entity, Task, 
 
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sheet::SheetSpec;
+use crate::shell::sheet::{SheetCloser, SheetSpec};
 use crate::stores::Stores;
 use crate::stores::chat::{ChatStore, EarlierMessages, PendingMessage, RunAgain};
-use crate::views::sheet::ask_for_account;
+use crate::views::sheet::ask_for_account_closable;
 
 /// Asks for the account in use when it was made, before the daemon was called:
 /// a refusal can come after another account has taken over.
@@ -37,8 +37,17 @@ impl Asker {
 
     /// Answers no, unasked, once another account is in use.
     fn ask(&self, earlier: &EarlierMessages, window: &Window, cx: &mut App) -> Task<bool> {
+        self.ask_closable(earlier, window, cx).0
+    }
+
+    fn ask_closable(
+        &self,
+        earlier: &EarlierMessages,
+        window: &Window,
+        cx: &mut App,
+    ) -> (Task<bool>, SheetCloser) {
         if !self.in_use(cx) {
-            return Task::ready(false);
+            return (Task::ready(false), SheetCloser::default());
         }
         let l10n = cx.l10n();
         let spec = SheetSpec::new(
@@ -47,7 +56,7 @@ impl Asker {
             l10n.send(),
             l10n.cancel(),
         );
-        ask_for_account(&self.stores, window, spec, cx)
+        ask_for_account_closable(&self.stores, window, spec, cx)
     }
 }
 
@@ -76,7 +85,8 @@ pub async fn send_asking(
 
 /// Asks before the answer `again` names is asked for again, where its question
 /// has not been yet ([`ChatStoreEvent::AsksEarlier`]). The yes counts for the
-/// account it named: the daemon asks anew in another.
+/// account it named: the daemon asks anew in another. The question goes with its
+/// chat, as when a link opens another one.
 pub fn ask_to_run_again(
     asker: Asker,
     store: &Entity<ChatStore>,
@@ -87,7 +97,13 @@ pub fn ask_to_run_again(
 ) {
     let store = store.downgrade();
     cx.spawn(async move |cx| {
-        if let Ok(asked) = window.update(cx, |_, window, cx| asker.ask(&earlier, window, cx))
+        let up = window.update(cx, |_, window, cx| {
+            let chat = store.upgrade()?;
+            let (asked, closer) = asker.ask_closable(&earlier, window, cx);
+            let gone = cx.observe_release(&chat, move |_, cx| closer.close(cx));
+            Some((asked, gone))
+        });
+        if let Ok(Some((asked, _gone))) = up
             && asked.await
         {
             let _ = store.update(cx, |s, cx| s.run_again(again, Some(earlier.agreement), cx));

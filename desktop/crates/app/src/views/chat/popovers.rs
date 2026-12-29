@@ -264,15 +264,15 @@ pub fn usage_card(key: &str, u: &ChatUsageDto, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What choosing a version does (its id).
-pub type PickVersion = std::rc::Rc<dyn Fn(String, &mut gpui_kit::Window, &mut App)>;
+/// What choosing a version does (its place in the list).
+pub type PickVersion = std::rc::Rc<dyn Fn(usize, &mut gpui_kit::Window, &mut App)>;
 /// What Show All Branches… does.
 pub type ShowBranches = std::rc::Rc<dyn Fn(&mut gpui_kit::Window, &mut App)>;
 
 /// One version in the version list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VersionEntry {
-    pub id: String,
+    pub at: usize,
     pub title: String,
     /// The start of its text, on one line.
     pub preview: String,
@@ -306,22 +306,17 @@ pub fn one_line(text: &str, max: usize) -> String {
     }
 }
 
-/// The version list's entries for `siblings` (in the server's order), the
-/// one `shown` marked current.
-pub fn version_entries(
-    siblings: &[String],
-    shown: &str,
-    text_of: impl Fn(&str) -> Option<String>,
-    l10n: &L10n,
-) -> Vec<VersionEntry> {
-    siblings
+/// The version list's entries for the versions' `texts` (in the order the
+/// arrows go), the one at `shown` marked current.
+pub fn version_entries(texts: &[String], shown: usize, l10n: &L10n) -> Vec<VersionEntry> {
+    texts
         .iter()
         .enumerate()
-        .map(|(n, id)| VersionEntry {
-            id: id.clone(),
-            title: l10n.chat_branch_version_title(n as i64 + 1),
-            preview: text_of(id).map(|t| one_line(&t, 120)).unwrap_or_default(),
-            current: id == shown,
+        .map(|(at, text)| VersionEntry {
+            at,
+            title: l10n.chat_branch_version_title(at as i64 + 1),
+            preview: one_line(text, 120),
+            current: at == shown,
         })
         .collect()
 }
@@ -366,7 +361,7 @@ pub fn versions_card(
                 .gap(px(1.))
                 .children(entries.into_iter().map(|e| {
                     let pick = on_pick.clone();
-                    let id = e.id.clone();
+                    let at = e.at;
                     let spoken = if e.current {
                         format!(
                             "{}. {}. {}",
@@ -378,7 +373,7 @@ pub fn versions_card(
                         format!("{}. {}", e.title, e.preview)
                     };
                     div()
-                        .id(ElementId::Name(format!("version-{key}-{}", e.id).into()))
+                        .id(ElementId::Name(format!("version-{key}-{at}").into()))
                         .role(Role::Button)
                         .aria_label(SharedString::from(spoken))
                         .aria_selected(e.current)
@@ -438,7 +433,7 @@ pub fn versions_card(
                                 .flex_none()
                                 .when(e.current, |d| d.child(icon(IconName::Check, 13., r.text))),
                         )
-                        .on_click(move |_, window, cx| pick(id.clone(), window, cx))
+                        .on_click(move |_, window, cx| pick(at, window, cx))
                 })),
         )
         .when_some(on_branches, |d, branches| {

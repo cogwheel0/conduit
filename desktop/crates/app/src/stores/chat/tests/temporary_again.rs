@@ -97,6 +97,14 @@ fn an_answer_under_a_new_id_takes_the_firsts_row(cx: &mut TestAppContext) {
     });
 }
 
+fn not_agreed() -> conduit_daemon::RpcError {
+    let mut refused = conduit_daemon::protocol::error("rpc.conflict", "not agreed to");
+    for (key, value) in [("reason", "earlierMessagesNotSent"), ("agreement", "yes")] {
+        refused.args.insert(key.into(), value.into());
+    }
+    refused
+}
+
 /// Three answers in one row, two of them under one id, as after a Direct model
 /// answered twice and then the account's. A question that comes back from asking
 /// again leaves the one shown, and all else of it, as it was.
@@ -118,13 +126,7 @@ fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &m
     let mut kept = chat("c1", vec![message("u1", "user", "Low?"), first, again]);
     kept.chat.as_mut().unwrap().temporary = true;
     daemon.returns::<methods::ChatsGet>(kept);
-    daemon.on::<methods::TurnsRegenerate>(|_| {
-        let mut refused = conduit_daemon::protocol::error("rpc.conflict", "not agreed to");
-        for (key, value) in [("reason", "earlierMessagesNotSent"), ("agreement", "yes")] {
-            refused.args.insert(key.into(), value.into());
-        }
-        Err(refused)
-    });
+    daemon.on::<methods::TurnsRegenerate>(|_| Err(not_agreed()));
     let (store, _) = open(&daemon, "c1", cx);
     let asks = Rc::new(std::cell::Cell::new(0));
     let heard = asks.clone();
@@ -155,6 +157,16 @@ fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &m
         ]
     );
 
+    // The list behind the count has all three, too, and shows each by its place.
+    store.update(cx, |s, cx| {
+        let texts = s.version_texts("a2").unwrap();
+        assert_eq!(texts, ["At six.", "At seven.", "At eight."]);
+        for (at, words) in texts.iter().enumerate().rev() {
+            s.choose_version_at("a2", at, cx);
+            assert_eq!(shown(s), said(at + 1, words));
+        }
+    });
+
     let kept_of = |store: &Entity<ChatStore>, cx: &mut TestAppContext| {
         store.update(cx, |s, cx| {
             (
@@ -173,4 +185,65 @@ fn answers_with_one_id_are_stepped_through_and_a_question_changes_nothing(cx: &m
     cx.run_until_parked();
     assert_eq!(asks.get(), 1);
     assert_eq!(kept_of(&store, cx), before);
+}
+
+/// Asked again before the stored copy of the answer that just ended is here, a
+/// question leaves that answer's words on screen; once the copy is here, they are
+/// its.
+#[gpui_kit::test]
+fn a_question_leaves_the_answer_that_just_ended(cx: &mut TestAppContext) {
+    for copy_comes in [false, true] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(temporary(message("a1", "assistant", "At six.")));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u1".into(),
+            assistant_message_id: "a1".into(),
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.on_event(&turn_started("a1", &[]), cx);
+            s.on_event(
+                &Event::TurnDelta(conduit_protocol::TurnDelta {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    text: "At seven.".into(),
+                    reasoning: None,
+                    append: None,
+                }),
+                cx,
+            );
+            s.on_event(
+                &Event::TurnFinished(TurnFinished {
+                    chat_id: "c1".into(),
+                    message_id: "a1".into(),
+                    ok: true,
+                    code: None,
+                    queued: false,
+                    held: false,
+                    stopped_empty: false,
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let shown = |s: &ChatStore| s.item(*s.rows().last().unwrap()).unwrap().text;
+        assert_eq!(store.read_with(cx, |s, _| shown(s)), "At seven.");
+        assert!(store.read_with(cx, |s, _| s.live.is_some()));
+
+        daemon.on::<methods::TurnsRegenerate>(|_| Err(not_agreed()));
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        if copy_comes {
+            daemon.returns::<methods::ChatsGet>(temporary(message("a1", "assistant", "At seven.")));
+            store.update(cx, |s, cx| s.fetch(cx));
+        }
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(shown(s), "At seven.");
+            assert_eq!(s.rows().len(), 2);
+            assert!(!s.is_streaming());
+        });
+    }
 }

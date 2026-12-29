@@ -34,8 +34,10 @@ pub struct RunAgain {
 }
 
 /// What this window keeps of an answer and [`ChatStore::run_again`] lets go:
-/// the version shown, and the artifacts it was told of.
+/// the words it ended with while the stored copy lacks them, the version shown,
+/// and the artifacts it was told of.
 pub(super) struct BeforeAgain {
+    finished: Option<LiveTurn>,
     version: Option<usize>,
     baseline: bool,
     told: Option<ArtifactsSeen>,
@@ -105,6 +107,7 @@ impl ChatStore {
     pub(super) fn before_again(&self, answer: &str) -> BeforeAgain {
         let key = self.artifact_key(answer);
         BeforeAgain {
+            finished: self.live.clone(),
             version: self.versions.get(answer).copied(),
             baseline: self.artifacts_baseline.contains(&key),
             told: self.artifacts_told.get(&key).cloned(),
@@ -120,6 +123,14 @@ impl ChatStore {
     ) {
         let chat = self.chat_id.clone();
         cx.default_global::<ToldFailures>().not_run(&chat, answer);
+        // Its stored copy can have come meanwhile.
+        if self.live.is_none() {
+            self.live = before.finished.filter(|l| {
+                let messages = self.messages();
+                !stored_has_answer(messages, &l.message_id, l.stale_text.as_deref())
+                    || stored_behind(messages, &l.message_id, &l.text)
+            });
+        }
         let key = self.artifact_key(answer);
         if let Some(version) = before.version {
             self.versions.insert(answer.to_string(), version);

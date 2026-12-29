@@ -3326,6 +3326,31 @@ impl ChatStore {
         })
     }
 
+    /// What each version of `message_id` says, itself included, in the order its
+    /// arrows go: by its versions' places where their ids don't tell them apart.
+    pub fn version_texts(&self, message_id: &str) -> Option<Vec<String>> {
+        let m = self.messages().iter().find(|m| m.id == message_id)?;
+        if !m.sibling_ids.is_empty() {
+            let text = |id: &String| self.version_text(id).unwrap_or_default();
+            return Some(m.sibling_ids.iter().map(text).collect());
+        }
+        let earlier = m.versions.iter().map(|v| (&v.shown_text, &v.content));
+        let all = earlier.chain([(&m.shown_text, &m.content)]);
+        Some(all.map(|(s, c)| s.as_ref().unwrap_or(c).clone()).collect())
+    }
+
+    /// Shows the version at place `at` of [`Self::version_texts`].
+    pub fn choose_version_at(&mut self, message_id: &str, at: usize, cx: &mut Context<Self>) {
+        let Some(m) = self.messages().iter().find(|m| m.id == message_id) else {
+            return;
+        };
+        if let Some(target) = m.sibling_ids.get(at).cloned() {
+            self.choose_version(message_id, &target, cx);
+        } else if m.sibling_ids.is_empty() && at <= m.versions.len() {
+            self.show_version(message_id, at, cx);
+        }
+    }
+
     /// Makes `message_id` the chat's current answer on the server (the
     /// branch through it), in place of `alternative_to` when that is what
     /// the window shows. The stored copy the daemon answers with replaces

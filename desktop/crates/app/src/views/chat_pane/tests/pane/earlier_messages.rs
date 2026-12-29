@@ -238,6 +238,30 @@ fn an_answer_is_asked_for_again_only_after_a_yes(cx: &mut TestAppContext) {
     assert!(said(&stores, vcx).is_empty(), "{:?}", said(&stores, vcx));
 }
 
+/// The question goes with its chat: once another one is open, as from a link,
+/// there is nothing left to say yes to.
+#[gpui_kit::test]
+fn the_question_about_an_answer_goes_with_its_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::TurnsRegenerate>(|p| unless_agreed(p, serde_json::json!({})));
+    pane.update(vcx, |p, cx| {
+        let store = p.chat.as_ref().unwrap().store.clone();
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    });
+    vcx.run_until_parked();
+    let up = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let asked = &cx.global::<HeldAnswers>().0;
+            asked.iter().map(|a| !a.is_canceled()).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(up(vcx), [true]);
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    assert_eq!(up(vcx), [false]);
+    assert_eq!(daemon.calls::<methods::TurnsRegenerate>().len(), 1);
+}
+
 fn waiting(chat: &str, refused: bool) -> serde_json::Value {
     let mut queue = serde_json::json!({
         "chatId": chat,
