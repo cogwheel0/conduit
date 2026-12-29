@@ -17,6 +17,12 @@ abstract class EmbedDocumentQuery with _$EmbedDocumentQuery {
     /// at that height: it posts `{"type":"height","height":N}`, in points, to
     /// the web view's message handler `conduitHost`, from its main frame.
     @Default(false) bool reportsHeight,
+
+    /// Whether an HTML page is under the rule of the account's server
+    /// (`Capabilities.embedRule`), and waits while that isn't known. False only
+    /// for one in a chat that isn't that server's: a Direct connection's, an
+    /// Apple model's, Hermes's or LibreChat's.
+    @Default(true) bool underServerRule,
   }) = _EmbedDocumentQuery;
 
   factory EmbedDocumentQuery.fromJson(Map<String, dynamic> json) =>

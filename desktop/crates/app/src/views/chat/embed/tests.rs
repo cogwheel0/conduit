@@ -35,6 +35,10 @@ fn page_messages_are_read_strictly() {
 /// frame (wry doesn't say which frame asks), a page that failed to load
 /// (wry doesn't tell), and which links stay in their page (the core's
 /// scripts, before a window is asked for).
+///
+/// `blocked` is an inline page here, which loads nothing. A site by its address
+/// loads what it needs, so its frames go by the other cases; that its own stays
+/// with its origin is the policy of the core's page ([`may_load`]).
 #[test]
 fn a_page_goes_and_leads_where_the_core_lets_it() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -209,6 +213,7 @@ fn an_html_page_goes_with_the_rule_it_is_under(cx: &mut gpui_kit::TestAppContext
     // Not those that only have the daemon ask for the rule.
     let asked = || {
         let calls = daemon.calls::<methods::EmbedsDocument>();
+        assert!(calls.iter().all(|c| c["underServerRule"] == true));
         calls.iter().filter(|c| c["reportsHeight"] == true).count()
     };
     view.update_in(vcx, |v, window, cx| v.open(window, cx));
@@ -234,6 +239,55 @@ fn an_html_page_goes_with_the_rule_it_is_under(cx: &mut gpui_kit::TestAppContext
     view.update(vcx, |v, cx| v.close(cx));
     vcx.update(|_, cx| say("script-src 'none'", cx));
     assert_eq!(asked(), 3);
+}
+
+/// In a Direct chat the rule of the account's server is not the page's, whatever
+/// it is, and the page doesn't wait for one that isn't known.
+#[gpui_kit::test]
+fn a_direct_chats_page_is_under_no_servers_rule(cx: &mut gpui_kit::TestAppContext) {
+    use std::rc::Rc;
+
+    use gpui_kit::AppContext as _;
+
+    use crate::stores::chat::{ChatStore, Subscribe};
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    cx.update(crate::views::test_globals);
+    let temp = crate::temp_dir_for_test();
+    for rule in [Some("script-src 'none'"), None] {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatsGet>(|_| {
+            Ok(serde_json::json!({"chat": {
+                "summary": {"id": "local:harbour", "title": "Tides", "updatedAtMs": 1},
+                "abilities": {},
+                "messages": [],
+            }}))
+        });
+        let _loading = daemon.hold::<methods::EmbedsDocument>();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        stores.session.update(cx, |s, _| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                embed_rule: rule.map(str::to_string),
+                ..Default::default()
+            });
+        });
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "local:harbour".into(), cx));
+        cx.run_until_parked();
+        let embed = serde_json::json!({"kind": "html", "source": "<p>Tides</p>"});
+        let embed: EmbedDto = serde_json::from_value(embed).unwrap();
+        let weak = store.downgrade();
+        let (view, vcx) =
+            cx.add_window_view(move |_, cx| EmbedView::new("e0.0".into(), embed, true, weak, cx));
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.run_until_parked();
+        let asked = daemon.calls::<methods::EmbedsDocument>();
+        assert_eq!(asked.len(), 1, "{rule:?}");
+        assert_eq!(asked[0]["underServerRule"], false, "{rule:?}");
+        view.read_with(vcx, |v, _| assert_eq!(v.failure(), None, "{rule:?}"));
+    }
 }
 
 /// #1863: an embed loads nothing before the daemon's Tailscale rule is

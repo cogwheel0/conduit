@@ -308,7 +308,9 @@ final class McpAppsService {
         : webEmbedPage(
             page,
             argsText: remotePage ? '' : embed.argsText,
-            serverRule: remotePage ? '' : await _serverRule(),
+            serverRule: remotePage || !request.underServerRule
+                ? ''
+                : await _serverRule(),
             network: embedNetwork,
             fillAvailableHeight: true,
             toHost: request.reportsHeight ? pageToHost : null,

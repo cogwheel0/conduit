@@ -157,6 +157,10 @@ enum FromPage {
 /// Whether a frame of an embed's page may go to `url`: a site's to another web
 /// page or an empty one, any to a document it wrote itself (the core's
 /// `navigation.json`).
+///
+/// A site keeps to its own origin all the same: the core's page around it names
+/// that alone for its frame, and WebKit goes by it. Here nobody can tell, as wry
+/// doesn't say which frame asks, and a frame in the site may show another one.
 fn may_load(url: &str, site: bool) -> bool {
     frame_may_show(url, &[])
         || site
@@ -449,6 +453,10 @@ impl EmbedView {
         let call = rpc.call::<methods::EmbedsDocument>(&EmbedDocumentQuery {
             embed: self.embed.clone(),
             reports_height: true,
+            under_server_rule: self.store.upgrade().is_none_or(|chat| {
+                // Not known yet, it may be the server's.
+                server_rule::is_servers(chat.read(cx), cx) != Some(false)
+            }),
         });
         self.state = State::Loading;
         self.height = EMBED_DEFAULT_HEIGHT;
