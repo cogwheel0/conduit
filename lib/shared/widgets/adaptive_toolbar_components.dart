@@ -1151,7 +1151,7 @@ class ConduitNativeToolbarActionGroup extends StatelessWidget {
             borderRadius: extent / 2,
             style: CNButtonStyle.glass,
           ),
-        ),
+        ).hosted,
       );
     }
 
@@ -1761,7 +1761,7 @@ class _ConduitToolbarActionClusterState
           padding: EdgeInsets.zero,
           style: CNButtonStyle.plain,
         ),
-      );
+      ).hosted;
     }
     return AdaptivePopupMenuButton.icon<Object?>(
       icon: action.iosSymbol,
@@ -2045,7 +2045,7 @@ class _ConduitNativeModelSelectorButton extends StatelessWidget {
         // UIKit's default body style supplies the standard iOS button
         // metrics, optical sizing, and weight.
       ),
-    );
+    ).hosted;
   }
 }
 
