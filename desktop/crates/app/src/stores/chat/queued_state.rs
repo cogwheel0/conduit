@@ -15,6 +15,9 @@ pub enum QueuedState {
     /// Its server takes messages at its `https` address only, and is saved
     /// with `http`.
     HttpsOnly,
+    /// The proxy in front of its server asks for its sign-in: that in place of
+    /// Retry, and it goes by itself then.
+    ProxySignIn,
     /// Waiting, offline or not, for its server, set to always use Tailscale
     /// while Tailscale can't reach it; or because the saved servers couldn't
     /// be read.
@@ -48,6 +51,8 @@ impl QueuedState {
                 offline: queued.offline,
                 reason: crate::views::words::AlwaysReason::of(Some(reason)),
             }
+        } else if queued.error_type.as_deref() == Some("proxySignIn") {
+            Self::ProxySignIn
         } else if queued.offline {
             Self::Offline
         } else if queued.error_type.as_deref() == Some("httpsOnly") {

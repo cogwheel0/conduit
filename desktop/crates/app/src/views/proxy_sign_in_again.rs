@@ -175,6 +175,28 @@ impl ProxySignInAgain {
     }
 }
 
+/// Sign In to Proxy Again, asked for in a chat, Quick Ask's too: the main
+/// window's, which says how it went: shown first where it was closed, or never
+/// opened at a hidden start.
+pub fn ask(cx: &mut App) {
+    // Once the window the click was in is free again.
+    cx.defer(|cx| {
+        if !crate::desktop::main_visible(cx) {
+            crate::desktop::show_main(cx);
+        }
+        let Some(state) = cx.try_global::<crate::AppState>() else {
+            return;
+        };
+        let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            let proxy = view.read(cx).proxy.clone();
+            proxy.update(cx, |p, cx| p.sign_in(window, cx));
+        });
+    });
+}
+
 /// The banner over the main frame while the proxy asks.
 pub fn banner(view: &Entity<ProxySignInAgain>, cx: &App) -> Option<Div> {
     let s = view.read(cx);
@@ -304,5 +326,49 @@ mod tests {
         let sent = daemon.calls::<methods::AuthRenewProxy>();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1]["account"], "a");
+    }
+
+    /// Quick Ask's card offers the sign-in too, and stays when the main window
+    /// is closed or was never opened: the main window opens for it, and only
+    /// where there is none.
+    #[gpui_kit::test]
+    fn the_sign_in_asked_for_elsewhere_opens_the_main_window(cx: &mut TestAppContext) {
+        let daemon = crate::views::main_window::chat_menu_tests::chats();
+        // No window of the proxy's opens.
+        let _held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        let (_stores, first, vcx) =
+            crate::views::main_window::chat_menu_tests::bench_on_a_chat(&daemon, cx);
+        let asked = |cx: &mut TestAppContext| {
+            cx.update(ask);
+            cx.run_until_parked();
+            cx.update(|cx| {
+                assert!(crate::main_window_alive(cx), "no main window");
+                let view = cx.global::<crate::AppState>().main_view.clone().unwrap();
+                (view.entity_id(), view.read(cx).proxy.read(cx).tries)
+            })
+        };
+        let mut cx = vcx.cx.clone();
+        let cx = &mut cx;
+        assert_eq!(asked(cx), (first.entity_id(), 1), "it was open");
+
+        let close = |cx: &mut TestAppContext| {
+            let handle = cx.update(|cx| cx.global::<crate::AppState>().main_window.unwrap());
+            cx.update(|cx| handle.update(cx, |_, window, _| window.remove_window()))
+                .unwrap();
+            cx.run_until_parked();
+            assert!(!cx.update(crate::main_window_alive));
+        };
+        close(cx);
+        let (second, tries) = asked(cx);
+        assert_ne!(second, first.entity_id());
+        assert_eq!(tries, 1, "closed: the sign-in did not start");
+
+        close(cx);
+        cx.update(|cx| {
+            let state = cx.global_mut::<crate::AppState>();
+            state.main_window = None;
+            state.main_view = None;
+        });
+        assert_eq!(asked(cx).1, 1, "never opened: the sign-in did not start");
     }
 }

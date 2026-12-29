@@ -84,6 +84,7 @@ final class QueuedAnswerTests: XCTestCase {
       "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
       "savedServersUnread": strings.savedServersUnread,
       "settingsUnread": strings.settingsUnread, "httpsOnly": strings.serverTakesHttpsOnly,
+      "proxySignIn": strings.proxySignInEnded,
       "failed": strings.chatQueuedFailedMessage,
       "offline": strings.chatQueuedOfflineMessage, "pending": strings.chatQueuedPendingMessage,
     ]
@@ -95,7 +96,11 @@ final class QueuedAnswerTests: XCTestCase {
       let card = TranscriptWords(strings).queued(
         QueuedCompletionDto(
           failed: waits["failed"] as? Bool ?? false, offline: waits["offline"] as? Bool ?? false,
-          errorType: ["settingsUnread", "httpsOnly"].first { waits[$0] as? Bool == true },
+          // In the order the host asks them.
+          errorType: [
+            ("proxyAsks", "proxySignIn"), ("settingsUnread", "settingsUnread"), ("httpsOnly", "httpsOnly"),
+          ]
+          .first { waits[$0.0] as? Bool == true }?.1,
           parentGone: waits["parentGone"] as? Bool ?? false, alwaysRefused: waits["alwaysRefused"] as? String))
       XCTAssertEqual(card.title, try XCTUnwrap(titles[expected["title"]!], name), name)
       if expected["line"] == "none" {
