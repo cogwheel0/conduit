@@ -233,6 +233,14 @@ impl OneShot {
     }
 }
 
+/// Where a message that was not sent goes ([`ComposerStore::way_home`]).
+#[derive(Clone, Debug)]
+pub struct WayHome {
+    home: DraftKey,
+    /// The other drafts that it went out from, each with the number of that send.
+    from: Vec<(DraftKey, u64)>,
+}
+
 /// A file that was refused as its message was sent, or by a queue
 /// ([`OneShot::refused_by_queue`]).
 pub struct RefusedFile {
@@ -352,15 +360,68 @@ impl ComposerStore {
         homes.find(|key| !self.owed.is_gone(key))
     }
 
-    /// A message that was not sent goes back to its `home` ([`Self::home_of`]): the
-    /// drafts of others that it went out from hold its words no longer.
-    pub fn leaves_others(&mut self, home: &DraftKey, along: &Along, cx: &mut Context<Self>) {
+    /// The way of a message that was not sent to its `home` ([`Self::home_of`]). The
+    /// other drafts that `along` went out from go on standing as they are stored.
+    pub fn way_home(&self, home: &DraftKey, along: &mut Along) -> WayHome {
         let home = self.owed.now(home);
-        for key in self.still_out(along) {
-            if key != home {
-                self.save_now(&key, "", cx);
-            }
+        let (own, from) = (std::mem::take(&mut along.sending).into_iter())
+            .partition(|(key, _)| self.owed.now(key) == home);
+        along.sending = own;
+        WayHome { home, from }
+    }
+
+    /// The box shown, of the message's home, has it, and holds `text`.
+    pub fn box_has(&mut self, way: WayHome, text: &str, cx: &mut Context<Self>) {
+        // Nothing is stored over a draft that wasn't read: the others stand.
+        if way.from.is_empty() || self.draft_unknown {
+            return;
         }
+        self.save_typed(text, cx);
+        self.let_go_once_stored(way, cx);
+    }
+
+    /// The box was left before it got the message `text`, with what that `used`.
+    pub fn box_left(&mut self, way: WayHome, text: &str, used: OneShot, cx: &mut Context<Self>) {
+        if !way.from.is_empty() && self.takes_back(&used) {
+            self.keep_unsent(way.home.clone(), text, used, cx);
+            self.let_go_once_stored(way, cx);
+        }
+    }
+
+    /// The drafts a message went out from let go of its words once its home has them
+    /// stored. Until then, and if Conduit quits before, they stand there.
+    pub fn let_go_once_stored(&mut self, way: WayHome, cx: &mut Context<Self>) {
+        let WayHome { home, from } = way;
+        if from.is_empty() {
+            return;
+        }
+        let along = Along {
+            sending: from,
+            ..Along::default()
+        };
+        let scope = self.scope;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            loop {
+                let waits = this.update(cx, |s, cx| {
+                    if s.scope != scope {
+                        return false;
+                    }
+                    let home = s.owed.now(&home);
+                    let gone = s.owed.is_gone(&home);
+                    let on_its_way =
+                        s.owed.below.contains_key(&home) || s.owed.drafts.contains_key(&home);
+                    if gone || !on_its_way {
+                        s.draft_settled(&along, !gone, cx);
+                    }
+                    !gone && on_its_way
+                });
+                if !matches!(waits, Ok(true)) {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        })
+        .detach();
     }
 
     /// The box holds `text`, and may be gone before typing has stopped long

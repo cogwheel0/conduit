@@ -293,15 +293,18 @@ impl ChatPane {
         if !in_box && (temporary || !store.takes_back(&used)) {
             return self.not_sent(vec![used], cx);
         }
-        // It has its place by now: only then do others let go of it.
-        self.composer_store
-            .update(cx, |c, cx| c.leaves_others(&key, &used.along, cx));
+        // Others let go of it only once it is stored there.
+        let way = (!temporary).then(|| store.way_home(&key, &mut used.along));
         if in_box {
-            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
+            return (self.composer).update(cx, |c, cx| c.give_home(text, used, way, window, cx));
         }
         // First: it knows by the draft's send which words are there.
-        self.composer_store
-            .update(cx, |c, cx| c.keep_unsent(key, text, used.clone(), cx));
+        self.composer_store.update(cx, |c, cx| {
+            c.keep_unsent(key, text, used.clone(), cx);
+            if let Some(way) = way {
+                c.let_go_once_stored(way, cx);
+            }
+        });
         self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
     }
 
