@@ -179,14 +179,11 @@ pub fn form_group(rows: Vec<AnyElement>, cx: &App) -> Div {
 }
 
 /// A note under a [`form_group`], as a grouped section's footer.
-pub fn group_footer(text: impl Into<SharedString>, cx: &App) -> Div {
-    let t = cx.conduit();
-    div()
-        .px(px(12.))
-        .text_size(px(t.metrics.small))
-        .line_height(relative(1.35))
-        .text_color(t.roles.text_subtle)
-        .child(text.into())
+#[track_caller]
+pub fn group_footer(text: impl Into<SharedString>, cx: &App) -> gpui_kit::Stateful<Div> {
+    let place = std::panic::Location::caller();
+    let size = cx.conduit().metrics.small;
+    conduit_components::views::kit::group_note(place, text, size, cx)
 }
 
 /// A control (a segmented choice) on a form row, its label in the same
@@ -960,6 +957,87 @@ pub fn pem_picker_locked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The notes at a group, each way one is drawn.
+    struct Notes;
+
+    impl Render for Notes {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use conduit_components::views::settings::{form_section, settings_section_noted};
+            div()
+                .child(settings_section_noted(
+                    "Page",
+                    Some("Under the heading".into()),
+                    Some("Under a page's group".into()),
+                    vec![],
+                    cx,
+                ))
+                .child(form_section(
+                    "Sheet",
+                    Some("Under a sheet's group".into()),
+                    vec![],
+                    cx,
+                ))
+                .child(group_footer("Under a form's group", cx))
+                .child(group_footer("Under a form's group", cx))
+                .child(conduit_components::views::kit::section_label(
+                    "Over a list",
+                    cx,
+                ))
+                .child(conduit_components::views::kit::group_title(
+                    "Over a form's rows",
+                    cx,
+                ))
+                .child(form_row(
+                    "Beside a choice",
+                    conduit_components::views::kit::Segmented::new(
+                        "choice",
+                        "Beside a choice",
+                        vec![],
+                        0,
+                    ),
+                    cx,
+                ))
+                .child(conduit_components::views::kit::grouped_section(
+                    Some("Over a sheet's rows".into()),
+                    vec![],
+                    None,
+                    cx,
+                ))
+        }
+    }
+
+    /// GPUI's text is no node of its own: without a role of theirs, a screen
+    /// reader passes over them.
+    #[gpui_kit::test]
+    fn the_notes_at_a_group_are_read_out(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let (_, vcx) = cx.add_window_view(|_, _| Notes);
+        let nodes = crate::views::test_nodes(vcx);
+        for (text, times) in [
+            ("Under the heading", 1),
+            ("Under a page's group", 1),
+            ("Under a sheet's group", 1),
+            ("Under a form's group", 2),
+        ] {
+            let found = nodes
+                .iter()
+                .filter(|n| **n == ("Label".into(), text.into()));
+            assert_eq!(found.count(), times, "{text}: {nodes:?}");
+        }
+        for (role, text) in [
+            ("Heading", "Over a list"),
+            ("Heading", "Over a form's rows"),
+            ("Heading", "Over a sheet's rows"),
+            // A row's own name is its control's, and no heading.
+            ("RadioGroup", "Beside a choice"),
+        ] {
+            assert!(
+                nodes.contains(&(role.into(), text.into())),
+                "{text}: {nodes:?}"
+            );
+        }
+    }
 
     /// Two fields: an address with an example, a name with none.
     struct Bench {

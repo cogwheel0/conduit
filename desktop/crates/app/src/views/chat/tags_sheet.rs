@@ -410,11 +410,15 @@ impl Render for TagsSheet {
                         .flex_col()
                         .gap(px(6.))
                         .child(
-                            div()
-                                .text_size(px(m.caption))
-                                .line_height(relative(1.35))
-                                .text_color(r.text_subtle)
-                                .child(SharedString::from(l10n.desktop_tags_other())),
+                            conduit_components::views::kit::heading(
+                                "tags-other-title",
+                                l10n.desktop_tags_other(),
+                                2,
+                                m.caption,
+                                gpui_kit::FontWeight::NORMAL,
+                                r.text_subtle,
+                            )
+                            .line_height(relative(1.35)),
                         )
                         .child(
                             div()

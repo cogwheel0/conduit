@@ -563,13 +563,10 @@ impl Render for ContextSheet {
                             .flex()
                             .flex_col()
                             .gap(px(8.))
-                            .child(
-                                div()
-                                    .px(px(12.))
-                                    .text_size(px(m.small))
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(l.hermes_context_compact_section())),
-                            )
+                            .child(conduit_components::views::kit::group_title(
+                                l.hermes_context_compact_section(),
+                                cx,
+                            ))
                             .child(
                                 div()
                                     .px(px(12.))

@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use crate::a11y::A11yDisabledExt as _;
+use crate::announce::Says as _;
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
 use crate::views::focus::{
@@ -140,14 +141,52 @@ pub fn heading(
         .child(content)
 }
 
-/// Section header in a list or sidebar: 11 pt semibold, secondary colour.
-pub fn section_label(content: impl Into<SharedString>, cx: &App) -> Div {
+/// The title over a group of rows, found by a screen reader as a heading.
+pub fn group_title(title: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let t = cx.conduit();
+    let title = title.into();
+    heading(
+        ElementId::Name(format!("group-heading-{title}").into()),
+        title,
+        2,
+        t.metrics.small,
+        FontWeight::NORMAL,
+        t.roles.text_subtle,
+    )
+    .px(px(12.))
+}
+
+/// A note at a group of rows, as its footer: a sentence or two at `size`, found
+/// by a screen reader. `id` tells it from another that says the same.
+pub fn group_note(
+    id: impl std::fmt::Display,
+    text: impl Into<SharedString>,
+    size: f32,
+    cx: &App,
+) -> Stateful<Div> {
+    let text = text.into();
     div()
-        .text_size(px(t.metrics.caption))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(t.roles.text_subtle)
-        .child(content.into())
+        .id(ElementId::Name(format!("group-note-{id}-{text}").into()))
+        .role(Role::Label)
+        .px(px(12.))
+        .text_size(px(size))
+        .line_height(relative(1.35))
+        .text_color(cx.conduit().roles.text_subtle)
+        .says(text)
+}
+
+/// Section header in a list or sidebar: 11 pt semibold, secondary colour.
+pub fn section_label(content: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    let t = cx.conduit();
+    let content = content.into();
+    heading(
+        ElementId::Name(format!("section-label-{content}").into()),
+        content,
+        2,
+        t.metrics.caption,
+        FontWeight::SEMIBOLD,
+        t.roles.text_subtle,
+    )
 }
 
 /// A keyboard shortcut written the way macOS menus write it (`⌘K`).
@@ -1068,31 +1107,16 @@ pub fn grouped_section(
     cx: &App,
 ) -> Div {
     let t = cx.conduit();
-    let r = t.roles;
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap(px(6.))
-        .when_some(title, |d, title| {
-            d.child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(t.metrics.small))
-                    .text_color(r.text_subtle)
-                    .child(title),
-            )
-        })
+        .when_some(title.clone(), |d, title| d.child(group_title(title, cx)))
         .child(grouped(rows, cx))
         .when_some(footer, |d, footer| {
-            d.child(
-                div()
-                    .px(px(12.))
-                    .text_size(px(t.metrics.small))
-                    .line_height(relative(1.35))
-                    .text_color(r.text_subtle)
-                    .child(footer),
-            )
+            let id = title.unwrap_or_default();
+            d.child(group_note(id, footer, t.metrics.small, cx))
         })
 }
 
