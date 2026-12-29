@@ -847,13 +847,12 @@ final class ChatsService {
     final chat = await _get(id);
     final pictures = this.pictures;
     if (chat == null || pictures == null) return chat;
-    return chat.copyWith(
-      messages: await pictures.named(
-        chat.summary.id,
-        chat.messages,
-        account: account,
-      ),
+    final messages = await pictures.named(
+      chat.summary.id,
+      chat.messages,
+      account: account,
     );
+    return account.isCurrent ? chat.copyWith(messages: messages) : null;
   }
 
   /// Chat [id]'s picture [name] ([ChatFileDto.inChat]); null when it has none.

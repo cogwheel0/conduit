@@ -14,7 +14,7 @@ import 'account_scope.dart';
 ///
 /// The texts of the chat answered last are kept, in memory alone: its pictures
 /// are asked for next, and reading it again gives them the names they have.
-final class ChatPictures {
+class ChatPictures {
   /// A text no longer than this goes with its message: a picture so small is
   /// there sooner than it could be asked for.
   static const int longestInline = 64 << 10;
@@ -24,6 +24,10 @@ final class ChatPictures {
 
   final Map<String, _Chat> _chats = {};
 
+  /// The chats that [named] works on now, each with whether it was forgotten
+  /// since.
+  final Set<_Naming> _naming = {};
+
   /// Pictures whose name was worked out, for tests: some 10 ms for each MB. One
   /// that is kept is known again by comparing it, some 0.05 ms for each MB.
   int worked = 0;
@@ -31,7 +35,7 @@ final class ChatPictures {
   /// [messages], all that the window has of chat [chatId]. Nothing is kept once
   /// [account] is no longer in charge.
   ///
-  /// A picture that an answer brought since the read before is kept too: it may
+  /// A picture that an answer brought is kept too until a read has it: it may
   /// not be stored yet, but a window was told of it.
   Future<List<ChatMessageDto>> named(
     String chatId,
@@ -40,7 +44,8 @@ final class ChatPictures {
   }) async {
     final texts = <String>[];
     String note(String text) {
-      texts.add(text);
+      // An answer has its message's files as well.
+      if (!texts.contains(text)) texts.add(text);
       return '';
     }
 
@@ -48,13 +53,13 @@ final class ChatPictures {
       _message(message, note);
     }
     final before = _of(chatId);
-    final brought = {...?before?.brought};
-    if (texts.isEmpty && brought.isEmpty) {
+    if (texts.isEmpty && (before?.brought.isEmpty ?? true)) {
       _chats.remove(chatId);
       return messages;
     }
     final names = <String, String>{};
     final unknown = <String>[];
+    var forgotten = false;
     for (final text in texts) {
       final name = before?.nameOf(text);
       name == null ? unknown.add(text) : names[name] = text;
@@ -62,22 +67,28 @@ final class ChatPictures {
     if (unknown.isNotEmpty) {
       // Beside whatever else is being answered. An isolate shares the texts.
       worked += unknown.length;
-      final hashed = await Isolate.run(
-        () => [for (final text in unknown) _nameOf(text)],
-      );
-      for (final (i, name) in hashed.indexed) {
-        names[name] = unknown[i];
+      final naming = _Naming(chatId);
+      _naming.add(naming);
+      try {
+        final hashed = await Isolate.run(
+          () => [for (final text in unknown) _nameOf(text)],
+        );
+        for (final (i, name) in hashed.indexed) {
+          names[name] = unknown[i];
+        }
+      } finally {
+        _naming.remove(naming);
       }
+      forgotten = naming.forgotten;
     }
     // As it is by now: an answer can have brought more meanwhile.
     final now = _of(chatId);
     final chat = _Chat(account, {
-      for (final name in {...brought, ...?now?.brought})
-        name: ?now?.texts[name],
+      for (final name in {...?now?.brought}) name: ?now?.texts[name],
       ...names,
     });
-    chat.brought.addAll({...?now?.brought}.difference(brought));
-    if (account.isCurrent) _keep(chatId, chat);
+    chat.brought.addAll({...?now?.brought}.difference(names.keys.toSet()));
+    if (account.isCurrent && !forgotten) _keep(chatId, chat);
     return [
       for (final message in messages) _message(message, chat.nameOf) ?? message,
     ];
@@ -126,7 +137,13 @@ final class ChatPictures {
   bool has(String chatId, String name) =>
       _of(chatId)?.texts.containsKey(name) ?? false;
 
-  void forget(String chatId) => _chats.remove(chatId);
+  /// Also what is being worked out for it.
+  void forget(String chatId) {
+    _chats.remove(chatId);
+    for (final naming in _naming) {
+      if (naming.chatId == chatId) naming.forgotten = true;
+    }
+  }
 
   _Chat? _of(String chatId) {
     _chats.removeWhere((_, chat) => !chat.account.isCurrent);
@@ -213,6 +230,13 @@ final class ChatPictures {
   }
 }
 
+final class _Naming {
+  _Naming(this.chatId);
+
+  final String chatId;
+  bool forgotten = false;
+}
+
 final class _Chat {
   _Chat(this.account, this.texts);
 
@@ -221,7 +245,7 @@ final class _Chat {
   /// By name.
   final Map<String, String> texts;
 
-  /// Those that an answer brought since the chat was last read.
+  /// Those that an answer brought and no read of the chat had yet.
   final Set<String> brought = {};
 
   int get length => texts.values.fold(0, (sum, text) => sum + text.length);
@@ -252,13 +276,16 @@ String? _typeOf(String text) {
   return type == 'jpg' ? 'jpeg' : type;
 }
 
+/// How many bytes [_decode] makes of [text].
 int _sizeOf(String text) {
+  text = text.trimRight();
+  final start = text.indexOf(RegExp(r'\S'), text.indexOf(',') + 1);
   final padding = text.endsWith('==')
       ? 2
       : text.endsWith('=')
       ? 1
       : 0;
-  return (text.length - text.indexOf(',') - 1) * 3 ~/ 4 - padding;
+  return start < 0 ? 0 : (text.length - start) * 3 ~/ 4 - padding;
 }
 
 ({String type, Uint8List bytes})? _decode(String text) {

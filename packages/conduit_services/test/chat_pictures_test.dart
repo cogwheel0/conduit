@@ -26,6 +26,24 @@ final class _Session extends Notifier<Object> {
 
 final _sessionProvider = NotifierProvider<_Session, Object>(_Session.new);
 
+/// The account changes while a chat's pictures are named.
+final class _Leaving extends ChatPictures {
+  _Leaving(this.leave);
+
+  final void Function() leave;
+
+  @override
+  Future<List<ChatMessageDto>> named(
+    String chatId,
+    List<ChatMessageDto> messages, {
+    required AccountScope account,
+  }) {
+    final named = super.named(chatId, messages, account: account);
+    leave();
+    return named;
+  }
+}
+
 const _png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 Uint8List _bytes(int seed, {List<int> head = _png, int length = 90000}) {
@@ -221,6 +239,31 @@ void main() {
     check((await reading).status).equals(404);
   });
 
+  test(
+    'a chat whose account is gone while it is named is not given out',
+    () async {
+      final (services, _) = host();
+      await store('direct-local:pier', [_url(_bytes(1)), _url(_bytes(2))]);
+      services.chats.pictures = _Leaving(
+        runtime.container.read(_sessionProvider.notifier).next,
+      );
+      check(await services.chats.get('direct-local:pier')).isNull();
+    },
+  );
+
+  test('a picture is as large as what is read of it', () async {
+    final (services, routes) = host();
+    for (final length in [90000, 90001, 90002]) {
+      final heron = _bytes(1, length: length);
+      final url = _url(heron).replaceFirst(',', ', ');
+      await store('direct-local:pier', ['$url\n']);
+      final [file] = await files(services, 'direct-local:pier');
+      check(file.inChat!.size).equals(length);
+      final answer = await read(routes, 'direct-local:pier', file.inChat!.name);
+      check(answer.body! as List<int>).length.equals(length);
+    }
+  });
+
   test('a host that names none gives them inside the message', () async {
     final (services, routes) = host(names: false);
     final url = _url(_bytes(1));
@@ -253,8 +296,51 @@ void main() {
     check(pictures.has('local:quay', name)).isFalse();
   });
 
+  test('a chat forgotten while its pictures are named keeps none', () async {
+    final pictures = ChatPictures();
+    final account = AccountScope.capture(runtime.container);
+    Future<String> read(int seed) async {
+      final message = ChatMessageDto(
+        id: 'm',
+        role: 'user',
+        content: '',
+        timestampMs: 1,
+        files: _filesOf(_url(_bytes(seed))).files!,
+      );
+      final named = pictures.named('pier', [message], account: account);
+      pictures.forget('pier');
+      return (await named).single.files.single.inChat!.name;
+    }
+
+    // Nothing was kept of it before, and then something.
+    check(pictures.has('pier', await read(1))).isFalse();
+    pictures.namedInAnswer('pier', [
+      _filesOf(_url(_bytes(2))),
+    ], account: () => account);
+    check(pictures.has('pier', await read(3))).isFalse();
+  });
+
+  test('a picture that an answer and its message both have is worked out '
+      'once', () async {
+    final pictures = ChatPictures();
+    final [named] = await pictures.named('pier', [
+      ChatMessageDto(
+        id: 'm',
+        role: 'assistant',
+        content: '',
+        timestampMs: 1,
+        files: _filesOf(_url(_bytes(1))).files!,
+        blocks: [_filesOf(_url(_bytes(1)))],
+      ),
+    ], account: AccountScope.capture(runtime.container));
+    check(pictures.worked).equals(1);
+    check(named.blocks.single.files!.single.inChat)
+      ..isNotNull()
+      ..equals(named.files.single.inChat);
+  });
+
   test('a picture that an answer brings while the chat is read stays until a '
-      'read had the time to have it', () async {
+      'read has it', () async {
     final pictures = ChatPictures();
     final account = AccountScope.capture(runtime.container);
     ChatMessageDto message(int seed) => ChatMessageDto(
@@ -288,10 +374,14 @@ void main() {
     bool has(String name) => pictures.has('pier', name);
     check([early, late, third].every(has)).isTrue();
     check(because: 'it is no longer in the chat', has(first)).isFalse();
-    // The next read has the one it knows of, and not the other.
+    // Neither is stored yet, however often the chat is read.
+    await read([3]);
+    check([early, late, third].every(has)).isTrue();
+    // One is, and later no longer: it goes. The other still waits.
     await read([3, 4]);
-    check([late, third].every(has)).isTrue();
-    check(because: 'that read began after it came', has(early)).isFalse();
+    await read([3]);
+    check([early, third].every(has)).isTrue();
+    check(because: 'it was in the chat, and is not now', has(late)).isFalse();
   });
 
   test('a picture in an answer keeps its name while that is written', () async {
