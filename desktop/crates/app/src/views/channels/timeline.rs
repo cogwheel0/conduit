@@ -16,6 +16,8 @@
 //!   toggle with a click and name who reacted in their tooltip; an own
 //!   message is edited in place (Return saves, Esc cancels).
 
+mod unread;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -46,6 +48,8 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::channel::ChannelStore;
 use crate::views::dates::{self, Form};
 use crate::views::timeline_days::{DayChanged, StuckDay, day_row};
+
+use unread::{empty_row, older_failed_row};
 
 /// The avatar's size, and the gutter it sits in.
 pub const AVATAR: f32 = 32.;
@@ -229,6 +233,7 @@ impl ChannelTimeline {
                 &store.app_replies,
                 store.list.has_older,
                 store.loaded,
+                store.failed.is_some(),
                 &Local::now(),
             ),
             Source::Thread(parent) => match &store.thread {
@@ -237,6 +242,7 @@ impl ChannelTimeline {
                     thread.list.messages(),
                     &store.app_replies,
                     thread.list.has_older,
+                    thread.failed.is_some(),
                     &Local::now(),
                 ),
                 _ => vec![],
@@ -263,7 +269,9 @@ impl ChannelTimeline {
                     .unwrap_or(0),
                 // A row that draws state of its own (Loading…, the reply
                 // count) is measured again with the store.
-                TimelineRow::Older | TimelineRow::RepliesDivider => store.revision(),
+                TimelineRow::Older | TimelineRow::RepliesDivider | TimelineRow::Unread => {
+                    store.revision()
+                }
                 _ => 0,
             }
         };
@@ -464,7 +472,8 @@ impl ChannelTimeline {
                 older_row(&l, &t)
             }
             TimelineRow::Day(day) => day_row(*day, &l, &t),
-            TimelineRow::Empty => empty_row(self.store.read(cx).nothing_here(&l), &t),
+            TimelineRow::Empty => empty_row(l.channel_no_messages(), &t),
+            TimelineRow::Unread => self.unread_row(&l, &t, cx),
             TimelineRow::RepliesDivider => self.replies_divider(&l, &t, cx),
             TimelineRow::Message { id, group_start } => {
                 self.message_row(id, *group_start, false, window, cx)
@@ -1273,55 +1282,6 @@ fn older_row(l: &L10n, t: &ConduitTheme) -> AnyElement {
         .text_size(px(t.metrics.small))
         .text_color(t.roles.text_faint)
         .child(SharedString::from(l.desktop_channel_loading_older()))
-        .into_any_element()
-}
-
-/// The earlier page failed: why, and Try Again.
-fn older_failed_row(
-    l: &L10n,
-    t: &ConduitTheme,
-    retry: conduit_components::views::kit::ClickHandler,
-) -> AnyElement {
-    div()
-        .id("older-failed")
-        .min_h(px(40.))
-        .py(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(10.))
-        .child(
-            div()
-                .id("older-failed-text")
-                .role(Role::Status)
-                .text_size(px(t.metrics.small))
-                .text_color(t.roles.text_subtle)
-                .says(SharedString::from(l.desktop_channel_older_failed())),
-        )
-        .child(
-            conduit_components::views::kit::Button::new("older-retry", l.desktop_try_again())
-                .on_click(retry),
-        )
-        .into_any_element()
-}
-
-fn empty_row(says: String, t: &ConduitTheme) -> AnyElement {
-    div()
-        .id("empty")
-        .role(Role::Status)
-        .aria_label(SharedString::from(says.clone()))
-        .py(px(48.))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(10.))
-        .child(icon(IconName::MessageSquare, 28., t.roles.text_faint))
-        .child(
-            div()
-                .text_size(px(t.metrics.body))
-                .text_color(t.roles.text_subtle)
-                .child(SharedString::from(says)),
-        )
         .into_any_element()
 }
 

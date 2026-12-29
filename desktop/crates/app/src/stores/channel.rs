@@ -40,7 +40,6 @@ use conduit_protocol::{
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use super::rpc::Rpc;
-use crate::l10n::L10n;
 
 /// What the channel pane listens to, scoped to `channel:<id>`.
 pub const CHANNEL_EVENTS: &[&str] = &[
@@ -235,6 +234,8 @@ pub struct Thread {
     /// Its earlier page failed: asked for again only on Try Again or after
     /// the thread is read afresh.
     pub older_failed: bool,
+    /// Why its replies could not be read last.
+    pub failed: Option<RpcError>,
     heard: Heard,
 }
 
@@ -291,8 +292,8 @@ pub struct ChannelStore {
     pub loaded: bool,
     /// The server refused it last.
     unavailable: bool,
-    /// Its messages could not be read last.
-    failed: bool,
+    /// Why its messages could not be read last.
+    pub failed: Option<RpcError>,
     pub loading_older: bool,
     /// The earlier page failed: asked for again only on Try Again or after
     /// the newest page is read afresh, never on every draw of its row.
@@ -317,7 +318,7 @@ pub struct ChannelStore {
     /// dropped.
     generation: u64,
     /// The newest page is asked for, and not answered yet.
-    fetching: bool,
+    pub fetching: bool,
     heard: Heard,
     revision: u64,
     _open: Option<Task<()>>,
@@ -339,7 +340,7 @@ impl ChannelStore {
             list: MessageList::default(),
             loaded: false,
             unavailable: false,
-            failed: false,
+            failed: None,
             loading_older: false,
             older_failed: false,
             typing: vec![],
@@ -459,7 +460,7 @@ impl ChannelStore {
                             s.hear_again();
                             s.loaded = true;
                             s.older_failed = false;
-                            s.failed = false;
+                            s.failed = None;
                             if std::mem::take(&mut s.unavailable) {
                                 cx.emit(ChannelStoreEvent::Unavailable(false));
                                 if s.details.is_none() {
@@ -475,7 +476,7 @@ impl ChannelStore {
                         Err(e) => {
                             log::warn!("channels.messages: {e}");
                             s.loaded = true;
-                            s.failed = true;
+                            s.failed = Some(e);
                             s.changed(cx);
                         }
                     }
@@ -534,12 +535,16 @@ impl ChannelStore {
         self.changed(cx);
     }
 
-    /// What an empty channel says.
-    pub fn nothing_here(&self, l: &L10n) -> String {
-        match self.failed {
-            true => l.error_message(),
-            false => l.channel_no_messages(),
-        }
+    /// Try Again on messages that could not be read.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.fetch(cx);
+        self.changed(cx);
+    }
+
+    /// Try Again on a thread's.
+    pub fn retry_replies(&mut self, cx: &mut Context<Self>) {
+        self.fetch_thread(cx);
+        self.changed(cx);
     }
 
     /// Puts in again what was heard while the answer just taken was out.
@@ -970,6 +975,7 @@ impl ChannelStore {
             loading: true,
             loading_older: false,
             older_failed: false,
+            failed: None,
             heard: Heard::default(),
         });
         if self.thread.is_some() {
@@ -981,9 +987,11 @@ impl ChannelStore {
     }
 
     fn fetch_thread(&mut self, cx: &mut Context<Self>) {
-        let Some(parent) = self.thread.as_ref().map(|t| t.parent_id.clone()) else {
+        let Some(thread) = self.thread.as_mut() else {
             return;
         };
+        thread.loading = true;
+        let parent = thread.parent_id.clone();
         self.thread_page(parent, false, cx);
     }
 
@@ -1037,10 +1045,14 @@ impl ChannelStore {
                                 t.parent.replace(vec![parent], false);
                             }
                             t.older_failed = false;
+                            t.failed = None;
                         }
                         Err(e) => {
                             log::warn!("channels.messages (thread): {e}");
-                            t.older_failed |= older;
+                            match older {
+                                true => t.older_failed = true,
+                                false => t.failed = Some(e),
+                            }
                         }
                     }
                     for change in &heard.changes {
