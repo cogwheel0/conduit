@@ -53,6 +53,18 @@ void main() {
     sameAsTheWhole('${indented(150)}End.');
   });
 
+  test('a line is followed only so deep into quotes and items', () {
+    for (final mark in ['> ', '- ', '1. ']) {
+      final scanner = FenceScanner();
+      expect(scanner.read('${mark * 100}```'), FenceRole.opening);
+      scanner
+        ..reset()
+        ..read('${mark * 5000}```');
+      expect(scanner.fence, isNull);
+      expect(scanner.margin.length, lessThan(500));
+    }
+  });
+
   test('a line is read once, and once more if it waited', () {
     for (final block in [
       '- ```\n',
