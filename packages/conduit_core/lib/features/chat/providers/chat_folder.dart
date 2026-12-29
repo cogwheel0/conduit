@@ -165,7 +165,8 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
       id,
       owner: captureOpenWebUiConversationSelectionOwner(ref),
     );
-    state = lookup;
+    // Nobody waits for an answer that would not be taken.
+    if (counts(lookup)) state = lookup;
     void end() {
       lookup._end();
       if (ref.mounted && identical(state, lookup)) state = null;

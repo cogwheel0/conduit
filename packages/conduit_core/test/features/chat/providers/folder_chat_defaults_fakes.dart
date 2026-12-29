@@ -186,6 +186,10 @@ final _callProvider = FutureProvider(
   (ref) => resolveVoiceCallEligibility(ref, newChat: true),
 );
 
+final _hastyCall = FutureProvider(
+  (ref) => resolveVoiceCallEligibility(ref, readinessTimeout: Duration.zero),
+);
+
 typedef _Since = void Function(ProviderContainer);
 typedef _Start = Future<void> Function(
   ProviderContainer c,

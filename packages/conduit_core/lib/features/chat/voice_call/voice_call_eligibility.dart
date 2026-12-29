@@ -13,9 +13,13 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
-    show draftsModel;
+    show draftsModel, waitingModel;
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatModelIsGone, folderModelToCome;
+    show chatModelIsGone, chatTurnModel, folderModelToCome;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -202,6 +206,14 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     if (folderModelToCome(ref.read) case final coming?) {
       await cancellation.wait(coming());
     }
+    // The draft's own can still have to be found: the one shown meanwhile is not
+    // the call's, and nothing takes the place of one that is gone.
+    if (waitingModel(ref.read) case final own?) {
+      final refused = await cancellation.wait(
+        _whyNotDraftsModel(ref, own, readinessTimeout),
+      );
+      if (refused != null) return refused;
+    }
   }
   final deadline = DateTime.now().add(readinessTimeout);
 
@@ -305,6 +317,37 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     cancellation.throwIfRequested();
     if (!changed) return _callEligibility(ref, newChat);
   }
+}
+
+/// Why the model [own] of the new chat's draft can't be called [within] this
+/// time. Null once it is the one selected.
+Future<VoiceCallEligibility?> _whyNotDraftsModel(
+  Ref ref,
+  StoredComposerModel own,
+  Duration within,
+) async {
+  VoiceCallRefusal refusal;
+  try {
+    await Future.value(chatTurnModel(ref, null)).timeout(within);
+    return null;
+  } on ChatBackendNotReadyException catch (error) {
+    if (error.reason == ChatBackendNotReady.modelsUnread) {
+      refusal = VoiceCallRefusal.modelsUnread;
+    } else if (error.reason.isModelGone) {
+      refusal = DirectModelId.decode(own.id) == null
+          ? VoiceCallRefusal.modelRequired
+          : VoiceCallRefusal.directUnavailable;
+    } else {
+      return null;
+    }
+  } on Object {
+    // Not found in time, or another chat is there by now.
+    refusal = VoiceCallRefusal.modelsUnread;
+  }
+  return VoiceCallEligibility.blocked(
+    reason: VoiceCallEligibilityReason.backendUnavailable,
+    refusal: refusal,
+  );
 }
 
 /// The model the call runs on: the one selected or, in a [newChat], the
