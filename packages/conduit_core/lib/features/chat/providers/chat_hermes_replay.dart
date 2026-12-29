@@ -541,10 +541,12 @@ HermesChatInput _hermesInputFromPersistedMessage(
         typeValue.length <= 32 &&
         typeValue.toLowerCase() == 'image';
     final urlValue = file['url'];
-    if (inputImagesSupported && isImage && urlValue is String) {
+    if (isImage && urlValue is String) {
       final url = urlValue;
       if (seenImages.add(url)) {
-        if (_isHermesReplayImageUrl(url) && imageBudget.claim(url)) {
+        if (inputImagesSupported &&
+            _isHermesReplayImageUrl(url) &&
+            imageBudget.claim(url)) {
           images.add(url);
         } else {
           leftOut?.add(directAttachmentOf(file));
@@ -552,21 +554,19 @@ HermesChatInput _hermesInputFromPersistedMessage(
       }
     }
   }
-  if (inputImagesSupported) {
-    final attachmentIds = message.attachmentIds ?? const <String>[];
-    for (
-      var index = 0;
-      index < attachmentIds.length &&
-          scannedItems < _maxHermesPersistedAttachmentScanItems;
-      index++, scannedItems++
-    ) {
-      final value = attachmentIds[index];
-      if (_isHermesReplayImageUrl(value) && seenImages.add(value)) {
-        if (imageBudget.claim(value)) {
-          images.add(value);
-        } else {
-          leftOut?.add((reference: value, name: ''));
-        }
+  final attachmentIds = message.attachmentIds ?? const <String>[];
+  for (
+    var index = 0;
+    index < attachmentIds.length &&
+        scannedItems < _maxHermesPersistedAttachmentScanItems;
+    index++, scannedItems++
+  ) {
+    final value = attachmentIds[index];
+    if (_isHermesReplayImageUrl(value) && seenImages.add(value)) {
+      if (inputImagesSupported && imageBudget.claim(value)) {
+        images.add(value);
+      } else {
+        leftOut?.add((reference: value, name: ''));
       }
     }
   }
@@ -576,6 +576,16 @@ HermesChatInput _hermesInputFromPersistedMessage(
   var text = renderedDocuments.isEmpty
       ? message.content
       : '${message.content}\n\n$renderedDocuments';
+  if (leftOut != null && text.trim().isEmpty && images.isEmpty) {
+    // No more than files that no request can carry again.
+    leftOut.addAll([
+      for (final file in files)
+        if (!leftOut.contains(directAttachmentOf(file)))
+          directAttachmentOf(file),
+      if (files.isEmpty && leftOut.isEmpty)
+        for (final id in attachmentIds) (reference: id, name: ''),
+    ]);
+  }
   if (leftOut?.isNotEmpty ?? false) {
     text = text.trim().isEmpty
         ? kDirectOmittedAttachmentsReplayText
@@ -678,6 +688,11 @@ HermesReplay _hermesVisibleHistory(
       // Avoid constructing a joined text/document value when the serialized
       // message alone cannot fit the remaining request-wide replay budget.
       if (prompt.content.length > replayHistoryBudget.remainingCharacters) {
+        continue;
+      }
+      if (prompt.content.trim().isEmpty &&
+          (prompt.files ?? const []).isEmpty &&
+          (prompt.attachmentIds ?? const []).isEmpty) {
         continue;
       }
       final leftOutOfPrompt = <DirectAttachment>[];

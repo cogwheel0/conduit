@@ -558,26 +558,43 @@ void main() {
       check(assistant['content']).not((it) => it.equals(presentation));
     });
 
-    test(
-      'Hermes history omits images when the current server lacks support',
-      () {
-        const image = 'data:image/png;base64,AQID';
+    test('Hermes history without pictures says where one was, also where a '
+        'question was no more than files', () {
+      const image = 'data:image/png;base64,AQID';
+      const picture = {'type': 'image', 'url': image};
+      const file = {
+        'type': 'file',
+        'source': 'hermes_desktop_file',
+        'name': 'tides.csv',
+      };
+      for (final (content, ids, files, said) in [
+        (
+          'What is shown?',
+          [image],
+          [picture],
+          'What is shown?\n\n$kDirectOmittedAttachmentsReplayText',
+        ),
+        ('', [image], [picture], kDirectOmittedAttachmentsReplayText),
+        ('', [image], const <Map<String, dynamic>>[],
+            kDirectOmittedAttachmentsReplayText),
+        ('', const <String>[], [file], kDirectOmittedAttachmentsReplayText),
+        ('', const <String>[], const <Map<String, dynamic>>[], null),
+      ]) {
         final messages = buildHermesVisibleHistoryForTest([
           ChatMessage(
             id: 'prior-image-user',
             role: 'user',
-            content: 'What is shown?',
+            content: content,
             timestamp: DateTime.utc(2026, 7, 14),
-            attachmentIds: const [image],
-            files: const [
-              {'type': 'image', 'url': image},
-            ],
+            attachmentIds: ids,
+            files: files,
           ),
         ], inputImagesSupported: false);
 
-        check(messages.single['content']).equals('What is shown?');
-      },
-    );
+        check(messages.map((message) => message['content']))
+            .deepEquals([?said]);
+      }
+    });
 
     test('Hermes replay bounds aggregate images and keeps the newest', () {
       final images = <String>[

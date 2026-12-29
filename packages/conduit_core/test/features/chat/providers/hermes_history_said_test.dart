@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -18,6 +19,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -112,7 +114,10 @@ final class _Gateway extends HermesApiService
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
   }) async => HermesResponseStream(
-    events: Stream<HermesRunEvent>.value(const HermesRunDone()),
+    events: Stream<HermesRunEvent>.fromIterable(const [
+      HermesTokenDelta('At one.'),
+      HermesRunDone(),
+    ]),
     sessionId: sessionId,
   );
 }
@@ -311,6 +316,36 @@ void main() {
     answering.complete();
     (await asking).answer.complete(false);
     await done;
+  });
+
+  test('a chat with a question of a picture alone goes on, and the answer names '
+      'the picture', () async {
+    final scope = ChatSessionScope.open(root);
+    open(scope, 'tides', [
+      _question('shown', '').copyWith(
+        files: const [
+          {
+            'type': 'image',
+            'url': 'data:image/png;base64,AQID',
+            'name': 'pier.png',
+          },
+        ],
+      ),
+      _answer('seen', 'A pier.'),
+    ]);
+    gateway.takes = true;
+    final asking = asks.future;
+    final sending = durableSend(scope.container, 'And at noon?', null);
+    (await asking).answer.complete(false);
+    await sending;
+
+    check(gateway.created)
+        .deepEquals([[kDirectOmittedAttachmentsReplayText, 'A pier.']]);
+    check([
+      for (final status
+          in scope.container.read(chatMessagesProvider).last.statusHistory)
+        if (status.action == kAttachmentsLeftOutAction) status.description,
+    ]).deepEquals([CoreStrings.of('en').attachmentLeftOut('pier.png')]);
   });
 
   // Each way a message or a new answer reaches its gateway takes its own
