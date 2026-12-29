@@ -711,6 +711,41 @@ console.log(JSON.stringify(told));
     }
   });
 
+  test('a page that fills its view tells the app each height, from its own '
+      'frame', () {
+    final page = webEmbedPage(
+      '<p>Tides</p>',
+      network: WebEmbedNetwork.blocked,
+      fillAvailableHeight: true,
+      toHost: '(m) => told.push(m)',
+    )!;
+    final script = RegExp(
+      r'<script nonce="conduit">(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(page)![1]!;
+    final did = runNode('''
+const told = [], own = {}, frame = {contentWindow: own, style: {}};
+let hear;
+const window = {addEventListener: (type, run) => { if (type === 'message') hear ??= run; }};
+const document = {getElementById: () => frame};
+const matchMedia = () => ({matches: false, addEventListener() {}});
+new Function('window', 'document', 'matchMedia', 'told',
+  ${jsonEncode(script)})(window, document, matchMedia, told);
+const height = (source, height) => hear({source, data: {type: 'conduit-embed-height', height}});
+height(own, 1200); height({}, 90); height(own, 'x'); height(own, -4); height(own, 48.5);
+hear({source: own, data: {type: 'other', height: 5}});
+console.log(JSON.stringify({told: told.map((m) => JSON.parse(m)), style: frame.style}));
+''');
+    if (did == null) return;
+    check(did as Map<String, dynamic>).deepEquals({
+      'told': [
+        {'type': 'height', 'height': 1200},
+        {'type': 'height', 'height': 48.5},
+      ],
+      'style': <String, Object?>{},
+    });
+  });
+
   test("the Mac app's copies of the scripts are the core's", () {
     for (final (name, script) in [
       ('height', webEmbedAllFrameBootstrapScript),

@@ -17,8 +17,13 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/features/web_embed/page_scripts.dart'
     show pageScriptNoncesScript;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
-    show WebEmbedNetwork, webEmbedBlockedNetworkScript;
+    show
+        WebEmbedNetwork,
+        webEmbedAllFrameBootstrapScript,
+        webEmbedBlockedNetworkScript,
+        webEmbedLinksScript;
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
+import 'package:conduit_core/features/web_embed/web_view_host_rules.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -137,6 +142,7 @@ void main() {
       EmbedDto embed, {
       WebEmbedNetwork network = WebEmbedNetwork.allowed,
       Future<bool> Function([Uri? page])? ready,
+      bool reportsHeight = false,
     }) {
       final service = McpAppsService(
         runtime.container,
@@ -146,7 +152,9 @@ void main() {
         ruleWait: Duration.zero,
       );
       addTearDown(service.dispose);
-      return service.embedDocument(EmbedDocumentQuery(embed: embed));
+      return service.embedDocument(
+        EmbedDocumentQuery(embed: embed, reportsHeight: reportsHeight),
+      );
     }
 
     test('HTML is a sandboxed frame filling the view, given its arguments', () async {
@@ -218,6 +226,47 @@ void main() {
         // The page loads at its address's scheme, or the web view would
         // block an http frame as mixed content.
         expect(document.baseUrl, '$scheme://embed.conduit.local/');
+      }
+    });
+
+    test('a host that blocks the network is given what holds the page to it', () async {
+      const tides = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
+      const cam = EmbedDto(kind: EmbedKind.url, source: 'https://example.com');
+      final inline = await page(tides, network: WebEmbedNetwork.blocked);
+      expect(jsonDecode(inline.contentRules!), webViewHostRules());
+      for (final script in [
+        webEmbedBlockedNetworkScript,
+        pageScriptNoncesScript,
+      ]) {
+        expect(inline.frameScripts, contains(script));
+      }
+      String links({required bool held}) =>
+          webEmbedLinksScript(held: held, android: false);
+      expect(inline.pageScript, startsWith(links(held: true)));
+      // A site loads what it needs, so nothing but its links is the app's.
+      final site = await page(cam, network: WebEmbedNetwork.blocked);
+      expect(site.contentRules, isNull);
+      expect(site.frameScripts, isEmpty);
+      expect(site.pageScript, startsWith(links(held: false)));
+      for (final embed in [tides, cam]) {
+        final free = await page(embed);
+        expect((free.frameScripts, free.contentRules), ('', null));
+      }
+    });
+
+    test('a page tells its height only to a window that asks', () async {
+      const tides = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
+      for (final asks in [true, false]) {
+        final document = await page(
+          tides,
+          network: WebEmbedNetwork.blocked,
+          reportsHeight: asks,
+        );
+        expect(document.html.contains('messageHandlers.conduitHost'), asks);
+        expect(
+          document.frameScripts.contains(webEmbedAllFrameBootstrapScript),
+          asks,
+        );
       }
     });
 

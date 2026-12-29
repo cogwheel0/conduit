@@ -21406,25 +21406,34 @@ public struct DirectContextLimit: Codable, Equatable, Sendable {
 /// tool call carried it.
 public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
   public var embed: EmbedDto
+  /// Whether the page tells its content's height, for a window that shows it
+  /// at that height: it posts `{"type":"height","height":N}`, in points, to
+  /// the web view's message handler `conduitHost`, from its main frame.
+  public var reportsHeight: Bool
 
   public init(
-    embed: EmbedDto
+    embed: EmbedDto,
+    reportsHeight: Bool = false
   ) {
     self.embed = embed
+    self.reportsHeight = reportsHeight
   }
 
   private enum CodingKeys: String, CodingKey {
     case embed
+    case reportsHeight
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.embed = try container.decode(EmbedDto.self, forKey: .embed)
+    self.reportsHeight = try container.decodeIfPresent(Bool.self, forKey: .reportsHeight) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.embed, forKey: .embed)
+    try container.encode(self.reportsHeight, forKey: .reportsHeight)
   }
 }
 
@@ -21440,21 +21449,34 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   /// Runs in every frame before the page's own scripts
   /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
   public var pageScript: String
+  /// Run this too in every frame, before the page's own scripts; empty where
+  /// the host's network setting lets a page load.
+  public var frameScripts: String
+  /// WebKit content rules (a rule list's JSON) that let the page load
+  /// nothing: set them before it loads, and load none where they can't be
+  /// set. Null for a page that may load.
+  public var contentRules: String?
 
   public init(
     html: String,
     baseUrl: String,
-    pageScript: String = ""
+    pageScript: String = "",
+    frameScripts: String = "",
+    contentRules: String? = nil
   ) {
     self.html = html
     self.baseUrl = baseUrl
     self.pageScript = pageScript
+    self.frameScripts = frameScripts
+    self.contentRules = contentRules
   }
 
   private enum CodingKeys: String, CodingKey {
     case html
     case baseUrl
     case pageScript
+    case frameScripts
+    case contentRules
   }
 
   public init(from decoder: Decoder) throws {
@@ -21462,6 +21484,8 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
     self.html = try container.decode(String.self, forKey: .html)
     self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
     self.pageScript = try container.decodeIfPresent(String.self, forKey: .pageScript) ?? ""
+    self.frameScripts = try container.decodeIfPresent(String.self, forKey: .frameScripts) ?? ""
+    self.contentRules = try container.decodeIfPresent(String.self, forKey: .contentRules)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -21469,6 +21493,8 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
     try container.encode(self.html, forKey: .html)
     try container.encode(self.baseUrl, forKey: .baseUrl)
     try container.encode(self.pageScript, forKey: .pageScript)
+    try container.encode(self.frameScripts, forKey: .frameScripts)
+    try container.encodeIfPresent(self.contentRules, forKey: .contentRules)
   }
 }
 
@@ -61351,8 +61377,8 @@ let wireEntries: [UInt64] = [
   0x41160ffc543a, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
-  0xd7f9d2c2fc75, // dto EmbedDocument
-  0x4654565a69cc, // dto EmbedDocumentQuery
+  0xc70120777e51, // dto EmbedDocument
+  0x9d6b3293cfef, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription
