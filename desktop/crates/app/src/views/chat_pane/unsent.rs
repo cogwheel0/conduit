@@ -11,7 +11,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::{Along, DraftKey, OneShot};
 use crate::stores::toasts::Retry;
-use crate::views::chat::rows::queued::{https_can_help, use_https_address};
+use crate::views::chat::rows::queued::{https_helps, use_https_address};
 
 /// A message as the composer gave it.
 pub(super) struct NextMessage {
@@ -177,18 +177,20 @@ impl ChatPane {
 
     /// Says why something was refused. With Use https where that was for the
     /// server's `http` address (`https`), as long as it is in use: what was refused
-    /// is sent again by hand.
+    /// is sent again by hand. Pressed once another account is, it moves nothing.
     pub(super) fn tell_refusal(&self, text: String, https: bool, cx: &mut App) {
-        if !https || !https_can_help(cx) {
+        let refused = https_helps(cx).filter(|id| https && self.account.as_ref() == Some(id));
+        if refused.is_none() {
             return self.toast(NoticeLevel::Warning, text, cx);
         }
         // The button is there: nothing sends the person to Settings.
         let text = cx.l10n().queued_needs_https();
         let label = cx.l10n().server_https_offer_accept();
         // Pressed, its window is the active one, and busy until the press is over.
-        let run = Retry::new(|cx| {
-            cx.defer(|cx| {
-                let Some(window) = cx.active_window() else {
+        let run = Retry::new(move |cx| {
+            let refused = refused.clone();
+            cx.defer(move |cx| {
+                let Some(window) = cx.active_window().filter(|_| https_helps(cx) == refused) else {
                     return;
                 };
                 let _ = window.update(cx, |_, window, cx| use_https_address(window, cx, |_| {}));

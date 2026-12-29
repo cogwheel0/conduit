@@ -56,7 +56,7 @@ impl AssistantRow {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{SendTurnAccepted, methods};
+    use conduit_protocol::{Event, SendTurnAccepted, TurnFailed, methods};
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::super::{RowFlags, RowHost, RowSink};
@@ -220,22 +220,32 @@ mod tests {
             let rpc = daemon.rpc();
             let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
             let vcx = cx.add_empty_window();
-            // As the pane does with the chat a message has just started.
+            // As the pane does with the chat a message has just started, whose
+            // answer then fails.
             store.update(vcx, |s, cx| {
                 let accepted = SendTurnAccepted {
                     chat_id: "c1".into(),
                     user_message_id: "u1".into(),
                     assistant_message_id: "a1".into(),
                 };
-                s.started(
-                    PendingMessage::new("Low?"),
-                    &accepted,
-                    chat == "temporary",
+                let temporary = chat == "temporary";
+                s.started(PendingMessage::new("Low?"), &accepted, temporary, cx);
+                s.on_event(
+                    &Event::TurnFailed(TurnFailed {
+                        chat_id: "c1".into(),
+                        message_id: "a1".into(),
+                        code: "connection.offline".into(),
+                        args: [("type".to_string(), failure.to_string())].into(),
+                        partial_text: String::new(),
+                    }),
                     cx,
-                )
+                );
             });
             vcx.run_until_parked();
-            let item = store.read_with(vcx, |s, _| s.item(Row::Stored(1)).unwrap());
+            let item = store.read_with(vcx, |s, _| {
+                assert!(!s.is_streaming(), "{chat}");
+                s.item(*s.rows().last().unwrap()).unwrap()
+            });
             let block = item.blocks[0].clone();
             let host = RowHost {
                 store: store.downgrade(),

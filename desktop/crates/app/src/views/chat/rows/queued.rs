@@ -88,12 +88,14 @@ pub(in crate::views::chat) fn moving(store: &WeakEntity<ChatStore>, cx: &App) ->
 /// Whether what failed because of the `http` address of the account's server can
 /// be helped: that address is in use still. An answer says why it failed for good.
 pub fn https_can_help(cx: &App) -> bool {
-    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| &s.stores) else {
-        return false;
-    };
-    let accounts = stores.accounts.read(cx);
-    !accounts.libre_chat_in_charge()
-        && (accounts.active()).is_some_and(|a| is_http(&a.connection.url))
+    https_helps(cx).is_some()
+}
+
+/// The account in charge, where [`https_can_help`] it.
+pub fn https_helps(cx: &App) -> Option<String> {
+    let accounts = cx.try_global::<crate::AppState>()?.stores.accounts.read(cx);
+    let active = accounts.active()?;
+    (!accounts.libre_chat_in_charge() && is_http(&active.connection.url)).then(|| active.id.clone())
 }
 
 /// Whether a refusal with `args` was for that address.

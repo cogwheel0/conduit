@@ -424,10 +424,19 @@ fn a_turn_refused_for_http_offers_https(cx: &mut TestAppContext) {
             serde_json::from_value(serde_json::json!({"outcome": "done"})).unwrap(),
         );
         vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
-        vcx.update(|_, cx| (run.0)(cx));
-        vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ServersUseHttps>().len(), 1);
+        // With another account in use, whose address is an `http` one as well, the
+        // notice of the last one moves nothing.
+        for (id, moved) in [("b", 0), ("a", 1)] {
+            let mut on = account(id, "Avery", true, true);
+            on.connection.url = url.into();
+            let mut accounts = list(vec![on]);
+            accounts.active_account_id = Some(id.into());
+            stores.accounts.update(vcx, |a, cx| a.adopt(accounts, cx));
+            vcx.run_until_parked();
+            vcx.update(|_, cx| (run.0)(cx));
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::ServersUseHttps>().len(), moved);
+        }
         assert_eq!(daemon.calls::<methods::TurnsSend>().len(), sent);
     }
 }
