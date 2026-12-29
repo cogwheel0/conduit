@@ -393,7 +393,11 @@ Future<void> sweepStagedFiles({
     if (old.isEmpty) return;
     final stored = await storedNames();
     for (final file in old) {
-      if (stored.contains(path.basename(file.path))) continue;
+      // One can be wanted again since it was listed.
+      if (stored.contains(path.basename(file.path)) ||
+          (inUse?.call(file.path) ?? false)) {
+        continue;
+      }
       await file.delete();
       if (picker != null && path.isWithin(picker, file.path)) {
         await _deletePickersFolder(file.path, picker);
