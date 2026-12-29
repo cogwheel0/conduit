@@ -12,7 +12,10 @@ impl ChatPane {
     pub fn send_suggestion(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         // The words wait in the field, unless that is in use: then the
         // suggestion is still there to click.
-        if !self.send_alone(text.clone(), window, cx) {
+        let sending = self.send_alone(text.clone(), window, cx);
+        if let Some(sending) = sending {
+            sending.detach();
+        } else {
             let free = self.composer_store.read(cx).holds_nothing();
             self.composer_store
                 .update(cx, |c, cx| c.ask_list_again(true, cx));
@@ -25,27 +28,28 @@ impl ChatPane {
 
     /// Sends `text` as [`Self::send_suggestion`] does, or nothing while the
     /// chat's own list has not answered: the turn would name another chat's
-    /// model. Whether it went.
+    /// model. What it gives says whether the chat took it.
     pub fn send_alone(
         &mut self,
         text: String,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Option<gpui_kit::Task<bool>> {
         let composer = self.composer_store.read(cx);
         if self.chat.is_none() || !composer.can_name_model() {
-            return false;
+            return None;
         }
         let options = composer.words_alone();
         let model = composer.selected_model().map(|m| m.name.clone());
-        self.send_here(options, PendingMessage::new(text), model, None, window, cx);
-        true
+        let pending = PendingMessage::new(text);
+        Some(self.send_here(options, pending, model, None, window, cx))
     }
 
     /// Sends `pending` in the open chat. Refused, what it `used` goes back to
     /// the composer with its words; none for a message the composer had no part
     /// in, whose chat says why. Refused as another account takes over, either
-    /// is only said not to have been sent: that chat is gone.
+    /// is only said not to have been sent: that chat is gone. Gives whether the
+    /// chat took it.
     pub(super) fn send_here(
         &mut self,
         options: TurnOptions,
@@ -54,9 +58,9 @@ impl ChatPane {
         used: Option<OneShot>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> gpui_kit::Task<bool> {
         let Some(chat) = &self.chat else {
-            return;
+            return gpui_kit::Task::ready(false);
         };
         let text = pending.text.clone();
         let compare = options.compare_models.clone();
@@ -82,7 +86,7 @@ impl ChatPane {
                         Some(used) => p.not_sent(vec![used], cx),
                         None => p.tell_not_sent(cx),
                     });
-                    return;
+                    return false;
                 }
             }
             if let (Err(e), Some(used)) = (&sent, &used) {
@@ -106,7 +110,7 @@ impl ChatPane {
             // `turns.send` with no model lets the daemon pick (and keep)
             // one: the label shows it without opening the picker.
             let _ = models.update(cx, |m, cx| m.refresh_models(cx));
+            sent.is_ok()
         })
-        .detach();
     }
 }

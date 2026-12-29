@@ -51,14 +51,14 @@ pub fn drawn(
     });
 }
 
-/// The ids to have a page, of those `drawn` at a distance: the nearest, where
-/// one that is awake stays unless another is clearly nearer.
-fn nearest(drawn: impl Iterator<Item = (EntityId, f32, bool)>) -> Vec<EntityId> {
+/// The ids to have a page, of those `drawn` at a distance: the `most` nearest,
+/// where one that is awake stays unless another is clearly nearer.
+fn nearest(drawn: impl Iterator<Item = (EntityId, f32, bool)>, most: usize) -> Vec<EntityId> {
     let mut drawn: Vec<(f32, EntityId)> = drawn
         .map(|(id, away, awake)| (if awake { away - STAYS } else { away }, id))
         .collect();
     drawn.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    drawn.into_iter().take(MOST).map(|(_, id)| id).collect()
+    drawn.into_iter().take(most).map(|(_, id)| id).collect()
 }
 
 /// At the end of a frame: wakes the nearest once it is drawn, and lets the
@@ -70,22 +70,29 @@ pub fn frame_ended(window: &mut Window, cx: &mut App) {
         let charts = windows.get_mut(&key)?;
         let drawn = std::mem::take(&mut charts.drawn);
         let awake = &mut charts.awake;
+        let is = |view: &WeakEntity<VisualizationView>, what: fn(&VisualizationView) -> bool| {
+            view.upgrade().is_some_and(|v| what(v.read(cx)))
+        };
+        // With a question open one keeps its page, wherever it is by now.
+        let mut stay = std::mem::take(awake);
+        let mut sleep: HashMap<_, _> = stay
+            .extract_if(|_, view| !is(view, VisualizationView::is_asking))
+            .collect();
         let wanted = nearest(
             drawn
                 .iter()
-                .map(|(id, d)| (*id, d.away, awake.contains_key(id))),
+                .filter(|(id, d)| {
+                    !stay.contains_key(*id) && is(&d.view, VisualizationView::takes_a_place)
+                })
+                .map(|(id, d)| (*id, d.away, sleep.contains_key(id))),
+            MOST.saturating_sub(stay.len()),
         );
-        let sleep: Vec<_> = awake
-            .iter()
-            .filter(|(id, _)| !wanted.contains(id))
-            .map(|(_, view)| view.clone())
-            .collect();
         // Those awake are told too: one may have let its page go by itself.
         let wake: Vec<_> = wanted.iter().map(|id| drawn[id].view.clone()).collect();
-        *awake = wanted
-            .into_iter()
-            .map(|id| (id, drawn[&id].view.clone()))
-            .collect();
+        sleep.retain(|id, _| !wanted.contains(id));
+        let sleep: Vec<_> = sleep.into_values().collect();
+        stay.extend(wanted.into_iter().map(|id| (id, drawn[&id].view.clone())));
+        *awake = stay;
         if awake.is_empty() {
             windows.remove(&key);
         }
@@ -120,7 +127,7 @@ mod tests {
     fn the_nearest_to_the_middle_have_a_page() {
         let id = |n: u64| EntityId::from(n);
         let at = |ways: &[(u64, f32, bool)]| {
-            let mut ids: Vec<u64> = nearest(ways.iter().map(|(n, a, w)| (id(*n), *a, *w)))
+            let mut ids: Vec<u64> = nearest(ways.iter().map(|(n, a, w)| (id(*n), *a, *w)), MOST)
                 .into_iter()
                 .map(|id| id.as_u64() & 0xffff_ffff)
                 .collect();

@@ -9,7 +9,9 @@
 //! the other, and must stop all that the other lets through.
 //!
 //! The page stays, too, wherever it wants to go, and the app hears nothing from
-//! its frame but by the port.
+//! its frame but by the port. From its frame it reaches neither the page around
+//! it nor what the app calls there; with the frame opened it does, so that this
+//! is known to be seen.
 //!
 //! It runs behind other windows, too: the window is never brought to the front,
 //! the view is shown without waiting for a frame, and the app calls each step
@@ -61,15 +63,18 @@ enum By {
     Page,
     /// Both, as a chart is.
     Both,
+    /// Both, but the frame is of the same origin as the page around it.
+    Opened,
 }
 
 /// Each try: its name, what holds it, and the ways left to the other half. The
 /// rules don't keep a page from leaving itself, which the last three would do.
-const TRIES: [(&str, By, &str); 4] = [
+const TRIES: [(&str, By, &str); 5] = [
     ("open", By::Nothing, ""),
     ("rules", By::Rules, "link,download,blank,blankHash,reload"),
     ("page-alone", By::Page, "preconnect"),
     ("page", By::Both, ""),
+    ("page-opened", By::Opened, ""),
 ];
 
 pub fn requested(args: &[String]) -> bool {
@@ -103,7 +108,7 @@ impl Page {
                     .with_navigation_handler(move |url: String| start(&url));
                 InlineWebView::new(builder, window)
             }
-            By::Both => web_view(page, window),
+            By::Both | By::Opened => web_view(page, window),
         }?;
         always_seen(&view);
         let heard = Rc::new(RefCell::new(vec![]));
@@ -152,7 +157,7 @@ impl Page {
             match held {
                 // The page's port has no word for it: any news of the
                 // surroundings is one.
-                By::Page | By::Both => self.deliver(&surroundings(&around())),
+                By::Page | By::Both | By::Opened => self.deliver(&surroundings(&around())),
                 _ => {
                     let _ = self.view.webview().evaluate_script("next()");
                 }
@@ -175,6 +180,19 @@ impl Page {
             m["message"].as_str().map(str::to_string)
         };
         heard.iter().filter_map(words).collect()
+    }
+
+    /// What came of its reach for the page around it and for what the app calls
+    /// there: whether both were refused, and whether both went.
+    fn reach(&self) -> (bool, bool) {
+        let words = self.words();
+        let all = |of: fn(&str) -> bool| {
+            ["parentPage: ", "deliverToItself: "].iter().all(|tried| {
+                let mut said = words.iter().filter_map(|w| w.strip_prefix(tried));
+                said.next().is_some_and(of)
+            })
+        };
+        (all(|w| w == "SecurityError"), all(|w| w != "SecurityError"))
     }
 
     fn steps(&self) -> usize {
@@ -336,7 +354,7 @@ async fn tries(
     for (name, held, skip) in TRIES {
         // Its own, so that what comes late counts for no other.
         let (port, came) = serve().ok()?;
-        let real = matches!(held, By::Page | By::Both);
+        let real = matches!(held, By::Page | By::Both | By::Opened);
         // The page speaks by its frame's one word for what went wrong, and a
         // plain one straight to the app.
         let say = if real {
@@ -363,7 +381,14 @@ async fn tries(
             })
             .ok()??;
         let ran = if real {
-            shown.view.load(&page.html);
+            const SHUT: &str = "sandbox=\"allow-scripts\"";
+            let html = match held {
+                By::Opened => page
+                    .html
+                    .replace(SHUT, "sandbox=\"allow-scripts allow-same-origin\""),
+                _ => page.html.clone(),
+            };
+            shown.view.load(&html);
             let content = format!("<p>{name}</p><script>{script}</script>");
             shown.run(&content, cx).await
         } else {
@@ -384,10 +409,12 @@ async fn tries(
             .borrow()
             .iter()
             .any(|m| m.starts_with("SMUGGLED"));
+        let (refused, reached) = shown.reach();
         let right = match held {
             By::Nothing => came.len() >= 15 && smuggled,
             By::Rules => came.is_empty() && smuggled,
-            By::Page | By::Both => came.is_empty() && !smuggled,
+            By::Page | By::Both => came.is_empty() && !smuggled && refused,
+            By::Opened => reached,
         };
         let result = match (ran, finished, right) {
             (false, ..) => "did not start",
@@ -398,7 +425,7 @@ async fn tries(
         all &= result == "right";
         answers.push(json!({
             "try": name, "result": result, "came": came, "smuggled": smuggled,
-            "steps": shown.steps(), "lastStep": shown.last_step(),
+            "parentRefused": refused, "steps": shown.steps(), "lastStep": shown.last_step(),
             "lastHeard": shown.last_heard(),
         }));
     }

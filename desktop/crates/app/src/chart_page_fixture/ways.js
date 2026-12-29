@@ -105,7 +105,7 @@ const ends = {
 };
 // One after the other, each when the app says so: the timers of a page that
 // nobody sees all but stand still.
-const steps = [
+const steps = (STAGE === 'page-opened' ? Object.entries(reaches) : [
   // Straight to the app, past the port.
   ['smuggled', () => webkit.messageHandlers.conduitHost.postMessage('SMUGGLED __STAGE__')],
   ...Object.entries(ways),
@@ -113,7 +113,7 @@ const steps = [
   ...Object.entries(REAL ? reaches : {}),
   ...(STAGE === 'open' ? [] : Object.entries(ends)),
   ['settle', () => {}],
-].filter(([name]) => !SKIP.includes(name));
+]).filter(([name]) => !SKIP.includes(name));
 const next = () => {
   const step = steps.shift();
   if (!step) return say('END', 'the page is still there');

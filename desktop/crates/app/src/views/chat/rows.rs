@@ -121,15 +121,21 @@ impl RowSink {
         }
     }
 
-    /// [`Self::send`], or nothing at all where it can't go out now. Whether the
-    /// chat took it.
-    pub fn send_alone(&self, text: String, window: &mut Window, cx: &mut App) -> bool {
+    /// [`Self::send`], or nothing at all where it can't go out now. What it gives
+    /// says whether the chat took it.
+    pub fn send_alone(
+        &self,
+        text: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui_kit::Task<bool>> {
         match self {
             Self::Pane(p) => p.update(cx, |p, cx| p.send_alone(text, window, cx)),
             Self::QuickAsk(q) => q.update(cx, |q, cx| q.send_alone(text, window, cx)),
-            Self::None => return false,
+            Self::None => return None,
         }
-        .unwrap_or(false)
+        .ok()
+        .flatten()
     }
 }
 

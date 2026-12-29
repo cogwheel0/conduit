@@ -826,7 +826,8 @@ impl QuickAskView {
             ..PendingMessage::new(text.clone())
         };
         if self.chat.is_some() {
-            self.send_here(options, pending, model, Some(used), window, cx);
+            self.send_here(options, pending, model, Some(used), window, cx)
+                .detach();
             return;
         }
         let turn = options.into_turn(text.clone(), None, false);

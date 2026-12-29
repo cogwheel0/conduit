@@ -135,8 +135,6 @@ pub struct VisualizationView {
     ever_ran: bool,
     /// The person is being asked whether to send.
     asking: bool,
-    /// It was to let its page go meanwhile.
-    sleeps: bool,
     preview: Option<Task<()>>,
     /// The admin's rule its page was asked for under.
     under: Option<String>,
@@ -163,7 +161,6 @@ impl VisualizationView {
             failure: None,
             ever_ran: false,
             asking: false,
-            sleeps: false,
             preview: None,
             under: None,
             _session: None,
@@ -216,11 +213,12 @@ impl VisualizationView {
     }
 
     /// Whether the call's own row shows above it: it waits on the person or
-    /// ended without running, or it can't be drawn.
+    /// ended without running, or it can't be drawn or doesn't start.
     pub fn needs_tool_row(&self) -> bool {
         let empty = self.accepted() && self.shown.html.is_empty();
         self.shown.shows_tool_row
             || self.missing.is_some()
+            || self.late
             || self.shown.state == VisualizationStateDto::Invalid
             || self.done && !self.accepted()
             || empty
@@ -239,14 +237,36 @@ impl VisualizationView {
             }
     }
 
+    /// Whether it counts among a window's pages: it has one, or would get one, or
+    /// has said why it has none yet and is not to be asked on and on.
+    pub fn takes_a_place(&self) -> bool {
+        self.page.is_some()
+            || self.opening.is_some()
+            || matches!(
+                self.missing,
+                Some(Missing::Libraries { .. } | Missing::Rule)
+            )
+            || self.wants_page()
+    }
+
+    /// The person is being asked about its message: its page stays until then.
+    pub fn is_asking(&self) -> bool {
+        self.asking
+    }
+
     fn rule(&self, cx: &App) -> Option<String> {
         server_rule::of_chat(self.host.store.upgrade()?.read(cx), cx)
     }
 
-    /// The session has something new. A page goes by the rule it is under now.
-    /// While that is read again, it stays under the last one.
+    /// The session has something new. A page goes by the rule it is under now,
+    /// and without one there is none: the account may be another.
     fn look(&mut self, cx: &mut Context<Self>) {
         let Some(rule) = self.rule(cx) else {
+            if self.under.take().is_some() && (self.page.is_some() || self.opening.is_some()) {
+                self.opening = None;
+                self.close();
+                self.wait_for_rule(cx);
+            }
             return;
         };
         if self.missing == Some(Missing::Rule) {
@@ -263,9 +283,14 @@ impl VisualizationView {
         cx.notify();
     }
 
+    fn wait_for_rule(&mut self, cx: &mut Context<Self>) {
+        self.missing = Some(Missing::Rule);
+        self._asks = server_rule::wait(cx);
+        cx.notify();
+    }
+
     /// It is near the middle of the window: it gets a page.
     pub fn wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sleeps = false;
         if !self.wants_page() {
             return;
         }
@@ -280,9 +305,7 @@ impl VisualizationView {
         }
         self.under = self.rule(cx);
         if self.under.is_none() {
-            self.missing = Some(Missing::Rule);
-            self._asks = server_rule::wait(cx);
-            return cx.notify();
+            return self.wait_for_rule(cx);
         }
         let call =
             store
@@ -317,10 +340,6 @@ impl VisualizationView {
 
     /// It left the middle of the window, or others are nearer: its page goes.
     pub fn sleep(&mut self, cx: &mut Context<Self>) {
-        if self.asking {
-            self.sleeps = true;
-            return;
-        }
         if let Some(Missing::Libraries { retry }) = &mut self.missing {
             *retry = true;
         }
@@ -591,20 +610,26 @@ impl VisualizationView {
         let agreed = present_sheet(window, spec, cx);
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
             let agreed = agreed.await;
-            let _ = this.update_in(cx, |v, window, cx| {
+            let sending = this.update_in(cx, |v, window, cx| {
                 v.asking = false;
+                // It may have no place of its own any more ([`live`]).
+                cx.notify();
                 // Another page by now is not the one that asked.
                 let chat = v.chat(cx).filter(|_| generation == v.generation);
                 let words = page_message::app(|m| {
                     m.answered(question, agreed, chat.as_deref(), v.can_send)
                 });
                 let pane = v.host.pane.clone();
-                let sent = words.is_some_and(|words| pane.send_alone(words, window, cx));
+                words.and_then(|words| pane.send_alone(words, window, cx))
+            });
+            // Only once the chat took it, or didn't.
+            let sent = match sending {
+                Ok(Some(sending)) => sending.await,
+                _ => false,
+            };
+            let _ = this.update(cx, |v, _| {
                 if generation == v.generation {
                     v.answer(&request, sent);
-                }
-                if std::mem::take(&mut v.sleeps) {
-                    v.sleep(cx);
                 }
             });
         })

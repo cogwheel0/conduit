@@ -4,6 +4,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::*;
+use crate::stores::accounts;
 use crate::stores::chat::{ChatStore, Role, RowItem, Subscribe, empty_block};
 use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::chat::held_page::{HeldPage, PageView};
@@ -218,24 +219,27 @@ impl Render for Rows {
     }
 }
 
+/// An answer that is one drawing.
+fn item(n: usize, state: &str) -> RowItem {
+    let call = json!({"id": format!("v{n}"), "name": "render_visualization",
+        "arguments": "{}", "done": true, "visualization": drawing(state, "<p>x</p>")});
+    let mut block = empty_block(conduit_protocol::MessageBlockKind::ToolCalls);
+    block.calls = Some(vec![serde_json::from_value(call).unwrap()]);
+    RowItem {
+        key: format!("a{n}"),
+        role: Role::Assistant,
+        blocks: vec![block],
+        ..Default::default()
+    }
+}
+
 /// However many there are, only so many ask for a page; and one that can't be
-/// drawn is a tool row again.
+/// drawn is a tool row again. Without web views, as on Windows and Linux, each is
+/// the call's row and no more.
 #[gpui_kit::test]
 fn a_window_has_only_so_many_pages(cx: &mut TestAppContext) {
     let (daemon, _store, host) = chat(cx);
     let asking = daemon.hold::<methods::EmbedsVisualization>();
-    let item = |n: usize, state: &str| {
-        let call = json!({"id": format!("v{n}"), "name": "render_visualization",
-            "arguments": "{}", "done": true, "visualization": drawing(state, "<p>x</p>")});
-        let mut block = empty_block(conduit_protocol::MessageBlockKind::ToolCalls);
-        block.calls = Some(vec![serde_json::from_value(call).unwrap()]);
-        RowItem {
-            key: format!("a{n}"),
-            role: Role::Assistant,
-            blocks: vec![block],
-            ..Default::default()
-        }
-    };
     let (rows, vcx) = cx.add_window_view(|_, cx| {
         Rows(
             (0..9)
@@ -247,16 +251,18 @@ fn a_window_has_only_so_many_pages(cx: &mut TestAppContext) {
         )
     });
     vcx.run_until_parked();
+    let pages = if InlineWebView::HELD { live::MOST } else { 0 };
+    assert_eq!(daemon.calls::<methods::EmbedsVisualization>().len(), pages);
     assert_eq!(
-        daemon.calls::<methods::EmbedsVisualization>().len(),
-        live::MOST
+        vcx.debug_bounds("visualization-frame").is_some(),
+        InlineWebView::HELD
     );
     let number = conduit_protocol::MessageBlockKind::ToolCalls as usize * 10_000;
     let line = |vcx: &mut VisualTestContext| {
         let name: &'static str = Box::leak(format!("tool-a0-{number}-0").into_boxed_str());
         vcx.debug_bounds(name).is_some()
     };
-    assert!(!line(vcx));
+    assert_eq!(line(vcx), !InlineWebView::HELD);
     rows.update(vcx, |rows, cx| {
         rows.0[0].update(cx, |row, cx| {
             row.set(item(0, "invalid"), RowFlags::default(), cx);
@@ -265,6 +271,61 @@ fn a_window_has_only_so_many_pages(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(line(vcx));
     drop(asking);
+}
+
+/// The pages of a window go to those that can have one, and one kept for its open
+/// question counts among them wherever it is.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn pages_go_to_those_that_can_have_one(cx: &mut TestAppContext) {
+    let (daemon, _store, host) = chat(cx);
+    let _asking = daemon.hold::<methods::EmbedsVisualization>();
+    let row = |n: usize, state: &str, cx: &mut gpui_kit::App| {
+        let (host, item) = (host.clone(), item(n, state));
+        cx.new(|_| AssistantRow::new(host, item, RowFlags::default()))
+    };
+    let (rows, vcx) = cx.add_window_view(|_, cx| {
+        Rows(
+            (0..12)
+                .map(|n| row(n, if n < 9 { "invalid" } else { "accepted" }, cx))
+                .collect(),
+        )
+    });
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::EmbedsVisualization>().len(), 3);
+
+    let drawn = |vcx: &mut VisualTestContext| -> Vec<Entity<VisualizationView>> {
+        rows.read_with(vcx, |rows, cx| {
+            (rows.0.iter())
+                .flat_map(|r| r.read(cx).drawings.all())
+                .collect()
+        })
+    };
+    let asks = drawn(vcx).pop().unwrap();
+    let _page = FakePage::open(&asks, vcx);
+    asks.update(vcx, |v, _| v.asking = true);
+    // It is out of the window now, and many others are there.
+    rows.update(vcx, |rows, cx| {
+        rows.0 = (20..29).map(|n| row(n, "accepted", cx)).collect();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let pages = |vcx: &mut VisualTestContext| {
+        let others = drawn(vcx).into_iter().chain([asks.clone()]);
+        others
+            .filter(|v| v.read_with(vcx, |v, _| v.page.is_some() || v.opening.is_some()))
+            .count()
+    };
+    asks.read_with(vcx, |v, _| assert!(v.page.is_some()));
+    assert_eq!(pages(vcx), live::MOST);
+    // Answered, it lets its page go to another.
+    asks.update(vcx, |v, _| v.asking = false);
+    for _ in 0..2 {
+        rows.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    asks.read_with(vcx, |v, _| assert!(v.page.is_none()));
+    assert_eq!(pages(vcx), live::MOST);
 }
 
 /// No page is asked for while the admin's rule isn't known, and one that is
@@ -276,6 +337,7 @@ fn a_drawing_goes_by_the_rule_of_the_servers_admin(cx: &mut TestAppContext) {
     let temp = crate::temp_dir_for_test();
     let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
     let session = stores.session.clone();
+    let in_charge = stores.accounts.clone();
     cx.update(|cx| crate::install_state_for_test(stores, cx));
     let say = |rule: Option<&str>, cx: &mut gpui_kit::App| {
         session.update(cx, |s, cx| {
@@ -310,12 +372,52 @@ fn a_drawing_goes_by_the_rule_of_the_servers_admin(cx: &mut TestAppContext) {
     wake(vcx);
     assert_eq!(asks(), 1);
     FakePage::open(&view, vcx);
-    // Read again, and the same: it stays.
-    for rule in [None, Some("")] {
-        vcx.update(|_, cx| say(rule, cx));
-        view.read_with(vcx, |v, _| assert!(v.page.is_some(), "{rule:?}"));
-    }
+    // Said again, and the same: it stays.
+    vcx.update(|_, cx| say(Some(""), cx));
+    view.read_with(vcx, |v, _| assert!(v.page.is_some()));
     vcx.update(|_, cx| say(Some("script-src 'none'"), cx));
     view.read_with(vcx, |v, _| assert!(v.page.is_none() && v.wants_page()));
+
+    // Another account comes in charge: the page is gone before its rule is there,
+    // and so is one still asked for.
+    for open in [true, false] {
+        vcx.update(|_, cx| say(Some(""), cx));
+        wake(vcx);
+        if open {
+            FakePage::open(&view, vcx);
+        }
+        view.read_with(vcx, |v, _| {
+            assert_eq!((v.page.is_some(), v.opening.is_some()), (open, true))
+        });
+        let another = match open {
+            true => accounts::tests::two(),
+            false => accounts::tests::list(vec![accounts::tests::account("c", "Cleo", true, true)]),
+        };
+        in_charge.update(vcx, |a, cx| a.adopt(another, cx));
+        view.read_with(vcx, |v, cx| {
+            assert!(v.page.is_none() && v.opening.is_none() && !v.wants_page());
+            assert!(v.needs_tool_row());
+            assert_eq!(v.rule(cx), None);
+        });
+    }
     drop(asked);
+}
+
+/// One that doesn't start in time says so under the call's own row, until it does.
+#[gpui_kit::test]
+fn a_drawing_that_starts_late_has_its_tool_row(cx: &mut TestAppContext) {
+    let (_daemon, _store, host) = chat(cx);
+    let shown = drawing("accepted", "<p>High water</p>");
+    let (view, vcx) =
+        cx.add_window_view(|_, _| VisualizationView::new("a1-v1".into(), host, shown));
+    let page = FakePage::open(&view, vcx);
+    view.read_with(vcx, |v, _| assert!(!v.needs_tool_row()));
+    wait(START_LIMIT.as_millis() as u64, vcx);
+    view.read_with(vcx, |v, cx| {
+        assert!(v.needs_tool_row());
+        let words = cx.l10n().visualization_could_not_start();
+        assert_eq!(v.line(cx), Some((words, true)));
+    });
+    page.start(vcx);
+    view.read_with(vcx, |v, _| assert!(!v.needs_tool_row()));
 }

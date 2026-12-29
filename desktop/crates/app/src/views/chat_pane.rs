@@ -2314,7 +2314,8 @@ impl ChatPane {
         let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();
         if self.chat.is_some() {
-            self.send_here(options, pending, model, Some(used), window, cx);
+            self.send_here(options, pending, model, Some(used), window, cx)
+                .detach();
             return;
         }
         let temporary = self.temporary_for(options.model.as_deref(), cx);
