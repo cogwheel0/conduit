@@ -128,6 +128,16 @@ bool _shows(String row, SentWords sent) {
       '\n${all.trim()}'.endsWith('\n${end.trim()}');
 }
 
+/// Whether nothing but [sent] is in the draft [row]: not a text it covers either.
+bool _isAllOf(String row, SentWords sent) {
+  if (sent.plain) return row.trim() == sent.text.trim();
+  final (:shown, :covered) = uncoverDraft(row);
+  final (all, one) = (_written(shown), _written(_draftOfMessage(sent.text)));
+  return covered?.draft == null &&
+      all != null &&
+      '${all['text']}'.trim() == '${one?['text']}'.trim();
+}
+
 Map<String, dynamic>? _written(String? stored) =>
     switch (_draftMap(stored ?? '')) {
       {'v': 1, 'text': final String text} && final draft when text.isNotEmpty =>
@@ -423,7 +433,17 @@ class ComposerDraftStore {
     List<String> items,
   ) async {
     final model = StoredComposerModel.among(items);
-    return model == null || await _isIdle(scope, chatId, items) ? null : model;
+    if (model == null || await _isIdle(scope, chatId, items)) return null;
+    // Still in the box of a message that is on its way, they are no more unsent.
+    final row = await _database.composerDraftsDao.readDraft(scope, chatId);
+    // What is beside them is that message's too, or not sent yet.
+    final onTheWay = await _database.sentWordsFrom(scope, chatId, ids: _going);
+    final allGoes = onTheWay.any(
+      (sent) =>
+          _isAllOf(row?.content ?? '', sent.words) &&
+          items.where(_isNoModel).every(sent.items.contains),
+    );
+    return allGoes && !await recordings.listsAny(scope, chatId) ? null : model;
   }
 
   /// Whether nothing is unsent there. A recording alone is something.
@@ -433,6 +453,16 @@ class ComposerDraftStore {
         (await _database.composerDraftsDao.readDraft(scope, chatId))?.content,
       ) &&
       !await recordings.listsAny(scope, chatId);
+
+  /// The model of [scope]/[chatId] goes where nothing is unsent, so that it is not
+  /// taken for that of the next words there.
+  Future<void> forgetModelOfNothing(String scope, String chatId) => _queue(
+    () => _database.transaction(() async {
+      final items = await _database.composerItemsDao.read(scope, chatId);
+      if (items.isEmpty || !await _isIdle(scope, chatId, items)) return;
+      await _database.composerItemsDao.discardChat(scope, chatId);
+    }),
+  );
 
   /// What is unsent in [scope]/[chatId] is for [model], or for the usual one: that
   /// is not stored, as nobody picked it.
