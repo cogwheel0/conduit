@@ -223,9 +223,7 @@ void main() {
         if (hiveBoxes != null || onHiveBoxesRead != null)
           hiveBoxesProvider.overrideWith((ref) {
             onHiveBoxesRead?.call();
-            if (hiveBoxes != null) {
-              return hiveBoxes;
-            }
+            if (hiveBoxes != null) return hiveBoxes;
             throw StateError('transient hive read');
           }),
       ],
