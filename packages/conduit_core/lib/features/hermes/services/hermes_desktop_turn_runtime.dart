@@ -86,6 +86,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // sent again after a lost answer is the same prompt, not a second one.
     final canonical = _canonical;
     final submissionId = canonical ? const Uuid().v4() : null;
+    if (submissionId != null) _queues.own.add(submissionId);
     // The admission Hermes gave the prompt (canonical wire): its own events
     // carry it, so another prompt's turn on the session is told apart.
     String? admissionId;
@@ -172,6 +173,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
+      _queues.own.remove(submissionId);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
       if (authoritativeIdle && promptAcknowledged && hasAuthoritativeState()) {

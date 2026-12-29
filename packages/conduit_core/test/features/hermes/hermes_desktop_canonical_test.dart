@@ -35,29 +35,7 @@ import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_desktop_authority.dart';
-
-/// A `PendingAdmission` row as a session authority lists it.
-Map<String, Object?> _pendingRow(
-  String id,
-  int sequence, {
-  String status = 'queued',
-  String text = '',
-  List<String> controls = const ['steer', 'replace'],
-  bool steering = false,
-  String? inputId,
-}) => {
-  'admission_id': id,
-  'ref': {'profile_id': 'default', 'session_id': 'local-1'},
-  'sequence': sequence,
-  'status': status,
-  'outcome': null,
-  'authority_epoch': 1,
-  'execution_generation': status == 'queued' ? null : 2,
-  'input_id': inputId ?? 'sub-$id',
-  'text': text,
-  'controls': controls,
-  'steering': steering,
-};
+part 'hermes_own_turn_cases.dart';
 
 /// The open chat continues Hermes session `local-1`.
 /// An OpenWebUI chat whose latest reply came from Hermes session
@@ -377,6 +355,8 @@ void main() {
       check(events.whereType<HermesRunError>()).isEmpty();
       check(events.last).isA<HermesRunDone>();
     });
+
+    _ownTurnCases(() => gateway, () => service);
 
     test('a lost submit is sent again under its submission id', () async {
       var submits = 0;

@@ -30,11 +30,22 @@ final class _HermesQueueListing {
       this.sequence! > sequence;
 }
 
+/// Each session's listing, by runtime id.
+final class _HermesQueueListings
+    extends MapView<String, _HermesQueueListing> {
+  _HermesQueueListings() : super({});
+
+  /// The submissions whose turns this client is telling in their chats. The
+  /// gateway lists each as queued for the moment before it runs it.
+  final Set<String> own = {};
+}
+
 extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// Takes a session's `pending` list (a resume's snapshot, a
   /// `session.info` event) as its queue. Rows the gateway already runs
   /// (`started`, a steer handed to the running turn, `unknown`) are not
-  /// queued.
+  /// queued, nor is a turn of this client's that it is about to run: the first,
+  /// with none running. Behind another it waits as any does.
   void _adoptQueue(
     String? runtimeId,
     Object? pending, {
@@ -76,6 +87,11 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
                   (row['controls'] as List).contains('replace'),
             ),
     ];
+    if (turns.firstOrNull case final first?
+        when _queues.own.contains(first.submissionId) &&
+            !rows.any((row) => row['status'] == 'started')) {
+      turns.removeAt(0);
+    }
     _queues.remove(runtime);
     if (_queues.length >= _kMaxHermesQueueListings) {
       _queues.remove(_queues.keys.first);
