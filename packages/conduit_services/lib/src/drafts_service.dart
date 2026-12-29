@@ -24,6 +24,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -36,6 +38,7 @@ import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
+import 'waiting_messages.dart';
 
 /// The account that has the chats: no [id] while it isn't known yet, and
 /// Open WebUI's [session] alone, as LibreChat's opens for its account's user
@@ -56,10 +59,12 @@ final class DraftsService {
     required TemporaryChats temporary,
     bool windowsPickModels = false,
     DraftItemsService? items,
+    WaitingMessages? waiting,
     void Function()? modelsChanged,
   }) : _temporary = temporary,
        _modelsChanged = modelsChanged,
        _items = items,
+       _waiting = waiting,
        _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
@@ -67,6 +72,10 @@ final class DraftsService {
 
   /// Reads a chat from its server, if it isn't open.
   Future<void> Function(String chatId)? readsChat;
+
+  /// The connection that a Hermes session is known to be on, where it isn't the one
+  /// in use.
+  String? Function(String sessionId)? hermesElsewhere;
 
   /// Tells the windows that what was said of a model may be another now.
   final void Function()? _modelsChanged;
@@ -76,6 +85,7 @@ final class DraftsService {
 
   /// None where the app's own composer stores what it holds.
   final DraftItemsService? _items;
+  final WaitingMessages? _waiting;
 
   /// Whether each window shows a model of its own. The app's selected one is
   /// then no window's, and a new chat has one draft, whatever model it is for;
@@ -95,15 +105,19 @@ final class DraftsService {
         // Not now: they are left out, and wait for the next read.
       }
     }
-    final stored = await store.readAll(context.scope, context.chatId);
-    return Draft(
-      text: stored.text,
-      items: _items == null ? null : DraftItemsService.told(stored.items),
-      model: switch (stored.model) {
-        final model? when ref.chatId == null => _told(model),
-        _ => null,
-      },
-    );
+    return _inDraft(context, (kept) async {
+      final stored = await store.readAll(context.scope, context.chatId);
+      return Draft(
+        text: kept?.text ?? stored.text,
+        items: _items == null
+            ? null
+            : DraftItemsService.told(kept?.items ?? stored.items),
+        model: switch (stored.model) {
+          final model? when ref.chatId == null => _told(model),
+          _ => null,
+        },
+      );
+    }, tells: true);
   }
 
   DraftModelDto _told(StoredComposerModel model) {
@@ -161,6 +175,12 @@ final class DraftsService {
     );
   }
 
+  Future<T> _inDraft<T>(
+    ComposerDraftContext draft,
+    Future<T> Function(MessagesInDraft? kept) work, {
+    bool tells = false,
+  }) => _waiting?.inDraft(draft, work, tells: tells) ?? work(null);
+
   Future<Draft> save(DraftSave request) async {
     final DraftSave(:text, :items, :account, :model) = request;
     if (account != null) {
@@ -180,20 +200,36 @@ final class DraftsService {
     final store = context.store;
     if (store == null) return Draft(text: text ?? '', stored: false);
     try {
-      sameAccount();
-      // First: the words never stand there without the model they are for.
-      if (model != null && request.chatId == null) {
-        await store.saveModel(
-          context.scope,
-          context.chatId,
-          model.isEmpty ? null : _picked(model),
+      Future<bool> inTurn() => _inDraft(context, (kept) async {
+        sameAccount();
+        // First: the words never stand there without the model they are for.
+        if (model != null && request.chatId == null) {
+          await store.saveModel(
+            context.scope,
+            context.chatId,
+            model.isEmpty ? null : _picked(model),
+          );
+        }
+        if (text != null) {
+          final stored = kept?.behind(text) ?? text;
+          await store.save(context.scope, context.chatId, stored);
+          kept?.text = text;
+        }
+        if (items == null || _items == null) return true;
+        final stored = await _items.save(
+          context,
+          items,
+          atWrite: sameAccount,
+          beside: kept?.beside ?? const [],
         );
-      }
-      if (text != null) await store.save(context.scope, context.chatId, text);
-      if (items != null &&
-          await _items?.save(context, items, atWrite: sameAccount) == false) {
-        return Draft(text: text ?? '', stored: false);
-      }
+        if (stored != null) kept?.items = stored;
+        return stored != null;
+      });
+      final stored =
+          await (items == null || _items == null
+              ? inTurn()
+              : _items.beforeSave(items, inTurn));
+      if (!stored) return Draft(text: text ?? '', stored: false);
     } on StateError catch (error) {
       DebugLogger.warning(
         'draft-not-kept',
@@ -218,19 +254,24 @@ final class DraftsService {
     try {
       // The app's own composer sends all but a follow-up.
       final fromBox = !_windowsPickModels && !request.followUp;
-      final sent = _container
-          .read(sentMessagesProvider)
-          .keep(
-            await contextFor(request.chatId, request.folderId),
-            request.text,
-            model: _sentTo(request),
-            plain: _windowsPickModels,
-            withItems: fromBox || request.fromDraft,
-            takes: request.fromDraft,
-            boxHasIt: fromBox,
-          );
-      await sent?.stored;
-      return sent;
+      final draft = await contextFor(request.chatId, request.folderId);
+      Future<SentMessage?> keep() async {
+        final sent = _container
+            .read(sentMessagesProvider)
+            .keep(
+              draft,
+              request.text,
+              model: _sentTo(request),
+              plain: _windowsPickModels,
+              withItems: fromBox || request.fromDraft,
+              takes: request.fromDraft,
+              boxHasIt: fromBox,
+            );
+        await sent?.stored;
+        return sent;
+      }
+
+      return await (_waiting?.withoutThem(draft, keep) ?? keep());
     } on Object catch (error) {
       DebugLogger.warning(
         'sent-words-not-kept',
@@ -456,6 +497,7 @@ final class DraftsService {
           metadata: <String, dynamic>{
             'backend': 'hermes',
             'hermesSessionId': sessionId,
+            kHermesConnectionIdentityMetadataKey: ?hermesElsewhere?.call(sessionId),
           },
         ),
       );

@@ -39,8 +39,6 @@ Map<String, dynamic> directPersistedMessagePayload(
     if (message.role == 'assistant' && !message.isStreaming) 'done': true,
     if (message.model != null) 'model': message.model,
     if (metadata['modelName'] != null) 'modelName': metadata['modelName'],
-    if (message.attachmentIds?.isNotEmpty == true)
-      'attachment_ids': List<String>.from(message.attachmentIds!),
     if (sanitizeFilesForWebUi(message.files) != null)
       'files': sanitizeFilesForWebUi(message.files),
     if (message.output != null) 'output': message.output,

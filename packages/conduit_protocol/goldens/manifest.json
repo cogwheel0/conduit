@@ -11,6 +11,7 @@
   "accessStateChat": "AccessState",
   "accountChangeRef": "AccountChangeRef",
   "accountChangeResult": "AccountChangeResult",
+  "accountLeaving": "AccountLeaving",
   "accountList": "AccountList",
   "accountRef": "AccountRef",
   "accountRefAskedOver": "AccountRef",

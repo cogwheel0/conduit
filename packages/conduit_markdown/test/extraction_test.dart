@@ -1,4 +1,5 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 /// Guards the extraction itself.
@@ -24,6 +25,106 @@ void main() {
       );
       expect(stripped, isNot(contains('https://example.com')));
       expect(stripped, contains('text'));
+    });
+
+    test('a definition is hidden only where the parser reads one', () {
+      for (final (definition, read) in [
+        ('[m]: https://a.example/x', true),
+        ('[m]: https://a.example/a(b)c (tide)', true),
+        ('[m]: <https://a.example/x> "tide"', true),
+        ('[m]: #', true),
+        ('[m]: https://a.example/a(b', false),
+        ('[m]: https://a.example/a)b', false),
+        ('[m]: https://a.example/x (a (b)', false),
+        ('[m]: <https://a.example/x>"tide"', false),
+        ('[${'l' * 999}]: https://a.example/x', true),
+        ('[${'l' * 1000}]: https://a.example/x', false),
+      ]) {
+        final text = 'Tide.\n\n$definition';
+        final document = md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
+          ..parse(text);
+        expect(document.linkReferences.isNotEmpty, read, reason: definition);
+        for (final (name, shown) in [
+          (
+            'the text',
+            ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          ),
+          ('its pictures', picturesByName(text, hidesUnused: true).trimRight()),
+        ]) {
+          expect(shown, read ? 'Tide.' : text, reason: '$name, $definition');
+        }
+      }
+      // A name with code is as long as it was written.
+      final code = 'Tide.\n\n[${List.filled(60, '`x`').join(' ')}]: /x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(code),
+        'Tide.',
+      );
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(code, growing: false).trim(),
+        'Tide.',
+      );
+      // The line under it is a title or else text.
+      for (final (under, left) in [
+        ('"tide"', 'Tide.'),
+        ('(a (b)', 'Tide.\n\n(a (b)'),
+        ('"tide" b', 'Tide.\n\n"tide" b'),
+      ]) {
+        final text = 'Tide.\n\n[a]: /x\n$under';
+        expect(
+          picturesByName(text, hidesUnused: true).trimRight(),
+          left,
+          reason: under,
+        );
+      }
+      // What isn't one is text, and what is right under it, too.
+      const log =
+          'Tide.\n\n[a]: https://a.example/a(b\n[c]: https://a.example/x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(log),
+        log,
+      );
+    });
+
+    test('a definition ends where the parser stops, also in code', () {
+      const written = 'See it.\n\n[a]: /x "`b\nc`"\n\n[b]: /y\n\nBye.';
+      for (final (text, shown) in [
+        // It reads an address and no code here: the second line is text.
+        ('[a]: /x`code\nmore`', null),
+        ('Hi.\n\n[a]: /x`b\nc\nd`', null),
+        // A title and a name can go on, but not over an empty line.
+        (written, 'See it.\n\nBye.'),
+        ('See it.\n\n[a `b\nc`]: /x\n\n[b]: /y\n\nBye.', 'See it.\n\nBye.'),
+        ('[a]: /x "```\n\n```"\n\n[b]: /y', '[a]: /x "```\n\n```"'),
+      ]) {
+        expect(
+          ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          shown ?? text,
+          reason: text,
+        );
+      }
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(
+          '[a]: /x`code\nmore`',
+          growing: false,
+        ),
+        contains('more`'),
+      );
+      // A pipe's marker goes, though it stands under a paragraph.
+      expect(
+        picturesByName(
+          'Hi.\n[x:v2:reasoning:AB]: #\n\nBye.\n\n[a]: /x\n',
+          hidesUnused: true,
+        ).trim(),
+        'Hi.\n\nBye.',
+      );
+      // Without its first line, this quote would hide its last one.
+      const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
+      expect(picturesByName(quoted, hidesUnused: true), quoted);
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
+        isNot(contains('/x')),
+      );
     });
 
     test('leaves a footnote where it is, also one shaped like a link reference '

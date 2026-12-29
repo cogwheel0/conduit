@@ -413,6 +413,28 @@ extension SentWordsRows on AppDatabase {
     ];
   }
 
+  /// Whether a message sent from the draft [scope]/[chatId] is kept. With [but]
+  /// only an edit counts, or one of those, which are on their way.
+  Future<bool> keepsSentWords(
+    String scope,
+    String chatId, {
+    Set<String>? but,
+  }) async {
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final rows =
+        await (select(composerDrafts)..where(
+              (row) =>
+                  row.chatId.equals(resolved) & _sentFrom(row.scope, scope),
+            ))
+            .get();
+    return rows.any(
+      (row) =>
+          but == null ||
+          but.contains(_idIn(row.scope)) ||
+          SentWords._decode(row.content)?.edit != null,
+    );
+  }
+
   /// The edits sent in chat [scope]/[chatId], but for [going], that nobody has said
   /// yet whether its server took them.
   Future<Map<String, SentWords>> unsettledEdits(

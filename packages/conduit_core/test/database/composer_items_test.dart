@@ -128,7 +128,7 @@ void main() {
     check(draft(covered.covered!.draft!)).deepEquals(draft(row));
 
     check(draftWithMessages('Plain', ['One', '<@M:tide|Tide 2>'], plain: true))
-        .equals('Plain\n\nOne\n\n<@M:tide|Tide 2>');
+        .equals('Plain\n\nOne\n\n@Tide 2');
   });
 
   test('words and items are stored together or not at all', () async {

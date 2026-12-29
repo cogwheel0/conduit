@@ -366,8 +366,6 @@ import 'package:conduit_core/features/chat/services/chat_history_reader.dart';
 import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show
-        ComposerDraftContext,
-        hermesChatDrafts,
         newChatDraftOfAnyModel,
         resolveComposerDraftContext,
         windowsKeepDraftsProvider;

@@ -1,3 +1,7 @@
+import 'package:markdown/markdown.dart' as md;
+
+import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
+
 /// In a pattern for a definition, right after the `[` of its label: not a
 /// footnote's name, whose text has the shape of an address when it is one word.
 const notAFootnote = r'(?!\^[^\]\s]+\])';
@@ -9,17 +13,60 @@ const notAFootnote = r'(?!\^[^\]\s]+\])';
 /// goes on with the text, as in a log ("[10:30]: started"). There only one that
 /// leads to a bare `#` is left out: an Open WebUI pipe marks an answer with
 /// `[openai_responses:v2:reasoning:ID]: #` on the next line, wherever it is.
-Iterable<RegExpMatch> definitionsToHide(
+///
+/// One that the parser doesn't read as a definition is text, too, and so is what
+/// it leaves of one, a next line that is no title: each goes up to its `end`.
+///
+/// Where something stands for the code in [text], [asWritten] puts it back: the
+/// parser is asked about the line as it was written. Where it stops within what
+/// was taken for code, all of it stays, for the parser that draws the text.
+Iterable<({RegExpMatch line, int end})> definitionsToHide(
   String text,
-  Iterable<RegExpMatch> lines,
-) sync* {
+  Iterable<RegExpMatch> lines, {
+  String Function(String part)? asWritten,
+}) sync* {
   (int, bool)? above;
   for (final line in lines) {
-    final inParagraph = continuesParagraph(text, line.start, above: above);
-    above = (line.end, inParagraph);
-    if (!inParagraph || _marker.hasMatch(line[0]!)) yield line;
+    final written = line[0]!;
+    final length = continuesParagraph(text, line.start, above: above)
+        ? null
+        : _definitionIn(written, asWritten ?? (part) => part);
+    above = (line.end, length != written.length);
+    if (length != null || isPipeMarker(written)) {
+      yield (line: line, end: line.start + (length ?? written.length));
+    }
   }
 }
+
+/// How much of [line] is a definition to the parser: all of it, or its first line
+/// if the next is no title. Null where it reads none, or ends in between.
+int? _definitionIn(String line, String Function(String part) asWritten) {
+  final document = md.Document(extensionSet: conduitGitHubWebExtensionSet);
+  final source = asWritten(line).split('\n');
+  final parser = md.BlockParser([
+    for (final part in source) md.Line(part.replaceFirst(_containers, '')),
+  ], document);
+  const md.LinkReferenceDefinitionSyntax().parse(parser);
+  if (document.linkReferences.isEmpty) return null;
+  var read = source.length;
+  for (; !parser.isDone; parser.advance()) {
+    read--;
+  }
+  for (var end = 0; end <= line.length; end++) {
+    end = line.indexOf('\n', end);
+    if (end < 0) end = line.length;
+    if ('\n'.allMatches(asWritten(line.substring(0, end))).length == read - 1) {
+      return end;
+    }
+  }
+  return null;
+}
+
+final _containers = RegExp(r'^[ \t>]+');
+
+/// Whether [line] is what an Open WebUI pipe marks an answer with: hidden wherever
+/// it stands.
+bool isPipeMarker(String line) => _marker.hasMatch(line);
 
 final _marker = RegExp(r'\]:[ \t]*#[ \t]*$');
 

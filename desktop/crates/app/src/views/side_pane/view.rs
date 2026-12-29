@@ -31,6 +31,8 @@ use crate::views::chat::web_guard::{self, Guard};
 
 mod made;
 use made::MadePage;
+#[cfg(feature = "harness")]
+pub use made::page_view;
 
 /// What the pane shows, ready to draw and act on.
 struct Shown {

@@ -378,8 +378,8 @@ fn a_file_whose_copy_is_gone_says_so(cx: &mut TestAppContext) {
 }
 
 /// A finished file comes back so that its message can be sent, wherever the
-/// model takes its files. LibreChat's server may have deleted it by then: only
-/// Try Again sends it there again, from the copy.
+/// model takes its files. LibreChat's server deletes it within the hour: it is
+/// sent there again, from the copy.
 #[gpui_kit::test]
 fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[
@@ -409,13 +409,7 @@ fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
             let sent = asked.lock().unwrap().len();
             match *id {
                 "c-owui" => assert_eq!((state, sent), (Ok("owui-tides.txt".into()), 0)),
-                "c-librechat" => {
-                    assert_eq!((state, sent), (Err(true), 0), "{restart}");
-                    let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
-                    store.update(cx, |s, cx| s.retry_attachment(id, cx));
-                    cx.run_until_parked();
-                }
-                // Held on this computer again.
+                // There again, or held on this computer again.
                 _ => assert!(state.is_ok() && sent == 1, "{id} {restart}: {state:?}"),
             }
             store.update(cx, |s, cx| {
@@ -426,6 +420,49 @@ fn a_finished_file_can_be_sent_after_a_restart(cx: &mut TestAppContext) {
             });
         }
     }
+}
+
+/// A file for LibreChat goes up again once after a restart, also one that an
+/// earlier version stored as cut short. What the server says of it stays.
+#[gpui_kit::test]
+fn a_librechat_file_goes_up_again_until_a_try_fails(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let run = |outcome: Result<UploadedFile, UploadError>, cx: &mut TestAppContext| {
+        let (daemon, store, _) = routed_store(&[("a", &[LIBRECHAT])], true, cx);
+        disk.answer_drafts(&daemon);
+        let asked = disk.uploads.clone();
+        let outcome = Mutex::new(Some(outcome));
+        store.update(cx, |s, cx| {
+            s.upload_with_for_test(Arc::new(move |req: UploadRequest| {
+                asked.lock().unwrap().push(req.name.clone());
+                let outcome = outcome.lock().unwrap().take().expect("asked once");
+                Box::pin(async move { outcome })
+            }));
+            s.keep_items(disk.copies(), cx);
+        });
+        show(&store, chat("a"), cx);
+        (daemon, store, disk.uploads.lock().unwrap().len())
+    };
+    let (_daemon, store, _) = run(uploaded("first"), cx);
+    add(&store, "tides.txt", cx);
+    assert_eq!(
+        files(&store, cx),
+        [("tides.txt".into(), Ok("first".into()))]
+    );
+    let mut earlier = disk.items("a");
+    let file = earlier[0].file.as_mut().unwrap();
+    assert_eq!((file.failed, &file.file_id), (false, &None));
+    (file.failed, file.error) = (true, Some("the app ended while it was sent".into()));
+    let earlier = serde_json::to_value(earlier).unwrap();
+    disk.drafts.lock().unwrap().insert("a".into(), earlier);
+
+    let refused = || Err(UploadError::manual("the server said no"));
+    let (_daemon, store, sent) = run(refused(), cx);
+    assert_eq!(files(&store, cx), [("tides.txt".into(), Err(true))]);
+    assert_eq!(sent, 2, "once by itself");
+    let (_daemon, store, sent) = run(refused(), cx);
+    assert_eq!(files(&store, cx), [("tides.txt".into(), Err(true))]);
+    assert_eq!(sent, 2, "a try that failed waits for Try Again");
 }
 
 /// A restart can bring a chat back on another model than its files are for: they

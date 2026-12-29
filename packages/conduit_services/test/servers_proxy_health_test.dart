@@ -147,6 +147,55 @@ void main() {
         'errorArgs',
       ).deepEquals({'reason': 'needsLogin', 'routing': 'always'});
   });
+
+  group('the first question held back, and the next one let through', () {
+    /// The saved servers are read between the check's two questions.
+    Future<ServerStatus> checked({bool again = false}) async {
+      final asked = Uri.parse('${_server.url}/api/config');
+      var unread = true;
+      api.askForConfig = () {
+        if (!unread) return witnessedThrough(asked);
+        throw witnessed(
+          TailscaleRouteRefused(
+            TailscaleRefusalReason.savedServersUnread,
+            uri: asked,
+          ),
+        );
+      };
+      final status = withTailscaleRefusals(
+        () => ServersService(container).status(),
+      );
+      await api.asked.future;
+      unread = again;
+      api.answered = () => witnessedThrough(asked);
+      api.health.complete(HealthCheckResult.healthy);
+      return status;
+    }
+
+    test('asks again what the server is', () async {
+      api.config = const BackendConfig(version: '0.14.3');
+      check((await checked()).reachability)
+          .equals(ServerReachability.reachable);
+      check(api.configsAsked).equals(2);
+    });
+
+    test('says why when that one is held back, too', () async {
+      check(await checked(again: true))
+        ..has(
+          (it) => it.reachability,
+          'reachability',
+        ).equals(ServerReachability.unreachable)
+        ..has(
+          (it) => it.errorArgs,
+          'errorArgs',
+        ).deepEquals({'reason': 'savedServersUnread'});
+    });
+
+    test('and one that is not Open WebUI is told as such', () async {
+      check((await checked()).reachability)
+          .equals(ServerReachability.notOpenWebUi);
+    });
+  });
 }
 
 /// An account that takes over.
@@ -178,8 +227,8 @@ final class _Storage implements OptimizedStorageService {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
-/// No Open WebUI config comes back, and the health check is held by the
-/// test.
+/// No Open WebUI config comes back unless the test gives one, and it holds the
+/// health check.
 final class _Api extends ApiService {
   _Api([ServerConfig server = _server])
     : super(serverConfig: server, workerManager: WorkerManager());
@@ -190,21 +239,38 @@ final class _Api extends ApiService {
   /// Asks the route as the client's own `findProxy` would, if set.
   void Function()? refuse;
 
+  /// Runs in the check's own call once `/health` has answered, if set.
+  void Function()? answered;
+
+  /// What `/api/config` answers, once [askForConfig] lets the question go.
+  BackendConfig? config;
+  void Function()? askForConfig;
+  int configsAsked = 0;
+
   @override
-  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async =>
-      null;
+  Future<BackendConfig?> verifyAndGetConfig({bool withAudio = true}) async {
+    configsAsked++;
+    try {
+      askForConfig?.call();
+    } on Object {
+      return null;
+    }
+    return config;
+  }
 
   @override
   Future<HealthCheckResult> checkHealthWithProxyDetection({
     bool throwOnConnectionError = false,
-  }) {
+  }) async {
     try {
       refuse?.call();
     } on Object {
       // The client reports a refused probe as out of reach.
     }
     asked.complete();
-    return health.future;
+    final result = await health.future;
+    answered?.call();
+    return result;
   }
 }
 

@@ -112,7 +112,8 @@ final class BehindProxy implements HttpClientAdapter {
       headers: {
         if (answer.type case final type?)
           Headers.contentTypeHeader: type.split(','),
-        if (answer.location case final location?) 'location': [location],
+        if (answer.location case final location?)
+          'location': location.split(','),
       },
     );
   }

@@ -14,6 +14,8 @@ import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/widgets/adaptive_toolbar_components.dart'
+    show conduitAdaptiveToolbarHeightOf;
 import '../../../shared/widgets/native_chrome_visibility.dart';
 import '../services/voice_input_service.dart';
 import '../widgets/voice_input_refusal_notice.dart';
@@ -30,9 +32,16 @@ final _callRefusalProvider = FutureProvider.autoDispose
     );
 
 class ChatVoiceModeOverlay extends ConsumerWidget {
-  const ChatVoiceModeOverlay({super.key, required this.bottomOffset});
+  const ChatVoiceModeOverlay({
+    super.key,
+    required this.bottomOffset,
+    this.panelKey,
+  });
 
   final double bottomOffset;
+
+  /// Held by the pill or the panel alone, whatever room lies around it.
+  final GlobalKey? panelKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,60 +67,70 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
       return Positioned(
         left: Spacing.inputPadding,
         right: Spacing.inputPadding,
+        // Below the page's bar, which lies over the page.
+        top:
+            MediaQuery.viewPaddingOf(context).top +
+            conduitAdaptiveToolbarHeightOf(context) +
+            Spacing.sm,
         bottom: bottom,
-        child: _VoiceIsland(snapshot: snapshot),
+        child: _VoiceIsland(snapshot: snapshot, panelKey: panelKey),
       );
     }
     return Positioned(
       left: Spacing.inputPadding,
       right: Spacing.inputPadding,
       bottom: bottom,
-      child: AnimatedSize(
-        key: const ValueKey('voice-mode-surface-size'),
-        duration: context.motionDuration(const Duration(milliseconds: 180)),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.bottomCenter,
-        clipBehavior: Clip.none,
-        child: AnimatedSwitcher(
-          key: const ValueKey('voice-mode-surface-switcher'),
-          duration: context.motionDuration(AnimationDuration.microInteraction),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (currentChild, previousChildren) {
-            return Stack(
-              alignment: Alignment.bottomCenter,
-              children: <Widget>[...previousChildren, ?currentChild],
-            );
-          },
-          transitionBuilder: (child, animation) {
-            if (context.reduceMotion) {
-              return child;
-            }
-            final scale = Tween<double>(begin: 0.98, end: 1).animate(
-              CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-                reverseCurve: Curves.easeInCubic,
-              ),
-            );
-            return FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(
-                scale: scale,
+      child: KeyedSubtree(
+        key: panelKey,
+        child: AnimatedSize(
+          key: const ValueKey('voice-mode-surface-size'),
+          duration: context.motionDuration(const Duration(milliseconds: 180)),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          clipBehavior: Clip.none,
+          child: AnimatedSwitcher(
+            key: const ValueKey('voice-mode-surface-switcher'),
+            duration: context.motionDuration(
+              AnimationDuration.microInteraction,
+            ),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) {
+              return Stack(
                 alignment: Alignment.bottomCenter,
-                child: child,
-              ),
-            );
-          },
-          child: snapshot.isCollapsed
-              ? _CollapsedVoicePill(
-                  key: const ValueKey('voice-mode-collapsed'),
-                  snapshot: snapshot,
-                )
-              : _ExpandedVoicePanel(
-                  key: const ValueKey('voice-mode-expanded'),
-                  snapshot: snapshot,
+                children: <Widget>[...previousChildren, ?currentChild],
+              );
+            },
+            transitionBuilder: (child, animation) {
+              if (context.reduceMotion) {
+                return child;
+              }
+              final scale = Tween<double>(begin: 0.98, end: 1).animate(
+                CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
+                  reverseCurve: Curves.easeInCubic,
                 ),
+              );
+              return FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(
+                  scale: scale,
+                  alignment: Alignment.bottomCenter,
+                  child: child,
+                ),
+              );
+            },
+            child: snapshot.isCollapsed
+                ? _CollapsedVoicePill(
+                    key: const ValueKey('voice-mode-collapsed'),
+                    snapshot: snapshot,
+                  )
+                : _ExpandedVoicePanel(
+                    key: const ValueKey('voice-mode-expanded'),
+                    snapshot: snapshot,
+                  ),
+          ),
         ),
       ),
     );
@@ -123,15 +142,16 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
 /// which shows both sides of the call; only what a realtime call's voice says
 /// shows here ([_VoiceCaption]), as it need not be in the chat.
 ///
-/// The panel keeps room for its tallest content at the current text size, an
-/// error included, rather than growing with the call as it does elsewhere:
-/// the native view grows with the glass, and SwiftUI then draws the glass
-/// out of place for a few frames. Its size changes only with the text size
-/// or the width, and the island follows without being created again.
+/// The panel keeps room for what comes and goes in a call at the current text
+/// size, a short error included, rather than growing with the call as it does
+/// elsewhere: the native view grows with the glass, and SwiftUI then draws the
+/// glass out of place for a few frames. So only a longer error makes it higher,
+/// up to the room there is, and scrolls in it from there.
 class _VoiceIsland extends StatelessWidget {
-  const _VoiceIsland({required this.snapshot});
+  const _VoiceIsland({required this.snapshot, required this.panelKey});
 
   final ChatVoiceModeSnapshot snapshot;
+  final GlobalKey? panelKey;
 
   @override
   Widget build(BuildContext context) {
@@ -148,23 +168,33 @@ class _VoiceIsland extends StatelessWidget {
         );
         final expandedSize = Size(
           constraints.maxWidth,
-          metrics.panelHeight + AdaptiveFloatingIsland.expandedPadding.vertical,
+          math.max(
+            metrics.panelHeight(
+                  context,
+                  _errorOf(AppLocalizations.of(context)!, snapshot),
+                  room:
+                      constraints.maxHeight -
+                      AdaptiveFloatingIsland.expandedPadding.vertical,
+                ) +
+                AdaptiveFloatingIsland.expandedPadding.vertical,
+            collapsedSize.height,
+          ),
         );
         final expanded = !snapshot.isCollapsed;
-        return NativeChromeWhileRouteVisible(
-          replacement: SizedBox.fromSize(
-            size: expanded ? expandedSize : collapsedSize,
-          ),
-          child: AdaptiveFloatingIsland(
-            key: const ValueKey('voice-mode-island'),
-            isExpanded: expanded,
-            collapsedSize: collapsedSize,
-            expandedSize: expandedSize,
-            collapsed: _CollapsedVoicePill(snapshot: snapshot, onGlass: true),
-            expanded: _ExpandedVoicePanel(
-              snapshot: snapshot,
-              onGlass: true,
-              messageLines: metrics.messageLines,
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: NativeChromeWhileRouteVisible(
+            key: panelKey,
+            replacement: SizedBox.fromSize(
+              size: expanded ? expandedSize : collapsedSize,
+            ),
+            child: AdaptiveFloatingIsland(
+              key: const ValueKey('voice-mode-island'),
+              isExpanded: expanded,
+              collapsedSize: collapsedSize,
+              expandedSize: expandedSize,
+              collapsed: _CollapsedVoicePill(snapshot: snapshot, onGlass: true),
+              expanded: _ExpandedVoicePanel(snapshot: snapshot, onGlass: true),
             ),
           ),
         );
@@ -179,8 +209,9 @@ class _VoiceIslandMetrics {
   const _VoiceIslandMetrics({
     required this.pillWidth,
     required this.pillHeight,
-    required this.panelHeight,
-    required this.messageLines,
+    required this.panelWidth,
+    required this.frameHeight,
+    required this.errorHeight,
   });
 
   /// The pill's width, glass included: room for the longest status label.
@@ -189,14 +220,33 @@ class _VoiceIslandMetrics {
   /// The pill's height.
   final double pillHeight;
 
-  /// The panel's height inside its glass: room for the header, a two-line
-  /// error, the whole of the one about the Voice Provider, one with a server's
-  /// words, one with its button or the voice's caption, and the controls.
-  final double panelHeight;
+  /// The width of the panel's content.
+  final double panelWidth;
 
-  /// The lines that fit there of an error with a server's words, which can be
-  /// longer than the room kept for them.
-  final int messageLines;
+  /// The height of the panel's header and controls, and the gaps around what
+  /// stands between them. They are always shown.
+  final double frameHeight;
+
+  /// The height every call keeps between the two: for a two-line error, one
+  /// with its button, or the voice's caption.
+  final double errorHeight;
+
+  /// The panel's height inside its glass for a call with [error], in [room].
+  double panelHeight(
+    BuildContext context,
+    ({String text, int? lines})? error, {
+    required double room,
+  }) {
+    final height = error == null || error.lines != null
+        ? errorHeight
+        : math.max(
+            errorHeight,
+            _textHeight(context, AppTypography.small, error.text, panelWidth),
+          );
+    return math
+        .max(frameHeight, math.min(frameHeight + height, room))
+        .ceilToDouble();
+  }
 
   /// The metrics last measured, with what they were measured for. The
   /// overlay rebuilds with every change of the call, such as the voice's
@@ -236,23 +286,6 @@ class _VoiceIslandMetrics {
     // Lines with an ascender, an accent and a descender.
     double linesHeight(TextStyle style, int lines) {
       final painter = layOut(style, List.filled(lines, 'Åg').join('\n'), lines);
-      final height = painter.height;
-      painter.dispose();
-      return height;
-    }
-
-    double wholeHeight(TextStyle style, String text) {
-      final painter = TextPainter(
-        // As `Text` draws it under Bold Text.
-        text: TextSpan(
-          text: text,
-          style: MediaQuery.boldTextOf(context)
-              ? style.copyWith(fontWeight: FontWeight.bold)
-              : style,
-        ),
-        textDirection: direction,
-        textScaler: scaler,
-      )..layout(maxWidth: panelWidth);
       final height = painter.height;
       painter.dispose();
       return height;
@@ -299,15 +332,6 @@ class _VoiceIslandMetrics {
     ].reduce(math.max);
     final error = [
       linesHeight(smallStyle, _errorMaxLines),
-      wholeHeight(smallStyle, l10n.voiceProviderNotSetUp),
-      math.min(
-        wholeHeight(
-          smallStyle,
-          '${l10n.voiceCallFailed}\n'
-          '${l10n.answerErrorServerSays('Open WebUI', _longServerWords)}',
-        ),
-        linesHeight(smallStyle, _messageMaxLines),
-      ),
       linesHeight(smallStyle, _captionMaxLines) +
           Spacing.xxs +
           linesHeight(smallStyle, _modelLineMaxLines),
@@ -322,14 +346,12 @@ class _VoiceIslandMetrics {
           panelWidth,
         ),
     ].reduce(math.max);
-    final panelHeight =
-        header + Spacing.sm + error + Spacing.md + TouchTarget.medium;
-
     final metrics = _VoiceIslandMetrics(
       pillWidth: pillWidth,
       pillHeight: pillHeight,
-      panelHeight: panelHeight.ceilToDouble(),
-      messageLines: math.max(_errorMaxLines, error ~/ smallLine),
+      panelWidth: panelWidth,
+      frameHeight: header + Spacing.sm + Spacing.md + TouchTarget.medium,
+      errorHeight: error,
     );
     _last = (key, metrics);
     return metrics;
@@ -345,17 +367,56 @@ const double _pillMinHeight = 52;
 /// The pill's room above and below its row.
 const double _pillVerticalPadding = 10;
 
-/// As long as the longest sentence Open WebUI refuses a call with.
-const String _longServerWords =
-    'Provider rejected voice configuration. Check model, voice, and '
-    'transcription model.';
-
 /// The lines an error may take in the panel.
 const int _errorMaxLines = 2;
 
-/// The lines the island keeps at most for an error with a server's words: large
-/// text would make it taller than the screen.
-const int _messageMaxLines = 6;
+/// What the call in [snapshot] failed with, and the lines that may take: null
+/// for all of one that says what to do, or what a server said.
+({String text, int? lines})? _errorOf(
+  AppLocalizations l10n,
+  ChatVoiceModeSnapshot snapshot,
+) {
+  final message = snapshot.errorMessage;
+  if (message == null) return null;
+  return (
+    text:
+        voiceModeErrorText(
+          l10n,
+          kind: snapshot.errorKind,
+          message: message,
+          refusal: snapshot.refusal,
+        ) ??
+        message,
+    lines: switch (snapshot.errorKind) {
+      ChatVoiceModeError.onDeviceSttPowerSave ||
+      ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+      ChatVoiceModeError.onDeviceSttFailed ||
+      ChatVoiceModeError.onDeviceSttFailedUseServer ||
+      ChatVoiceModeError.onDeviceSttLanguageMissing ||
+      ChatVoiceModeError.voiceProviderNotSetUp ||
+      ChatVoiceModeError.message => null,
+      _ => _errorMaxLines,
+    },
+  );
+}
+
+/// The height of all of [text] at [width].
+double _textHeight(
+  BuildContext context,
+  TextStyle style,
+  String text,
+  double width,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: _drawnStyle(context, style)),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  )..layout(maxWidth: width);
+  final height = painter.height;
+  painter.dispose();
+  return height;
+}
 
 /// The lines the voice's words, and the line about the model, may take.
 const int _captionMaxLines = 2;
@@ -366,15 +427,11 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     super.key,
     required this.snapshot,
     this.onGlass = false,
-    this.messageLines,
   });
 
   final ChatVoiceModeSnapshot snapshot;
 
-  /// The lines a [ChatVoiceModeError.message] may take; null for all it has.
-  final int? messageLines;
-
-  /// Whether the panel is the island's content, which keeps one height: room
+  /// Whether the panel is the island's content, whose height is given: room
   /// for an error or the voice's caption sits under the header.
   final bool onGlass;
 
@@ -430,26 +487,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
-    final errorLines = switch (snapshot.errorKind) {
-      ChatVoiceModeError.onDeviceSttPowerSave ||
-      ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
-      ChatVoiceModeError.onDeviceSttFailed ||
-      ChatVoiceModeError.onDeviceSttFailedUseServer ||
-      ChatVoiceModeError.onDeviceSttLanguageMissing =>
-        onGlass ? _errorMaxLines : null,
-      // The island keeps room for it ([_VoiceIslandMetrics]).
-      ChatVoiceModeError.voiceProviderNotSetUp => null,
-      ChatVoiceModeError.message => messageLines,
-      _ => _errorMaxLines,
-    };
-    final message =
-        voiceModeErrorText(
-          l10n,
-          kind: snapshot.errorKind,
-          message: snapshot.errorMessage,
-          refusal: snapshot.refusal,
-        ) ??
-        snapshot.errorMessage;
+    final failure = _errorOf(l10n, snapshot);
     // Android asks for the microphone again after a first refusal.
     final opensSettings = switch (snapshot.errorKind) {
       ChatVoiceModeError.speechRecognitionDenied => true,
@@ -461,11 +499,11 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             false,
       _ => false,
     };
-    final error = snapshot.errorMessage == null
+    final error = failure == null
         ? null
         : opensSettings
         ? VoiceCallRefusedNotice(
-            message: message!,
+            message: failure.text,
             style: Theme.of(context).textTheme.bodySmall!,
             onGlass: onGlass,
             onOpenSettings: () => unawaited(
@@ -473,12 +511,12 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             ),
           )
         : Text(
-            message!,
+            failure.text,
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: errorLines,
-            overflow: errorLines == null ? null : TextOverflow.ellipsis,
+            maxLines: failure.lines,
+            overflow: failure.lines == null ? null : TextOverflow.ellipsis,
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {
@@ -602,15 +640,14 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         children: [
           header,
           const SizedBox(height: Spacing.sm),
-          // An error taller than measured, such as in a script with taller lines, is clipped
-          // rather than pushing the controls.
+          // What is higher than the room there is scrolls rather than pushing
+          // the controls.
           Expanded(
-            child: ClipRect(
-              child: OverflowBox(
-                alignment: AlignmentDirectional.topStart,
-                maxHeight: double.infinity,
-                child: error ?? caption ?? const SizedBox.shrink(),
-              ),
+            child: SingleChildScrollView(
+              // Each message from its beginning.
+              key: ValueKey(failure?.text),
+              primary: false,
+              child: error ?? caption ?? const SizedBox.shrink(),
             ),
           ),
           const SizedBox(height: Spacing.md),
@@ -1376,9 +1413,7 @@ String _phaseLabel(
     return l10n.voiceHoldBeside;
   }
   if (snapshot.isMuted) {
-    return snapshot.holdToTalk
-        ? l10n.voiceHoldToTalk
-        : l10n.voiceCallMuted;
+    return snapshot.holdToTalk ? l10n.voiceHoldToTalk : l10n.voiceCallMuted;
   }
   if (touch == HoldToTalkTouch.onButton &&
       snapshot.phase == ChatVoiceModePhase.listening) {

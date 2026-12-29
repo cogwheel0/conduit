@@ -501,9 +501,11 @@ typedef _MemoryOperation = ({
 Duration? _doNotRetryMemoriesRead(int retryCount, Object error) => null;
 
 @Riverpod(keepAlive: true, retry: _doNotRetryMemoriesRead)
-class UserMemories extends _$UserMemories {
+class UserMemories extends _$UserMemories
+    with HeldForAccount<List<ServerMemory>> {
   @override
   Future<List<ServerMemory>> build() async {
+    startForAccount();
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     // A same-server account switch keeps the same ApiService, so the auth
     // session is what retires one account's memories for the next.

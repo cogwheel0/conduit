@@ -298,8 +298,8 @@ Future<void> _fillPromptAfterTextChanged(
     tester,
     _libreChatModel,
     overrides: [
-      libreChatPromptsProvider.overrideWith(
-        (ref) async => const [
+      libreChatPromptsProvider.overrideWithBuild(
+        (ref, _) async => const [
           // As LibreChat's own prompts are marked, so its fill runs.
           Prompt(
             command: '/trip',

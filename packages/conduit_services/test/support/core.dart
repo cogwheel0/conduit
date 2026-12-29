@@ -54,6 +54,14 @@ final List<Override> signedOut = <Override>[
   authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
 ];
 
+/// Leaves no store to the test after this one. The loader outlives a reset, and
+/// would hand out this test's store, with who was in charge in it, to whatever
+/// loads the preferences next in the same isolate.
+void dropTestPreferences() {
+  PreferencesStore.debugReset();
+  PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
+}
+
 /// The core as the service tests host it, with nothing of the desktop's:
 /// preferences and credentials in memory, Hive and the account databases
 /// in [dataDir], connectivity the test reports, and the desktop's policy
@@ -100,7 +108,7 @@ Future<CoreRuntime> startTestCore(
     for (final box in boxes) {
       await box.close();
     }
-    PreferencesStore.debugReset();
+    dropTestPreferences();
   }
 
   Future<Box<dynamic>> open(String name) async {

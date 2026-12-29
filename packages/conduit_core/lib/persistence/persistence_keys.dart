@@ -19,6 +19,9 @@ final class PreferenceKeys {
   static const String darkMode = 'dark_mode';
   static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
+
+  /// Of an Open WebUI account: its Interface settings, as its server last said.
+  static const String lastInterfaceSettings = 'last_interface_settings_v1';
   static const String openRouterImageGenerationModel =
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';

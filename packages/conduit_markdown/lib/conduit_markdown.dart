@@ -27,7 +27,8 @@ export 'src/fences.dart' show FenceRole, FenceScanner;
 export 'src/hermes_lines.dart';
 export 'src/linear_inline_syntaxes.dart';
 export 'src/markdown_alerts.dart';
-export 'src/markdown_code_regions.dart' show fencedCodeBlocks, fencedCodeLines;
+export 'src/markdown_code_regions.dart'
+    show fencedCodeBlocks, fencedCodeLines, verbatimInline;
 export 'src/markdown_preprocessor.dart';
 export 'src/math_spans.dart'
     show MathDelimiter, MathSpan, MathTokenizer, tokenizeMathOutsideDetailsTags;

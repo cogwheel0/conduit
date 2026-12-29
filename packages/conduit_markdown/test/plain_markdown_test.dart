@@ -446,6 +446,11 @@ void main() {
         plain(r'See <https://example.invalid/a$b> or mail <a@example.invalid>'),
         r'See <https://example.invalid/a$b> or mail <a@example.invalid>',
       );
+      // With a `<` in it the parser reads no address.
+      expect(
+        plain('See <https://example.invalid/<b>'),
+        'See &lt;https://example.invalid/&lt;b>',
+      );
     });
   });
 

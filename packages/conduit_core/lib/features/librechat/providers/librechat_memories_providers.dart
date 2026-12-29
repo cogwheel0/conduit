@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -28,9 +29,11 @@ final libreChatMemoriesProvider =
 
 /// Reads and edits the signed-in LibreChat user's memories. Every change is
 /// read back from the server, which owns the token budget and the keys.
-class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState> {
+class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
+    with HeldForAccount<LibreChatMemoryState> {
   @override
   Future<LibreChatMemoryState> build() async {
+    startForAccount();
     final api = ref.watch(libreChatApiServiceProvider);
     if (api == null) {
       return const LibreChatMemoryState(

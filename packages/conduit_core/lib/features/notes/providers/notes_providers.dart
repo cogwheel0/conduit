@@ -20,6 +20,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show tailscaleRefusalIn;
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
@@ -641,11 +642,12 @@ Future<Note?> durableCreateNote(
 
 /// Provider for the list of all notes with user information.
 @Riverpod(keepAlive: true)
-class NotesList extends _$NotesList {
+class NotesList extends _$NotesList with HeldForAccount<List<Note>> {
   StreamSubscription<List<NoteListEntry>>? _notesSubscription;
 
   @override
   Future<List<Note>> build() async {
+    startForAccount();
     _registerDispose();
 
     if (!ref.watch(isAuthenticatedProvider2)) {
@@ -778,18 +780,17 @@ class NotesList extends _$NotesList {
           stackTrace: stackTrace,
         );
       }
-      if (ref.mounted && state.hasError) await _readAnew();
+      if (ref.mounted && state.hasError && !state.isLoading) await _readAnew();
       return;
     }
 
     final previousNotes = state.value;
+    final isTheirs = stillHeldForNow();
     state = const AsyncValue<List<Note>>.loading();
     final result = await AsyncValue.guard(
       () => _loadFromApi(staleFallback: previousNotes),
     );
-    if (ref.mounted) {
-      state = result;
-    }
+    if (isTheirs()) state = result;
   }
 
   /// Add a newly created note to the list.

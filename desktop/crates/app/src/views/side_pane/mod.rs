@@ -59,6 +59,8 @@ pub enum Tab {
 
 #[cfg(target_os = "macos")]
 mod view;
+#[cfg(all(target_os = "macos", feature = "harness"))]
+pub use view::page_view;
 #[cfg(target_os = "macos")]
 pub use view::{OnScreen, SidePane};
 

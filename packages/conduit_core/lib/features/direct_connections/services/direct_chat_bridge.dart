@@ -786,7 +786,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     // reading there is nothing to send.
     for (final file in files) {
       if (file['source'] != 'direct_openrouter_pdf') continue;
-      final attachmentId = file['url']?.toString() ?? '';
+      final attachmentId = file['url'];
       if (ephemeralFilePartsByAttachmentId.containsKey(attachmentId) ||
           replayableOpenRouterPdfIdsAfter[index].contains(attachmentId)) {
         continue;
@@ -796,12 +796,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     final explicitNonImageReferences = <String>{};
     for (final file in files) {
       if (!_isExplicitNonImageFile(file)) continue;
-      for (final key in const ['url', 'id', 'data']) {
-        final reference = normalizeDirectFileReference(
-          file[key]?.toString() ?? '',
-        );
-        if (reference.isNotEmpty) explicitNonImageReferences.add(reference);
-      }
+      explicitNonImageReferences.addAll(_directFileReferences(file));
     }
     final parts = <DirectContentPart>[];
     final seenImages = <String>{};
@@ -834,7 +829,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     for (final file in files) {
       if (!_isDirectImageFile(file)) continue;
       final image = await claimImage(
-        _firstDirectFileReference(file),
+        _directFileReference(file),
         required: required,
         seenImages: seenImages,
         seenImageReferences: seenImageReferences,
@@ -952,8 +947,15 @@ List<DirectAttachment> directAttachmentsOf(ChatMessage message) {
   ];
 }
 
+/// What [file] is known by, its address first. A server wrote the entry: only
+/// what is a text counts.
+Iterable<String> _directFileReferences(Map<String, dynamic> file) => [
+  for (final key in const ['url', 'id', 'data'])
+    if (file[key] case final String value) normalizeDirectFileReference(value),
+].where((reference) => reference.isNotEmpty);
+
 String _directFileReference(Map<String, dynamic> file) =>
-    normalizeDirectFileReference(_firstDirectFileReference(file));
+    _directFileReferences(file).firstOrNull ?? '';
 
 /// The entry of [files] that [attachment], a message's attachment id, is of.
 Map<String, dynamic>? _directFileOf(
@@ -962,13 +964,7 @@ Map<String, dynamic>? _directFileOf(
 ) {
   final reference = normalizeDirectFileReference(attachment);
   return files
-      .where(
-        (file) => const ['url', 'id', 'data'].any(
-          (key) =>
-              normalizeDirectFileReference(file[key]?.toString() ?? '') ==
-              reference,
-        ),
-      )
+      .where((file) => _directFileReferences(file).contains(reference))
       .firstOrNull;
 }
 
@@ -992,14 +988,6 @@ bool _isExplicitNonImageFile(Map<String, dynamic> file) {
   final contentType = file['content_type']?.toString().trim() ?? '';
   return (type.isNotEmpty || contentType.isNotEmpty) &&
       !_isDirectImageFile(file);
-}
-
-String _firstDirectFileReference(Map<String, dynamic> file) {
-  for (final key in const ['url', 'id', 'data']) {
-    final reference = file[key]?.toString().trim() ?? '';
-    if (reference.isNotEmpty) return reference;
-  }
-  return '';
 }
 
 String normalizeDirectFileReference(String candidate) {

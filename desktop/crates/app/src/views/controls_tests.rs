@@ -866,3 +866,59 @@ fn a_click_in_the_settings_list_leaves_no_focus_ring(cx: &mut TestAppContext) {
         "the keyboard shows the ring"
     );
 }
+
+/// A click on a bot's box picks it, as one beside it in the row does, and
+/// another takes it back.
+#[gpui_kit::test]
+fn a_click_on_a_bots_box_or_beside_it_picks_the_bot_once(cx: &mut TestAppContext) {
+    use conduit_protocol::methods;
+    use serde_json::json;
+
+    use crate::stores::{Stores, rpc::fake::FakeDaemon};
+    use crate::views::hermes_room_sheets::CreateRoomSheet;
+
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesBotsList>(
+        serde_json::from_value(json!({"available": true, "bots": [
+            {"name": "fern", "title": "Fern"}, {"name": "moss", "title": "Moss"},
+        ]}))
+        .unwrap(),
+    );
+    daemon.returns::<methods::HermesRoomsList>(
+        serde_json::from_value(json!({
+            "available": true, "canCreate": true, "seatable": ["fern", "moss"], "rooms": [],
+        }))
+        .unwrap(),
+    );
+    let scratch = crate::temp_dir_kept_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let rooms = stores.hermes_rooms.clone();
+    rooms.update(cx, |h, cx| h.set_wanted(true, cx));
+    cx.run_until_parked();
+    let (sheet, vcx) =
+        cx.add_window_view(move |window, cx| CreateRoomSheet::new(stores, window, cx));
+    crate::views::test_nodes(vcx);
+    let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value = serde_json::from_str(&tree.unwrap()).unwrap();
+    let bounds = (tree["nodes"].as_object().unwrap().values())
+        .find(|n| n["aria"]["role"] == "CheckBox" && n["aria"]["label"] == "Moss")
+        .map(|n| serde_json::from_value::<[f32; 4]>(n["bounds"].clone()).unwrap())
+        .unwrap();
+    let scale = vcx.update(|window, _| window.scale_factor());
+    let (left, right) = (bounds[0] / scale, bounds[2] / scale);
+    let y = gpui_kit::px((bounds[1] + bounds[3]) / 2. / scale);
+    for (x, at) in [((left + right) / 2., "the box"), (right + 80., "beside it")] {
+        for picked in [vec!["moss".to_string()], vec![]] {
+            vcx.simulate_click(gpui_kit::point(gpui_kit::px(x), y), Default::default());
+            vcx.run_until_parked();
+            assert_eq!(
+                sheet.read_with(vcx, |s, _| s.picked.clone()),
+                picked,
+                "{at}"
+            );
+        }
+    }
+}
