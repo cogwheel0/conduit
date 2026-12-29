@@ -6,6 +6,7 @@ import 'package:conduit/core/router/app_router.dart';
 import 'package:conduit/main.dart';
 import 'package:conduit/platform/quick_actions_service.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/features/chat/composer/hermes_words_found.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatWakelockCoordinatorProvider;
 import 'package:conduit_core/models/model.dart';
@@ -47,6 +48,9 @@ void main() {
         chatWakelockCoordinatorProvider.overrideWith(
           (ref) => follow(ref, 'wakelock'),
         ),
+        hermesWordsFoundProvider.overrideWith(
+          (ref) => follow(ref, 'hermes-words'),
+        ),
         // The real ones run on a phone only, or need a session.
         quickActionsCoordinatorProvider.overrideWith(
           () => _Shortcuts((ref) => follow(ref, 'shortcuts')),
@@ -83,6 +87,7 @@ void main() {
       'shortcuts',
       'clean-up',
       'start-up',
+      'hermes-words',
       'routes',
       'duplicates',
       'wakelock',

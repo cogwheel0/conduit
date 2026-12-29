@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart'
     show openWebUiSessionNameFor, openWebUiSessionNameProvider;
+import 'package:conduit_core/features/chat/composer/hermes_words_found.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
@@ -848,6 +849,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
   void _initializeAppState() {
     DebugLogger.auth('init', scope: 'app');
     ref.listenManual(appStartupFlowProvider, (_, _) {});
+    ref.listenManual(hermesWordsFoundProvider, (_, _) {});
     ref.read(appStartupFlowProvider.notifier).start();
   }
 
