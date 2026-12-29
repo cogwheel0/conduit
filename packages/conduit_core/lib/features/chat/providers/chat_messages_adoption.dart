@@ -557,6 +557,31 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     ];
   }
 
+  /// [copy], and at its end the messages shown that the LibreChat server refused,
+  /// each with why: no copy has them, and they are there to be sent again. Not one
+  /// that the copy has after all, under the id its server gave it.
+  List<ChatMessage> _withRefusedHere(List<ChatMessage> copy) {
+    final shown = {for (final message in _messages) message.id};
+    bool has(ChatMessage question) => copy.any(
+      (message) =>
+          message.id == question.id ||
+          message.role == 'user' &&
+              !shown.contains(message.id) &&
+              message.content.trim() == question.content.trim() &&
+              message_tree.chatMessageParentId(message) ==
+                  message_tree.chatMessageParentId(question),
+    );
+    final refused = [
+      for (final (at, answer) in _messages.indexed)
+        if (at > 0 && answer.error != null && !answer.isStreaming)
+          if (_messages[at - 1] case final question
+              when question.role == 'user' &&
+                  question.metadata?[_kLibreChatPendingKey] == true &&
+                  !has(question)) ...[question, answer],
+    ];
+    return refused.isEmpty ? copy : [...copy, ...refused];
+  }
+
   /// Shows [copy], the server's. One without a message is taken for a chat not
   /// read yet, unless it was [justRead]: the chat is empty then.
   void _adoptServerMessages(
@@ -565,8 +590,10 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     bool justRead = false,
   }) {
     final storedMessages = _withEndsShownHere(copy);
-    final serverMessages = _keepRunningComparisonAnswers(
-      _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
+    final serverMessages = _withRefusedHere(
+      _keepRunningComparisonAnswers(
+        _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
+      ),
     );
     if (!_shouldAdoptServerMessages(
       serverMessages,
