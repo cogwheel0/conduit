@@ -332,13 +332,14 @@ void main() {
     return place;
   }
 
-  for (final screenReader in [false, true]) {
-    composerTest('a press on Stop just after it took Send\'s place '
-        '${screenReader ? 'stops with a screen reader on' : 'is not a Stop'}', (
+  // Android tells of accessible navigation once any service reads the screen.
+  for (final service in [false, true]) {
+    composerTest('a press on Stop just after it took Send\'s place is not a '
+        'Stop${service ? ', also while a service reads the screen' : ''}', (
       tester,
     ) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
-          FakeAccessibilityFeatures(accessibleNavigation: screenReader);
+          FakeAccessibilityFeatures(accessibleNavigation: service);
       addTearDown(
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
@@ -352,9 +353,8 @@ void main() {
         await tester.tapAt(place);
         await tester.pump(const Duration(milliseconds: 490));
         await tester.tapAt(place);
-        expect(stops, hasLength(screenReader ? 2 : 0), reason: '$answer');
+        expect(stops, isEmpty, reason: '$answer');
         // A key pressed on the button is meant for it.
-        stops.clear();
         Focus.of(
           tester.element(
             find.descendant(of: stop, matching: find.byIcon(Icons.stop)),
@@ -363,9 +363,12 @@ void main() {
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         expect(stops, hasLength(1), reason: 'a key, answer $answer');
+        // So is a screen reader's activation.
+        tester.semantics.tap(find.semantics.byLabel('Stop Generating'));
+        expect(stops, hasLength(2), reason: 'a screen reader, answer $answer');
         await tester.pump(const Duration(milliseconds: 10));
         await tester.tapAt(place);
-        expect(stops, hasLength(2), reason: 'answer $answer');
+        expect(stops, hasLength(3), reason: 'answer $answer');
         await settle(tester);
         await answers(false);
         await settle(tester);
