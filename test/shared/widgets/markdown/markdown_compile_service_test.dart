@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
+import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
@@ -562,6 +563,41 @@ void main() {
         document.inlineLatexExpressions.values,
         unorderedEquals(['a<b', '|r|<1', 'x>2']),
       );
+    });
+
+    test('no escape shows while an answer grows', () {
+      const answer =
+          'So \$|r|<1\$ and\n\n\$\$\n\\begin{cases}x,&x\\ge 0\\\\-x,&x<0'
+          '\\end{cases}\n\$\$\n\nor \\(a<b\\) & more.';
+      final escape = RegExp('&(?:amp|lt|gt);');
+      for (var end = 1; end <= answer.length; end++) {
+        final document = compilePreparedMarkdownSync(
+          prepareMarkdownContent(
+            renderSemanticMessageBlocks([
+              SemanticTextBlock.openWebUI(answer.substring(0, end)),
+            ]),
+            streaming: true,
+          ),
+        );
+        for (final shown in [
+          ...document.nodes.map((node) => node.textContent),
+          ...document.blockLatexExpressions.values,
+          ...document.inlineLatexExpressions.values,
+        ]) {
+          expect(escape.hasMatch(shown), isFalse, reason: '$end: $shown');
+        }
+      }
+    });
+
+    test('a formula over two lines in a code span has a space there', () {
+      final document = compilePreparedMarkdownSync(
+        'Write `\\(a\nb\\)`.\n\n```\n\\(a\nb\\)\n```',
+      );
+      final [words, code] = document.nodes
+          .map((node) => node.textContent)
+          .toList();
+      expect(words, r'Write \(a b\).');
+      expect(code, '\\(a\nb\\)\n');
     });
 
     test('code and addresses beside a thought are as written', () {

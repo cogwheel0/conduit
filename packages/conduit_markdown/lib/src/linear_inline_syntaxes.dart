@@ -136,6 +136,34 @@ final class LinearAutolinkExtensionSyntax extends md.AutolinkExtensionSyntax {
   }
 }
 
+/// [text] with what is escaped in the addresses that
+/// [LinearAutolinkExtensionSyntax] makes links of taken out of its escape, as it
+/// does itself: for a renderer that doesn't. A `<` is left alone, as is what
+/// [skip] says of the place an address begins at.
+String unescapeBareLinks(String text, {required bool Function(int) skip}) {
+  if (!text.contains('&amp;')) return text;
+  final syntax = LinearAutolinkExtensionSyntax();
+  final document = md.Document(encodeHtml: false);
+  final out = StringBuffer();
+  var copied = 0;
+  for (final start in LinearAutolinkExtensionSyntax._linkStart.allMatches(
+    text,
+  )) {
+    if (start.start < copied || skip(start.start)) continue;
+    final parser = md.InlineParser(text, document)
+      ..pos = start.start
+      ..start = start.start;
+    if (!syntax.tryMatch(parser)) continue;
+    out
+      ..write(text.substring(copied, start.start))
+      ..write(text.substring(start.start, parser.pos).replaceAll('&amp;', '&'));
+    copied = parser.pos;
+  }
+  if (copied == 0) return text;
+  out.write(text.substring(copied));
+  return out.toString();
+}
+
 /// Answers whether the email local-part run (`[-_.+a-zA-Z0-9]+`) starting at a
 /// position is followed by `@`. Every position in one run shares the answer,
 /// so the last run is cached and each run is scanned once.

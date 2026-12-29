@@ -70,17 +70,18 @@ class LatexPreprocessor {
   }
 
   /// [nodes], parsed from what [extract] gave, with what it took out of their
-  /// code back in as it was written: a formula in code is code.
-  List<md.Node> withCode(List<md.Node> nodes) {
+  /// code back in as it was written: a formula in code is code. A line break is a
+  /// space in a code span, as markdown has it.
+  List<md.Node> withCode(List<md.Node> nodes, {bool inBlock = false}) {
     for (final node in nodes) {
       if (!hasLatex || node is! md.Element) continue;
       if (node.tag != 'code') {
-        withCode(node.children ?? const []);
+        withCode(node.children ?? const [], inBlock: node.tag == 'pre');
       } else if (containsPlaceholder(node.textContent)) {
         final code = _tokenizer.restore(node.textContent);
         node.children!
           ..clear()
-          ..add(md.Text(code));
+          ..add(md.Text(inBlock ? code : code.replaceAll('\n', ' ')));
       }
     }
     return nodes;

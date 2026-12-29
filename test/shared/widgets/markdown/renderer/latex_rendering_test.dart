@@ -116,8 +116,9 @@ void main() {
     }
   });
 
-  testWidgets('a formula of a stored answer is drawn as it is written, also as '
-      'the answer grows', (tester) async {
+  testWidgets('a formula of a stored answer is drawn as it is written', (
+    tester,
+  ) async {
     const formulas = [
       r'A=\begin{bmatrix}1&2\\3&4\end{bmatrix}',
       r'\begin{cases}x,&x\ge 0\\-x,&x<0\end{cases}',
@@ -129,31 +130,18 @@ void main() {
     for (final tex in formulas) {
       renders(tex, redThenPlain);
       for (final fence in [r'$', '\n\$\$\n']) {
-        final answer = 'So $fence$tex$fence it is.';
-        for (var end = answer.length; end > 0; end -= 5) {
-          await tester.pumpWidget(
-            buildHarness(
-              prepareMarkdownContent(
-                renderSemanticMessageBlocks([
-                  SemanticTextBlock.openWebUI(answer.substring(0, end)),
-                ]),
-                streaming: end < answer.length,
-              ),
+        await tester.pumpWidget(
+          buildHarness(
+            prepareMarkdownContent(
+              renderSemanticMessageBlocks([
+                SemanticTextBlock.openWebUI('So $fence$tex$fence it is.'),
+              ]),
+              streaming: false,
             ),
-          );
-          await tester.pumpAndSettle();
-          final whole = end > answer.length - ' it is.'.length;
-          final at = '$tex, $end';
-          if (whole)
-            expect(find.byType(SvgPicture), findsOneWidget, reason: at);
-          for (final escape in ['&amp;', 'amp;', '&lt;']) {
-            expect(
-              find.textContaining(escape, findRichText: true),
-              findsNothing,
-              reason: at,
-            );
-          }
-        }
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SvgPicture), findsOneWidget, reason: tex);
       }
     }
   });

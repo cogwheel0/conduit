@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
@@ -666,6 +667,17 @@ void main() {
       check(unescapeRenderedAnswerText(rendered)).equals(answer);
     });
 
+    test('with a tag of a section in it stays escaped, line by line', () {
+      const answer =
+          '- x\n    ```\n    a < b\n    <details>\n    &lt;/details> & c\n    ```';
+      final rendered = stored(answer);
+      check(rendered).equals(
+        '- x\n    ```\n    a < b\n    &lt;details&gt;\n    '
+        '&amp;lt;/details&gt; &amp; c\n    ```',
+      );
+      check(unescapeRenderedAnswerText(rendered)).equals(answer);
+    });
+
     test('hides no section that would be drawn as one', () {
       for (final answer in [
         '- a\n    ```\n    x\n    ```\n$section',
@@ -674,8 +686,13 @@ void main() {
         '- a\n    ~~~\n    x\n    ~~~\n$section',
         '> ```\n> x\n$section',
         'a\n    ```\n    x\n        ```\n$section\n    ```',
+        // A formula is taken out before the text is parsed, fences and all.
+        '\\[\n- ```\n\\]\n$section\n```',
+        '\$\$\n- a\n    ```\n\$\$\n$section\n    ```',
       ]) {
-        final drawn = prepareAssistantMarkdown(stored(answer), streaming: false);
+        final drawn = LatexPreprocessor().extract(
+          prepareAssistantMarkdown(stored(answer), streaming: false),
+        );
         check(
           because: answer,
           segmentAssistantMessage(stored(answer))

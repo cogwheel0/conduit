@@ -297,6 +297,19 @@ void main() {
         plain('[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`'),
         '[a](https://e.org/?a=1&amp;b=2) `https://e.org/?a&amp;b`',
       );
+      // Decoded with their link, or no link at all.
+      for (final text in [
+        '[x]( https://e.org/?q=&amp;copy;)',
+        '![x](\thttps://e.org/?q=&amp;copy; "see https://e.org/&amp;copy;")',
+        'http://localhost/?q=&amp;copy;',
+        'xhttps://e.org/?q=&amp;copy;',
+      ]) {
+        expect(plain(text), text);
+      }
+      expect(
+        plain('(www.e.org/?a=1&amp;b=2) https://e.org/?a&amp;lt;'),
+        '(www.e.org/?a=1&b=2) https://e.org/?a&lt;',
+      );
       expect(
         plain('&lt;think&gt;plan&lt;/think&gt; AT&amp;T'),
         '&lt;think&gt;plan&lt;/think&gt; AT&amp;T',

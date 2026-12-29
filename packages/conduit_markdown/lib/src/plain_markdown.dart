@@ -2,18 +2,12 @@ import 'package:markdown/markdown.dart' as md;
 
 import 'citation_parser.dart';
 import 'escaped_text.dart';
+import 'linear_inline_syntaxes.dart';
 import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
 import 'reference_definitions.dart';
 import 'soft_breaks.dart';
-
-// An address without brackets, as GFM links it.
-final _bareLink = RegExp(
-  r'(?:(?<=[\s*_~(>])|^)(?<!\]\()(?:(?:https?|ftp)://|www\.)[^\s<]+',
-  multiLine: true,
-  caseSensitive: false,
-);
 
 // CitationParser's pattern: one or more adjacent [N], [N,M] or [N#suffix].
 final _citationPattern = RegExp(
@@ -29,7 +23,7 @@ final _citationId = RegExp(r'^(\d+)(?:#.+)?$');
 // destination without spaces whose parentheses balance (one level deep), an
 // optional one-line title, then `)`.
 final _linkDestination = RegExp(
-  r'''\]\([ \t]*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*'''
+  r'''\]\(\s*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*'''
   r'''(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|'''
   r'''\((?:[^()\\\n]|\\.)*\)))?[ \t]*\)''',
 );
@@ -113,8 +107,7 @@ String normalizeTextForPlainMarkdown(
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
-  var prose = _escapeProse(tokenized)
-      .replaceAllMapped(_bareLink, (link) => link[0]!.replaceAll('&amp;', '&'));
+  var prose = _unescapeBareLinks(_escapeProse(tokenized));
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
   // A formula's own line breaks are none of the text's: hidden, behind how many
   // the text has there.
@@ -146,6 +139,21 @@ String normalizeTextForPlainMarkdown(
         )
       : withMath;
   return mask.restore(broken.replaceAll(hidden, '').replaceAll(own, '\n'));
+}
+
+String _unescapeBareLinks(String prose) {
+  if (!prose.contains('&amp;')) return prose;
+  // The address and the title of a link are decoded with it.
+  final links = [
+    for (final match in _linkDestination.allMatches(prose))
+      SourceRange(match.start, match.end),
+    for (final match in _referenceDefinition.allMatches(prose))
+      SourceRange(match.start, match.end),
+  ];
+  return unescapeBareLinks(
+    prose,
+    skip: (at) => links.any((link) => link.start <= at && at < link.end),
+  );
 }
 
 int _newlines(String text) => '\n'.allMatches(text).length;

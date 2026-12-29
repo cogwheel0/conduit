@@ -435,22 +435,8 @@ List<md.Node> _drawn(List<String> lines) => md.Document(
   encodeHtml: false,
 ).parse(ConduitMarkdownPreprocessor.normalize(lines.join('\n')));
 
-/// Whether [plain] is drawn with the sections [escaped] has, and no other.
-bool _hasSameSections(List<String> plain, List<String> escaped) {
-  int sections(List<md.Node>? nodes) => (nodes ?? const <md.Node>[])
-      .whereType<md.Element>()
-      .fold(0, (n, e) => n + (e.tag == 'details' ? 1 : sections(e.children)));
-  try {
-    return sections(_drawn(plain)) == sections(_drawn(escaped));
-  } catch (_) {
-    return false;
-  }
-}
-
 /// The lines of [rendered], escaped text as it is drawn, that a nested fence
-/// makes code. What is drawn is asked, prepared and parsed as it is then: tags
-/// outside code are escaped in it, so that none can pass for code here and be
-/// one there. A line in a semantic block is the block's.
+/// makes code. A line in a semantic block is the block's.
 Set<int> _parserConfirmedNestedCodeLines(List<String> rendered) {
   final text = rendered.join('\n');
   var start = '\uE000conduit-nested-code';
@@ -733,6 +719,15 @@ String unescapeRenderedAnswerText(
 String _withoutCarriageReturn(String line) =>
     line.endsWith('\r') ? line.substring(0, line.length - 1) : line;
 
+/// A section's tag, however often it is escaped. A line of nested code that has
+/// one stays escaped: whatever takes the text apart later, such a line can't
+/// become a section then. Escaped or not, it has one still, so that undoing the
+/// escapes finds the same lines.
+final _sectionTag = RegExp(
+  '(?:<|&(?:amp;)*lt;)/?details',
+  caseSensitive: false,
+);
+
 final _detailsTagHint = RegExp('<details', caseSensitive: false);
 
 /// Complete semantic blocks (first line -> last line) that start outside
@@ -950,7 +945,6 @@ bool _overlapsProtectedSpan(
     // Both directions ask the same of the same text, so that they agree: of one
     // that has the semantic blocks' tags and no other.
     final given = lines.map(_withoutCarriageReturn).toList(growable: false);
-    final plain = escapes ? given : result;
     final inBlocks = {
       for (final MapEntry(key: first, value: last) in semanticBlocks.entries)
         for (var index = first; index <= last; index++) index,
@@ -959,16 +953,8 @@ bool _overlapsProtectedSpan(
       for (final (index, line) in (escapes ? result : given).indexed)
         inBlocks.contains(index) ? line : line.replaceAll('<', '&lt;'),
     ];
-    final nested = _parserConfirmedNestedCodeLines(asked);
-    // A tag among them must make no section with nothing escaped.
-    if (!nested.any((index) => _detailsTagHint.hasMatch(plain[index])) ||
-        _hasSameSections([
-          for (final (index, line) in asked.indexed)
-            nested.contains(index) ? plain[index] : line,
-        ], asked)) {
-      for (final index in nested) {
-        result[index] = given[index];
-      }
+    for (final index in _parserConfirmedNestedCodeLines(asked)) {
+      if (!_sectionTag.hasMatch(given[index])) result[index] = given[index];
     }
   }
 
