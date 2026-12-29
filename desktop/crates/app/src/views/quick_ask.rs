@@ -797,7 +797,7 @@ impl QuickAskView {
             return;
         }
         self.notice = None;
-        let files = self.composer_store.read(cx).pending_files();
+        let pending = self.composer_store.read(cx).pending_message(text.clone());
         let model = self
             .composer_store
             .read(cx)
@@ -822,10 +822,6 @@ impl QuickAskView {
             return;
         };
         self.composer.update(cx, |c, _| c.went_out());
-        let pending = PendingMessage {
-            files,
-            ..PendingMessage::new(text.clone())
-        };
         if self.chat.is_some() {
             self.send_here(options, pending, model, Some(used), window, cx)
                 .detach();

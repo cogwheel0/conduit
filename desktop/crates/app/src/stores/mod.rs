@@ -49,6 +49,7 @@ pub mod composer;
 pub mod connection;
 pub mod dictation;
 pub mod files;
+pub mod held_pictures;
 pub mod hermes_admin;
 pub mod hermes_agent_settings;
 pub mod hermes_default_model;

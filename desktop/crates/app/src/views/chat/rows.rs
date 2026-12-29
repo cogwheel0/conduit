@@ -3184,10 +3184,11 @@ impl Render for UserRow {
             None => format!("{you}: {}", item.shown()),
         };
         let files = (!item.files.is_empty()).then(|| {
+            let chat = self.host.chat_id(cx);
             file_list(
                 &format!("user-{key}"),
                 &item.files,
-                self.host.server_id.as_deref(),
+                self.host.files_of(&chat),
                 &l10n,
                 &t,
                 window,

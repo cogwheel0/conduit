@@ -71,7 +71,8 @@ pub use new_chat::Turn;
 pub(crate) mod tool_sign_in;
 
 use super::accounts::UploadAccounts;
-use super::chat::{ReadSwitches, TurnOptions, TurnSwitches};
+use super::chat::{PendingMessage, ReadSwitches, TurnOptions, TurnSwitches};
+use super::held_pictures;
 use super::rpc::Rpc;
 
 /// Characters past which a paste goes as a file in a Hermes chat (Hermes
@@ -4580,6 +4581,17 @@ impl ComposerStore {
             || !self.context.is_empty()
     }
 
+    /// `text` with the uploaded files, as it shows until it is stored. A
+    /// picture held on this computer for it is shown from here: no server has
+    /// it, and the daemon lets it go once it is sent.
+    pub fn pending_message(&self, text: String) -> PendingMessage {
+        PendingMessage {
+            files: self.pending_files(),
+            held: self.attachments.iter().filter_map(held_picture).collect(),
+            ..PendingMessage::new(text)
+        }
+    }
+
     /// The uploaded files, as the sent message shows them until it is
     /// stored.
     pub fn pending_files(&self) -> Vec<ChatFileDto> {
@@ -4592,7 +4604,7 @@ impl ComposerStore {
                     image: a.image.is_some(),
                     content_type: a.content_type.clone(),
                     data_url: None,
-                    in_chat: None,
+                    in_chat: held_picture(a).map(|b| held_pictures::named(&b)),
                     library_kind: None,
                     terminal: None,
                 }),
@@ -5988,6 +6000,14 @@ fn extension_for(format: ImageFormat) -> &'static str {
         ImageFormat::Svg => "svg",
         _ => "img",
     }
+}
+
+/// `a`'s bytes, when it is a picture held on this computer for a Direct (or
+/// Apple) model.
+fn held_picture(a: &Attachment) -> Option<Arc<Vec<u8>>> {
+    (a.to == Some(UploadTo::Device) && a.is_picture())
+        .then(|| a.bytes.clone())
+        .flatten()
 }
 
 #[cfg(test)]

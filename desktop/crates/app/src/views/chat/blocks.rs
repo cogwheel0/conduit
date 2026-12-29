@@ -51,7 +51,7 @@ use super::rows::{AssistantRow, queued};
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::files::{FileRef, file_image_state, retry_file_image};
+use crate::stores::files::{FileRef, retry_file_image};
 use crate::stores::media::Tile;
 use crate::views::held_file;
 
@@ -1789,8 +1789,9 @@ impl AssistantRow {
     ) -> Div {
         let id = format!("{}-{i}", self.item.key);
         let shown = terminal_file_chips(&id, files, &self.host, l10n, t);
-        let server = self.host.server_id.as_deref();
-        file_list(&id, files, server, l10n, t, window, cx).children(shown)
+        let chat = self.host.chat_id(cx);
+        let of = self.host.files_of(&chat);
+        file_list(&id, files, of, l10n, t, window, cx).children(shown)
     }
 }
 
@@ -1853,7 +1854,7 @@ pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
 pub fn file_list(
     id: &str,
     files: &[ChatFileDto],
-    server_id: Option<&str>,
+    of: FilesOf<'_>,
     l10n: &L10n,
     t: &ConduitTheme,
     window: &mut Window,
@@ -1871,18 +1872,12 @@ pub fn file_list(
         .filter(|(_, f)| f.image)
         .filter_map(|(n, f)| {
             let name = f.name.clone();
-            let image = match (&f.data_url, server_id, &f.id) {
-                (Some(_), _, _) => crate::views::image_viewer::ViewerImage::Data {
+            let image = match (&f.data_url, of.file(f)) {
+                (Some(_), _) => crate::views::image_viewer::ViewerImage::Data {
                     image: decoded[n].clone()?,
                     name,
                 },
-                (None, Some(s), Some(id)) => crate::views::image_viewer::ViewerImage::File {
-                    file: FileRef {
-                        server_id: s.to_string(),
-                        file_id: id.clone(),
-                    },
-                    name,
-                },
+                (None, Some(file)) => crate::views::image_viewer::ViewerImage::File { file, name },
                 _ => return None,
             };
             Some((n, image))
@@ -1895,13 +1890,7 @@ pub fn file_list(
         if f.terminal.is_some() {
             continue;
         }
-        let file_ref = match (server_id, &f.id) {
-            (Some(s), Some(id)) => Some(FileRef {
-                server_id: s.to_string(),
-                file_id: id.clone(),
-            }),
-            _ => None,
-        };
+        let file_ref = of.file(f);
         let name = f.name.clone();
         let element_id = ElementId::Name(format!("file-{id}-{n}").into());
         if let Some(kind) = &f.library_kind {
@@ -1914,14 +1903,14 @@ pub fn file_list(
                     Some(image) => pictures::carried(image, window, cx),
                     None => ImageState::Failed,
                 },
-                (None, Some(file)) => match file_image_state(file, window, cx) {
+                (None, Some(file)) => match pictures::shown_picture(file, of, window, cx) {
                     Some(Ok(Tile {
                         render: image,
                         size,
                     })) => {
                         // Dark: a chart or diagram drawn on white is redrawn
                         // in the window's tones (see `diagram`).
-                        let image = if t.dark {
+                        let image = if t.dark && f.in_chat.is_none() {
                             super::diagram::themed(&image, r.raised, r.text).unwrap_or(image)
                         } else {
                             image
@@ -2227,5 +2216,6 @@ fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
 }
 
 pub(crate) mod pictures;
+pub use pictures::FilesOf;
 #[cfg(test)]
 mod tests;

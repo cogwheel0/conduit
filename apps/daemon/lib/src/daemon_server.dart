@@ -170,6 +170,7 @@ class DaemonServer {
       events: events,
       system: _system,
       ports: ProtocolHostPorts(
+        namesChatPictures: true,
         window: core.window,
         offersSettingsPages: true,
         chatDataFiles: localChatDataFiles,
