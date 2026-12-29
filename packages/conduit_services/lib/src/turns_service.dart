@@ -428,6 +428,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_announced.length > 512) _announced.remove(_announced.first);
   }
 
+  /// Each answer of [turn]: a comparison is told as one, with its last.
+  void _rememberAnswers(_Turn turn) {
+    turn.companions.keys.forEach(_remember);
+    _remember(turn.messageId);
+  }
+
   /// Whether this daemon announced the answer [messageId] (it ran it, or
   /// followed it in a chat it holds), so its windows notify for it.
   bool announced(String messageId) => _announced.contains(messageId);
@@ -4035,7 +4041,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     session.turn = turn;
     turn.announced = true;
-    _remember(turn.messageId);
+    _rememberAnswers(turn);
     _events.emit(
       ConduitEventSpecs.turnStarted,
       TurnStarted(
@@ -4125,7 +4131,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.ended = null;
     session.turn = turn;
     turn.announced = true;
-    _remember(turn.messageId);
+    _rememberAnswers(turn);
     _events.emit(
       ConduitEventSpecs.turnStarted,
       _startOf(session, turn),
@@ -4639,7 +4645,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _hermes?.announceSessions();
     }
     // Unscoped: every window hears it, whichever chat it shows.
-    _remember(turn.messageId);
+    _rememberAnswers(turn);
     _events.emit(
       ConduitEventSpecs.turnFinished,
       TurnFinished(
@@ -5929,7 +5935,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
       _hermes?.setRunning(sessionId, false);
     }
-    _remember(turn.messageId);
+    _rememberAnswers(turn);
     _tellExpired(turn);
     _events.emit(
       ConduitEventSpecs.turnFinished,
