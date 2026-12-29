@@ -44,7 +44,7 @@ use crate::stores::settings::SettingsStore;
 use crate::views::chat::composer::{
     ChatComposer, ChatComposerEvent, send_blocked_about, send_blocked_why,
 };
-use crate::views::chat::rows::{RowHost, RowSink};
+use crate::views::chat::rows::{RowHost, RowSink, again::failed_words};
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::earlier::{Asker, send_asking};
 use crate::views::chat_pane::send_refusal::{action_failure_text, or_by_code, send_failure_text};
@@ -711,9 +711,9 @@ impl QuickAskView {
                     }
                     // Heard as well as drawn, as in the main window.
                     ChatStoreEvent::AnswerFailed { error } => {
-                        let text = crate::views::chat::error_words::error_text(error, cx.l10n());
+                        let Some(chat) = &this.chat else { return };
                         conduit_components::announce::announce(
-                            text,
+                            failed_words(error, chat.transcript.read(cx), cx),
                             conduit_components::announce::Priority::High,
                             cx,
                         );

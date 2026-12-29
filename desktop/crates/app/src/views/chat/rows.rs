@@ -4251,7 +4251,7 @@ pub mod rhythm {
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
 
-mod again;
+pub mod again;
 mod hover;
 pub mod queued;
 mod row_view;

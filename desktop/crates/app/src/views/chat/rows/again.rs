@@ -7,7 +7,9 @@ use gpui_kit::App;
 
 use super::{AssistantRow, ColumnOffer};
 use crate::l10n::ActiveL10n as _;
+use crate::views::chat::error_words::error_text;
 use crate::views::chat::hermes_blocks::Run;
+use crate::views::chat::transcript::Transcript;
 
 impl AssistantRow {
     /// What Retry in this row's error does, if the answer may be run again now.
@@ -76,6 +78,19 @@ fn https_words(block: &MessageBlockDto, writes: bool, again: bool, cx: &App) -> 
     Some(HttpsWords { text, offered })
 }
 
+/// What screen readers hear of an answer that just failed with `error`: what its
+/// row in `transcript` says.
+pub fn failed_words(error: &MessageBlockDto, transcript: &Transcript, cx: &App) -> String {
+    let flags = transcript.flags(cx);
+    let store = transcript.store.read(cx);
+    let again = (store.rows().iter().rev())
+        .filter_map(|row| store.item(*row))
+        .find(|item| item.blocks.contains(error))
+        .is_some_and(|item| crate::views::chat::actions::runs_again(&flags, &item));
+    https_words(error, flags.can_follow_up, again, cx)
+        .map_or_else(|| error_text(error, cx.l10n()), |words| words.text)
+}
+
 #[cfg(test)]
 mod tests {
     use conduit_protocol::{Event, SendTurnAccepted, TurnFailed, methods};
@@ -87,7 +102,6 @@ mod tests {
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::chat::{ChatStore, PendingMessage, Row};
     use crate::stores::rpc::fake::FakeDaemon;
-    use crate::views::chat::transcript::Transcript;
 
     /// An answer of several messages is run again whole, from its first one,
     /// whichever of them failed and however the error offers it. A report the
@@ -252,7 +266,7 @@ mod tests {
     /// Use https stands where the server's `http` address is why, only while that
     /// is in use, and not in a chat that is only read. What it says depends on
     /// whether the answer can be asked for again there. Once the `https` address is
-    /// in use, nothing names Settings.
+    /// in use, nothing names Settings. Screen readers hear what is shown.
     #[gpui_kit::test]
     fn an_answer_that_failed_for_http_offers_https(cx: &mut TestAppContext) {
         let l10n = crate::l10n::L10n::new("en");
@@ -301,6 +315,13 @@ mod tests {
             // The flags every row of the window has.
             let transcript =
                 vcx.update(|_, cx| cx.new(|cx| Transcript::new(store.clone(), host.clone(), cx)));
+            let heard = transcript.read_with(vcx, |t, cx| failed_words(&block, t, cx));
+            let shown = offered.as_ref().map(|words| words.text.clone());
+            assert_eq!(
+                heard,
+                shown.unwrap_or_else(|| error_text(&block, &l10n)),
+                "{url} {failure} {chat}"
+            );
             let flags = transcript.read_with(vcx, |t, cx| t.flags(cx));
             let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
             row.read_with(vcx, |r, cx| {
