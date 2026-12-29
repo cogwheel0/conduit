@@ -71,6 +71,9 @@ final class DirectFilesService {
   /// Told of each chat that is gone, wherever it was deleted.
   void Function(String chatId)? onReleased;
 
+  /// Told when the account in charge, or its session, may have changed.
+  void Function()? onAccountChanged;
+
   final ProviderContainer _container;
 
   final HeldFilesFolders _folders;
@@ -153,6 +156,7 @@ final class DirectFilesService {
   /// sign-in of the same account still being renewed is waited out.
   void _followAccount() {
     void changed(Object? _, Object? _) {
+      onAccountChanged?.call();
       for (final entry in _held.entries.toList()) {
         // One wait per held file, however many changes come meanwhile.
         if (!_accountChecks.add(entry.key)) continue;

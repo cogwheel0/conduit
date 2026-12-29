@@ -371,7 +371,7 @@ mod tests {
     use gpui_kit::{Context, Render, TestAppContext, size};
 
     use super::*;
-    use crate::views::chat::blocks::file_list;
+    use crate::views::chat::blocks::{FilesOf, file_list};
 
     /// A message's file, placed as a person's message and as an answer have it.
     struct Message {
@@ -392,7 +392,11 @@ mod tests {
             }))
             .unwrap();
             let (t, l10n) = (cx.conduit().clone(), cx.l10n().clone());
-            let files = file_list("m", &[file], Some("a"), &l10n, &t, window, cx);
+            let of = FilesOf {
+                server: Some("a"),
+                ..Default::default()
+            };
+            let files = file_list("m", &[file], of, &l10n, &t, window, cx);
             let row = div().w_full().flex().flex_col();
             if self.own {
                 row.items_end().child(files.justify_end())

@@ -704,7 +704,8 @@ impl QuickAskView {
             cx.subscribe_in(
                 &store,
                 window,
-                |this, _, event: &ChatStoreEvent, window, cx| match event {
+                |this, store, event: &ChatStoreEvent, window, cx| match event {
+                    ChatStoreEvent::AsksEarlier { .. } => this.ask_again(store, event, window, cx),
                     ChatStoreEvent::InsertText { text } => {
                         this.composer
                             .update(cx, |c, cx| c.give_text(text, window, cx));
@@ -797,7 +798,7 @@ impl QuickAskView {
             return;
         }
         self.notice = None;
-        let files = self.composer_store.read(cx).pending_files();
+        let pending = self.composer_store.read(cx).pending_message(text.clone());
         let model = self
             .composer_store
             .read(cx)
@@ -822,10 +823,6 @@ impl QuickAskView {
             return;
         };
         self.composer.update(cx, |c, _| c.went_out());
-        let pending = PendingMessage {
-            files,
-            ..PendingMessage::new(text.clone())
-        };
         if self.chat.is_some() {
             self.send_here(options, pending, model, Some(used), window, cx)
                 .detach();

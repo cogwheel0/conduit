@@ -1434,9 +1434,6 @@ fn register_actions(cx: &mut App) {
             layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
     });
-    // View › Show or Hide Side Pane (⌥⌘0), and the chat toolbar's button.
-    #[cfg(target_os = "macos")]
-    cx.on_action(|_: &ToggleSidePane, cx| menus::toggle_side_pane(cx));
     // ⌥⌘↩ / ⌥⌘⌫ when the main window does not have focus (Settings, the
     // SSO window): the main window's card answers.
     cx.on_action(|_: &AllowRequest, cx| {

@@ -34,13 +34,14 @@ use gpui_kit::{
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::files::{
-    FileRef, retry_file_image, save_marked, say_failed, stage_bytes, stage_file, whole_picture,
+    FileRef, read_file, retry_file_image, save_marked, say_failed, stage_bytes, stage_file,
+    whole_picture,
 };
 
 /// One picture the viewer can show.
 #[derive(Clone)]
 pub enum ViewerImage {
-    /// On the server, through the daemon's `/files`.
+    /// On the server, or in the chat, through the daemon ([`FileRef`]).
     File { file: FileRef, name: String },
     /// Carried inline by the message (a `data:` image).
     Data { image: Arc<Image>, name: String },
@@ -50,6 +51,14 @@ impl ViewerImage {
     pub fn name(&self) -> &str {
         match self {
             Self::File { name, .. } | Self::Data { name, .. } => name,
+        }
+    }
+
+    /// Its bytes, when only a window of the app has them.
+    fn held(&self) -> Option<Arc<Vec<u8>>> {
+        match self {
+            Self::File { file, .. } => crate::stores::held_pictures::read(file),
+            Self::Data { .. } => None,
         }
     }
 }
@@ -117,6 +126,9 @@ struct Shown {
 
 pub struct ImageViewer {
     images: Vec<ViewerImage>,
+    /// The bytes of those that only a window has: the message they were opened
+    /// from lets go of them once it is stored.
+    _held: Vec<Arc<Vec<u8>>>,
     index: usize,
     zoom: Zoom,
     focus: FocusHandle,
@@ -136,7 +148,9 @@ impl ImageViewer {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let held = images.iter().filter_map(ViewerImage::held).collect();
         Self {
+            _held: held,
             images,
             index,
             zoom: Zoom::Fit,
@@ -319,11 +333,18 @@ pub fn copy_image(image: ViewerImage, cx: &mut App) {
         }
         ViewerImage::File { file, name } => {
             let turn = crate::copy_turn::CopyTurn::begin(cx);
-            let staged = stage_file(file, &name, cx);
+            // A chat's own picture is not written to the disk for this.
+            let read = match file.chat() {
+                Some(_) => read_file(file, cx),
+                None => {
+                    let staged = stage_file(file, &name, cx);
+                    cx.background_spawn(async move {
+                        std::fs::read(staged.await?).map_err(|e| e.to_string())
+                    })
+                }
+            };
             cx.spawn(async move |cx| {
-                let bytes = staged
-                    .await
-                    .and_then(|path| std::fs::read(&path).map_err(|e| e.to_string()));
+                let bytes = read.await;
                 let image = bytes.and_then(|bytes| {
                     crate::stores::files::image_format("", &bytes)
                         .map(|format| Image::from_bytes(format, bytes))
@@ -795,6 +816,73 @@ mod tests {
         let second = shown(vcx);
         assert_eq!(second.as_bytes(0).unwrap()[0], 200);
         assert!(first.upgrade().is_none(), "the first picture is still kept");
+    }
+
+    /// Opened from a message on its way, it has the picture as long as it is
+    /// there: Save and Share read it again then.
+    #[gpui_kit::test]
+    fn a_picture_only_a_window_has_stays_while_it_is_looked_at(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::held_pictures;
+        cx.update(crate::views::test_globals);
+        let bytes = Arc::new(b"a heron".to_vec());
+        let file = held_pictures::file(&held_pictures::named(&bytes).name).unwrap();
+        let image = ViewerImage::File {
+            file: file.clone(),
+            name: "heron.png".into(),
+        };
+        let view = cx.add_window(|window, cx| ImageViewer::new(vec![image], 0, window, cx));
+        drop(bytes);
+        cx.run_until_parked();
+        let read = held_pictures::read(&file);
+        assert_eq!(read.as_deref().map(Vec::as_slice), Some(&b"a heron"[..]));
+        drop(read);
+        view.update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
+        assert!(held_pictures::read(&file).is_none(), "kept for nothing");
+    }
+
+    /// Copy and Save of a picture on its way have it from the press on, whatever
+    /// its message lets go of after.
+    #[gpui_kit::test]
+    fn copy_and_save_have_a_picture_only_a_window_has(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::files::FileAccess;
+        use crate::stores::held_pictures;
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let temp = crate::temp_dir_for_test();
+        let mut png = std::io::Cursor::new(vec![]);
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = Arc::new(png.into_inner());
+        let whole = bytes.to_vec();
+        let file = held_pictures::file(&held_pictures::named(&bytes).name).unwrap();
+        let image = ViewerImage::File {
+            file,
+            name: "heron.png".into(),
+        };
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.set_global(FileAccess {
+                http: Some(conduit_daemon::http::HttpClient::new(1, "token")),
+                port: None,
+                staging: Some(temp.path().to_path_buf()),
+            });
+            copy_image(image.clone(), cx);
+            save_image(image, cx);
+        });
+        drop(bytes);
+        vcx.run_until_parked();
+        let copied = vcx.update(|_, cx| cx.read_from_clipboard());
+        let copied = copied.and_then(|c| c.entries().first().cloned());
+        assert!(matches!(
+            copied,
+            Some(gpui_kit::ClipboardEntry::Image(image)) if image.bytes == whole
+        ));
+        let target = temp.path().join("saved.png");
+        vcx.simulate_new_path_selection(|_| Some(target.clone()));
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read(&target).ok(), Some(whole));
     }
 
     /// Try Again in the viewer is for the picture's tile in the chat too, which

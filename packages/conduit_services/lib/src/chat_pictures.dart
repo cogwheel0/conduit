@@ -28,6 +28,9 @@ class ChatPictures {
   /// since.
   final Set<_Naming> _naming = {};
 
+  /// The chats that pictures are kept of now, for tests.
+  Iterable<String> get kept => _chats.keys;
+
   /// Pictures whose name was worked out, for tests: some 10 ms for each MB. One
   /// that is kept is known again by comparing it, some 0.05 ms for each MB.
   int worked = 0;
@@ -80,6 +83,7 @@ class ChatPictures {
         _naming.remove(naming);
       }
       forgotten = naming.forgotten;
+      chatId = naming.chatId;
     }
     // As it is by now: an answer can have brought more meanwhile.
     final now = _of(chatId);
@@ -145,8 +149,30 @@ class ChatPictures {
     }
   }
 
+  /// Lets go of what belongs to an account that is no longer in charge.
+  void forgetOthers() =>
+      _chats.removeWhere((_, chat) => !chat.account.isCurrent);
+
+  /// The chat [chatId] goes on as [next], and so do its pictures: a window was
+  /// told of one that may not be stored yet.
+  void goesOnAs(String chatId, String next) {
+    for (final naming in _naming) {
+      if (naming.chatId == chatId) naming.chatId = next;
+    }
+    final chat = _of(chatId);
+    if (chat == null) return;
+    _chats.remove(chatId);
+    if (_chats[next] case final read?) {
+      // Read by its new id already: what that read has is no longer waited for.
+      chat.brought.removeAll(read.texts.keys.toSet().difference(read.brought));
+      chat.brought.addAll(read.brought);
+      chat.texts.addAll(read.texts);
+    }
+    _keep(next, chat);
+  }
+
   _Chat? _of(String chatId) {
-    _chats.removeWhere((_, chat) => !chat.account.isCurrent);
+    forgetOthers();
     return _chats[chatId];
   }
 
@@ -233,7 +259,7 @@ class ChatPictures {
 final class _Naming {
   _Naming(this.chatId);
 
-  final String chatId;
+  String chatId;
   bool forgotten = false;
 }
 

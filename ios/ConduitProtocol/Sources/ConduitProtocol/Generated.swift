@@ -48231,6 +48231,9 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
   public var imageGeneration: Bool?
   public var codeInterpreter: Bool?
   public var toolIds: [String]?
+  /// As [SendTurn.earlierMessages]: the same refusal, the same question, and
+  /// the yes to it.
+  public var earlierMessages: String?
 
   public init(
     chatId: String,
@@ -48240,7 +48243,8 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     webSearch: Bool? = nil,
     imageGeneration: Bool? = nil,
     codeInterpreter: Bool? = nil,
-    toolIds: [String]? = nil
+    toolIds: [String]? = nil,
+    earlierMessages: String? = nil
   ) {
     self.chatId = chatId
     self.messageId = messageId
@@ -48250,6 +48254,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     self.imageGeneration = imageGeneration
     self.codeInterpreter = codeInterpreter
     self.toolIds = toolIds
+    self.earlierMessages = earlierMessages
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -48261,6 +48266,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     case imageGeneration
     case codeInterpreter
     case toolIds
+    case earlierMessages
   }
 
   public init(from decoder: Decoder) throws {
@@ -48273,6 +48279,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration)
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter)
     self.toolIds = try container.decodeIfPresent([String].self, forKey: .toolIds)
+    self.earlierMessages = try container.decodeIfPresent(String.self, forKey: .earlierMessages)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -48285,6 +48292,7 @@ public struct RegenerateTurn: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.imageGeneration, forKey: .imageGeneration)
     try container.encodeIfPresent(self.codeInterpreter, forKey: .codeInterpreter)
     try container.encodeIfPresent(self.toolIds, forKey: .toolIds)
+    try container.encodeIfPresent(self.earlierMessages, forKey: .earlierMessages)
   }
 }
 
@@ -62169,7 +62177,7 @@ let wireEntries: [UInt64] = [
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
   0x15b55aa3d42c, // dto RefreshModels
-  0xb50467801fdd, // dto RegenerateTurn
+  0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
   0xb5e9af863876, // dto ReleaseNotesQuery

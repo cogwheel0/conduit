@@ -96,16 +96,39 @@ unsafe extern "C" {
     fn NSBeep();
 }
 
-/// A question [`HeldAnswers`] keeps up, answered by the test.
-fn held(window: AnyWindowHandle, asked: Option<u64>, cx: &mut App) -> Option<Task<bool>> {
+/// A question [`HeldAnswers`] keeps up, answered by the test or ended by `closer`.
+fn held(
+    window: AnyWindowHandle,
+    asked: Option<u64>,
+    closer: Option<&SheetCloser>,
+    cx: &mut App,
+) -> Option<Task<bool>> {
     if !cx.has_global::<HeldAnswers>() {
         return None;
     }
     let (tx, rx) = oneshot::channel();
     cx.global_mut::<HeldAnswers>().0.push(tx);
+    let (end, ended) = oneshot::channel();
+    if let Some(closer) = closer {
+        closer.0.borrow_mut().end = Some(Box::new(move || {
+            let _ = end.send(());
+        }));
+    }
+    let closer = closer.cloned();
     let token = hold_question(window, cx);
     Some(cx.spawn(async move |cx| {
-        let yes = rx.await.unwrap_or(false);
+        let ended = async {
+            if ended.await.is_err() {
+                // Nobody ends it any more.
+                futures::future::pending::<()>().await;
+            }
+        };
+        let yes = futures::select_biased! {
+            yes = rx.fuse() => yes.unwrap_or(false),
+            _ = std::pin::pin!(ended.fuse()) => false,
+        };
+        // Closed first, a yes comes too late, as in the app's own prompt.
+        let yes = yes && !closer.is_some_and(|closer| closer.is_closed());
         drop(token);
         cx.update(|cx| crate::views::sheet::question_answered(asked, yes, cx));
         yes
@@ -212,7 +235,7 @@ pub fn present_sheet_closable(
 ) -> (Task<bool>, SheetCloser) {
     let closer = SheetCloser::default();
     let asked = crate::views::sheet::question_shown(window.window_handle(), cx);
-    if let Some(task) = held(window.window_handle(), asked, cx) {
+    if let Some(task) = held(window.window_handle(), asked, Some(&closer), cx) {
         return (task, closer);
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
@@ -281,7 +304,7 @@ impl gpui_kit::Global for AutoAnswered {}
 /// confirmed.
 pub fn present_sheet(window: &Window, spec: SheetSpec, cx: &mut App) -> Task<bool> {
     let asked = crate::views::sheet::question_shown(window.window_handle(), cx);
-    if let Some(task) = held(window.window_handle(), asked, cx) {
+    if let Some(task) = held(window.window_handle(), asked, None, cx) {
         return task;
     }
     if let Some(answer) = cx.try_global::<AutoAnswer>().and_then(|a| a.0) {
@@ -725,6 +748,27 @@ mod tests {
         assert!(closer.is_closed());
         assert_eq!(answer.get(), Some(false));
         assert!(!prompt_up(vcx));
+    }
+
+    /// One a test holds is closed as the others are, also where the test has said
+    /// yes before the close is heard.
+    #[gpui_kit::test]
+    fn a_held_question_closed_first_takes_no_yes(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        cx.set_global(HeldAnswers::default());
+        let (_, vcx) = cx.add_window_view(|_, _| Blank);
+        for closed in [true, false] {
+            let (answer, closer) = ask(vcx, true);
+            vcx.update(|_, cx| {
+                if closed {
+                    closer.unwrap().close(cx);
+                }
+                let held = cx.global_mut::<HeldAnswers>().0.remove(0);
+                let _ = held.send(true);
+            });
+            vcx.run_until_parked();
+            assert_eq!(answer.get(), Some(!closed));
+        }
     }
 
     /// With no native sheet to attach it to (Windows and Linux, or a window

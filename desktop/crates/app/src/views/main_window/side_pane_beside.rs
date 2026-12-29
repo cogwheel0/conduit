@@ -96,20 +96,45 @@ impl MainWindow {
     /// What View › Show or Hide Side Pane acts on: by what is on screen.
     #[cfg(target_os = "macos")]
     pub fn side_pane_toggle(&self, cx: &App) -> SidePaneToggle {
-        if !self.lists_artifacts(cx) {
+        if !self.shows_main(cx) {
+            SidePaneToggle::Nothing
+        } else if self.shows_chat(cx) {
             let open = self.layout.read(cx).state.side_pane_open;
             SidePaneToggle::Chats { open }
-        } else if self.side_pane.read(cx).has_listed() {
+        } else if self.lists_artifacts(cx) && self.side_pane.read(cx).has_listed() {
             SidePaneToggle::Page
         } else {
             SidePaneToggle::Nothing
         }
     }
 
+    /// `root` with View › Show or Hide Side Pane (⌥⌘0) and the chat toolbar's
+    /// button, only while there is a pane to toggle: AppKit greys an item only
+    /// while nothing takes its action.
+    #[cfg(target_os = "macos")]
+    pub(super) fn takes_side_pane<E: InteractiveElement + FluentBuilder>(
+        &self,
+        root: E,
+        cx: &mut Context<Self>,
+    ) -> E {
+        root.when(self.side_pane_toggle(cx) != SidePaneToggle::Nothing, |d| {
+            d.on_action(
+                cx.listener(|this, _: &crate::actions::ToggleSidePane, _, cx| {
+                    this.toggle_side_pane(cx)
+                }),
+            )
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn takes_side_pane<E>(&self, root: E, _: &mut Context<Self>) -> E {
+        root
+    }
+
     /// View › Show or Hide Side Pane. The page beside the Artifacts page's list
     /// goes without a word to the chats' pane.
     #[cfg(target_os = "macos")]
-    pub fn toggle_side_pane(&mut self, cx: &mut Context<Self>) {
+    fn toggle_side_pane(&mut self, cx: &mut Context<Self>) {
         match self.side_pane_toggle(cx) {
             SidePaneToggle::Chats { open } => self
                 .layout

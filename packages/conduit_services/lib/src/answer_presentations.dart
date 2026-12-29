@@ -267,7 +267,7 @@ final class AnswerPresentations {
             answerModel: message.model,
             error: message.error,
           ),
-      regenerateAvailable: writable && !voice && !temporary,
+      regenerateAvailable: writable && !voice,
       copyAvailable: identified && !held,
       deleteAvailable: idle && abilities.deleteMessages,
       hasError: message.error != null,

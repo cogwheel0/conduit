@@ -3,6 +3,7 @@
 use super::*;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::OneShot;
+use crate::views::chat_pane::earlier::ask_to_run_again;
 
 impl QuickAskView {
     pub fn stores(&self) -> &crate::stores::Stores {
@@ -46,6 +47,21 @@ impl QuickAskView {
         self.notice = None;
         let pending = PendingMessage::new(text);
         Some(self.send_here(options, pending, model, None, window, cx))
+    }
+
+    /// [`ChatStoreEvent::AsksEarlier`], as the main window asks.
+    pub(super) fn ask_again(
+        &self,
+        store: &Entity<ChatStore>,
+        event: &ChatStoreEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let ChatStoreEvent::AsksEarlier { earlier, again } = event {
+            let asker = Asker::new(&self.stores, cx);
+            let (earlier, again) = (earlier.clone(), again.clone());
+            ask_to_run_again(asker, store, earlier, again, window.window_handle(), cx);
+        }
     }
 
     /// Sends `pending` in the panel's chat. Refused, what it `used` goes back

@@ -547,6 +547,7 @@ impl Transcript {
         let store = self.store.read(cx);
         RowFlags {
             can_branch: store.can_branch(),
+            can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
             abilities: store.abilities(),
             merging: store.merging(),
@@ -1770,23 +1771,15 @@ impl Transcript {
                 )
             }
             RowPopoverKind::Versions => {
-                let shown_id = store.messages().iter().find(|m| m.id == p.key).map(|_| {
-                    item.version
-                        .and_then(|(at, _)| item.siblings.get(at - 1).cloned())
-                        .unwrap_or(p.key.clone())
-                })?;
-                let entries = super::popovers::version_entries(
-                    &item.siblings,
-                    &shown_id,
-                    |id| store.version_text(id),
-                    &l10n,
-                );
+                let texts = store.version_texts(&p.key)?;
+                let shown = item.version.map_or(texts.len(), |(at, _)| at) - 1;
+                let entries = super::popovers::version_entries(&texts, shown, &l10n);
                 let n = entries.len() * 2 + 2;
                 let pick_store = self.store.downgrade();
                 let pick_key = p.key.clone();
                 let close = weak.clone();
-                let on_pick: super::popovers::PickVersion = std::rc::Rc::new(move |id, _, cx| {
-                    let _ = pick_store.update(cx, |s, cx| s.choose_version(&pick_key, &id, cx));
+                let on_pick: super::popovers::PickVersion = std::rc::Rc::new(move |at, _, cx| {
+                    let _ = pick_store.update(cx, |s, cx| s.choose_version_at(&pick_key, at, cx));
                     let _ = close.update(cx, |t, cx| t.close_row_popover(cx));
                 });
                 let branches = self

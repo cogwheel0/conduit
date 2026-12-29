@@ -62,9 +62,9 @@ pub(in crate::views::chat) struct HttpsWords {
 
 /// Where this account can follow up, Use https is offered as long as the `http`
 /// address is in use. Once the `https` one is, nothing sends the person to
-/// Settings any more: Retry stands there, or without one, as in a temporary chat,
-/// the message is to be sent again. `item`, `flags` and `of` are those the answer
-/// is drawn with.
+/// Settings any more: Retry stands there, or without one, as in a coding agent's
+/// chat, the message is to be sent again. `item`, `flags` and `of` are those the
+/// answer is drawn with.
 fn https_words(
     block: &MessageBlockDto,
     flags: &RowFlags,
@@ -192,6 +192,7 @@ mod tests {
             });
             let flags = RowFlags {
                 can_branch: true,
+                can_run_again: true,
                 ..Default::default()
             };
             let host = RowHost {
@@ -308,13 +309,19 @@ mod tests {
         let moved = says(l10n.queued_needs_https(), false);
         let sends_now = says(l10n.desktop_https_now_send_again(), false);
         for (url, failure, chat, offered) in [
-            ("http://chat.example", "failure.httpsOnly", "own", moves),
+            (
+                "http://chat.example",
+                "failure.httpsOnly",
+                "own",
+                moves.clone(),
+            ),
             (
                 "http://chat.example",
                 "failure.httpsOnly",
                 "temporary",
-                sends,
+                moves.clone(),
             ),
+            ("http://chat.example", "failure.httpsOnly", "agent", sends),
             ("http://chat.example", "failure.httpsOnly", "read", None),
             (
                 "https://chat.example",
@@ -326,6 +333,12 @@ mod tests {
                 "https://chat.example",
                 "failure.httpsOnly",
                 "temporary",
+                moved.clone(),
+            ),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "agent",
                 sends_now,
             ),
             (
@@ -375,14 +388,17 @@ mod tests {
             // The flags every row of the window has.
             let transcript =
                 vcx.update(|_, cx| cx.new(|cx| Transcript::new(store.clone(), host.clone(), cx)));
-            let heard = transcript.read_with(vcx, |t, cx| failed_words(&block, t, cx));
-            let shown = offered.as_ref().map(|words| words.text.clone());
-            assert_eq!(
-                heard,
-                shown.unwrap_or_else(|| error_text(&block, &l10n)),
-                "{url} {failure} {chat}"
-            );
-            let flags = transcript.read_with(vcx, |t, cx| t.flags(cx));
+            let mut flags = transcript.read_with(vcx, |t, cx| t.flags(cx));
+            flags.agent_chat = chat == "agent";
+            if !flags.agent_chat {
+                let heard = transcript.read_with(vcx, |t, cx| failed_words(&block, t, cx));
+                let shown = offered.as_ref().map(|words| words.text.clone());
+                assert_eq!(
+                    heard,
+                    shown.unwrap_or_else(|| error_text(&block, &l10n)),
+                    "{url} {failure} {chat}"
+                );
+            }
             let drawn = item.clone();
             let mut row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
             if chat.ends_with("column") {
@@ -394,7 +410,8 @@ mod tests {
             row.read_with(vcx, |r, cx| {
                 assert_eq!(r.https_words(&block, cx), offered, "{url} {failure} {chat}");
                 if !chat.ends_with("column") {
-                    assert_eq!(r.run_again().is_some(), chat == "own", "{chat}");
+                    let again = ["own", "temporary"].contains(&chat);
+                    assert_eq!(r.run_again().is_some(), again, "{chat}");
                 }
             });
         }
@@ -407,10 +424,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_failed_answer_follows_the_address(cx: &mut TestAppContext) {
         let l10n = crate::l10n::L10n::new("en");
-        for (chat, now) in [
-            ("own", l10n.queued_needs_https()),
-            ("temporary", l10n.desktop_https_now_send_again()),
-        ] {
+        for chat in ["own", "temporary"] {
             let (daemon, stores, store, _temp) =
                 failed(cx, "http://chat.example", "failure.httpsOnly", chat);
             let host = RowHost {
@@ -480,8 +494,8 @@ mod tests {
             held.release();
             vcx.run_until_parked();
             assert!(!has(vcx, "Button", &use_https), "{chat}");
-            assert_eq!(has(vcx, "Button", &retry), chat == "own", "{chat}");
-            assert!(has(vcx, "Alert", &now), "{chat}");
+            assert!(has(vcx, "Button", &retry), "{chat}");
+            assert!(has(vcx, "Alert", &l10n.queued_needs_https()), "{chat}");
             assert!(!vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
         }
     }
