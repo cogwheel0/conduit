@@ -170,8 +170,12 @@ void main() {
   late _WebViews webViews;
   late RuleWaits waits;
 
+  /// Holds the next server back while the app changes to it.
+  Completer<void>? switching;
+
   setUp(() {
     waits = RuleWaits();
+    switching = null;
     final previous = InAppWebViewPlatform.instance;
     InAppWebViewPlatform.instance = webViews = _WebViews();
     addTearDown(() {
@@ -190,13 +194,15 @@ void main() {
           workerPortProvider.overrideWithValue(worker),
           webEmbedServerRuleProvider.overrideWith((ref) => ref.watch(_rule)),
           webEmbedServerRuleWaitProvider.overrideWithValue(waits),
-          activeServerProvider.overrideWith(
-            (ref) async => ServerConfig(
-              id: ref.watch(_server),
+          activeServerProvider.overrideWith((ref) async {
+            final id = ref.watch(_server);
+            await switching?.future;
+            return ServerConfig(
+              id: id,
               name: 'Harbour',
               url: 'https://chat.example.test',
-            ),
-          ),
+            );
+          }),
           backendConfigProvider.overrideWith(_NoConfig.new),
         ],
         child: MaterialApp(
@@ -270,7 +276,18 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.byType(HtmlFilePreview)),
     );
+    // On the way there it only waits: no page, and nothing said of a server.
+    switching = Completer();
     container.read(_server.notifier).set('quay');
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(webViews.shown, isEmpty);
+    expect(find.text('The source'), findsNothing);
+    expect(note("couldn't reach the server"), findsNothing);
+    expect(waits.pages, 0);
+    switching!.complete();
+    switching = null;
     await tester.pump();
     container.read(_rule.notifier).set("img-src 'none'");
     for (var i = 0; i < 4; i++) {

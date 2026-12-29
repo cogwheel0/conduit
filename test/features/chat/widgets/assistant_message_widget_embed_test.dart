@@ -156,4 +156,13 @@ void main() {
     check(find.byType(WebEmbedMediaPlayer).evaluate()).isEmpty();
     check(_framePage(tester)).equals(_page);
   });
+
+  testWidgets("another backend's reply has its page drawn by itself too, as "
+      'written, and it loads nothing', (tester) async {
+    await _pumpReply(tester, _chat('${kHermesSessionConversationIdPrefix}s1'));
+    check(find.byType(WebEmbedMediaPlayer).evaluate()).isEmpty();
+    check(_framePage(tester))
+      ..contains('/api/v1/files/a1/content')
+      ..contains("connect-src 'none'");
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

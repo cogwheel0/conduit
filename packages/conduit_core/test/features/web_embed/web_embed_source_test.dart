@@ -565,13 +565,22 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
 
   test('a held page tells of a load that was stopped, once by itself and once '
       'after a touch', () {
-    const rule = "img-src 'none'";
+    // As an engine gives them back: a rule over two lines in one, with a comma as
+    // two, and the page's own.
+    const lines = "img-src 'none';  script-src 'self'";
+    const part = "img-src 'none'";
+    const other = "script-src 'self'";
+    const pages = "connect-src https://api.example";
     final page = wrapSandboxedHtmlDocument(
       '<p>Tides</p>',
       network: WebEmbedNetwork.blocked,
-      serverRule: rule,
+      serverRule: "img-src 'none';\n  script-src 'self', $part",
       tellsStoppedLoads: true,
     );
+    // The app's policy, as the page around the frame has it.
+    final own = RegExp(
+      'http-equiv="Content-Security-Policy" content="([^"]*)"',
+    ).firstMatch(page)![1]!;
     final frame = ComposedPage(page).frame;
     check(frame).startsWith('<script nonce="conduit">');
     final script = RegExp(
@@ -608,17 +617,24 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
   for (const run of waits.splice(0)) run();
   return said;
 })()''';
-    const own = "default-src 'none'";
     final said = runNode(
       'console.log(JSON.stringify([${[
         says([('https://cdn.example/a.js', own, ''), ('https://cdn.example/b', own, '')]),
         says([('https://api.example/x', own, 'touch')]),
         says([('wss://live.example', own, 'time')]),
         says([('http://cdn.example/a', own, ''), ('https://api.example/x', own, 'touch')]),
-        // No address of the web, and what the server's admin forbids: opening it
-        // with everything would not bring these.
-        says([('inline', own, ''), ('data', own, ''), ('https://cdn.example/a.png', rule, '')]),
-        says([('https://cdn.example/a.png', own, ''), ('https://cdn.example/a.png', rule, '')]),
+        // No address of the web, and what the server's admin or the page itself
+        // forbids too: opening it with everything would not bring these.
+        says([('inline', own, ''), ('data', own, '')]),
+        for (final policy in [lines, part, other, pages]) ...[
+          says([('https://cdn.example/a', own, ''), ('https://cdn.example/a', policy, '')]),
+          says([('https://cdn.example/a', policy, ''), ('https://cdn.example/a', own, '')]),
+        ],
+        // One of the two is forbidden, the other only waits for the internet.
+        says([
+          ('https://cdn.example/a', own, ''), ('https://cdn.example/a', pages, ''),
+          ('https://cdn.example/b', own, ''),
+        ]),
       ].join(', ')}]));',
     );
     if (said == null) return;
@@ -629,7 +645,8 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       [[stopped, false]],
       [[stopped, true], [stopped, false]],
       <Object?>[],
-      <Object?>[],
+      for (var i = 0; i < 8; i++) <Object?>[],
+      [[stopped, true]],
     ]);
     check(
       ComposedPage(

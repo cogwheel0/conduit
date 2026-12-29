@@ -48,6 +48,9 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
   /// Whether another server is in use now, or none: there is no rule to wait
   /// for, and the file is its source alone.
   bool _elsewhere = false;
+
+  /// Whether the server in use is being read, as on the way to another.
+  bool _switching = false;
   bool _showsSource = false;
   bool _failed = false;
   bool _webViewTooOld = false;
@@ -77,7 +80,12 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
         : null;
     final elsewhere =
         server != _server && !answer.isLoading && !answer.hasError;
-    if (elsewhere != _elsewhere) setState(() => _elsewhere = elsewhere);
+    if (elsewhere != _elsewhere || answer.isLoading != _switching) {
+      setState(() {
+        _elsewhere = elsewhere;
+        _switching = answer.isLoading;
+      });
+    }
     if (rule == _rule) return;
     setState(() {
       _rule = rule;
@@ -138,7 +146,10 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
     final theme = context.conduitTheme;
     final page = _page;
     final sourceOnly =
-        _tooLong || _webViewTooOld || _failed || _rule == null;
+        _tooLong ||
+        _webViewTooOld ||
+        _failed ||
+        _rule == null && !_switching;
     Widget note(String words) => Padding(
       padding: const EdgeInsets.only(bottom: Spacing.sm),
       child: Text(
@@ -158,7 +169,7 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
             note(l10n.htmlFileTooLong)
           else if (_webViewTooOld)
             note(l10n.htmlFileWebViewTooOld)
-          else if (_rule == null) ...[
+          else if (_rule == null && !_switching) ...[
             if (!_elsewhere)
               WaitsForServerRule(child: note(l10n.weCouldntReachServer)),
           ] else if (!_failed) ...[

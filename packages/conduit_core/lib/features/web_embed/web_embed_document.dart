@@ -507,29 +507,33 @@ const String kWebEmbedStoppedHandler = 'conduitEmbedStopped';
 /// touch ends the start, or two seconds after all is there: from then on
 /// somebody reads the page.
 ///
-/// Only addresses of the web count, and not what [serverRule] stops: that stays
-/// stopped however the page is opened.
-String _stoppedLoadsScript(String serverRule) =>
+/// Only addresses of the web count, and only what nothing but the app's own
+/// policy stops: what another one stops as well, the server's rule or the page's
+/// own, stays stopped however the page is opened. The app's is known by its text,
+/// which every engine gives back alike. A rule's may come in other lines, or in
+/// parts.
+final String _stoppedLoadsScript =
     '''
 (() => {
-  const rule = ${jsonForInlineScript(serverRule)};
+  const one = (policy) => String(policy).replace(/\\s+/g, ' ').trim();
+  const own = one(${jsonForInlineScript(_blockedInlinePolicy)});
   const told = new Set();
-  const byRule = new Set();
+  const elsewhere = new Set();
   let started = false;
   addEventListener('load', () => setTimeout(() => { started = true; }, 2000));
   document.addEventListener('securitypolicyviolation', (event) => {
     if (!/^(https?|wss?):/i.test(event.blockedURI)) return;
-    if (rule && event.originalPolicy === rule) {
-      byRule.add(event.blockedURI);
+    if (one(event.originalPolicy) !== own) {
+      elsewhere.add(event.blockedURI);
       return;
     }
     const early = !started && !navigator.userActivation?.hasBeenActive;
-    // Both policies may stop it, and each says so by itself.
+    // Several policies may stop it, and each says so by itself.
     setTimeout(() => {
-      if (byRule.has(event.blockedURI) || told.has(early)) return;
+      if (elsewhere.has(event.blockedURI) || told.has(early)) return;
       told.add(early);
       parent.postMessage({type: 'conduit-embed-stopped', early}, '*');
-    }, rule ? 50 : 0);
+    }, 50);
   });
 })();
 ''';
@@ -674,7 +678,7 @@ String wrapSandboxedHtmlDocument(
       : own;
   final sandboxedSource =
       tellsStoppedLoads && network == WebEmbedNetwork.blocked
-      ? _withFirstScript(readable, _stoppedLoadsScript(serverRule))
+      ? _withFirstScript(readable, _stoppedLoadsScript)
       : readable;
   final encodedSource = escapeHtmlAttribute(
     network == WebEmbedNetwork.blocked
