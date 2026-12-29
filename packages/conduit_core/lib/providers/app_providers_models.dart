@@ -13,6 +13,8 @@ class Models extends _$Models {
   int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
   final ListRepeats _repeats = ListRepeats();
+
+  /// The last read that [_repeats] began.
   ListLoad? _repeat;
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
@@ -831,7 +833,6 @@ class Models extends _$Models {
       return await _readOpenWebUi(api, load, _ListRead.again);
     } finally {
       load.finish();
-      _repeat = null;
     }
   }
 

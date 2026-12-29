@@ -318,26 +318,44 @@ void main() {
     },
   );
 
-  test('who asks for the list anew does not wait for a repeat', () {
-    onFakeTime(() async {
-      final (container, api, _) = await _setup(hermes: false, cached: const []);
-      api.status = 503;
-      container.read(modelsProvider.future).ignore();
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      check(api.calls).equals(1);
-      // The next try is never answered.
-      api.held = Completer<void>();
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      check(api.calls).equals(2);
-      api
-        ..held = null
-        ..response = const [_cached];
-      final began = clock.now();
-      await container.read(modelsProvider.notifier).readAgain(asked: true);
-      check(clock.now()).equals(began);
-      check(container.read(modelsProvider).value).isNotNull().length.equals(1);
+  for (final older in [false, true]) {
+    test('who asks for the list anew does not wait for a repeat'
+        "${older ? ', nor once an older one has ended' : ''}", () {
+      onFakeTime(() async {
+        final (container, api, _) = await _setup(
+          hermes: false,
+          cached: const [],
+        );
+        api.status = 503;
+        container.read(modelsProvider.future).ignore();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        check(api.calls).equals(1);
+        // The next try is never answered.
+        final first = api.held = Completer<void>();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        check(api.calls).equals(2);
+        if (older) {
+          api.held = null;
+          container.invalidate(modelsProvider);
+          container.read(modelsProvider.future).ignore();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          check(api.calls).equals(3);
+          api.held = Completer<void>();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          check(api.calls).equals(4);
+          first.complete();
+          await Future<void>.delayed(Duration.zero);
+        }
+        api
+          ..held = null
+          ..response = const [_cached];
+        final began = clock.now();
+        await container.read(modelsProvider.notifier).readAgain(asked: true);
+        check(clock.now()).equals(began);
+        check(container.read(modelsProvider).value).isNotNull().length.equals(1);
+      });
     });
-  });
+  }
 
   for (final held in [false, true]) {
     test('a list the host would not read again is not read again'
