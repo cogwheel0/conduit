@@ -74,11 +74,25 @@ class WaitingModel
   void wait(StoredComposerModel model) =>
       state = (conversation: _conversation, model: model);
 
-  /// Somebody picked one: that counts.
+  /// Somebody picked one: that counts, also for who waits for the draft on show.
   void picked() {
+    if (_asks case (:final conversation, :final draft)) {
+      // The model is selected right after this.
+      scheduleMicrotask(() {
+        if (!ref.mounted || !identical(conversation, _conversation)) return;
+        final picks = ref.read(isManualModelSelectionProvider.notifier);
+        final pick = picks.pickedFor == PickedFor.words
+            ? picks.pickIn(ref.read(activeConversationProvider))
+            : null;
+        if (pick != null) draft._answer(storedModel(ref.read, pick));
+      });
+    }
     _asks = null;
     state = null;
   }
+
+  /// The new chat on show is for no model of its own.
+  void _over() => state = null;
 }
 
 /// What the new chat on show waits for, if anything.
@@ -121,7 +135,8 @@ final newChatModelProvider = Provider<void>((ref) {
     container.listen(chatPicksSessionProvider, (_, _) => keeper.look()),
     container.listen(selectedModelProvider, (_, _) => keeper.keep()),
     container.listen(isManualModelSelectionProvider, (_, picked) {
-      picked ? keeper.keep() : keeper.ask();
+      if (picked) return keeper.keep();
+      if (!keeper._givesWay) keeper.ask();
     }),
     container.listen(activeConversationProvider, (_, _) => keeper.used()),
   ];
@@ -147,6 +162,9 @@ final class _Keeper {
 
   /// It could not be read: a pick asks again, to be stored.
   bool _failed = false;
+
+  /// The usual model gives way to the draft's, which is known then.
+  bool _givesWay = false;
 
   /// The model used last in this run: picked, or that of the last chat shown.
   String? _used;
@@ -226,11 +244,19 @@ final class _Keeper {
   ) async {
     final store = place.store!;
     final model = await store.readModel(place.scope, place.chatId);
-    draft._answer(model);
-    if (model == null) {
-      await store.forgetModelOfNothing(place.scope, place.chatId);
+    try {
+      if (model == null) {
+        await store.forgetModelOfNothing(place.scope, place.chatId);
+      }
+      if (_ref.mounted && _asked == asked && _place != null) _apply(model);
+    } finally {
+      // Whoever waited finds that model selected.
+      draft._answer(model);
     }
-    if (!_ref.mounted || _asked != asked || _place == null) return;
+  }
+
+  /// Has the new chat on show go to [model], which its draft says, if any.
+  void _apply(StoredComposerModel? model) {
     _known = true;
     switch (_pickedFor) {
       case null:
@@ -241,18 +267,21 @@ final class _Keeper {
       case PickedFor.chatAlone:
         return;
       case PickedFor.usual:
-        // It gives way, and the draft is asked again.
         if (model == null) return;
-        return _read(isManualModelSelectionProvider.notifier).set(false);
     }
     final waiting = _read(waitingModelProvider.notifier);
     if (model == null) {
       // The last place's, of the same new chat.
-      if (waitingModel(_read) != null) waiting.picked();
+      if (waitingModel(_read) != null) waiting._over();
       return keep();
     }
     if (_read(reviewerModeProvider)) return;
     waiting.wait(model);
+    if (_pickedFor == PickedFor.usual) {
+      _givesWay = true;
+      _read(isManualModelSelectionProvider.notifier).set(false);
+      _givesWay = false;
+    }
     _used = model.id;
     showChatModel(_ref);
   }

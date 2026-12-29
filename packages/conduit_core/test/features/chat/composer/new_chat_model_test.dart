@@ -171,7 +171,7 @@ void main() {
     /// The account keeps the chat, and has nothing for its server to answer.
     Future<void> noneForTheServer() async {
       final kept = await account.select(account.messages).get();
-      check(kept.map((message) => message.model).nonNulls.toSet()).deepEquals({localId});
+      check(kept.map((message) => message.model).toSet()).deepEquals({localId});
       final waiting = await account.select(account.outboxOps).get();
       check(
         waiting.map((op) => op.kind),
@@ -332,6 +332,9 @@ void main() {
             final shown = selected(app)!;
             final asked = captureChatSendOwner(app.container);
             check(asked.model.now(app.container)).isNull();
+            final found = draftsModel(
+              app.container.read,
+            ).answered.then((_) => selected(app)?.id);
             final call = app.container.read(
               FutureProvider((ref) => resolveVoiceCallEligibility(ref)).future,
             );
@@ -345,14 +348,22 @@ void main() {
             check(service.asked).isEmpty();
             held.complete();
             await Future.wait(holds);
+            check(
+              await found,
+              because: 'who is let go finds it selected',
+            ).equals(theirs ? localId : shown.id);
             check((await call).model?.id).equals(theirs ? localId : shown.id);
             await sending;
             final kept = [
               for (final drafts in [account, device])
                 ...await drafts.select(drafts.messages).get(),
             ];
-            check(kept.map((message) => message.model).nonNulls.toSet())
-                .deepEquals({theirs ? localId : shown.id});
+            check(kept.map((message) => message.model).toSet())
+                .deepEquals({
+                  theirs ? localId : shown.id,
+                  // A question for the server names none.
+                  if (!theirs && shown.id == 'account-default') null,
+                });
             if (theirs) check(service.asked).deepEquals(['local']);
           });
         }
@@ -360,7 +371,8 @@ void main() {
 
       test('one picked before the draft has said its model is taken at once',
           () async {
-        final (:app, :box) = await run();
+        final service = _Services();
+        final (:app, :box) = await run(service.overrides);
         final usual = mint(app, 'cloud');
         final local = mint(app, 'local');
         app.discovery.list([usual, local]);
@@ -377,11 +389,31 @@ void main() {
         ];
         startNewChat(app.container);
         await pumpEventQueue();
+        final before = captureChatSendOwner(app.container);
+        final sending = durableSend(
+          app.container,
+          'When is it low?',
+          null,
+          askedBy: before,
+        );
+        final call = app.container.read(
+          FutureProvider((ref) => resolveVoiceCallEligibility(ref)).future,
+        );
+        await pumpEventQueue();
+        check(before.model.now(app.container)).isNull();
         chooseModelByHand(app.container, usual);
         check(
           captureChatSendOwner(app.container).model.now(app.container),
         ).identicalTo(usual);
+        await pumpEventQueue();
+        check(
+          before.model.now(app.container),
+          because: 'who waited goes on with it, before the storage answers',
+        ).identicalTo(usual);
+        check((await call).model).identicalTo(usual);
         held.complete();
+        await sending;
+        check(service.asked).deepEquals(['cloud']);
         await Future.wait(holds);
         await settle();
         check(selected(app)).identicalTo(usual);
