@@ -23,7 +23,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
-    show connectivityServiceProvider, isOnlineProvider;
+    show isOnlineProvider;
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_core/sync/sync_triggers.dart';
@@ -37,6 +37,7 @@ import 'package:test/test.dart' as package show test;
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/online.dart';
 import 'support/step_clock.dart' show OutboxClock;
 import 'support/window.dart';
 
@@ -85,14 +86,6 @@ void main() {
     ),
   );
 
-  /// Asks for the server now, not at the core's next check of it.
-  Future<void> reachServer() async {
-    while (!app.read(isOnlineProvider)) {
-      await app.read(connectivityServiceProvider).checkNow();
-      await pumpEventQueue();
-    }
-  }
-
   /// [until], with the outbox's clock moved on to each wait as it is asked for.
   Future<void> passUntil(String what, bool Function() ok) async {
     final from = clock.now;
@@ -101,7 +94,6 @@ void main() {
         final left = [for (final op in ops) (op.kind, op.status, op.lastError)];
         fail('not within ten minutes: $what, with $left');
       }
-      await reachServer();
       final due = [for (final op in ops) ?op.nextAttemptAt];
       if (due.isEmpty || ops.any(_underWay)) {
         await until(
@@ -145,7 +137,10 @@ void main() {
     clock = OutboxClock();
     runtime = await startTestCore(
       temporary,
-      overrides: [syncClockProvider.overrideWithValue(clock)],
+      overrides: [
+        syncClockProvider.overrideWithValue(clock),
+        onlineIsTheTests,
+      ],
     );
     addTearDown(runtime.dispose);
     app = runtime.container;
@@ -243,7 +238,7 @@ void main() {
         });
     addTearDown(watch.cancel);
     owui.chats.stopServer();
-    runtime.reportNetwork(online: false);
+    await app.setOnline(false);
     first = await send('And egrets?');
     await until(
       'the first shows queued',
@@ -261,8 +256,7 @@ void main() {
 
   Future<void> backOnline() async {
     owui.chats.startServer();
-    runtime.reportNetwork(online: true);
-    await reachServer();
+    await app.setOnline(true);
   }
 
   void test(String name, Future<void> Function() body) =>
@@ -514,7 +508,7 @@ void main() {
 
     // The attempt fails: the server and the connection are gone again.
     owui.chats.stopServer();
-    runtime.reportNetwork(online: false);
+    await app.setOnline(false);
     reply.complete();
     await until(
       'the second waits again',

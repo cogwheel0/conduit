@@ -10,8 +10,6 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:conduit_core/sync/clock.dart' show syncClockProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -21,6 +19,7 @@ import 'package:test/test.dart';
 
 import 'support/fake_owui_auth_server.dart';
 import 'support/core.dart';
+import 'support/online.dart';
 import 'support/step_clock.dart';
 import 'support/window.dart';
 
@@ -52,7 +51,10 @@ void main() {
     outbox = OutboxClock(runs: true);
     runtime = await startTestCore(
       temporary,
-      overrides: [syncClockProvider.overrideWithValue(outbox)],
+      overrides: [
+        syncClockProvider.overrideWithValue(outbox),
+        onlineIsTheTests,
+      ],
     );
     addTearDown(runtime.dispose);
     owui =
@@ -991,17 +993,6 @@ void main() {
     expect(answer['done'], isTrue);
   });
 
-  /// Reports the network [online] or not, as the window does, and completes
-  /// once the core reads it so.
-  Future<void> reportNetwork({required bool online}) {
-    final read = Completer<void>();
-    final watch = runtime.container.listen<bool>(isOnlineProvider, (_, next) {
-      if (next == online && !read.isCompleted) read.complete();
-    });
-    runtime.reportNetwork(online: online);
-    return read.future.whenComplete(watch.close);
-  }
-
   /// Sends into [chatId], streams the answer's first word, stops the server
   /// in the middle of it, and presses Stop while it is away: the sent turn.
   Future<SendTurnAccepted> stopWhileAway(String chatId) async {
@@ -1031,7 +1022,7 @@ void main() {
     await until(() => streamed);
 
     chats.stopServer();
-    await reportNetwork(online: false);
+    await runtime.container.setOnline(false);
     await clock.during(turns.stop(chatId));
     return sent;
   }
@@ -1060,7 +1051,7 @@ void main() {
 
     // Started again with no task running, its copy not done and empty.
     owui.chats.startServer();
-    runtime.reportNetwork(online: true);
+    await runtime.container.setOnline(true);
     // The update has gone, past its stop and the save that follows it.
     await clock.during(
       (db.select(db.outboxOps)..where((op) => op.chatId.equals(chatId)))
@@ -1081,7 +1072,7 @@ void main() {
     final chats = owui.chats..startServer();
     final elsewhere = chats.runElsewhere(chatId);
     final saved = chats.chatSaved = Completer<String>();
-    runtime.reportNetwork(online: true);
+    await runtime.container.setOnline(true);
     expect(await clock.during(saved.future), chatId);
 
     expect(chats.stopped, isEmpty);
@@ -1159,7 +1150,7 @@ void main() {
           .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
     );
     // Only then does the connection count as gone.
-    runtime.reportNetwork(online: false);
+    await runtime.container.setOnline(false);
     await until(() => endedQueued.isNotEmpty);
 
     expect(endedQueued, [sent.assistantMessageId]);
@@ -1167,7 +1158,7 @@ void main() {
     expect(turns.isRunning(chatId), isFalse);
 
     chats.startServer();
-    runtime.reportNetwork(online: true);
+    await runtime.container.setOnline(true);
     await until(() => completed.contains(sent.assistantMessageId));
     expect(
       chats.completions.where(
