@@ -1021,12 +1021,13 @@ class PullSync {
     String chatId, {
     bool Function(Map<String, dynamic> response)? storeIf,
   }) async {
+    final reader = _readerAccountId?.call();
     for (var read = 1; ; read++) {
       final resp = await fetchChatRaw(chatId);
       if (resp == null) return null;
       if ((storeIf != null && !storeIf(resp)) ||
           isUnlistedChatResponse(resp) ||
-          await _isAnotherPersons(resp)) {
+          await _isNotOf(reader, resp)) {
         final fetchedGeneration = _generationsAtFetch[resp];
         bool outdated() =>
             fetchedGeneration != null && fetchedGeneration != _locks.generation;
@@ -1079,10 +1080,11 @@ class PullSync {
     }
   }
 
-  /// Whether [resp] is another person's chat: never stored, whoever asks, as
-  /// its rows would be pushed as this account's. One stored here already is not.
-  Future<bool> _isAnotherPersons(Map<String, dynamic> resp) async {
-    final (reader, owner) = (_readerAccountId?.call(), resp['user_id']);
+  /// Whether [resp] is another person's chat than [reader]'s, who it was asked
+  /// for and may have left since: never stored, whoever asks, as its rows would
+  /// be pushed as this account's. One stored here already is not.
+  Future<bool> _isNotOf(String? reader, Map<String, dynamic> resp) async {
+    final owner = resp['user_id'];
     return reader != null &&
         owner is String &&
         owner != reader &&

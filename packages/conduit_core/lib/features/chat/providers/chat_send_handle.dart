@@ -61,6 +61,10 @@ final class ChatSendPlaceholderHandle {
     _sent = sent?..known(messageId: userMessageId);
   }
 
+  /// Takes what was sent along out of the message box, for a send that turns out
+  /// to have been taken after it failed.
+  void Function()? _emptyTray;
+
   /// Completes once the message will not be lost: [accepted], or handed to a
   /// Hermes or Direct run.
   Future<void> get whenTaken => _taken.future;

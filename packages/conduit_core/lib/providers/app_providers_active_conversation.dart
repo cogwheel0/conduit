@@ -523,11 +523,17 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
   // sync store would otherwise push edits to it and it can never appear in
   // this user's chat list.
   final currentUserId = ref.read(currentUserProvider2)?.id;
+  Map<String, dynamic>? answered;
   var fullConversation = await fetchChatNowForOpen(
     ref,
     rawConversationId,
-    storeIf: (response) =>
-        !isReadOnlySharedOwner(response['user_id']?.toString(), currentUserId),
+    storeIf: (response) {
+      answered = response;
+      return !isReadOnlySharedOwner(
+        response['user_id']?.toString(),
+        currentUserId,
+      );
+    },
   );
   if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
     throw OpenWebUiConversationOwnershipException(
@@ -575,5 +581,12 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     data: {'messages': fullConversation.messages.length},
   );
 
-  return withChatStorageProvenance(fullConversation, ChatStorageKind.openWebUi);
+  return withChatStorageProvenance(
+    withUndecidedReplies(
+      ref.read(undecidedRepliesProvider),
+      fullConversation,
+      answered,
+    ),
+    ChatStorageKind.openWebUi,
+  );
 }

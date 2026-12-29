@@ -338,7 +338,6 @@ class ChatApp {
     );
     api.dio.httpClientAdapter = web;
     api.dio.interceptors.clear();
-    final session = Object();
     container = ProviderContainer(
       overrides: [
         ...also,
@@ -366,7 +365,7 @@ class ChatApp {
         backoffProvider.overrideWithValue(
           Backoff(baseMs: 3600000, capMs: 3600000, jitter: () => 0.9),
         ),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(session),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
         if (answering == null)
           requestCompletionRunnerProvider.overrideWithValue(runner)
         else

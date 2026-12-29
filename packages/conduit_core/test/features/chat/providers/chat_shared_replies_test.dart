@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpException;
 import 'dart:typed_data';
@@ -5,10 +6,13 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/pull_sync.dart' show PullSync;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -53,7 +57,18 @@ class _Web implements HttpClientAdapter {
 
   /// Runs once the message is stored, before anything reads the chat again.
   void Function()? onStored;
+
+  /// Runs as a read of the chat fails, from the message on.
+  void Function()? onUnread;
   final sent = <Map<String, dynamic>>[];
+  final _asked = Completer<void>();
+
+  /// The request of the message that is [sending] has come. Fails where the send
+  /// ends without one.
+  Future<void> asked(Future<Object?> sending) => Future.any([
+    _asked.future,
+    sending.then((ended) => fail('Sent nothing, and ended with $ended.')),
+  ]);
   final saves = <String>[];
 
   @override
@@ -73,6 +88,7 @@ class _Web implements HttpClientAdapter {
     if (options.path == '/api/chat/completions') {
       final body = Map<String, dynamic>.from(options.data as Map);
       sent.add(body);
+      if (!_asked.isCompleted) _asked.complete();
       _sent = true;
       if (send case _Send.answered || _Send.replyLost) {
         _write(body);
@@ -105,6 +121,7 @@ class _Web implements HttpClientAdapter {
         return json({'detail': 'Prohibited'}, 401);
       }
       if (_sent && !readable) {
+        onUnread?.call();
         throw DioException.connectionError(
           requestOptions: options,
           reason: 'offline',
@@ -260,6 +277,8 @@ void main() {
     check(await db.chatsDao.getChat(_chat)).isNull();
     check(await db.messagesDao.getForChat(_chat)).isEmpty();
     check(await db.select(db.outboxOps).get()).isEmpty();
+    final cached = await db.select(db.appCache).get();
+    check(cached.where((row) => row.key.contains(_chat))).isEmpty();
     check(web.saves).isEmpty();
   }
 
@@ -358,9 +377,7 @@ void main() {
       final sending = send('And storks?');
       // Taken back once the chat was read before the send.
       if (!stillAllowed) {
-        while (web.sent.isEmpty) {
-          await Future<void>.delayed(Duration.zero);
-        }
+        await web.asked(sending);
         server.setTakesReplies(_chat, false);
       }
       final (:taken, :error) = await sending;
@@ -391,14 +408,57 @@ void main() {
     },
   );
 
+  for (final (arrived, sameSignIn) in [
+    (false, true),
+    (true, true),
+    (false, false),
+  ]) {
+    test('one that can\'t be looked up either, with another chat open by then, '
+        '${!sameSignIn
+            ? 'is gone with the sign-in'
+            : arrived
+            ? 'is there once, as it had arrived,'
+            : 'waits in its own chat'} when that is opened again', () async {
+      final herons = app.container.read(activeConversationProvider)!;
+      web
+        ..send = arrived ? _Send.replyLost : _Send.lost
+        ..readable = false
+        ..onUnread = () => app.container
+            .read(activeConversationProvider.notifier)
+            .set(
+              herons.copyWith(id: 'mine', userId: null, messages: const []),
+            );
+      await send('And storks?');
+      check(shown()).isEmpty();
+      web.readable = true;
+      if (!sameSignIn) {
+        app.container.invalidate(openWebUiAuthSessionEpochProvider);
+      }
+
+      app.container.invalidate(loadConversationProvider(_chat));
+      final again = await app.container.read(
+        loadConversationProvider(_chat).future,
+      );
+      app.container.read(activeConversationProvider.notifier).set(again);
+      await pumpEventQueue();
+      check(shown()).deepEquals([
+        'Any herons?', 'One.', //
+        if (sameSignIn) ...['And storks?', arrived ? 'Two.' : ''],
+      ]);
+      final last = app.container.read(chatMessagesProvider).last;
+      check(last.error?.failure?.known).equals(
+        sameSignIn && !arrived ? AnswerErrorCode.maybeSent : null,
+      );
+      await nothingKept();
+    });
+  }
+
   test(
     'Stop ends one\'s own answer there, and keeps nothing of it here',
     () async {
       web.send = _Send.running;
       final sending = durableSend(app.container, 'And storks?', null);
-      while (web.sent.isEmpty) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await web.asked(sending);
       check(app.container.read(isOwnChatStreamingProvider)).isTrue();
       await app.container.read(stopGenerationSettledProvider)();
       await sending.then((_) {}, onError: (Object _) {});
@@ -452,5 +512,47 @@ void main() {
     final Conversation? read = await app.engine.pullChatNow(_chat);
     check(read?.messages).isNotNull().length.equals(2);
     await nothingKept();
+  });
+
+  test('nor one whose account leaves while the chat is read', () async {
+    var asked = 0;
+    final pull = PullSync(
+      client: ChatSyncClient(server),
+      db: db,
+      locks: ConversationLocks(),
+      readerAccountId: () => asked++ == 0 ? FakeOpenWebUiServer.userId : null,
+    );
+    check((await pull.pullChat(_chat))?.messages).isNotNull().length.equals(2);
+    await nothingKept();
+  });
+
+  for (final readable in [true, false]) {
+    test('what went with a reply that ${readable ? 'arrived' : 'may have '
+              'arrived'} after a lost answer leaves the message box', () async {
+      final tray = app.container.read(contextAttachmentsProvider.notifier);
+      tray.addWeb(
+        displayName: 'Tides',
+        content: 'High at six.',
+        url: 'https://tides.example',
+      );
+      web
+        ..send = _Send.replyLost
+        ..readable = readable;
+      check(await send('And storks?')).equals((taken: true, error: null));
+      check(app.container.read(contextAttachmentsProvider)).isEmpty();
+      await nothingKept();
+    });
+  }
+
+  test('what went with a reply that did not arrive stays in it', () async {
+    final tray = app.container.read(contextAttachmentsProvider.notifier);
+    tray.addWeb(
+      displayName: 'Tides',
+      content: 'High at six.',
+      url: 'https://tides.example',
+    );
+    web.send = _Send.lost;
+    check((await send('And storks?')).taken).isFalse();
+    check(app.container.read(contextAttachmentsProvider)).length.equals(1);
   });
 }
