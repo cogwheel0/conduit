@@ -34,7 +34,7 @@ use gpui_kit::{
 };
 
 use super::CitationTarget;
-use super::fence::Fence;
+use super::fence::{Fences, Line};
 use crate::l10n::ActiveL10n as _;
 use crate::views::channels::link;
 
@@ -431,7 +431,7 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
     }
     let mut chunks = vec![];
     let mut start = 0;
-    let mut fence: Option<Fence> = None;
+    let mut fences = Fences::default();
     let mut math = false;
     let mut prev_line = "";
     let mut offset = 0;
@@ -439,13 +439,9 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         // Fences and display math.
-        if let Some(open) = fence {
-            if open.closed_by(line) {
-                fence = None;
-            }
-        } else if let Some(open) = Fence::opened_by(line) {
-            fence = Some(open);
-        } else if let Some(rest) = trimmed.strip_prefix("$$") {
+        if fences.read(line) == Line::Outside
+            && let Some(rest) = trimmed.strip_prefix("$$")
+        {
             // `$$x$$` on one line opens and closes.
             if !rest.contains("$$") {
                 math = !math;
@@ -454,7 +450,7 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
         offset += line.len();
         let blank = trimmed.is_empty();
         if blank
-            && fence.is_none()
+            && !fences.in_code()
             && !math
             && offset - start >= CHUNK_MIN
             && !is_list_or_table(prev_line)
@@ -604,7 +600,7 @@ pub fn streaming_cut(md: &str) -> usize {
         }
     };
 
-    let mut fence: Option<Fence> = None;
+    let mut fences = Fences::default();
     let mut display: Option<usize> = None;
     let mut inline_math: Option<usize> = None;
     // Escaped `\$$` / `\$` that may be math still being written.
@@ -621,34 +617,42 @@ pub fn streaming_cut(md: &str) -> usize {
         let line = &md[i..line_end];
         let complete = line_end < len;
         let body = line.trim_start_matches(' ');
-        if let Some(open) = fence {
-            if complete && open.closed_by(line) {
-                fence = None;
-            } else if !complete && open.may_be_closed_by(line) {
-                // A closing fence being typed: not code text.
-                hold(i, HOLD_INLINE);
+        let role = if display.is_none() && esc_display.is_none() {
+            fences.read(line)
+        } else {
+            Line::Outside
+        };
+        match role {
+            Line::Outside => {}
+            Line::Code { closing, .. } => {
+                if !complete && closing {
+                    // A closing fence being typed: not code text.
+                    hold(i, HOLD_INLINE);
+                }
+                i = line_end + 1;
+                continue;
             }
-            i = line_end + 1;
-            continue;
-        }
-        if display.is_none()
-            && esc_display.is_none()
-            && let Some(open) = Fence::opened_by(line)
-        {
-            // A fence ends whatever inline span was open.
-            (inline_math, code, link, esc_inline) = (None, None, None, None);
-            emphasis.clear();
-            brackets.clear();
-            let blank = ['>', ' ', '\t', '\n'];
-            // Held while being typed, and until its code has begun: the
-            // block's chrome (its box and language bar) mounts with the
-            // first character of code, never as an empty "Python" box.
-            if !complete || md[line_end + 1..].trim_matches(blank).is_empty() {
-                hold(i, HOLD_INLINE);
+            Line::Closing => {
+                if !complete {
+                    hold(i, HOLD_INLINE);
+                }
+                i = line_end + 1;
+                continue;
             }
-            fence = Some(open);
-            i = line_end + 1;
-            continue;
+            Line::Opening => {
+                // A fence ends whatever inline span was open.
+                (inline_math, code, link, esc_inline) = (None, None, None, None);
+                emphasis.clear();
+                brackets.clear();
+                // Held while being typed, and until its code has begun: the
+                // block's chrome (its box and language bar) mounts with the
+                // first character of code, never as an empty "Python" box.
+                if !complete || !fences.code_begins(&md[line_end + 1..]) {
+                    hold(i, HOLD_INLINE);
+                }
+                i = line_end + 1;
+                continue;
+            }
         }
         if line.trim().is_empty() && complete {
             // A blank line ends the paragraph: what never closed was text.
@@ -966,12 +970,20 @@ mod hold_back_tests {
         // In a list and a quote, too.
         assert_eq!(shown("a\n\n- ```py"), "a\n\n");
         assert_eq!(shown("a\n\n> ```py\n> "), "a\n\n");
-        for (code, closing) in [("- ```\n  x\n", "  ``"), ("> ```\n> x\n", "> ``")] {
-            assert_eq!(shown(&format!("{code}{closing}")), code);
-            let after = format!("{code}{closing}`\n\nThis is ");
+        for (code, margin) in [("- ```\n  x\n", "  "), ("> ```\n> x\n", "> ")] {
+            assert_eq!(shown(&format!("{code}{margin}``")), code);
+            let after = format!("{code}{margin}```\n\nThis is ");
             assert_eq!(shown(&format!("{after}**bol")), after);
-            let more = format!("{code}  price = $5 * 3 **");
+            let more = format!("{code}{margin}price = $5 * 3 **");
             assert_eq!(shown(&more), more);
+        }
+        // A lone `>` is code, too, where no quote is open.
+        assert_eq!(shown("a\n\n```sh\n>"), "a\n\n```sh\n>");
+        assert_eq!(shown("a\n\n> ```sh\n> >"), "a\n\n> ```sh\n> >");
+        // Behind the closing line, and where four spaces make no fence, the text
+        // is held as any other.
+        for text in [">```\n>x\n>    ```\nAfter ", "    ```python\n\nAfter "] {
+            assert_eq!(shown(&format!("{text}**bol")), text);
         }
         // Markup inside a fence is code, never held.
         let code = "```\nprice = $5 * 3 **\n";

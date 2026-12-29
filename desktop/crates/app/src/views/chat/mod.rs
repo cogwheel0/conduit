@@ -91,10 +91,11 @@ pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 /// The text of the last fenced code block in `markdown`, if any: as it is drawn,
 /// without the marks and the indent of the list or quote it stands in.
 pub fn last_code_block(markdown: &str) -> Option<String> {
-    let fenced = |source: &str| source.starts_with(['`', '~']) && diagrams::fence_closed(source);
-    let blocks = diagrams::code_blocks(markdown);
-    let last = blocks.into_iter().rfind(|(_, source)| fenced(source))?;
-    Some(last.0)
+    let blocks = diagrams::code_blocks(markdown).into_iter();
+    let mut fenced = blocks.filter(|(code, source)| {
+        source.starts_with(['`', '~']) && diagrams::fence_closed(source, code)
+    });
+    Some(fenced.next_back()?.0)
 }
 
 #[cfg(test)]
@@ -133,5 +134,6 @@ mod tests {
         }
         // Unclosed (still streaming): not a block yet.
         assert_eq!(last_code_block("```\nhalf"), None);
+        assert_eq!(last_code_block("```sh\n> ```"), None);
     }
 }

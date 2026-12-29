@@ -107,8 +107,7 @@ pub fn fenced_codes(markdown: &str) -> Vec<String> {
     blocks.map(|(code, _)| code).collect()
 }
 
-/// [`fenced_codes`], each with its source: from its fence on, whose further lines
-/// have the marks of the quotes it stands in.
+/// [`fenced_codes`], each with its source, from its fence on.
 pub(super) fn code_blocks(markdown: &str) -> Vec<(String, &str)> {
     let mut options = markdown::ParseOptions::gfm();
     options.constructs.math_text = true;
@@ -131,32 +130,21 @@ pub(super) fn code_blocks(markdown: &str) -> Vec<(String, &str)> {
     out
 }
 
-/// Whether a fenced block's source ends with its closing fence. In a quote the
-/// marks of that are before it, as before every line but the first.
-pub fn fence_closed(source: &str) -> bool {
-    let mut lines = source.trim_end_matches(['\n', '\r']).lines();
-    let Some(open) = lines.next() else {
-        return false;
-    };
-    let open = open.trim_start();
-    let Some(c) = open.chars().next().filter(|c| *c == '`' || *c == '~') else {
+/// Whether a block's source ends with its closing fence: with a line of the
+/// fence's marks that the parser didn't take for one of its `code`. So nothing
+/// has to be told from what is before it on the line: that can be the marks of a
+/// quote or code that looks like them.
+pub fn fence_closed(source: &str, code: &str) -> bool {
+    let source = source.trim_end_matches(['\n', '\r']);
+    let Some(mark) = source.chars().next().filter(|c| matches!(c, '`' | '~')) else {
         // An indented block: complete as it stands.
         return true;
     };
-    let run = open.chars().take_while(|x| *x == c).count();
-    let quoted = lines.clone().all(|line| line.trim_start().starts_with('>'));
-    match lines.next_back() {
-        Some(last) => {
-            let last = last.trim();
-            let last = if quoted {
-                last.trim_start_matches(['>', ' ', '\t'])
-            } else {
-                last
-            };
-            last.chars().count() >= run && last.chars().all(|x| x == c)
-        }
-        None => false,
-    }
+    let run = source.chars().take_while(|c| *c == mark).count();
+    let last = source.lines().next_back().unwrap_or_default().trim_end();
+    let marks = last.chars().rev().take_while(|c| *c == mark).count();
+    let code_lines = code.split('\n').count() * usize::from(!code.is_empty());
+    marks >= run && source.lines().count() > code_lines + 1
 }
 
 /// Fenced code in a message: Mermaid and charts drawn inline once complete
@@ -185,7 +173,7 @@ impl MarkdownPlugin for ChatCodePlugin {
         let mdast::Node::Code(c) = node else {
             return None;
         };
-        let closed = cx.node_source(node).is_none_or(fence_closed);
+        let closed = (cx.node_source(node)).is_none_or(|source| fence_closed(source, &c.value));
         Some(
             MarkdownNode::new(
                 "conduit-chat-code-block",
@@ -1520,18 +1508,33 @@ mod tests {
 
     #[test]
     fn a_fence_is_complete_once_its_closing_line_arrives() {
-        assert!(fence_closed("```mermaid\ngraph TD\nA-->B\n```"));
-        assert!(fence_closed("```mermaid\ngraph TD\nA-->B\n```\n"));
-        assert!(fence_closed("~~~~chart\n{}\n~~~~"));
-        assert!(!fence_closed("```mermaid\ngraph TD\nA-->B"));
-        assert!(!fence_closed("```mermaid\ngraph TD\nA-->B\n``"));
-        // A shorter run does not close a longer fence.
-        assert!(!fence_closed("````mermaid\nA\n```"));
-        assert!(!fence_closed("```mermaid"));
-        // Neither does code that looks quoted.
-        assert!(!fence_closed("```sh\na\n> ```"));
-        // An indented block has no fence to wait for.
-        assert!(fence_closed("    let x = 1;"));
+        for (markdown, closed) in [
+            ("```mermaid\ngraph TD\nA-->B\n```", true),
+            ("```mermaid\ngraph TD\nA-->B\n```\n", true),
+            ("~~~~chart\n{}\n~~~~", true),
+            ("```sh\n```", true),
+            ("```mermaid\ngraph TD\nA-->B", false),
+            ("```mermaid\ngraph TD\nA-->B\n``", false),
+            // A shorter run does not close a longer fence.
+            ("````mermaid\nA\n```", false),
+            ("```mermaid", false),
+            ("```mermaid\n\n", false),
+            // Neither does code that looks quoted, all of it or not.
+            ("```sh\na\n> ```", false),
+            ("```sh\n> ```", false),
+            ("- ```sh\n  > a\n  > ```", false),
+            ("> ```sh\n> a\n> > ```", false),
+            ("> ```sh\n> > ```\n> ```", true),
+            // An indented block has no fence to wait for.
+            ("    let x = 1;", true),
+            ("    ```sh", true),
+        ] {
+            let blocks = code_blocks(markdown);
+            let [(code, source)] = &blocks[..] else {
+                panic!("{markdown}");
+            };
+            assert_eq!(fence_closed(source, code), closed, "{markdown}");
+        }
     }
 
     /// Each as the text view parses it, its closing line there or not.
@@ -1553,7 +1556,8 @@ mod tests {
             for (markdown, closed) in [(&half, false), (&whole, true)] {
                 let blocks = code_blocks(markdown);
                 assert_eq!(blocks.len(), 1, "{markdown}");
-                assert_eq!(fence_closed(blocks[0].1), closed, "{markdown}");
+                let (code, source) = &blocks[0];
+                assert_eq!(fence_closed(source, code), closed, "{markdown}");
                 assert!(!blocks[0].0.contains('>') || blocks[0].0.contains("-->"));
             }
         }
