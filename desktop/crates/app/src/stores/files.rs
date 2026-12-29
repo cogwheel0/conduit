@@ -36,12 +36,31 @@ pub struct FileAccess {
 
 impl Global for FileAccess {}
 
-/// A file on the active account's server.
+/// A file on the active account's server, or a picture that a chat holds itself
+/// ([`FileRef::in_chat`]).
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct FileRef {
     /// The active account's id (its `ServerSummary.id`).
     pub server_id: String,
     pub file_id: String,
+}
+
+/// Begins the `server_id` of a chat's own picture: no account's id does.
+const IN_CHAT: &str = "chat:";
+
+impl FileRef {
+    /// Chat `chat`'s own picture `name` (`ChatFileDto::in_chat`).
+    pub fn in_chat(chat: &str, name: &str) -> Self {
+        Self {
+            server_id: format!("{IN_CHAT}{chat}"),
+            file_id: name.to_string(),
+        }
+    }
+
+    /// The chat that holds it, when it is one's own picture.
+    pub fn chat(&self) -> Option<&str> {
+        self.server_id.strip_prefix(IN_CHAT)
+    }
 }
 
 /// A channel message's file as a message's files list draws it: a file the
@@ -103,11 +122,16 @@ fn sniff(b: &[u8]) -> Option<ImageFormat> {
 
 /// Fetches `file` on the daemon's tokio runtime; any executor can await it.
 async fn fetch(http: HttpClient, file: FileRef) -> Result<(Vec<u8>, String), String> {
+    if let Some(bytes) = super::held_pictures::read(&file) {
+        return Ok((bytes.to_vec(), String::new()));
+    }
     let (tx, rx) = futures::channel::oneshot::channel();
     runtime::shared().spawn(async move {
-        let result = http
-            .file(&file.server_id, &file.file_id)
-            .await
+        let read = match file.chat() {
+            Some(chat) => http.chat_picture(chat, &file.file_id).await,
+            None => http.file(&file.server_id, &file.file_id).await,
+        };
+        let result = read
             .map(|f| (f.bytes.to_vec(), f.content_type))
             .map_err(|e| e.to_string());
         let _ = tx.send(result);
@@ -142,7 +166,10 @@ fn read_picture<T: Send + 'static>(
     let http = cx.try_global::<FileAccess>().and_then(|a| a.http.clone());
     let renderer = cx.svg_renderer();
     async move {
-        let id = file.file_id.clone();
+        let id = match file.chat() {
+            Some(_) => "in a chat".to_string(),
+            None => file.file_id.clone(),
+        };
         let fetched = async {
             let http = http.ok_or_else(|| "the daemon is not running".to_string())?;
             let (bytes, content_type) = fetch(http, file).await?;

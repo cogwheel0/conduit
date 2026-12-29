@@ -173,6 +173,11 @@ pub struct RowHost {
 }
 
 impl RowHost {
+    pub(super) fn chat_id(&self, cx: &App) -> Option<String> {
+        let store = self.store.upgrade()?;
+        Some(store.read(cx).chat_id().to_string())
+    }
+
     /// The models Regenerate With offers, by id and name.
     pub fn models(&self, cx: &App) -> Vec<(String, String)> {
         self.composer
@@ -3182,10 +3187,14 @@ impl Render for UserRow {
             None => format!("{you}: {}", item.shown()),
         };
         let files = (!item.files.is_empty()).then(|| {
+            let chat = self.host.chat_id(cx);
             file_list(
                 &format!("user-{key}"),
                 &item.files,
-                self.host.server_id.as_deref(),
+                super::blocks::FilesOf {
+                    server: self.host.server_id.as_deref(),
+                    chat: chat.as_deref(),
+                },
                 &l10n,
                 &t,
                 window,

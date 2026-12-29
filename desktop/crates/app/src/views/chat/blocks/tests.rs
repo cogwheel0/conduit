@@ -401,6 +401,38 @@ fn data_pictures_are_decoded_once_each() {
     );
 }
 
+/// A picture that the chat holds is read from it, for that chat alone, and any
+/// other file from the account's server.
+#[test]
+fn a_file_is_read_from_whoever_holds_it() {
+    let file = |id: Option<&str>, picture: Option<&str>| ChatFileDto {
+        id: id.map(Into::into),
+        name: "heron.png".into(),
+        image: true,
+        content_type: None,
+        data_url: None,
+        in_chat: picture.map(|name| conduit_protocol::ChatPictureDto {
+            name: name.into(),
+            size: 9,
+        }),
+        library_kind: None,
+        terminal: None,
+    };
+    let of = FilesOf {
+        server: Some("harbour"),
+        chat: Some("pier"),
+    };
+    let held = of.file(&file(None, Some("9-0a"))).unwrap();
+    assert_eq!(held, FileRef::in_chat("pier", "9-0a"));
+    assert_eq!(held.chat(), Some("pier"));
+    let on_server = of.file(&file(Some("f1"), None)).unwrap();
+    assert_eq!(on_server.chat(), None);
+    assert_eq!(on_server.server_id, "harbour");
+    let nowhere = FilesOf::default();
+    assert_eq!(nowhere.file(&file(None, Some("9-0a"))), None);
+    assert_eq!(nowhere.file(&file(Some("f1"), None)), None);
+}
+
 /// A compaction inside an answer reads by where it stands, as its
 /// header and its spoken label.
 #[test]

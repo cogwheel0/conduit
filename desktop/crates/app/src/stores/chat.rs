@@ -47,6 +47,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -370,6 +371,9 @@ pub struct PendingMessage {
     pub message_id: Option<String>,
     pub text: String,
     pub files: Vec<ChatFileDto>,
+    /// The pictures of `files` that only this window has
+    /// ([`super::held_pictures`]), kept as long as it is shown.
+    pub held: Vec<Arc<Vec<u8>>>,
     /// The question an edit replaces.
     pub replaces: Option<String>,
     /// When it was sent, as its stored copy will say.
@@ -382,6 +386,7 @@ impl PendingMessage {
             message_id: None,
             text: text.into(),
             files: vec![],
+            held: vec![],
             replaces: None,
             sent_ms: chrono::Local::now().timestamp_millis(),
         }

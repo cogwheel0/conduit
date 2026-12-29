@@ -34,13 +34,13 @@ use gpui_kit::{
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::files::{
-    FileRef, save_marked, say_failed, stage_bytes, stage_file, whole_picture,
+    FileRef, read_file, save_marked, say_failed, stage_bytes, stage_file, whole_picture,
 };
 
 /// One picture the viewer can show.
 #[derive(Clone)]
 pub enum ViewerImage {
-    /// On the server, through the daemon's `/files`.
+    /// On the server, or in the chat, through the daemon ([`FileRef`]).
     File { file: FileRef, name: String },
     /// Carried inline by the message (a `data:` image).
     Data { image: Arc<Image>, name: String },
@@ -316,11 +316,18 @@ pub fn copy_image(image: ViewerImage, cx: &mut App) {
         }
         ViewerImage::File { file, name } => {
             let turn = crate::copy_turn::CopyTurn::begin(cx);
-            let staged = stage_file(file, &name, cx);
+            // A chat's own picture is not written to the disk for this.
+            let read = match file.chat() {
+                Some(_) => read_file(file, cx),
+                None => {
+                    let staged = stage_file(file, &name, cx);
+                    cx.background_spawn(async move {
+                        std::fs::read(staged.await?).map_err(|e| e.to_string())
+                    })
+                }
+            };
             cx.spawn(async move |cx| {
-                let bytes = staged
-                    .await
-                    .and_then(|path| std::fs::read(&path).map_err(|e| e.to_string()));
+                let bytes = read.await;
                 let image = bytes.and_then(|bytes| {
                     crate::stores::files::image_format("", &bytes)
                         .map(|format| Image::from_bytes(format, bytes))

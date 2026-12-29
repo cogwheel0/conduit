@@ -2303,7 +2303,7 @@ impl ChatPane {
             self.keep_words(&text, &mentions, window, cx);
             return;
         }
-        let files = self.composer_store.read(cx).pending_files();
+        let pending = self.composer_store.read(cx).pending_message(text.clone());
         let model = self
             .composer_store
             .read(cx)
@@ -2327,10 +2327,6 @@ impl ChatPane {
             return;
         };
         self.composer.update(cx, |c, _| c.went_out());
-        let pending = PendingMessage {
-            files,
-            ..PendingMessage::new(text.clone())
-        };
         // Whose settings the first message carries (not their values).
         let sent_params = self.composer_store.read(cx).sent_params();
         let compare = options.compare_models.clone();

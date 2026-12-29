@@ -1,13 +1,15 @@
-//! The pictures a message carries itself (`data:` URLs), as [`super::file_list`]
-//! draws them.
+//! A message's pictures and files, as [`super::file_list`] draws them: those
+//! it carries itself (`data:` URLs), and where the others are read from.
 
 use std::sync::Arc;
 
 use conduit_protocol::ChatFileDto;
-use gpui_kit::{App, ElementId, Image, ImageFormat, ImageSource, Window};
+use gpui_kit::{App, ElementId, Image, ImageCacheError, ImageFormat, ImageSource, Window};
 
 use super::{ImageState, decode_data_image, fit_image};
-use crate::stores::media::CarriedImage;
+use crate::stores::files::{FileRef, file_image_state};
+use crate::stores::held_pictures;
+use crate::stores::media::{CarriedImage, Tile};
 
 type Decoded = Vec<Option<Arc<Image>>>;
 
@@ -15,6 +17,45 @@ type Decoded = Vec<Option<Arc<Image>>>;
 thread_local! {
     /// How often a message's pictures were decoded.
     pub(crate) static DECODINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whose files a [`file_list`] shows: the account's server, for those it holds,
+/// and the chat, for the pictures it holds itself.
+#[derive(Clone, Copy, Default)]
+pub struct FilesOf<'a> {
+    pub server: Option<&'a str>,
+    pub chat: Option<&'a str>,
+}
+
+impl FilesOf<'_> {
+    /// Where `file` is read from; none for one that is all here, or that
+    /// nothing here can read.
+    pub(crate) fn file(self, file: &ChatFileDto) -> Option<FileRef> {
+        if let Some(picture) = &file.in_chat {
+            return held_pictures::file(&picture.name)
+                .or_else(|| Some(FileRef::in_chat(self.chat?, &picture.name)));
+        }
+        Some(FileRef {
+            server_id: self.server?.to_string(),
+            file_id: file.id.clone()?,
+        })
+    }
+}
+
+/// Where `file`'s picture is. The stored copy of a message just sent names its
+/// pictures anew: until one is loaded, what the window showed of it stays.
+pub(super) fn shown_picture(
+    f: &ChatFileDto,
+    file: &FileRef,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Result<Tile, ImageCacheError>> {
+    let state = file_image_state(file, window, cx);
+    if state.is_some() {
+        return state;
+    }
+    let held = held_pictures::like(f.in_chat.as_ref()?)?;
+    file_image_state(&held, window, cx).filter(Result::is_ok)
 }
 
 /// Each of `files`' pictures carried as a `data:` URL, decoded (None for

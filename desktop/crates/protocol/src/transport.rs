@@ -92,6 +92,10 @@ pub mod routes {
     /// `GET` of a kept name under it, with the same chat or folder: the bytes.
     pub const DRAFT_FILES: &str = "/draft-files";
 
+    /// `GET` of a name under it ([`crate::ChatPictureDto`]), with the chat it is
+    /// in as `x-conduit-chat`: a picture that the chat holds itself.
+    pub const CHAT_PICTURES: &str = "/chat-pictures";
+
     /// `POST`, the file's bytes as the raw body: a file for the next message
     /// to a LibreChat model, sent at once to the LibreChat server of the
     /// account in use, which keeps it for the turn that names its id. Taken
