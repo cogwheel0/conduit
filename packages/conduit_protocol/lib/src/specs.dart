@@ -1573,6 +1573,18 @@ abstract final class ConduitMethodSpecs {
         params: ArtifactPageMessage.fromJson,
         result: ArtifactPageAnswer.fromJson,
       );
+  static const embedsVisualization =
+      ConduitMethodSpec<VisualizationPageQuery, VisualizationPage>(
+        ConduitMethods.embedsVisualization,
+        params: VisualizationPageQuery.fromJson,
+        result: VisualizationPage.fromJson,
+      );
+  static const embedsVisualizationLibrary =
+      ConduitMethodSpec<VisualizationLibraryQuery, VisualizationLibrarySource>(
+        ConduitMethods.embedsVisualizationLibrary,
+        params: VisualizationLibraryQuery.fromJson,
+        result: VisualizationLibrarySource.fromJson,
+      );
 
   // diagrams.*
 
@@ -3438,6 +3450,8 @@ abstract final class ConduitMethodSpecs {
         embedsHtmlFile,
         embedsArtifact,
         embedsArtifactMessage,
+        embedsVisualization,
+        embedsVisualizationLibrary,
         diagramsRender,
         speechGet,
         speechToggle,

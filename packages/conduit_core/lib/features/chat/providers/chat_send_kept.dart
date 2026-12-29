@@ -2,8 +2,14 @@ part of 'chat_providers.dart';
 
 /// Keeps [message], which is sent from the chat on show, until it is safe
 /// ([SentMessages]). [fromBox] says that it takes what is attached in the message
-/// box. Null where this chat keeps no drafts.
-SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
+/// box. [model] is the one it goes to, if that is known. Null where this chat keeps
+/// no drafts.
+SentMessage? _keepSent(
+  dynamic ref,
+  String message, {
+  required bool fromBox,
+  required Model? model,
+}) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
     final active = ref.read(activeConversationProvider) as Conversation?;
@@ -22,6 +28,13 @@ SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
     return messages.keep(
       from,
       message,
+      model: model == null
+          ? StoredComposerModel.undecided
+          : storedModel(
+              ref.read,
+              model,
+              usual: !(ref.read(isManualModelSelectionProvider) as bool),
+            ),
       plain: windows,
       withItems: fromBox,
       boxHasIt: fromBox && !windows,

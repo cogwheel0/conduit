@@ -46,6 +46,41 @@ void main() {
     await container.read(authStateManagerProvider.future);
   });
 
+  test(
+    'a proxy refusal for the account in charge is its session expiring',
+    () async {
+      final status = ServersService(container).status();
+      await api.asked.future;
+      api.health.complete(HealthCheckResult.proxyAuthRequired);
+      await status;
+      check(manager.issues).deepEquals([AuthFailureKind.proxySessionExpired]);
+    },
+  );
+
+  test('a proxy refusal that comes back after another account took over is '
+      'not that account\'s', () async {
+    final status = ServersService(container).status();
+    await api.asked.future;
+    // Another account signs in while the check is out.
+    epoch = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    api.health.complete(HealthCheckResult.proxyAuthRequired);
+    await status;
+    check(manager.issues).isEmpty();
+  });
+
+  test("a proxy refusal of a connection replaced meanwhile is not the new "
+      "one's", () async {
+    final replaced = api;
+    final status = ServersService(container).status();
+    await replaced.asked.future;
+    api = _Api();
+    container.invalidate(apiServiceProvider);
+    replaced.health.complete(HealthCheckResult.proxyAuthRequired);
+    await status;
+    check(manager.issues).isEmpty();
+  });
+
   // #1860: the probe's client refused it before it left the device; the
   // status says so rather than "could not connect".
   test('a server Tailscale refused is told as such in the status', () async {
@@ -125,12 +160,12 @@ final class _Api extends ApiService {
 }
 
 final class _Manager extends AuthStateManager {
-  var issues = 0;
+  final issues = <AuthFailureKind?>[];
 
   @override
   Future<AuthState> build() async =>
       const AuthState(status: AuthStatus.authenticated, token: 'token');
 
   @override
-  void onAuthIssue([AuthFailureKind? kind]) => issues++;
+  void onAuthIssue([AuthFailureKind? kind]) => issues.add(kind);
 }

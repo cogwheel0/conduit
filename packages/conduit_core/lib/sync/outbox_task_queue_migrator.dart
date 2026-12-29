@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -541,7 +542,7 @@ class OutboxTaskQueueMigrator {
 
   static String _titleFromText(String text) {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return 'New Chat';
+    if (trimmed.isEmpty) return kNewChatTitle;
     return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
   }
 

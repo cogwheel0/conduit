@@ -1389,6 +1389,16 @@
       "result": "ArtifactPageAnswer"
     },
     {
+      "name": "embeds.visualization",
+      "params": "VisualizationPageQuery",
+      "result": "VisualizationPage"
+    },
+    {
+      "name": "embeds.visualizationLibrary",
+      "params": "VisualizationLibraryQuery",
+      "result": "VisualizationLibrarySource"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"

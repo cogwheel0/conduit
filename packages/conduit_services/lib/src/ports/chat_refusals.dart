@@ -1,3 +1,4 @@
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
@@ -28,7 +29,7 @@ final class ChatRefusalsPort {
         ChatRefusal.moved => ChatRefusalKind.moved,
         ChatRefusal.gone => ChatRefusalKind.gone,
       },
-      title: title,
+      title: chatNameOf(title),
     );
     if (!_reaches(refused)) _owed.add((refused, owner));
   }

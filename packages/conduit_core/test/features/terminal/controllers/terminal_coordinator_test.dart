@@ -125,6 +125,17 @@ void main() {
     return container;
   }
 
+  test('a file a model shows is asked for by its exact name', () async {
+    final container = openTerminal();
+    final events = container.read(terminalDisplayFileProvider.notifier);
+    events.handleEvent('terminal:display_file', {'path': '/work/notes.txt '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+    events.handleEvent('terminal:display_file', {'path': ' '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+  });
+
   test('opening another chat, which has a terminal of its own, reads each '
       'thing of it once', () async {
     final container = openTerminal();

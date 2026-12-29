@@ -19,4 +19,17 @@ final visualizationFixtures = <String, Object>{
     html: "<p>High tide at 06:12</p><svg viewBox='0 0 10",
     showsToolRow: true,
   ),
+  'visualizationPageQuery': const VisualizationPageQuery(title: 'Tide heights'),
+  'visualizationPage': const VisualizationPage(
+    html: '<!doctype html><iframe sandbox=allow-scripts></iframe>',
+    frameScripts: '(() => {})();',
+    contentRules: '[]',
+    purifier: 'window.DOMPurify = {};',
+  ),
+  'visualizationLibraryQuery': const VisualizationLibraryQuery(
+    library: 'chartjs',
+  ),
+  'visualizationLibrarySource': const VisualizationLibrarySource(
+    source: 'window.Chart = {};',
+  ),
 };

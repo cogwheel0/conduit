@@ -2828,6 +2828,19 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
   'draftUnstored': const Draft(stored: false),
+  'draftModel': const Draft(
+    text: 'Half a thought',
+    model: DraftModelDto(
+      id: 'hermes:agent:default',
+      name: 'Harbour',
+      state: 'offered',
+    ),
+  ),
+  'draftModelDto': const DraftModelDto(id: ''),
+  'draftSaveModel': const DraftSave(
+    text: 'Half a thought',
+    model: 'hermes:agent:default',
+  ),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',
     text: 'Summarise the packing list',

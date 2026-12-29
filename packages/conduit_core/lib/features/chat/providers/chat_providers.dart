@@ -26,8 +26,14 @@ import 'package:dio/dio.dart'
     show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
+import 'package:conduit_core/models/shared_chat.dart';
+import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
+import 'package:conduit_core/network/unanswered.dart'
+    show UnansweredRequest, unansweredRequestOf;
+import 'package:conduit_core/sync/sync_api_client.dart' show saysChatIsGone;
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/wakelock_port.dart';
@@ -357,7 +363,11 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
         resolveComposerDraftContext,
         windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/draft_model.dart'
+    show storedModel;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -394,6 +404,7 @@ part 'chat_direct_completion.dart';
 part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
+part 'chat_folder.dart';
 part 'chat_generation_control.dart';
 part 'chat_headless_completion.dart';
 part 'chat_local_save.dart';
@@ -428,8 +439,10 @@ part 'chat_send_handle.dart';
 part 'chat_send_kept.dart';
 part 'chat_send_message.dart';
 part 'chat_send_placeholder.dart';
+part 'chat_send_refusals.dart';
 part 'chat_session_scope.dart';
 part 'chat_shared_links.dart';
+part 'chat_shared_replies.dart';
 part 'chat_session_lifecycle.dart';
 part 'chat_terminal_agents.dart';
 part 'chat_streaming_content.dart';

@@ -214,9 +214,12 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     return !stored.any((message) => message.id == tail.id);
   }
 
-  bool _shouldAdoptServerMessages(List<ChatMessage> serverMessages) {
+  bool _shouldAdoptServerMessages(
+    List<ChatMessage> serverMessages, {
+    bool emptied = false,
+  }) {
     if (serverMessages.isEmpty && _messages.isNotEmpty) {
-      return false;
+      return emptied;
     }
     if (_messagesDifferByCoreFields(serverMessages, _messages)) {
       return true;
@@ -554,15 +557,21 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     ];
   }
 
+  /// Shows [copy], the server's. One without a message is taken for a chat not
+  /// read yet, unless it was [justRead]: the chat is empty then.
   void _adoptServerMessages(
     List<ChatMessage> copy, {
     required String source,
+    bool justRead = false,
   }) {
     final storedMessages = _withEndsShownHere(copy);
     final serverMessages = _keepRunningComparisonAnswers(
       _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
     );
-    if (!_shouldAdoptServerMessages(serverMessages)) {
+    if (!_shouldAdoptServerMessages(
+      serverMessages,
+      emptied: justRead && copy.isEmpty,
+    )) {
       _recheckEarlierAnswers();
       return;
     }

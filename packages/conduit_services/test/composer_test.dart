@@ -499,6 +499,13 @@ void main() {
         1,
       )['retry'],
     ).equals('exhausted');
+    check(
+      uploadRetryArgs(
+        const LibreChatApiException(message: 'refused', needsHttps: true),
+        1,
+        openWebUi: false,
+      )['failure'],
+    ).equals('libreChatHttpsOnly');
     // Never sent, a file for LibreChat waits, however often it was tried.
     check(
       uploadRetryArgs(
@@ -519,6 +526,54 @@ void main() {
         1,
       )['retry'],
     ).equals('indeterminate');
+  });
+
+  test('a file refused as it is uploaded comes back with what the server '
+      'said', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response
+        ..statusCode = 400
+        ..headers.contentType = ContentType.json
+        ..write('{"detail": "The rope store is full."}');
+      await request.response.close();
+    });
+    final workers = WorkerManager(maxConcurrentTasks: 1);
+    addTearDown(workers.dispose);
+    final api = ApiService(
+      serverConfig: ServerConfig(
+        id: 'harbour',
+        name: 'Harbour',
+        url: 'http://127.0.0.1:${server.port}',
+      ),
+      workerManager: workers,
+      authToken: 'synthetic-token',
+    );
+    addTearDown(api.dispose);
+    Object? refused;
+    try {
+      await api.uploadFileBytes('tides.txt', [1, 2, 3]);
+    } catch (error) {
+      refused = error;
+    }
+    final args = uploadRetryArgs(refused!, 1);
+    check(args['retry']).equals('retryable');
+    check(args['name']).equals('Harbour');
+    check(args['detail']).equals('The rope store is full.');
+
+    final libreChat = uploadRetryArgs(
+      const LibreChatApiException(
+        message: 'The rope store is full.',
+        statusCode: 400,
+        said: true,
+      ),
+      1,
+      openWebUi: false,
+    );
+    check(libreChat['name']).equals('LibreChat');
+    check(libreChat['detail']).equals('The rope store is full.');
   });
 
   test("a draft asked for under one account is not the next one's", () async {

@@ -35,8 +35,8 @@ List<ContentBlocker> heldContentBlockers({
 /// to nothing. Text given to the web view carries no headers. Null for any
 /// other request, which the page's policy and the view's settings judge.
 ///
-/// Chromium's web view knows the header from version 152 on. An older one
-/// leaves it unread.
+/// Chromium's web view knows the header from version 152 on
+/// ([webViewHoldsPages]). An older one leaves it unread.
 WebResourceResponse? heldPageAnswer(
   WebResourceRequest request, {
   required String address,
@@ -54,6 +54,42 @@ WebResourceResponse? heldPageAnswer(
         data: utf8.encode(document),
       )
     : null;
+
+const int _firstAndroidWebViewThatHolds = 152;
+
+/// Whether the web view here keeps a held page from every host, before anybody
+/// has opened it: Android's runs the app's script first and knows
+/// [heldPageAnswer]'s header.
+Future<bool> webViewHoldsPages() => _holdsPages ??= _readHoldsPages();
+
+/// As [webViewHoldsPages], null until that is known.
+bool? get webViewHoldsPagesNow =>
+    defaultTargetPlatform == TargetPlatform.android ? _holdsPagesNow : true;
+
+Future<bool>? _holdsPages;
+bool? _holdsPagesNow;
+
+@visibleForTesting
+void debugForgetWebViewHoldsPages() {
+  _holdsPages = null;
+  _holdsPagesNow = null;
+}
+
+Future<bool> _readHoldsPages() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return true;
+  try {
+    final package = await InAppWebViewController.getCurrentWebViewPackage();
+    final version = int.tryParse(package?.versionName?.split('.').first ?? '');
+    return _holdsPagesNow =
+        version != null &&
+        version >= _firstAndroidWebViewThatHolds &&
+        await WebViewFeature.isFeatureSupported(
+          WebViewFeature.DOCUMENT_START_SCRIPT,
+        );
+  } catch (_) {
+    return _holdsPagesNow = false;
+  }
+}
 
 /// How long a view keeps its turn when it never says that its page loads.
 const Duration heldWebViewTurnLimit = Duration(seconds: 2);

@@ -7,6 +7,9 @@ enum ChatSendRoute {
   /// A temporary chat, never stored.
   temporaryChat,
 
+  /// Another person's chat, which takes replies or refuses them: never stored.
+  sharedChat,
+
   /// A Hermes agent, which runs its turns itself.
   hermes,
 
@@ -28,7 +31,8 @@ enum ChatSendRoute {
 
 /// What decides a send's route.
 ///
-/// [temporaryChat]: the open chat is a temporary one.
+/// [temporaryChat]: the open chat is a temporary one. [othersChat]: it is
+/// another person's.
 /// [temporaryChatEnabled]: the temporary-chat switch is on for a new chat.
 /// [hasDatabase]: the app has its local store. [reviewerMode]: the App
 /// Review demo. [modelSelected]: a model is chosen. [hermesModel]: it is a
@@ -38,6 +42,7 @@ enum ChatSendRoute {
 /// none.
 typedef ChatSendRouteFacts = ({
   bool temporaryChat,
+  bool othersChat,
   bool temporaryChatEnabled,
   bool hasDatabase,
   bool reviewerMode,
@@ -51,6 +56,7 @@ typedef ChatSendRouteFacts = ({
 /// How a new message is sent, the first reason that applies winning.
 ChatSendRoute chatSendRoute(ChatSendRouteFacts facts) {
   if (facts.temporaryChat) return ChatSendRoute.temporaryChat;
+  if (facts.othersChat) return ChatSendRoute.sharedChat;
   if (facts.hermesModel) return ChatSendRoute.hermes;
   if (facts.libreChatModel || facts.libreChatChat) {
     return ChatSendRoute.libreChat;

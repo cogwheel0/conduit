@@ -4,12 +4,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
-    show AnswerState;
+    show AnswerState, QueuedCompletionDisplay, QueuedCompletionPhase;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show ChatSettingsUnread;
@@ -32,7 +33,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// Whether the connection is up, as the test sets it.
-final class _Online extends Notifier<bool> {
+base class _Online extends Notifier<bool> {
   @override
   bool build() => true;
 
@@ -40,6 +41,13 @@ final class _Online extends Notifier<bool> {
 }
 
 final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+final class _ProxyAsks extends _Online {
+  @override
+  bool build() => false;
+}
+
+final _proxyAsks = NotifierProvider<_ProxyAsks, bool>(_ProxyAsks.new);
 
 const _refusing = core.Model(
   id: 'refusing-model',
@@ -95,6 +103,9 @@ void main() {
         selectedModelProvider.overrideWith(_NoneSelected.new),
         apiServiceProvider.overrideWith((ref) => api),
         tailscaleRouterProvider.overrideWithValue(router),
+        proxySignInNeededProvider.overrideWithBuild(
+          (ref, _) => ref.watch(_proxyAsks) ? 'server' : null,
+        ),
         activeServerProvider.overrideWith(
           (ref) async => const ServerConfig(
             id: 'server',
@@ -218,6 +229,57 @@ void main() {
       await db.outboxDao.markDone(completion);
     },
   );
+
+  test('an answer waiting while the proxy asks for its sign-in says so, from '
+      'then until the proxy lets the app through', () async {
+    final proxy = container.read(_proxyAsks.notifier);
+    Future<QueuedCompletionDto?> shown() async =>
+        (await queued.forChat('c1')).queued['a1'];
+    final completion = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await namedAfter(
+      () => db.outboxDao.markOfflineDeferred(completion, nextAttemptAt: 0),
+    );
+    expect(await shown(), const QueuedCompletionDto(offline: true));
+
+    await namedAfter(() => proxy.set(true));
+    expect(await shown(), const QueuedCompletionDto(errorType: 'proxySignIn'));
+
+    await namedAfter(() => proxy.set(false));
+    expect(await shown(), const QueuedCompletionDto(offline: true));
+
+    // One that stopped trying says that, with Retry.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a1',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+        ),
+        proxyAsks: true,
+      ),
+      const QueuedCompletionDto(failed: true),
+    );
+
+    // Tailscale's refusal is said over the proxy, still without a connection.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a1',
+          phase: QueuedCompletionPhase.pending,
+          isOffline: true,
+        ),
+        alwaysRefused: 'off',
+        proxyAsks: true,
+      ),
+      const QueuedCompletionDto(offline: true, alwaysRefused: 'off'),
+    );
+  });
 
   test('an answer waiting for its server set to Always while Tailscale is '
       'not connected says why, and its chat is named again when that '

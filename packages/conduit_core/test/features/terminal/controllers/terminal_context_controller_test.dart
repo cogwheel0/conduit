@@ -248,7 +248,8 @@ void main() {
     );
   });
 
-  test('destructive operations use the captured owner while current', () async {
+  test('a file operation is for the captured owner, a listed name as it is and '
+      'a typed one without the spaces round it', () async {
     final service = _MockTerminalService();
     final gateway = _FakeTerminalGateway(service: service)
       ..selectedTerminalId = server.selectionId
@@ -257,53 +258,38 @@ void main() {
       ..sessionScopeId = 'scope-a';
     final harness = _TerminalControllerHarness(gateway);
     addTearDown(harness.dispose);
-    final operationContext = harness.browser.captureOperationContext();
-    check(operationContext).isNotNull();
-    final capturedContext = operationContext!;
-    const entry = TerminalFileEntry(
-      name: 'README.md',
-      path: '/workspace/README.md',
-      isDirectory: false,
-    );
-    when(
-      () => service.moveEntry(
-        server,
-        '/workspace/README.md',
-        '/workspace/renamed.md',
-        sessionScopeId: 'scope-a',
-      ),
-    ).thenAnswer((_) async {});
-    when(
-      () => service.deleteEntry(
-        server,
-        '/workspace/README.md',
-        sessionScopeId: 'scope-a',
-      ),
-    ).thenAnswer((_) async {});
-    when(
-      () => service.listFiles(server, '/workspace/', sessionScopeId: 'scope-a'),
-    ).thenAnswer((_) async => const []);
-    when(() => service.getListeningPorts(server, sessionScopeId: 'scope-a'))
+    final here = harness.browser.captureOperationContext()!;
+    TerminalFileEntry listed(String name, {bool folder = false}) =>
+        TerminalFileEntry(
+          name: name,
+          path: '/workspace/$name${folder ? '/' : ''}',
+          isDirectory: folder,
+        );
+    final asked = <Object?>[];
+    Future<void> note(Invocation call) async =>
+        asked.addAll(call.positionalArguments.skip(1));
+    const scope = 'scope-a';
+    when(() => service.moveEntry(server, any(), any(), sessionScopeId: scope))
+        .thenAnswer(note);
+    when(() => service.deleteEntry(server, any(), sessionScopeId: scope))
+        .thenAnswer(note);
+    when(() => service.createDirectory(server, any(), sessionScopeId: scope))
+        .thenAnswer(note);
+    when(() => service.listFiles(server, any(), sessionScopeId: scope))
+        .thenAnswer((_) async => const []);
+    when(() => service.getListeningPorts(server, sessionScopeId: scope))
         .thenAnswer((_) async => const []);
 
-    await harness.browser.renameEntry(capturedContext, entry, 'renamed.md');
-    await harness.browser.deleteEntry(capturedContext, entry);
-
-    verify(
-      () => service.moveEntry(
-        server,
-        '/workspace/README.md',
-        '/workspace/renamed.md',
-        sessionScopeId: 'scope-a',
-      ),
-    ).called(1);
-    verify(
-      () => service.deleteEntry(
-        server,
-        '/workspace/README.md',
-        sessionScopeId: 'scope-a',
-      ),
-    ).called(1);
+    await harness.browser.renameEntry(here, listed('a.md '), ' b.md ');
+    await harness.browser.renameEntry(here, listed('c ', folder: true), 'd ');
+    await harness.browser.deleteEntry(here, listed('c ', folder: true));
+    await harness.browser.createFolder(here, ' logs ');
+    check(asked).deepEquals([
+      ...['/workspace/a.md ', '/workspace/b.md'],
+      ...['/workspace/c ', '/workspace/d'],
+      '/workspace/c ',
+      '/workspace/logs',
+    ]);
   });
 
   test('an older directory listing cannot replace a newer one', () async {

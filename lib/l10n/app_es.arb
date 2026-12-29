@@ -5859,6 +5859,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Esta página quiere cargar algo de internet. «Abrir vista previa» le permite cargar todo lo que pida.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "No se pudo cargar el contenido incrustado.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5952,6 +5956,7 @@
   "answerErrorAccountBlocked": "{name} ha bloqueado tu cuenta por ahora. Pregunta a quien administra el servidor.",
   "answerErrorHermesReadOnly": "Este chat pertenece a otra app de Hermes, así que aquí solo puedes leerlo. Elige Continuar en una copia para seguir.",
   "answerErrorHermesChatGone": "Hermes ya no tiene este chat. Empieza un chat nuevo para seguir.",
+  "answerErrorMaybeSent": "Puede que {name} ya tenga este mensaje. Cópialo y abre el chat de nuevo para comprobarlo antes de volver a enviarlo.",
   "answerErrorHermesUnsure": "Puede que Hermes lo haya terminado de todos modos. Revisa el chat antes de volver a enviarlo.",
   "answerErrorHermesTooOld": "Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.",
   "answerErrorHermesSavedMessage": "Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.",

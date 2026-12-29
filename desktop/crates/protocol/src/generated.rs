@@ -6194,6 +6194,7 @@ pub struct ChatShare {
 #[serde(rename_all = "camelCase")]
 pub struct ChatSummary {
     pub id: String,
+    /// Empty while the chat has no name; a UI then says "New Chat".
     pub title: String,
     pub updated_at_ms: i64,
     #[serde(default)]
@@ -6924,10 +6925,12 @@ pub struct QueuedCompletionDto {
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`, `httpsOnly` while
-    /// the server takes messages at its https address only, or `notAllowed`
-    /// when it stopped as the account may not do this there. A type a screen
-    /// does not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`; `httpsOnly` while
+    /// the server takes messages at its https address only; `proxySignIn`
+    /// while it waits behind a proxy that asks for its sign-in
+    /// (`AuthSnapshot.proxyAsks`); or `notAllowed` when it stopped as the
+    /// account may not do this there. A type a screen does not know reads as
+    /// none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -7206,6 +7209,7 @@ fn default_chat_search_query_limit() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct ChatSearchHit {
     pub chat_id: String,
+    /// As `ChatSummary.title`.
     pub title: String,
     /// The matching text with the query in context, as the database's
     /// full-text index produced it -- not re-derived in the UI, which would
@@ -9516,6 +9520,59 @@ impl std::fmt::Debug for ArtifactPageAnswer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ArtifactPageAnswer(<redacted>)")
     }
+}
+
+/// Params for `embeds.visualization`: a chart or diagram an answer draws
+/// (`VisualizationDto`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPageQuery {
+    /// What the page's frame is called, for a screen reader:
+    /// `VisualizationDto.title`, or the UI's word for a visualization.
+    pub title: String,
+}
+
+/// Reply to `embeds.visualization`: the page a visualization is drawn in, with
+/// nothing of it yet. It is the same for each of them, and nothing is kept of it.
+/// It is under the rule of the server's admin, and refused while that isn't known,
+/// as `embeds.document` is.
+///
+/// The page posts to the web view's message handler `conduitHost`, from its main
+/// frame, and takes messages by its function `conduitDeliver`: the messages of
+/// `visualizations/messages.json` in the core's fixtures. It comes from the
+/// account's own server and the app; what it draws was written by a model.
+///
+/// The account's server gives the scripts, these and
+/// `embeds.visualizationLibrary`'s: refused with `args.reason`
+/// `librariesUnavailable` where it doesn't, as offline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationPage {
+    /// The page, to load as a string, with no address.
+    pub html: String,
+    /// Run this in every frame, before the page's own scripts.
+    pub frame_scripts: String,
+    /// WebKit content rules (a rule list's JSON) that let it load nothing: set
+    /// them before the page loads, and load none where they can't be set.
+    pub content_rules: String,
+    /// The sanitizer's source, for the page's first message.
+    pub purifier: String,
+}
+
+/// Params for `embeds.visualizationLibrary`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibraryQuery {
+    /// `chartjs`, for an accepted visualization with
+    /// `VisualizationDto.chartjs`.
+    pub library: String,
+}
+
+/// Reply to `embeds.visualizationLibrary`: a script the page is handed as text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualizationLibrarySource {
+    pub source: String,
 }
 
 /// Wrapper around every notification payload.
@@ -13707,6 +13764,7 @@ fn default_intent_chats_query_limit() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct IntentChat {
     pub id: String,
+    /// Empty while the chat has no name.
     pub title: String,
     #[serde(default)]
     pub updated_at_ms: i64,
@@ -15857,7 +15915,7 @@ pub struct AnswerNotice {
     /// The answer's message id, when the server names it.
     #[serde(default)]
     pub message_id: String,
-    /// The chat's title as the server sent it; may be empty.
+    /// The chat's title as the server sent it; empty while it has no name.
     #[serde(default)]
     pub title: String,
 }
@@ -16309,6 +16367,12 @@ pub struct DraftSave {
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The id of the model that somebody picked for this new chat, by hand, by a
+    /// handoff or a link; empty where nobody did, on whatever model it stands.
+    /// Null for one that came with the draft and is not offered now
+    /// (`DraftModelDto.state`): sent as an id, it is picked anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16330,6 +16394,11 @@ pub struct Draft {
     /// itself, and in the reply to `drafts.save`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The model that somebody picked for a new chat, in the reply to
+    /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<DraftModelDto>,
 }
 
 impl Default for Draft {
@@ -16338,12 +16407,35 @@ impl Default for Draft {
             text: Default::default(),
             stored: default_draft_stored(),
             items: None,
+            model: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftModelDto {
+    /// Empty where words for more than one met: somebody has to pick.
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// `offered`; `looking` while that is asked, or could not be found out
+    /// (`models.changed` once there is another answer: ask again); or
+    /// `gone`, also from its own service while another has one of that id. A
+    /// coding agent is always `gone` here: only a window's list
+    /// (`ModelList.agents`) has those.
+    #[serde(default = "default_draft_model_dto_state")]
+    pub state: String,
+}
+
+fn default_draft_model_dto_state() -> String {
+    "gone".to_owned()
 }
 
 /// One thing an unsent message holds beside its words: the `file` or the
@@ -18761,6 +18853,7 @@ pub struct SharedLinkChatDto {
 #[serde(rename_all = "camelCase")]
 pub struct SharedChatDto {
     pub chat_id: String,
+    /// As `ChatSummary.title`.
     #[serde(default)]
     pub title: String,
     /// The link to copy, as `ChatShare.url` builds it; null when the server
@@ -25813,6 +25906,26 @@ pub mod methods {
         type Result = super::ArtifactPageAnswer;
     }
 
+    /// `embeds.visualization`: VisualizationPageQuery -> VisualizationPage.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualization;
+
+    impl RpcMethod for EmbedsVisualization {
+        const NAME: &'static str = "embeds.visualization";
+        type Params = super::VisualizationPageQuery;
+        type Result = super::VisualizationPage;
+    }
+
+    /// `embeds.visualizationLibrary`: VisualizationLibraryQuery -> VisualizationLibrarySource.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsVisualizationLibrary;
+
+    impl RpcMethod for EmbedsVisualizationLibrary {
+        const NAME: &'static str = "embeds.visualizationLibrary";
+        type Params = super::VisualizationLibraryQuery;
+        type Result = super::VisualizationLibrarySource;
+    }
+
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
     /// Flutter page draws with. Refused `rpc.invalidParams` with
     /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -30466,6 +30579,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ArtifactPageAnswer"),
     },
     MethodSpec {
+        name: "embeds.visualization",
+        params: Some("VisualizationPageQuery"),
+        result: Some("VisualizationPage"),
+    },
+    MethodSpec {
+        name: "embeds.visualizationLibrary",
+        params: Some("VisualizationLibraryQuery"),
+        result: Some("VisualizationLibrarySource"),
+    },
+    MethodSpec {
         name: "diagrams.render",
         params: Some("DiagramQuery"),
         result: Some("DiagramSceneDto"),
@@ -33170,6 +33293,7 @@ pub mod conformance {
         "Draft",
         "DraftFileDto",
         "DraftItemDto",
+        "DraftModelDto",
         "DraftRef",
         "DraftSave",
         "EditAnswer",
@@ -33686,6 +33810,10 @@ pub mod conformance {
         "ValvesRef",
         "ValvesSave",
         "VisualizationDto",
+        "VisualizationLibraryQuery",
+        "VisualizationLibrarySource",
+        "VisualizationPage",
+        "VisualizationPageQuery",
         "VoiceModel",
         "VoiceModelRef",
         "VoiceModels",
@@ -34077,6 +34205,7 @@ pub mod conformance {
             "Draft" => roundtrip::<super::Draft>(json),
             "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
             "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
+            "DraftModelDto" => roundtrip::<super::DraftModelDto>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
@@ -34603,6 +34732,10 @@ pub mod conformance {
             "ValvesRef" => roundtrip::<super::ValvesRef>(json),
             "ValvesSave" => roundtrip::<super::ValvesSave>(json),
             "VisualizationDto" => roundtrip::<super::VisualizationDto>(json),
+            "VisualizationLibraryQuery" => roundtrip::<super::VisualizationLibraryQuery>(json),
+            "VisualizationLibrarySource" => roundtrip::<super::VisualizationLibrarySource>(json),
+            "VisualizationPage" => roundtrip::<super::VisualizationPage>(json),
+            "VisualizationPageQuery" => roundtrip::<super::VisualizationPageQuery>(json),
             "VoiceModel" => roundtrip::<super::VoiceModel>(json),
             "VoiceModelRef" => roundtrip::<super::VoiceModelRef>(json),
             "VoiceModels" => roundtrip::<super::VoiceModels>(json),
@@ -34990,11 +35123,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0xb0c68103c25f, // dto Draft
+    0x28cdc6d37f34, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
+    0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0xd7b3754345c0, // dto DraftSave
+    0x41160ffc543a, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xd7f9d2c2fc75, // dto EmbedDocument
@@ -35509,6 +35643,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x240df4c5d1b7, // dto ValvesRef
     0xa91b37c5ff25, // dto ValvesSave
     0xf6a02eff0f07, // dto VisualizationDto
+    0x83ef2863e123, // dto VisualizationLibraryQuery
+    0x2218b6574590, // dto VisualizationLibrarySource
+    0x1efb0e2d3899, // dto VisualizationPage
+    0xe8d9835f76e2, // dto VisualizationPageQuery
     0xc9fe878ea33b, // dto VoiceModel
     0xe8c54ff858e6, // dto VoiceModelRef
     0xb09866081f12, // dto VoiceModels
@@ -35993,6 +36131,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6b55f6df3e70, // method embeds.artifactMessage
     0xc7f68b3b8907, // method embeds.document
     0x4e244ef1fc23, // method embeds.htmlFile
+    0x2e0c4d0bf647, // method embeds.visualization
+    0xef6a2328c6f3, // method embeds.visualizationLibrary
     0x5587225f061b, // method events.subscribe
     0xf28020506177, // method files.list
     0xaaf4d81c969e, // method files.releaseHeld
@@ -36669,6 +36809,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdcef53795d97, // name ConduitMethods.embedsDocument
     0x14a7c6a84bad, // name ConduitMethods.embedsHtmlFile
     0xa3c44f5aa759, // name ConduitMethods.embedsPrefix
+    0x73be30480088, // name ConduitMethods.embedsVisualization
+    0x2e042724b02d, // name ConduitMethods.embedsVisualizationLibrary
     0x117b5e850531, // name ConduitMethods.eventsSubscribe
     0x0f9ffe22f422, // name ConduitMethods.filesList
     0x971f5138b1a1, // name ConduitMethods.filesPrefix

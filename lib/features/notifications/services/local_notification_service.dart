@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../../core/utils/current_localizations.dart';
 import '../../../l10n/app_localizations.dart';
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
@@ -613,6 +614,10 @@ String notificationDisplayTitle(
   AppNotification notification,
   AppLocalizations l10n,
 ) => switch (notification.kind) {
+  NotificationKind.chatCompletion ||
+  NotificationKind.replyFailed ||
+  NotificationKind.chatWaiting when notification.title.trim().isNotEmpty =>
+    chatTitleText(l10n, notification.title.trim()),
   _ when notification.title.trim().isNotEmpty => notification.title.trim(),
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
   NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,

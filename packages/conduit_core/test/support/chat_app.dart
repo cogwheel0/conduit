@@ -325,6 +325,7 @@ class ChatApp {
     required this.online,
     FakeOpenWebUiServer? answering,
     bool selects = false,
+    bool knowsUser = true,
   }) {
     web.server = answering;
     final api = ApiService(
@@ -345,12 +346,14 @@ class ChatApp {
         directLocalDatabaseProvider.overrideWithValue(device),
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),
         currentUserProvider2.overrideWithValue(
-          const User(
-            id: FakeOpenWebUiServer.userId,
-            username: 'ada',
-            email: 'ada@example.test',
-            role: 'user',
-          ),
+          knowsUser
+              ? const User(
+                  id: FakeOpenWebUiServer.userId,
+                  username: 'ada',
+                  email: 'ada@example.test',
+                  role: 'user',
+                )
+              : null,
         ),
         reviewerModeProvider.overrideWithValue(false),
         apiServiceProvider.overrideWithValue(api),

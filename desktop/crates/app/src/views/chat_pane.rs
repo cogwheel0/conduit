@@ -51,6 +51,7 @@ use crate::stores::chat::{
     AnswerReadiness, BusyMode, CHAT_EVENTS, ChatAction, ChatStore, ChatStoreEvent, PendingMessage,
     Subscribe,
 };
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, DraftKey, beyond_account_rights, find_model,
     is_hermes_agent_id,
@@ -213,6 +214,10 @@ pub struct ChatPane {
     /// nothing is in it yet: it is one only with a model that may have them
     /// ([`Self::temporary_off_for`]).
     temporary_by_setting: bool,
+    /// The new chat shown, as it was last selected ([`Self::new_chat_selected`]).
+    new_chat_shown: Option<(bool, Option<String>)>,
+    /// A call was asked for in it before its folder's model was known.
+    call_waits: bool,
     /// [`Self::offers_temporary`], as the menus last heard it.
     temporary_offered: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
@@ -256,6 +261,7 @@ mod draft_copies;
 pub mod earlier;
 mod first_message;
 pub mod more_items;
+pub mod new_chat_folder;
 mod not_loaded;
 mod queue;
 mod send_here;
@@ -400,7 +406,13 @@ impl ChatPane {
                     _ => {}
                 },
             ),
-            cx.observe(&stores.navigation, |this, _, cx| this.sync_selection(cx)),
+            cx.observe(&stores.navigation, |this, _, cx| this.navigation_moved(cx)),
+            // The folder a new chat names above its message box.
+            cx.observe(&stores.chat_list, |this, _, cx| {
+                if this.chat.is_none() {
+                    cx.notify();
+                }
+            }),
             // New Chat: a first message still on its way is left to it. Where
             // one is shown already, what came from outside gives way to the
             // draft, unless more of that comes, and a model it lacks is looked for again (another
@@ -654,6 +666,7 @@ impl ChatPane {
                 this.sync_dictation_offer(cx);
                 this.sync_first(cx);
                 this.load_hermes_commands(cx);
+                this.begin_waiting_call(cx);
                 cx.notify()
             }),
             // Toasts dock above the composer.
@@ -741,6 +754,8 @@ impl ChatPane {
             temporary_chosen: false,
             temporary_hand_chosen: false,
             temporary_by_setting: false,
+            new_chat_shown: None,
+            call_waits: false,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
             dictation_offered: true,
@@ -1375,6 +1390,37 @@ impl ChatPane {
             .map(|a| a.connection.id.clone())
     }
 
+    /// Only where the new chat shown goes can have changed: it stays as it is,
+    /// temporary or not, with all that is in its box.
+    fn navigation_moved(&mut self, cx: &mut Context<Self>) {
+        let shown = self.new_chat_shown.is_some() && self.chat.is_none() && !self.temporary_chosen;
+        if shown && self.new_chat_shown == self.new_chat_selected(cx) {
+            self.file_new_chat(cx);
+            cx.notify();
+        } else {
+            self.sync_selection(cx);
+        }
+    }
+
+    /// The new chat that is selected, if one is: temporary or not, and the folder
+    /// whose own it is.
+    fn new_chat_selected(&self, cx: &App) -> Option<(bool, Option<String>)> {
+        let navigation = self.stores.navigation.read(cx);
+        let Selection::New { temporary } = navigation.selection() else {
+            return None;
+        };
+        let folder = navigation.new_chat_folder().map(str::to_string);
+        Some((*temporary, folder))
+    }
+
+    /// The new chat shown is made in the folder the navigation says.
+    fn file_new_chat(&mut self, cx: &mut Context<Self>) {
+        let (folder, usually) = self.stores.navigation.read(cx).filing_folder();
+        let folder = folder.map(str::to_string);
+        self.composer_store
+            .update(cx, |c, cx| c.file_new_chat_in(folder, usually, cx));
+    }
+
     /// Follows the navigation store's selection.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         // A request for the message box is for the arrival it was made for:
@@ -1393,6 +1439,8 @@ impl ChatPane {
     }
 
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
+        self.new_chat_shown = self.new_chat_selected(cx);
+        self.call_waits = false;
         let selection = self.stores.navigation.read(cx).selection().clone();
         // A Hermes session's chat opens in this pane as any chat does.
         let selection = match selection.chat_id() {
@@ -1445,22 +1493,19 @@ impl ChatPane {
                 self.temporary_hand_chosen = chosen && !self.temporary_fixed(cx);
                 // A temporary chat keeps no draft, but starts in its folder
                 // all the same.
-                let folder = self
-                    .stores
-                    .navigation
-                    .read(cx)
-                    .new_chat_folder()
-                    .map(str::to_string);
+                let navigation = self.stores.navigation.read(cx);
+                let folder = navigation.new_chat_folder().map(str::to_string);
                 let asked = self.asks_temporary(temporary, chosen, cx);
                 self.temporary_by_setting = asked && !temporary;
                 let temporary = asked || self.temporary_fixed(cx);
                 let text = self.composer.read(cx).text(cx);
                 // The chat already shown stays as it is: the rule changes it
                 // in place, below.
-                let temporary = self.composer_store.update(cx, |c, cx| {
-                    c.switch_new_chat(folder, asked, temporary, &text, cx);
-                    c.is_temporary()
+                self.composer_store.update(cx, |c, cx| {
+                    c.switch_new_chat(folder, asked, temporary, &text, cx)
                 });
+                self.file_new_chat(cx);
+                let temporary = self.composer_store.read(cx).is_temporary();
                 self.leave_chat(cx);
                 self.chat = None;
                 if self.first_shown(cx).is_none() {
@@ -3008,36 +3053,40 @@ impl ChatPane {
     /// Every start of a call in the main window comes here, so a call never
     /// saves a chat the composer shows as temporary. Dictation stops: the
     /// call owns the microphone.
+    ///
+    /// While the new chat's folder is asked for its model, the call waits for it
+    /// as a message does, and starts if that chat is shown still.
     fn begin_call(&mut self, cx: &mut Context<Self>) {
+        let goes_to = self.composer_store.read(cx).call_goes_to();
+        self.call_waits = goes_to.is_none();
+        let Some(CallGoesTo { folder_id, model }) = goes_to else {
+            return;
+        };
         if let Some(dictation) = self.composer.read(cx).dictation.clone()
             && dictation.read(cx).is_active()
         {
             dictation.update(cx, |d, cx| d.cancel(cx));
         }
         let chat_id = self.open_chat_id(cx);
-        // The chat's own model, read at the press; before the chat's list has
-        // answered the composer may still show the last chat's, so none is
-        // named and the server takes the last answer's.
         let composer = self.composer_store.read(cx);
-        let model = composer
-            .list_answered()
-            .then(|| composer.selected_model().map(|m| m.id.clone()))
-            .flatten();
-        let navigation = self.stores.navigation.read(cx);
         let temporary = chat_id.is_none()
             && self.temporary_for(composer.next_model().map(|m| m.id.as_str()), cx);
-        let folder = chat_id
-            .is_none()
-            .then(|| navigation.new_chat_folder().map(str::to_string))
-            .flatten();
         let call = conduit_protocol::CallStart {
             chat_id,
             model,
-            folder_id: folder,
+            folder_id,
             temporary,
             earlier_messages: None,
         };
         self.call_asking(call, cx);
+    }
+
+    /// The call that waited for the folder's model ([`Self::begin_call`]).
+    fn begin_waiting_call(&mut self, cx: &mut Context<Self>) {
+        if self.call_waits && self.composer_store.read(cx).call_goes_to().is_some() {
+            self.call_waits = false;
+            self.call_in_new_chat(cx);
+        }
     }
 
     /// The widget's Voice Call and Shortcuts' Start Voice Call, once this
@@ -4604,6 +4653,10 @@ fn with_pane_now(cx: &mut App, f: impl FnOnce(&mut ChatPane, &mut Window, &mut C
 /// would keep them enabled, so the windows take them while they act
 /// ([`crate::views::main_window`], [`crate::menus::app_commands`]).
 pub fn register_actions(cx: &mut App) {
+    cx.on_action(|a: &new_chat_folder::FileNewChat, cx| {
+        let folder = a.folder_id.clone();
+        with_pane(cx, |p, _, cx| p.file_new_chat_in(folder, cx))
+    });
     cx.on_action(|_: &FocusComposer, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)));
     cx.on_action(|_: &FocusModelPicker, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
     cx.on_action(|_: &ChooseModel, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
@@ -5101,6 +5154,7 @@ impl Render for ChatPane {
                             )
                         }),
                 )
+                .children(self.new_chat_folder_row(column, window, cx))
                 .child(
                     div().track_focus(&self.dock_focus).child(composer_dock(
                         toasts,
@@ -7541,6 +7595,7 @@ mod tests {
         mod stored_chat_files;
         mod temporary_off;
         mod temporary_only;
+        mod usual_folder;
 
         /// The header's More › Temporary Chat in a new chat (it replaced the
         /// toolbar's clock): it flips this chat's temporary state whatever
@@ -7673,6 +7728,75 @@ mod tests {
             let sent = daemon.calls::<methods::TurnsSend>();
             assert_eq!(sent.len(), 1);
             assert!(sent[0]["folderId"].is_null());
+        }
+
+        /// The folder new chats usually go to: named at the message box where
+        /// the model's chats have one, and sent with the message. Taken out
+        /// there, the chat keeps its words; New Chat goes as usual again.
+        #[gpui_kit::test]
+        fn a_new_chat_goes_to_the_usual_folder_unless_taken_out(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let in_folder = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let answer = in_folder.clone();
+            daemon.on::<methods::ComposerOptions>(move |_| {
+                Ok(serde_json::json!({
+                    "attachmentRoute": {"destination": "openWebUi"},
+                    "chatInFolder": answer.load(std::sync::atomic::Ordering::SeqCst),
+                }))
+            });
+            daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": ""})));
+            daemon.on::<methods::FoldersDraftModel>(|_| Ok(serde_json::json!({"modelIds": []})));
+            daemon.on::<methods::ChatsList>(|_| {
+                Ok(serde_json::json!({
+                    "chats": [],
+                    "folders": [{"id": "boats", "name": "Boats"}],
+                }))
+            });
+            stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+            vcx.run_until_parked();
+            let shown = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    p.new_chat_folder(cx).map(|f| f.folder.map(|f| f.1))
+                })
+            };
+            assert_eq!(shown(&pane, vcx), None);
+
+            vcx.update(|_, cx| crate::stores::app_settings::wire(&stores, cx));
+            stores.app_settings.update(vcx, |s, cx| {
+                let mut settings = s.settings().clone();
+                settings.new_chat_folder = Some("boats".into());
+                s.adopt(settings, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), Some(Some("Boats".into())));
+
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer
+                    .update(cx, |c, cx| c.set_text("Pack the kite", window, cx));
+                p.file_new_chat_in(None, cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), Some(None));
+            assert_eq!(composer_text(&pane, vcx), "Pack the kite");
+
+            for (folder, text) in [(None, "Any herons?"), (Some("boats"), "Any kites?")] {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text(text.into(), vec![], window, cx)
+                });
+                vcx.run_until_parked();
+                let sent = daemon.calls::<methods::TurnsSend>();
+                assert_eq!(sent.last().unwrap()["folderId"].as_str(), folder);
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
+
+            // A model whose chats have no folder: nothing is said.
+            in_folder.store(false, std::sync::atomic::Ordering::SeqCst);
+            pane.update(vcx, |p, cx| {
+                p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&pane, vcx), None);
         }
 
         #[gpui_kit::test]

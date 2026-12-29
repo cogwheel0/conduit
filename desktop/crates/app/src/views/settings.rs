@@ -51,6 +51,7 @@ pub mod librechat_server;
 pub mod notifications;
 pub mod personalization;
 pub mod profile;
+mod server_lines;
 pub mod server_sheet;
 pub mod tailscale;
 pub mod user_variables;
@@ -1230,6 +1231,10 @@ impl SettingsView {
                 cx,
             ),
             SERVER_SETTINGS_MENU => self.open_server(value, window, cx),
+            chats::NEW_CHAT_FOLDER_MENU => self
+                .stores
+                .app_settings
+                .update(cx, |s, cx| s.set_new_chat_folder(Some(value), cx)),
             menu if menu.starts_with("audio-") => {
                 if let Some(p) = &self.audio {
                     p.update(cx, |p, cx| p.choose(menu, value, window, cx));
@@ -2117,7 +2122,7 @@ impl SettingsView {
         let adding = store.adding();
         let health = self.stores.app_settings.read(cx).health.clone();
         // One row per server, in the order its first account is listed.
-        let mut servers: Vec<ServerLine> = vec![];
+        let mut servers: Vec<server_lines::ServerLine> = vec![];
         for a in store.accounts() {
             let email = a
                 .user
@@ -2127,8 +2132,9 @@ impl SettingsView {
             let row = match servers.iter_mut().find(|s| s.id == a.server_id) {
                 Some(row) => row,
                 None => {
-                    servers.push(ServerLine {
+                    servers.push(server_lines::ServerLine {
                         id: a.server_id.clone(),
+                        opens: a.server_id.clone(),
                         name: a.connection.name.clone(),
                         url: a.connection.url.clone(),
                         email: email.clone(),
@@ -2155,45 +2161,7 @@ impl SettingsView {
         let connected = health.as_ref().filter(|h| h.available).map(|h| h.connected);
         let mut owui: Vec<AnyElement> = servers
             .into_iter()
-            .map(|line| {
-                let name = privacy::name(&line.name, cx);
-                let host = privacy::host(&forms::host_of(&line.url), cx);
-                let email = privacy::email(&line.email, cx);
-                let meta = [host.clone(), email]
-                    .into_iter()
-                    .filter(|p| !p.trim().is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" \u{b7} ");
-                let shown = if name.trim().is_empty() { host } else { name };
-                let mut row = ConnectionRow::new(
-                    SharedString::from(format!("connection-server-{}", line.id)),
-                    "OI",
-                    shown,
-                )
-                .meta(meta);
-                match server_status(&line, connected) {
-                    Some(ServerState::SigningIn) => {
-                        row = row.status(Status::Working, l10n.desktop_signing_in())
-                    }
-                    Some(ServerState::Connected) => {
-                        row = row.status(Status::Connected, l10n.socket_connected())
-                    }
-                    Some(ServerState::Disconnected) => {
-                        row = row.status(Status::Failed, l10n.socket_disconnected())
-                    }
-                    // A word, not the sentence: it must leave the name room.
-                    Some(ServerState::SignedOut) => {
-                        row = row.status(Status::Failed, l10n.desktop_sign_in_again())
-                    }
-                    None => {}
-                }
-                let view = cx.entity().downgrade();
-                let id = line.id.clone();
-                row.on_click(Rc::new(move |_, window, cx| {
-                    let _ = view.update(cx, |v, cx| v.open_server(&id, window, cx));
-                }))
-                .into_any_element()
-            })
+            .map(|line| self.server_row(line, "OI", connected, cx))
             .collect();
         let has_health = visible.contains(&Tab::Connection);
         let has_personal = visible.contains(&Tab::PersonalConnections);
@@ -2244,6 +2212,11 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
+        let libre_chat: Vec<AnyElement> =
+            server_lines::libre_chat(self.stores.accounts.read(cx), busy.as_deref())
+                .into_iter()
+                .map(|line| self.server_row(line, "LC", None, cx))
+                .collect();
         // Direct: each saved connection, opening its editor, then Add
         // Connection…, then the page with the rest (MCP servers, web
         // search, history). The app knows no live state for these, so they
@@ -2398,29 +2371,20 @@ impl SettingsView {
                 .on_click(go(Tab::Hermes, cx))
                 .into_any_element(),
         );
-        vec![
-            settings_section(
-                l10n.backend_chooser_open_web_ui_title(),
-                None,
-                vec![group_card(owui, cx).into_any_element()],
-                cx,
-            )
-            .into_any_element(),
-            settings_section(
-                l10n.desktop_settings_direct_tab(),
-                None,
-                vec![group_card(direct, cx).into_any_element()],
-                cx,
-            )
-            .into_any_element(),
-            settings_section(
-                l10n.desktop_hermes_agent(),
-                None,
-                vec![group_card(hermes, cx).into_any_element()],
-                cx,
-            )
-            .into_any_element(),
+        [
+            (l10n.backend_chooser_open_web_ui_title(), owui),
+            (l10n.libre_chat_title(), libre_chat),
+            (l10n.desktop_settings_direct_tab(), direct),
+            (l10n.desktop_hermes_agent(), hermes),
         ]
+        .into_iter()
+        // LibreChat's has no way to add one of its own: none, no group.
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(title, rows)| {
+            let card = group_card(rows, cx).into_any_element();
+            settings_section(title, None, vec![card], cx).into_any_element()
+        })
+        .collect()
     }
 
     /// Accounts › Sign Out, as the phone's Settings ends: what [`sign_outs`]
@@ -3294,56 +3258,6 @@ impl Render for SettingsView {
     }
 }
 
-/// An Open WebUI server's line on Settings › Connections.
-#[derive(Clone, Debug, Default)]
-struct ServerLine {
-    id: String,
-    name: String,
-    url: String,
-    email: String,
-    /// The account in charge is on this server.
-    active: bool,
-    /// …and its session is there.
-    active_session: bool,
-    /// Some account on it still has a session.
-    any_session: bool,
-    /// An account change on it is running.
-    busy: bool,
-}
-
-/// What a server's row says about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ServerState {
-    SigningIn,
-    Connected,
-    Disconnected,
-    /// Every account on it needs signing in again.
-    SignedOut,
-}
-
-/// A server's state for its row: an account change running on it; the
-/// server in use connected or not (`connected`, from `socket.health`,
-/// `None` while unknown); or every session on it gone. A server that is
-/// neither in use nor signed out says nothing (its state isn't known).
-fn server_status(line: &ServerLine, connected: Option<bool>) -> Option<ServerState> {
-    if line.busy {
-        return Some(ServerState::SigningIn);
-    }
-    if line.active && !line.active_session {
-        return Some(ServerState::SignedOut);
-    }
-    if line.active {
-        return connected.map(|c| {
-            if c {
-                ServerState::Connected
-            } else {
-                ServerState::Disconnected
-            }
-        });
-    }
-    (!line.any_session).then_some(ServerState::SignedOut)
-}
-
 /// The page the account item opens, for the account it shows: Profile
 /// only when that is an Open WebUI account (the one Profile reads and
 /// edits); Accounts for a LibreChat account in charge of the chats (an Open
@@ -3408,6 +3322,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
         ],
         Tab::Connections => vec![
             l.desktop_servers_section(),
+            l.libre_chat_title(),
             l.desktop_add_account_ellipsis(),
             l.desktop_settings_direct_tab(),
             l.desktop_hermes_agent(),
@@ -4250,6 +4165,7 @@ mod redesign_tests {
     /// server in use connected or not, every session on it gone.
     #[test]
     fn a_servers_row_says_only_what_is_known() {
+        use super::server_lines::{ServerLine, ServerState, server_status};
         let line = |active: bool, active_session: bool, any_session: bool, busy: bool| ServerLine {
             active,
             active_session,
@@ -4435,10 +4351,11 @@ mod redesign_tests {
     }
 
     /// Connections shows every saved connection with what is known of it:
-    /// a row per Direct connection and per Hermes connection, each before
-    /// its group's Add Connection… and the link to its page.
+    /// a row per LibreChat server, Direct connection and Hermes connection,
+    /// the last two before their group's Add Connection… and the link to its
+    /// page.
     #[gpui_kit::test]
-    fn connections_lists_each_direct_and_hermes_connection(cx: &mut TestAppContext) {
+    fn connections_lists_every_connection(cx: &mut TestAppContext) {
         use conduit_protocol::{DirectConnectionList, HermesConnections, methods};
         let daemon = FakeDaemon::new();
         let direct: DirectConnectionList = serde_json::from_value(serde_json::json!({
@@ -4465,6 +4382,15 @@ mod redesign_tests {
         });
         let settings =
             cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let mut accounts = crate::stores::accounts::tests::list(vec![]);
+        accounts.libre_chat_accounts = vec![
+            serde_json::from_value(serde_json::json!({
+                "id": "lc1", "baseUrl": "https://quay.example.test", "title": "Quay",
+                "isActive": true, "hasSession": true,
+            }))
+            .expect("a synthetic account"),
+        ];
+        stores.accounts.update(cx, |a, cx| a.adopt(accounts, cx));
         let (view, vcx) = cx.add_window_view(move |window, cx| {
             SettingsView::new(settings, stores, Tab::Desktop, window, cx)
         });
@@ -4476,6 +4402,7 @@ mod redesign_tests {
         // Keyed by the connection, not its place: focus stays on the same
         // connection when one before it goes.
         for row in [
+            "connection-server-https://quay.example.test",
             "connection-direct-d1",
             "connection-direct-d2",
             "connection-hermes-h1",

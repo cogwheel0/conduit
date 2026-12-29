@@ -7702,6 +7702,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "このページはインターネットから何かを読み込もうとしています。「プレビューを開く」を押すと、ページが求めるものをすべて読み込めるようになります。",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "埋め込みコンテンツを読み込めませんでした。",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -7795,6 +7799,7 @@
   "answerErrorAccountBlocked": "{name} があなたのアカウントを一時的に停止しています。サーバーの管理者にお問い合わせください。",
   "answerErrorHermesReadOnly": "このチャットは別の Hermes アプリのものなので、ここでは閲覧しかできません。続けるには「コピーで続ける」を選んでください。",
   "answerErrorHermesChatGone": "このチャットは Hermes に残っていません。続けるには新しいチャットを始めてください。",
+  "answerErrorMaybeSent": "{name} はこのメッセージをすでに受け取っている可能性があります。もう一度送信する前に、メッセージをコピーしてからチャットを開き直して確認してください。",
   "answerErrorHermesUnsure": "Hermes では完了している可能性があります。もう一度送信する前にチャットを確認してください。",
   "answerErrorHermesTooOld": "この Hermes は古すぎるため対応していません。Hermes を更新してから、もう一度お試しください。",
   "answerErrorHermesSavedMessage": "Hermes はメッセージを保存しました。復帰後に実行します。もう一度送信しないでください。",

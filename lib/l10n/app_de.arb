@@ -5859,6 +5859,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Diese Seite möchte etwas aus dem Internet laden. Mit „Vorschau öffnen“ darf sie alles laden, was sie anfordert.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Eingebetteter Inhalt konnte nicht geladen werden.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5952,6 +5956,7 @@
   "answerErrorAccountBlocked": "{name} hat dein Konto vorerst gesperrt. Frag die Person, die den Server betreibt.",
   "answerErrorHermesReadOnly": "Dieser Chat gehört zu einer anderen Hermes-App, du kannst ihn hier nur lesen. Wähle „In einer Kopie fortsetzen“, um weiterzumachen.",
   "answerErrorHermesChatGone": "Hermes hat diesen Chat nicht mehr. Beginne einen neuen Chat, um weiterzumachen.",
+  "answerErrorMaybeSent": "{name} hat diese Nachricht vielleicht schon. Kopiere sie, öffne dann den Chat noch einmal und sieh nach, bevor du sie erneut sendest.",
   "answerErrorHermesUnsure": "Hermes hat das vielleicht trotzdem erledigt. Sieh im Chat nach, bevor du es noch einmal sendest.",
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",

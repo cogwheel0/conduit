@@ -18,7 +18,9 @@ import '../../../shared/theme/color_tokens.dart' show withMinContrast;
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
+import '../../auth/services/proxy_sign_in_again.dart';
 
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
 import 'package:conduit_core/utils/conversation_citations.dart';
@@ -140,6 +142,8 @@ import 'context_compaction_line.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
 import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
+import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart'
+    show ChatTimelineViewport;
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/question_ran_out_line.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
@@ -154,6 +158,7 @@ import 'use_https_button.dart';
 
 part 'assistant_message_attachments.dart';
 part 'assistant_message_footer_action.dart';
+
 // Handle both URL formats: /api/v1/files/{id} and /api/v1/files/{id}/content
 final _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
 
@@ -1760,23 +1765,18 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       settingsUnread: info.settingsUnread,
       httpsOnly: info.httpsOnly,
       notAllowed: info.notAllowed,
+      proxyAsks: ref.watch(proxySignInNeededProvider) != null,
       alwaysRefused: info.showsFailed
           ? null
           : ref.watch(queuedAlwaysRefusalProvider),
     );
-    final title = switch (card.title) {
-      QueuedCardTitle.failed => l10n.chatQueuedFailedTitle,
-      QueuedCardTitle.offline => l10n.chatQueuedOfflineTitle,
-      QueuedCardTitle.pending => l10n.chatQueuedPendingTitle,
-    };
-    final message = queuedCardWords(card.line, l10n);
-    final icon = info.showsFailed
-        ? (Platform.isIOS
-              ? CupertinoIcons.exclamationmark_triangle
-              : Icons.error_outline)
-        : info.isOffline
-        ? (Platform.isIOS ? CupertinoIcons.wifi_slash : Icons.wifi_off)
-        : (Platform.isIOS ? CupertinoIcons.clock : Icons.schedule);
+    final (:title, :message) = queuedCardWords(
+      card.title,
+      card.line,
+      l10n,
+      proxySignIn: l10n.proxySignInEnded,
+    );
+    final icon = queuedCardIcon(card.title, failed: info.showsFailed);
 
     return Container(
       constraints: const BoxConstraints(maxWidth: 560),
@@ -1828,6 +1828,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               ?switch (card.button) {
                 QueuedCardButton.none => null,
                 QueuedCardButton.useHttps => const UseHttpsButton(),
+                QueuedCardButton.signInToProxy =>
+                  const ProxySignInAgainButton(),
                 QueuedCardButton.retry => ConduitButton(
                   onPressed: () => _retryQueuedCompletion(info),
                   text: l10n.retry,
@@ -2210,7 +2212,15 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           }
           return KeyedSubtree(
             key: ValueKey('message-embed-$index-$source'),
-            child: RepaintBoundary(child: WebContentEmbed(source: source)),
+            child: RepaintBoundary(
+              child: WebContentEmbed(
+                source: source,
+                // One still being written may change its page yet.
+                opensItself: !_uiTreatsAsStreaming && _responseCompleted,
+                onResize: ChatTimelineViewport.preserveMcpAppScrollPosition,
+                placeId: '${_markdownStateScopeId()}|embed:$index',
+              ),
+            ),
           );
         })
         .whereType<Widget>()

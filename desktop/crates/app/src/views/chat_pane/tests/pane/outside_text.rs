@@ -63,7 +63,7 @@ fn shared_over_a_draft(
     assert_eq!(attachment_names(pane, vcx), Vec::<String>::new());
 }
 
-fn share(text: &str, fresh: bool, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+pub(super) fn share(text: &str, fresh: bool, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
     let ticket = pane.update(vcx, |p, cx| p.take_new_chat_ticket(fresh, None, cx));
     let content = NewChatContent {
         text: Some(text.into()),
@@ -85,7 +85,7 @@ fn send(daemon: &FakeDaemon, pane: &Entity<ChatPane>, vcx: &mut VisualTestContex
     assert_eq!(sent, before + 1, "nothing was sent");
 }
 
-fn empty_by_hand(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+pub(super) fn empty_by_hand(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
     pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
     vcx.simulate_keystrokes("secondary-a backspace");
     wait_past_saves(vcx);

@@ -185,7 +185,10 @@ void main() {
       'server', () async {
     final api = _SharedApi(<List<Map<String, dynamic>>>[
       [for (var n = 1; n <= 60; n++) _row(n)],
-      [_row(61), _row(62, shareId: '')],
+      [
+        {..._row(61), 'title': 'New Chat'},
+        _row(62, shareId: ''),
+      ],
     ]);
     final list = await ChatsService(containerFor(api)).sharedChats();
     expect(api.asked, <int>[1, 2]);
@@ -199,6 +202,8 @@ void main() {
         updatedAtMs: 1758412801000,
       ),
     );
+    // One still called New Chat has no title of its own.
+    expect(list.chats[60].title, '');
     // A row without a share id is still listed, to unshare; it has no link.
     expect(list.chats.last.chatId, 'chat-62');
     expect(list.chats.last.url, isNull);

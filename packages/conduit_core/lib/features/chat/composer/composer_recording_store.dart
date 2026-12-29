@@ -124,6 +124,14 @@ class ComposerRecordingStore {
         ],
       );
 
+  /// Whether [watchListed] has any now.
+  Future<bool> listsAny(String scope, String chatId) async =>
+      (await _database.composerRecordingsDao.savedIds(
+        scope,
+        chatId,
+        heard: true,
+      )).isNotEmpty;
+
   Future<ComposerRecordingWriter> begin({
     required String id,
     required String scope,
