@@ -404,13 +404,21 @@ final class MathTokenizer {
   /// before with it.
   String _setApart(String text, String Function(String line)? written) {
     if (!text.contains(blockTokenPrefix)) return text;
-    final lines = restoreAddresses(
-      text.replaceAllMapped(_setApartAtTheMargin, (match) => match[1]!),
-    ).split('\n');
+    // An address keeps its formulas hidden, for [restoreAddresses] to put back.
+    final lines = text
+        .replaceAllMapped(
+          _setApartAtTheMargin,
+          (match) => match[_spans.containsKey(match[1]) ? 1 : 0]!,
+        )
+        .replaceAllMapped(_address, (address) => _inline(address[0]!))
+        .split('\n');
     final out = StringBuffer();
     final scanner = FenceScanner();
-    void read(String line) =>
-        (written?.call(line) ?? line).split('\n').forEach(scanner.read);
+    void read(String line) {
+      final shown = restoreAddresses(line);
+      (written?.call(shown) ?? shown).split('\n').forEach(scanner.read);
+    }
+
     // A token that ended its line, in a container: what follows it depends on
     // the next line.
     ({String token, FormulaPlace place, FenceScanner words})? last;
@@ -437,20 +445,11 @@ final class MathTokenizer {
         out.write('\n');
       }
 
-      if (_row.hasMatch(line)) {
-        line = line.replaceAllMapped(_blockToken, (match) {
-          final span = _spans[match[0]]!;
-          return _record(
-            span.source,
-            tex: span.tex,
-            delimiter: MathDelimiter.parenthesis,
-          );
-        });
-      }
+      if (_row.hasMatch(line)) line = _inline(line);
       for (
-        var match = _blockToken.firstMatch(line);
+        var match = _displayIn(line);
         match != null;
-        match = _blockToken.firstMatch(line)
+        match = _displayIn(line)
       ) {
         final token = match[0]!;
         final before = line.substring(0, match.start);
@@ -502,6 +501,24 @@ final class MathTokenizer {
     }
     return out.toString();
   }
+
+  /// The first display token in [line]. The answer can have words that look like
+  /// one.
+  Match? _displayIn(String line) => _blockToken
+      .allMatches(line)
+      .where((match) => _spans.containsKey(match[0]))
+      .firstOrNull;
+
+  /// [text] with its display tokens as inline ones.
+  String _inline(String text) => text.replaceAllMapped(_blockToken, (match) {
+    final span = _spans.remove(match[0]);
+    if (span == null) return match[0]!;
+    return _record(
+      span.source,
+      tex: span.tex,
+      delimiter: MathDelimiter.parenthesis,
+    );
+  });
 
   /// Whether [line], at the margin, goes on in the paragraph [words] ends with,
   /// that of a container.

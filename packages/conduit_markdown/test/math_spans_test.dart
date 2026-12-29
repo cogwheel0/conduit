@@ -201,6 +201,21 @@ void main() {
       }
     });
 
+    test('words that look like a token are none', () {
+      const words =
+          '${MathTokenizer.blockTokenPrefix}7${MathTokenizer.tokenSuffix}';
+      for (final text in [
+        '| $words | \$\$x\$\$ |',
+        'a $words b\n\n- c $words\n  \$\$x\$\$',
+        'a\n\n$words\n\n\$\$x\$\$',
+      ]) {
+        final math = MathTokenizer();
+        final tokens = tokenizeMathOutsideDetailsTags(math, text);
+        expect(math.restore(tokens), text);
+        expect(math.spans, hasLength(1));
+      }
+    });
+
     test('a backslash span holds at least one character', () {
       expect(mathIn(r'\[\]x\] \(\)y\)'), [r'\]x', r'\)y']);
       expect(mathIn(r'a \[\] b \(\) c \['), isEmpty);

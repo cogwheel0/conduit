@@ -89,6 +89,16 @@ void main() {
     test('leaves an address as it is', () {
       const link = r'[the $h$ page](https://a.example/Tide_\(chart\))';
       expect(plain('$link \\(h\\)'), '$link \$h\$');
+      // Whatever else the answer has.
+      for (final address in [
+        r'https://a.example/$p$',
+        r'https://a.example/$$p$$',
+        r'[it](https://a.example/$$p$$)',
+        r'- https://a.example/\[p\]',
+      ]) {
+        expect(plain(address), address);
+        expect(plain('$address\n\n\$\$x\$\$'), startsWith('$address\n'));
+      }
     });
 
     test('leaves a raw < inside math alone', () {
