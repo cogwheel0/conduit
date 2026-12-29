@@ -86,6 +86,10 @@ class _MemoryOn extends PersonalizationSettings {
     }
     return const ServerUserSettings(memoryEnabled: true);
   }
+
+  /// They come from elsewhere, as when another page changes them.
+  void arrive() =>
+      state = const AsyncData(ServerUserSettings(memoryEnabled: true));
 }
 
 class _IdleStartup extends AppStartupFlow {
@@ -707,8 +711,8 @@ void main() {
       }
     });
 
-    testWidgets('a list that fails while the settings are still read ends '
-        'in the error, not an unhandled one', (tester) async {
+    testWidgets('a list that fails while the settings are still read is said '
+        'at once, and ends in no unhandled error', (tester) async {
       _MemoryOn.gate = Completer<void>();
       final native = await _pumpApp(tester);
       native.api.listFailure = DioException.connectionError(
@@ -717,14 +721,16 @@ void main() {
       );
 
       await native.detailAppeared('personalization-memory');
+      final said = [
+        'personalization-memory-error',
+        '${nativeDetailRetryPrefix}personalization-memory',
+      ];
+      expect(memoryRows(native), said);
       _MemoryOn.gate!.complete();
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(memoryRows(native), [
-        'personalization-memory-error',
-        '${nativeDetailRetryPrefix}personalization-memory',
-      ]);
+      expect(memoryRows(native), said);
     });
 
     testWidgets('settings that could not be read are read again, and the '
@@ -837,6 +843,61 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
       expect(native.items('ai-memory'), isNotEmpty);
+    });
+
+    testWidgets('models that fail while the settings are still read are said '
+        'at once', (tester) async {
+      final native = await _pumpApp(tester);
+      _MemoryOn.gate = Completer<void>();
+      _NoModels.down = away;
+      addTearDown(() => _NoModels.down = null);
+      native.container
+        ..invalidate(personalizationSettingsProvider)
+        ..invalidate(modelsProvider);
+
+      await native.detailAppeared('personalization');
+      List<String> rows() => [
+        for (final item in native.items('personalization')) item.id,
+      ];
+      expect(rows(), contains('personalization-error'));
+
+      _MemoryOn.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(rows(), contains('personalization-error'));
+
+      // The model list has repeats of its own.
+      _NoModels.down = null;
+      native.container.invalidate(modelsProvider);
+      await tester.pumpAndSettle();
+      expect(rows(), isNot(contains('personalization-error')));
+    });
+
+    testWidgets('settings that come right behind the failure load the page', (
+      tester,
+    ) async {
+      final native = await _pumpApp(tester);
+      _MemoryOn.down = away;
+      addTearDown(() => _MemoryOn.down = null);
+      var came = false;
+      // Heard before the page hears of the failure, and there before the page
+      // has taken it in.
+      native.container.listen(personalizationSettingsProvider, (_, next) {
+        if (!next.hasError || came) return;
+        came = true;
+        scheduleMicrotask(
+          (native.container.read(personalizationSettingsProvider.notifier)
+                  as _MemoryOn)
+              .arrive,
+        );
+      });
+      native.container.invalidate(personalizationSettingsProvider);
+
+      await native.detailAppeared('system-prompt');
+      expect(came, isTrue);
+      expect(
+        native.items('system-prompt').map((item) => item.id),
+        isNot(contains('system-prompt-error')),
+      );
     });
 
     testWidgets('one failing beside another is said once', (tester) async {

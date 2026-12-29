@@ -859,9 +859,7 @@ class NativeSheetHydrationService {
     if (l10n == null) return;
 
     // Another page on screen means the health page is not.
-    if (detailId != nativeSocketHealthDetailId) {
-      stopFollowing(nativeSocketHealthDetailId);
-    }
+    if (detailId != nativeSocketHealthDetailId) _stopFollowingHealth();
 
     for (final module in _ref.read(settingsPageModulesProvider)) {
       if (module.ownsPage(detailId)) {
@@ -1226,10 +1224,10 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final (settings, models) = await (
+      final (settings, models) = await _both(
         _readFor(NativeSheetRoutes.personalization, personalizationSettingsProvider),
         _readFor(NativeSheetRoutes.personalization, modelsProvider),
-      ).wait;
+      );
       final memoriesPermitted = await _ref.read(
         memoriesPermittedProvider.future,
       );
@@ -1838,12 +1836,12 @@ class NativeSheetHydrationService {
     AppLocalizations l10n,
   ) async {
     try {
-      final (settings, memories) = await (
+      final (settings, memories) = await _both(
         _readFor('personalization-memory', personalizationSettingsProvider),
         _readFor('personalization-memory', userMemoriesProvider)
             .then<List<ServerMemory>?>((memories) => memories)
             .onError<ServerMemoriesOffException>((_, _) => null),
-      ).wait;
+      );
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -2153,7 +2151,10 @@ class NativeSheetHydrationService {
       }
       _accountsShown = const [];
     }
-    if (detailId != nativeSocketHealthDetailId) return;
+    if (detailId == nativeSocketHealthDetailId) _stopFollowingHealth();
+  }
+
+  void _stopFollowingHealth() {
     _socketHealthUpdates?.cancel();
     _socketHealthUpdates = null;
   }
@@ -2210,16 +2211,29 @@ class NativeSheetHydrationService {
       return value;
     } catch (_) {
       if (_openPage == detailId) {
-        _failedReads[provider]?.close();
-        _failedReads[provider] = _ref.container.listen(provider, (_, next) {
+        void take(AsyncValue<T> next) {
           if (next is AsyncData && !next.isLoading) {
             _failedReads.remove(provider)?.close();
             unawaited(hydrateDetail(detailId));
           }
-        });
+        }
+
+        _failedReads[provider]?.close();
+        final waiting = _failedReads[provider] = _ref.container.listen<AsyncValue<T>>(
+          provider,
+          (_, next) => take(next),
+        );
+        // It can have come since the failure.
+        take(waiting.read());
       }
       rethrow;
     }
+  }
+
+  /// Both, or the first failure without waiting for the other.
+  Future<(A, B)> _both<A, B>(Future<A> a, Future<B> b) async {
+    await Future.wait<Object?>([a, b], eagerError: true);
+    return (await a, await b);
   }
 
   void _forgetFailedReads() {
