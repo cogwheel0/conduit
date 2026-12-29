@@ -199,6 +199,35 @@ void main() {
     expect(channel, findsOneWidget);
   });
 
+  testWidgets('Retry spins on over channels from before when its own read is '
+      'overtaken and ends first', (tester) async {
+    final api = await open(tester);
+    api.away = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    api.away = true;
+    unawaited(list(tester).refresh());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(words, findsOneWidget);
+
+    final held = api.held = [];
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    unawaited(list(tester).refresh(quiet: true));
+    await tester.pump();
+    expect(held, hasLength(2));
+    held.first.complete();
+    await tester.pump();
+    await tester.pump();
+    expect((spinner.evaluate().length, words.evaluate().length), (1, 0));
+    api.away = false;
+    held.last.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(channel, findsOneWidget);
+  });
+
   testWidgets('Retry on channels brings them', (tester) async {
     final api = await open(tester);
     api.away = false;

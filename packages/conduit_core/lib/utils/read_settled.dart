@@ -39,7 +39,9 @@ Future<T> readSettled<T>(
 /// it says why when nobody listens.
 ///
 /// With [ask], which has it read again, the first answer from then on, whoever
-/// asked for it: what stands before is none, and [ask] may end later.
+/// asked for it: what stands before is none, and [ask] may end later. One that
+/// ends with the failure from before still there leaves the answer to a read
+/// that took its place.
 Future<T> readFirstAnswer<T>(
   ProviderContainer container,
   ProviderListenable<AsyncValue<T>> provider, {
@@ -68,12 +70,24 @@ Future<T> readFirstAnswer<T>(
   if (ask == null) {
     take(now);
   } else {
-    // An answer equal to the one before is not heard of.
-    unawaited(
-      ask().whenComplete(() {
-        if (!answer.isCompleted) take(subscription.read());
-      }),
-    );
+    unawaited(() async {
+      try {
+        await ask();
+      } catch (error, stackTrace) {
+        if (!answer.isCompleted) answer.completeError(error, stackTrace);
+        return;
+      }
+      if (answer.isCompleted || subscription.closed) return;
+      final ended = subscription.read();
+      // The failure from before: another read took over, and will answer.
+      if (ended.hasError &&
+          identical(ended.error, now.error) &&
+          identical(ended.stackTrace, now.stackTrace)) {
+        return;
+      }
+      // An answer equal to the one before was not heard of.
+      take(ended);
+    }());
   }
   return answer.future.whenComplete(subscription.close);
 }
