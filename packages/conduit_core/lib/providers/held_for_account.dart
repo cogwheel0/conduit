@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../auth/openwebui_session_key.dart' show openWebUiSessionKey;
 import '../features/auth/providers/unified_auth_providers.dart';
+import '../utils/read_settled.dart' show HeldForAnotherAccount;
 import 'app_providers.dart';
 import 'backend_mode_providers.dart';
 import 'primary_account_providers.dart' show libreChatActiveAccountIdProvider;
@@ -94,21 +95,13 @@ final class _AccountInUse extends Notifier<ListAccount> {
   }
 }
 
-/// Why a list has nothing to show while the next account's is read: what was
-/// held is the last account's.
-final class HeldForAnotherAccount implements Exception {
-  const HeldForAnotherAccount();
-
-  @override
-  String toString() => 'HeldForAnotherAccount()';
-}
-
 /// A notifier whose value belongs to one account, and is never there for the
 /// next one.
 ///
 /// Riverpod carries the last value into every rebuild, for as long as the new
-/// one loads and also when it fails. That is wanted for the same account: a
-/// refresh keeps what is shown. [startForAccount] drops it for another one.
+/// one loads and also when it fails, and a failure until the next answer. That
+/// is wanted for the same account: a refresh keeps what is shown.
+/// [startForAccount] drops both for another one.
 mixin HeldForAccount<T> on AnyNotifier<AsyncValue<T>, T> {
   ListAccount? _heldFor;
 
@@ -117,7 +110,9 @@ mixin HeldForAccount<T> on AnyNotifier<AsyncValue<T>, T> {
     final now = ref.watch(listAccountProvider);
     final before = _heldFor;
     _heldFor = now;
-    if (before != null && !identical(before, now) && state.hasValue) {
+    if (before != null &&
+        !identical(before, now) &&
+        (state.hasValue || state.hasError)) {
       state = emptyForAccount<T>();
     }
   }

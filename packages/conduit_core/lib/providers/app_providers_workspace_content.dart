@@ -772,11 +772,12 @@ class Folders extends _$Folders {
 
 // Files provider
 @Riverpod(keepAlive: true)
-class UserFiles extends _$UserFiles {
+class UserFiles extends _$UserFiles with HeldForAccount<List<FileInfo>> {
   int _loadGeneration = 0;
 
   @override
   Future<List<FileInfo>> build() async {
+    startForAccount();
     if (!ref.watch(isAuthenticatedProvider2)) {
       DebugLogger.log('skip-unauthed', scope: 'files');
       return const [];
@@ -796,9 +797,9 @@ class UserFiles extends _$UserFiles {
       state = const AsyncData<List<FileInfo>>([]);
       return;
     }
+    final isTheirs = stillHeldForNow();
     final result = await AsyncValue.guard(() => _load(api));
-    if (!ref.mounted) return;
-    state = result;
+    if (isTheirs()) state = result;
   }
 
   void upsert(FileInfo file) {
@@ -821,6 +822,7 @@ class UserFiles extends _$UserFiles {
   Future<List<FileInfo>> _load(ApiService api) async {
     try {
       final loadGeneration = ++_loadGeneration;
+      final isTheirs = stillHeldForNow();
       final firstPage = await api.getUserFilesPage(page: 1);
       final initialFiles = _sort(firstPage.items);
 
@@ -835,7 +837,7 @@ class UserFiles extends _$UserFiles {
           Future<void>.delayed(Duration.zero, () {
             return _loadRemainingPages(
               api,
-              loadGeneration: loadGeneration,
+              isCurrent: () => isTheirs() && _loadGeneration == loadGeneration,
               initialFiles: initialFiles,
               total: firstPage.total,
             );
@@ -867,11 +869,11 @@ class UserFiles extends _$UserFiles {
 
   Future<void> _loadRemainingPages(
     ApiService api, {
-    required int loadGeneration,
+    required bool Function() isCurrent,
     required List<FileInfo> initialFiles,
     required int? total,
   }) async {
-    if (!_isCurrentLoad(loadGeneration)) {
+    if (!isCurrent()) {
       return;
     }
 
@@ -882,7 +884,7 @@ class UserFiles extends _$UserFiles {
     try {
       while (true) {
         final pageResult = await api.getUserFilesPage(page: page);
-        if (!_isCurrentLoad(loadGeneration)) {
+        if (!isCurrent()) {
           return;
         }
         if (pageResult.items.isEmpty) {
@@ -905,7 +907,7 @@ class UserFiles extends _$UserFiles {
         page += 1;
       }
     } catch (error, stackTrace) {
-      if (!_isCurrentLoad(loadGeneration)) {
+      if (!isCurrent()) {
         return;
       }
       DebugLogger.error(
@@ -913,13 +915,10 @@ class UserFiles extends _$UserFiles {
         scope: 'files',
         error: error,
         stackTrace: stackTrace,
-        data: {'generation': loadGeneration, 'page': page},
+        data: {'page': page},
       );
     }
   }
-
-  bool _isCurrentLoad(int loadGeneration) =>
-      ref.mounted && _loadGeneration == loadGeneration;
 
   List<FileInfo> _mergeFiles(
     List<FileInfo> current,
