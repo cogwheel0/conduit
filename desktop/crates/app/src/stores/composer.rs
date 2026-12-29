@@ -271,6 +271,14 @@ impl UploadError {
             refusal,
         }
     }
+
+    /// Whether the file might be taken with another one gone.
+    fn is_over_limit(&self) -> bool {
+        matches!(
+            self.reason.as_deref(),
+            Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
+        )
+    }
 }
 
 pub type UploadFuture = Pin<Box<dyn Future<Output = Result<UploadedFile, UploadError>> + Send>>;
@@ -744,6 +752,33 @@ impl Attachment {
 
     pub fn failed(&self) -> bool {
         matches!(self.state, UploadState::Failed { .. })
+    }
+
+    /// Its model does not take it, for `e`'s reason. The event says so.
+    fn refuse(&mut self, e: UploadError) -> ComposerEvent {
+        log::warn!("attachment {}: {}", self.name, e.message);
+        let reason = e.reason.as_deref();
+        // Not a failure: the model does not take it (the chip says so, the
+        // notice says what to do).
+        self.refused = Some(match reason {
+            Some("uploadsNotAllowed") => Refusal::NotAllowed,
+            _ => Refusal::NotYetForModel,
+        });
+        self.over_limit = e.is_over_limit();
+        // About the model, not the file or how many there are.
+        self.refused_by = matches!(reason, Some("noImages" | "unsupportedDocument"))
+            .then(|| self.held_for.as_ref().map(|(model, ..)| model.clone()))
+            .flatten();
+        self.state = UploadState::Failed {
+            error: e.message,
+            retry: self.bytes.is_some(),
+        };
+        ComposerEvent::DirectFileRefused {
+            id: self.local_id,
+            name: self.name.clone(),
+            reason: e.reason.unwrap_or_default(),
+            limit: e.limit,
+        }
     }
 
     /// The user may try this one again.
@@ -4223,10 +4258,7 @@ impl ComposerStore {
             // The core's limits refused it: the sentence says why and what
             // to do; kept for Try Again once the message changes.
             (_, bytes) if e.reason.is_some() => {
-                let over_limit = matches!(
-                    e.reason.as_deref(),
-                    Some("tooManyDocuments" | "pdfsTooLarge" | "tooManyImages" | "imagesTooLarge")
-                );
+                let over_limit = e.is_over_limit();
                 // Judged beside a file refused, removed or resized since: the
                 // tray it was refused for is gone, so it is judged again.
                 if over_limit
@@ -4260,32 +4292,8 @@ impl ComposerStore {
         let Some(a) = self.get(id) else {
             return;
         };
-        log::warn!("attachment {}: {}", a.name, e.message);
-        let name = a.name.clone();
-        // Not a failure: the model does not take it (the chip says so, the
-        // notice says what to do).
-        a.refused = Some(match e.reason.as_deref() {
-            Some("uploadsNotAllowed") => Refusal::NotAllowed,
-            _ => Refusal::NotYetForModel,
-        });
-        a.over_limit = over_limit;
-        // About the model, not the file or how many there are.
-        a.refused_by = matches!(
-            e.reason.as_deref(),
-            Some("noImages" | "unsupportedDocument")
-        )
-        .then(|| a.held_for.as_ref().map(|(model, ..)| model.clone()))
-        .flatten();
-        a.state = UploadState::Failed {
-            error: e.message,
-            retry: a.bytes.is_some(),
-        };
-        cx.emit(ComposerEvent::DirectFileRefused {
-            id,
-            name,
-            reason: e.reason.unwrap_or_default(),
-            limit: e.limit,
-        });
+        let refused = a.refuse(e);
+        cx.emit(refused);
         // Refused for what it is, it no longer counts beside the others.
         if !over_limit {
             self.make_room(cx);

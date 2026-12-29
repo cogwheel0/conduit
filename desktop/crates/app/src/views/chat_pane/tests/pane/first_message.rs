@@ -617,12 +617,24 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
     );
 }
 
+/// Where the chat is by the time its queue refuses a file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ByThen {
+    /// Shown, and its own verdict on files is in: what was held for New Chat is
+    /// held anew.
+    Shown,
+    Elsewhere,
+    /// Shown again, its draft still being read.
+    Reading,
+}
+
 /// Files held on this computer wait with their messages. One the queue has no
-/// room for is back with its words, and says why on its own chip; the file of
-/// the message the queue took is the queue's.
-#[gpui_kit::test]
-fn a_file_the_queue_refuses_is_back_with_its_words_and_says_why(cx: &mut TestAppContext) {
+/// room for is back with its words, wherever its chat is by then, and says why on
+/// its own chip; the file of the message the queue took is the queue's.
+fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
     let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    daemon.returns::<methods::DraftsGet>(Default::default());
+    daemon.returns::<methods::DraftsSave>(Default::default());
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
     });
@@ -655,7 +667,27 @@ fn a_file_the_queue_refuses_is_back_with_its_words_and_says_why(cx: &mut TestApp
         });
         type_and_send(text, &pane, vcx);
     }
+    let adding = daemon.hold::<methods::QueueAdd>();
     held.release();
+    vcx.run_until_parked();
+    pane.read_with(vcx, |p, cx| {
+        let store = p.composer_store.read(cx);
+        assert_eq!(store.chat_id().as_deref(), Some("c1"));
+        assert_eq!(store.files(), crate::stores::composer::Files::Device);
+    });
+    let open = |chat: &str, vcx: &mut VisualTestContext| {
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        vcx.run_until_parked();
+    };
+    let reading = (by_then != ByThen::Shown).then(|| {
+        open("c9", vcx);
+        let reading = daemon.hold::<methods::DraftsGet>();
+        if by_then == ByThen::Reading {
+            open("c1", vcx);
+        }
+        reading
+    });
+    adding.release();
     vcx.run_until_parked();
 
     let files: Vec<_> = (daemon.calls::<methods::QueueAdd>().iter())
@@ -668,8 +700,6 @@ fn a_file_the_queue_refuses_is_back_with_its_words_and_says_why(cx: &mut TestApp
             serde_json::json!(["direct-local:held-8"])
         ]
     );
-    assert_eq!(typed(&pane, vcx), "Or a nightjar?");
-    the_file_failed(&pane, vcx);
     let (why, failed) = pane.read_with(vcx, |_, cx| {
         let l10n = crate::l10n::ActiveL10n::l10n(cx);
         (
@@ -685,10 +715,46 @@ fn a_file_the_queue_refuses_is_back_with_its_words_and_says_why(cx: &mut TestApp
     });
     assert_eq!(said.iter().filter(|t| **t == why).count(), 1, "{said:?}");
     assert!(!said.contains(&failed), "{said:?}");
+    if by_then == ByThen::Elsewhere {
+        assert_eq!(typed(&pane, vcx), "");
+        assert!(pane.read_with(vcx, |p, cx| {
+            p.composer_store.read(cx).attachments.is_empty()
+        }));
+        open("c1", vcx);
+    }
+    if let Some(reading) = reading {
+        reading.release();
+        vcx.run_until_parked();
+    }
+    the_file_failed(&pane, vcx);
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(
+            p.composer_store.read(cx).attachments[0].refusal(),
+            Some(crate::stores::composer::Refusal::NotYetForModel)
+        );
+    });
+    if by_then != ByThen::Elsewhere {
+        assert_eq!(typed(&pane, vcx), "Or a nightjar?");
+    }
     assert_eq!(
         daemon.calls::<methods::FilesReleaseHeld>(),
         [serde_json::json!({"ids": ["direct-local:held-8"]})]
     );
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_in_the_chat_shown(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Shown, cx);
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_from_elsewhere(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Elsewhere, cx);
+}
+
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_and_says_why_as_the_draft_is_read(cx: &mut TestAppContext) {
+    a_refused_file_is_back(ByThen::Reading, cx);
 }
 
 /// New Chat while a first message is on its way begins another chat, with what

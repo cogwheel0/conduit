@@ -235,15 +235,19 @@ impl ChatPane {
         let mut refused: Vec<_> = (self.queueing)
             .extract_if(.., |m| m.chat_id == chat_id)
             .collect();
-        let of_files: Vec<_> = (refused.iter_mut())
-            .filter_map(|m| match &mut m.step {
-                Step::Refused(e) => e.take(),
-                _ => None,
-            })
-            .collect();
+        let mut files = vec![];
+        for message in &mut refused {
+            let Step::Refused(Some(e)) = &message.step else {
+                continue;
+            };
+            match message.used.refused_by_queue(e) {
+                Some(file) => files.push(file),
+                None => self.say_queue_refused(&chat_id, e, cx),
+            }
+        }
         let home = Home {
             temporary: refused.iter().any(|m| m.temporary),
-            chat_id: Some(chat_id.clone()),
+            chat_id: Some(chat_id),
             folder: None,
         };
         let mut refused = refused.into_iter().map(|m| (m.text, m.used));
@@ -251,10 +255,8 @@ impl ChatPane {
             let (text, used) = self.one_unsent(first, refused, cx);
             self.goes_home(home, &text, used, window, cx);
         }
-        for e in of_files {
-            if !(self.composer).update(cx, |c, cx| c.refused_at_send(&e, cx)) {
-                self.say_queue_refused(&chat_id, &e, cx);
-            }
+        for file in files {
+            (self.composer_store).update(cx, |c, cx| c.file_refused(file, cx));
         }
     }
 

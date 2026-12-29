@@ -171,6 +171,34 @@ impl OneShot {
             .is_some_and(|held| self.file_gone(held, &refusal.message))
     }
 
+    /// The queue refused the message with `e`, for one of its files: that is marked here,
+    /// before the message goes to wherever its home is by now, and says why there.
+    /// For [`ComposerStore::file_refused`]; none where no file here is the one.
+    pub fn refused_by_queue(&mut self, e: &RpcError) -> Option<RefusedFile> {
+        let refusal = UploadError::from_rpc(e);
+        let named = e.args.get("fileId")?;
+        let file = (self.attachments.iter_mut()).find(|a| a.held_id().as_ref() == Some(named))?;
+        if refusal.reason.as_deref() == Some("heldFileGone") {
+            file.state = UploadState::Failed {
+                error: refusal.message,
+                retry: file.bytes.is_some(),
+            };
+            return Some(RefusedFile {
+                held: None,
+                says: ComposerEvent::AttachmentFailed {
+                    id: Some(file.local_id),
+                    name: file.name.clone(),
+                    https_only: None,
+                },
+            });
+        }
+        refusal.reason.as_ref()?;
+        Some(RefusedFile {
+            held: Some(named.clone()),
+            says: file.refuse(refusal),
+        })
+    }
+
     fn holds_nothing(&self) -> bool {
         self.attachments.is_empty()
             && self.knowledge.is_empty()
@@ -180,7 +208,20 @@ impl OneShot {
     }
 }
 
+/// A file that a queue refused ([`OneShot::refused_by_queue`]).
+pub struct RefusedFile {
+    /// Held by the daemon still: its Try Again holds it anew.
+    held: Option<String>,
+    says: ComposerEvent,
+}
+
 impl ComposerStore {
+    /// Says why, and lets go of what the daemon holds of it.
+    pub fn file_refused(&self, refused: RefusedFile, cx: &mut Context<Self>) {
+        self.release_held_ids(refused.held.into_iter().collect(), cx);
+        cx.emit(refused.says);
+    }
+
     /// `key`'s draft is `text` from now on (empty: none).
     pub(super) fn save_now(&mut self, key: &DraftKey, text: &str, cx: &mut Context<Self>) {
         if self.owed.is_gone(key) {

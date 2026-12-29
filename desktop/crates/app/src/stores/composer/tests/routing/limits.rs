@@ -454,9 +454,16 @@ fn a_file_over_the_limits_goes_once_another_is_removed(cx: &mut TestAppContext) 
 
 /// Review (4877531633): a file held on this computer that is gone when
 /// the message is sent (a cleaner, a sweep) comes back failed with Try
-/// Again, which holds it anew from the composer's own copy.
+/// Again, which holds it anew from the composer's own copy. So it does when it
+/// is the queue that finds it gone.
 #[gpui_kit::test]
 fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
+    for queued in [false, true] {
+        gone_is_back(queued, cx);
+    }
+}
+
+fn gone_is_back(queued: bool, cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
     let (_daemon, store, asked) = routed_store(LISTS, true, cx);
     let seen = events(&store, cx);
@@ -464,7 +471,7 @@ fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
     let notes = a_file("Tide table.txt");
     store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
     cx.run_until_parked();
-    let used = store.update(cx, |s, cx| {
+    let mut used = store.update(cx, |s, cx| {
         let used = s.one_shot();
         assert!(s.take_turn(vec![], cx).is_some(), "not sent");
         used
@@ -474,8 +481,12 @@ fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
     gone.args
         .insert("fileId".into(), "direct-local:held-Tide table.txt".into());
     store.update(cx, |s, cx| {
+        let marked = queued.then(|| used.refused_by_queue(&gone).expect("not marked"));
         assert!(s.give_back(used, cx));
-        assert!(s.refused_at_send(&gone, cx), "not marked");
+        match marked {
+            Some(file) => s.file_refused(file, cx),
+            None => assert!(s.refused_at_send(&gone, cx), "not marked"),
+        }
     });
     let id = store.read_with(cx, |s, _| {
         let a = &s.attachments[0];
