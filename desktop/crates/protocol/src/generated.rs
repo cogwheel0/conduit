@@ -456,7 +456,9 @@ pub enum AccountChangeOutcome {
     #[serde(rename = "alreadyActive")]
     AlreadyActive,
     /// Refused: an answer is still being written in the account that would be
-    /// left. Ask the user, then call again with `force`.
+    /// left, or messages that wait there would be lost
+    /// (`AccountChangeResult.leaving`). Ask the user, then call again with
+    /// `force`.
     #[serde(rename = "blockedByActiveReply")]
     BlockedByActiveReply,
     /// Nothing changed: `accounts.cancelAdd` with no addition to leave, or one
@@ -469,12 +471,33 @@ pub enum AccountChangeOutcome {
     Unknown,
 }
 
+/// What leaving the account in charge takes along, for the question that
+/// `AccountChangeOutcome.blockedByActiveReply` is: it is also asked when
+/// messages that wait to be sent would be lost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLeaving {
+    /// An answer is being written, which stops.
+    #[serde(default)]
+    pub answering: bool,
+    /// Messages that wait go to their chats' drafts.
+    #[serde(default)]
+    pub keeps_queued: bool,
+    /// Messages that wait are lost: a temporary chat's, or, signing out, any.
+    #[serde(default)]
+    pub loses_queued: bool,
+}
+
 /// Reply to the account changes: what happened, and the accounts after it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountChangeResult {
     pub outcome: AccountChangeOutcome,
     pub accounts: AccountList,
+    /// With `AccountChangeOutcome.blockedByActiveReply`. Null where the app's
+    /// own chat is in the way: an answer is being written there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<AccountLeaving>,
 }
 
 /// Payload of `accounts.changed`: the accounts, or which one is active,
@@ -14248,6 +14271,9 @@ pub struct LibreChatSignInResult {
     /// For `LibreChatSignInOutcome.needsHttps`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub https_address: Option<String>,
+    /// With `LibreChatSignInOutcome.blockedByActiveReply`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<AccountLeaving>,
 }
 
 /// Params for `librechat.composer`.
@@ -33196,6 +33222,7 @@ pub mod conformance {
         "AccessState",
         "AccountChangeRef",
         "AccountChangeResult",
+        "AccountLeaving",
         "AccountList",
         "AccountRef",
         "AccountSecurityDto",
@@ -34108,6 +34135,7 @@ pub mod conformance {
             "AccessState" => roundtrip::<super::AccessState>(json),
             "AccountChangeRef" => roundtrip::<super::AccountChangeRef>(json),
             "AccountChangeResult" => roundtrip::<super::AccountChangeResult>(json),
+            "AccountLeaving" => roundtrip::<super::AccountLeaving>(json),
             "AccountList" => roundtrip::<super::AccountList>(json),
             "AccountRef" => roundtrip::<super::AccountRef>(json),
             "AccountSecurityDto" => roundtrip::<super::AccountSecurityDto>(json),
@@ -35036,7 +35064,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd82194a89a74, // dto AccessRef
     0x0cbe958e6070, // dto AccessState
     0x38687c4836d7, // dto AccountChangeRef
-    0x2d334161a660, // dto AccountChangeResult
+    0xa6ae5071bfbe, // dto AccountChangeResult
+    0x9a0fb714e224, // dto AccountLeaving
     0xdcad0105f01e, // dto AccountList
     0xee3fa8323be5, // dto AccountRef
     0x3f417d25611d, // dto AccountSecurityDto
@@ -35549,7 +35578,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xccd0c69f053b, // dto LibreChatSetRouting
     0x0659d43128a8, // dto LibreChatSetRoutingResult
     0x6ebb1fd833f1, // dto LibreChatSignIn
-    0xff1fd8d11a7a, // dto LibreChatSignInResult
+    0x4452cbf60de9, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto

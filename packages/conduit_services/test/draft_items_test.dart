@@ -385,8 +385,25 @@ void main() {
     await items.sweep();
     store.stores.complete(true);
 
-    check(await saves).isTrue();
+    check(await saves).isNotNull();
     await items.sweep();
+    check((await services.drafts.get(const DraftRef())).items)
+        .isNotNull()
+        .deepEquals([file(kept)]);
+    check((await read(routes, kept)).status).equals(200);
+  });
+
+  test('a copy that one window takes out of the draft while another waits to '
+      'store it is still named', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    await Future.wait([
+      services.drafts.save(const DraftSave(items: [])),
+      services.drafts.save(DraftSave(items: [file(kept)])),
+    ]);
+    await services.draftItems!.sweep();
+
     check((await services.drafts.get(const DraftRef())).items)
         .isNotNull()
         .deepEquals([file(kept)]);
@@ -421,7 +438,7 @@ void main() {
       check(copies()).deepEquals([kept]);
 
       store.stores.complete(stored);
-      check(await saves).equals(stored);
+      check(await saves != null).equals(stored);
       await items.sweep();
       check(copies()).deepEquals([if (stored) kept]);
     });
@@ -572,7 +589,7 @@ void main() {
         ..invalidate(primaryAccountKindProvider);
     }
 
-    Future<bool> save(_HeldStore store, List<DraftItemDto> holding) async {
+    Future<List<String>?> save(_HeldStore store, List<DraftItemDto> holding) async {
       final draft = await services.drafts.contextFor(null, null);
       return services.draftItems!.save(
         (
@@ -602,9 +619,9 @@ void main() {
     final names = save(next, [file(kept)]);
     await next.asked.future;
     first.stores.complete(true);
-    check(await takesOut).isTrue();
+    check(await takesOut).isNotNull();
     next.stores.complete(true);
-    check(await names).isTrue();
+    check(await names).isNotNull();
 
     final draft = await services.drafts.get(const DraftRef());
     check(draft.items).isNotNull().deepEquals([file(null)]);
@@ -663,7 +680,7 @@ void main() {
     await swept;
     check(copies()).deepEquals([kept]);
     store.stores.complete(true);
-    check(await saves).isTrue();
+    check(await saves).isNotNull();
     check((await read(routes, kept)).status).equals(200);
   });
 

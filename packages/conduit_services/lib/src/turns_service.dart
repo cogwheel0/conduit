@@ -3435,13 +3435,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// does, its words so far kept. Not longer than [replyStopLimitProvider], which
   /// a server that does not answer is given for all of them.
   Future<void> stopAnswersAnAccountChangeEnds() {
-    for (final session in _sessions) {
-      if (!session.root &&
-          !session.scope.isDisposed &&
-          _endedBy(AccountChange.chatsAccount, session)) {
-        leaveWaitingMessages(session.scope.container);
-      }
-    }
+    chatsAnAccountChangeEnds.forEach(leaveWaitingMessages);
     final stops = _container.read(replyStopsProvider)
       ..add(
         _stopRunning(

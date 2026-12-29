@@ -142,38 +142,76 @@ final class DraftItemsService {
     ];
   }
 
-  /// [draft] holds exactly [items] from now on. A copy that is not this
-  /// account's is not named. False for a deleted chat's, which holds nothing.
-  /// Nothing is written when [atWrite] throws.
-  Future<bool> save(
+  /// [draft] holds exactly [items] from now on, and [beside] behind them,
+  /// which windows don't know of. A copy that is not this account's is not
+  /// named. The answer is [items] as they are stored: null for a deleted chat's,
+  /// which holds nothing. Nothing is written when [atWrite] throws.
+  Future<List<String>?> save(
     ComposerDraftContext draft,
     List<DraftItemDto> items, {
     required void Function() atWrite,
+    List<String> beside = const [],
   }) async {
-    // Whatever lets go of them meanwhile, as another window can.
-    final save = (
-      account: AccountScope.capture(_container),
-      names: {for (final item in items) ?item.file?.kept},
-      free: {
-        for (final MapEntry(:key, :value) in _made.entries)
-          if (value.isSameAccount) key,
-      },
-    );
-    _saving.add(save);
-    var stored = false;
+    final save = _begin(items);
+    List<String>? stored;
     try {
-      return stored = await _save(draft, items, save, atWrite: atWrite);
+      return stored = await _save(
+        draft,
+        items,
+        save,
+        atWrite: atWrite,
+        beside: beside,
+      );
     } finally {
       _saving.removeWhere((other) => identical(other.names, save.names));
-      if (!stored) _look();
+      if (stored == null) _look();
     }
   }
 
-  Future<bool> _save(
+  /// Whatever lets go of the copies in [items] until the save is over, as another
+  /// window can, they stay, and are free for it.
+  _Save _begin(List<DraftItemDto> items) {
+    final names = {for (final item in items) ?item.file?.kept};
+    final save = (
+      account: AccountScope.capture(_container),
+      names: names,
+      free: {
+        for (final MapEntry(:key, :value) in _made.entries)
+          if (value.isSameAccount) key,
+        for (final other in _saving)
+          if (other.account.isSameAccount) ...other.free.where(names.contains),
+      },
+    );
+    _saving.add(save);
+    return save;
+  }
+
+  /// Runs [work], which waits its turn to [save] these [items].
+  Future<T> beforeSave<T>(
+    List<DraftItemDto> items,
+    Future<T> Function() work,
+  ) async {
+    final save = _begin(items);
+    void end() =>
+        _saving.removeWhere((other) => identical(other.names, save.names));
+    try {
+      final result = await work();
+      end();
+      return result;
+    } on Object {
+      end();
+      // It may never have come to the save.
+      _look();
+      rethrow;
+    }
+  }
+
+  Future<List<String>?> _save(
     ComposerDraftContext draft,
     List<DraftItemDto> items,
     _Save save, {
     required void Function() atWrite,
+    required List<String> beside,
   }) async {
     final store = draft.store!;
     final before = await store.readItems(draft.scope, draft.chatId);
@@ -187,11 +225,11 @@ final class DraftItemsService {
       for (final payload in before)
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
+    final all = [...after, ...beside];
     atWrite();
-    final stored = await store.saveItems(draft.scope, draft.chatId, after);
-    if (!stored) return false;
+    if (!await store.saveItems(draft.scope, draft.chatId, all)) return null;
     final names = {
-      for (final payload in after) ?StoredComposerItem.keptName(payload),
+      for (final payload in all) ?StoredComposerItem.keptName(payload),
     };
     for (final other in _saving) {
       // Another account can be in charge by now: what this one let go of is not
@@ -204,7 +242,7 @@ final class DraftItemsService {
     _named.addAll(names);
     // Not before they are stored: nobody would need them meanwhile.
     _made.removeWhere((name, _) => names.contains(name));
-    return true;
+    return after;
   }
 
   static StoredComposerItem? _stored(DraftItemDto item, Set<String> known) {

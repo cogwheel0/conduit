@@ -569,6 +569,7 @@ final class LibreChatService {
           : LibreChatSignInOutcome.signedIn,
       accountId: account.id,
       accounts: result.accounts,
+      leaving: result.leaving,
     );
   }
 

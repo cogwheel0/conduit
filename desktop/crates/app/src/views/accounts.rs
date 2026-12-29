@@ -13,7 +13,7 @@ use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
 use conduit_protocol::methods::AccountsKeptOnlyHere;
 use conduit_protocol::{
-    AccountChangeOutcome, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
+    AccountChangeOutcome, AccountLeaving, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
     LibreChatAccountSummary, LibreChatUnreadAccountSummary,
 };
 use gpui_kit::prelude::*;
@@ -28,29 +28,51 @@ use crate::stores::accounts::{
 use crate::stores::rpc::Rpc;
 use crate::views::privacy;
 
-/// The sheet that asks before stopping a reply for `change`.
-fn reply_sheet(change: &AccountChange, l10n: &L10n) -> SheetSpec {
-    let (body, confirm) = if change.signs_out() {
-        (
-            l10n.accounts_sign_out_stops_reply(),
-            l10n.desktop_sign_out_anyway(),
-        )
+/// What the question over `blockedByActiveReply` is about: the reply that stops,
+/// or only messages that are lost. None is the app's own chat's reply.
+pub fn leaving_title(leaving: Option<&AccountLeaving>, l10n: &L10n) -> String {
+    if leaving.is_none_or(|leaving| leaving.answering) {
+        l10n.desktop_reply_in_progress()
     } else {
-        (
-            l10n.accounts_switch_stops_reply(),
-            l10n.desktop_switch_anyway(),
-        )
+        l10n.accounts_queued_lost_title()
+    }
+}
+
+/// The sheet that asks before the account is left, or signed out of, with what
+/// that takes along.
+pub fn leaving_sheet(signs_out: bool, leaving: Option<&AccountLeaving>, l10n: &L10n) -> SheetSpec {
+    let answering = leaving.is_none_or(|leaving| leaving.answering);
+    let keeps = leaving.is_some_and(|leaving| leaving.keeps_queued);
+    let loses = leaving.is_some_and(|leaving| leaving.loses_queued);
+    let mut body = vec![];
+    if signs_out {
+        if answering {
+            body.push(l10n.accounts_sign_out_stops_reply());
+            body.extend(loses.then(|| l10n.accounts_sign_out_loses_queued()));
+        } else {
+            body.push(l10n.accounts_sign_out_confirm_message_here());
+        }
+    } else {
+        body.extend(answering.then(|| l10n.accounts_switch_stops_reply()));
+        body.extend(keeps.then(|| l10n.accounts_switch_keeps_queued()));
+        body.extend(loses.then(|| l10n.accounts_switch_loses_queued()));
+    }
+    let confirm = if signs_out {
+        l10n.desktop_sign_out_anyway()
+    } else {
+        l10n.desktop_switch_anyway()
     };
     SheetSpec::new(
-        l10n.desktop_reply_in_progress(),
-        body,
+        leaving_title(leaving, l10n),
+        body.join("\n\n"),
         confirm,
         l10n.cancel(),
     )
 }
 
 /// Runs `change`; when the daemon refuses it because a reply is being
-/// written, asks with a sheet and repeats it with `force`.
+/// written or a queued message would be lost, asks with a sheet and repeats it
+/// with `force`.
 pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Window, cx: &mut App) {
     let accounts = stores.accounts.clone();
     let task = accounts.update(cx, |a, cx| a.change(change.clone(), false, cx));
@@ -61,7 +83,7 @@ pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Windo
         if result.outcome != AccountChangeOutcome::BlockedByActiveReply {
             return;
         }
-        let spec = reply_sheet(&change, &l10n);
+        let spec = leaving_sheet(change.signs_out(), result.leaving.as_ref(), &l10n);
         let Ok(ask) = handle.update(cx, |_, window, cx| present_sheet(window, spec, cx)) else {
             return;
         };
@@ -557,6 +579,7 @@ mod tests {
         daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
             outcome: AccountChangeOutcome::Done,
             accounts: list(vec![account("b", "Blake", true, true)]),
+            leaving: None,
         });
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
         let press = |vcx: &mut VisualTestContext| {
@@ -593,5 +616,53 @@ mod tests {
             daemon.calls::<methods::AccountsRemove>(),
             [json!({"accountId": "a", "force": false})]
         );
+    }
+
+    /// The question names a reply only where one runs, and says what becomes of
+    /// the messages that wait.
+    #[test]
+    fn the_question_says_what_is_left_and_lost() {
+        let l10n = L10n::new("en");
+        let of = |signs_out, (answering, keeps_queued, loses_queued)| {
+            let leaving = AccountLeaving {
+                answering,
+                keeps_queued,
+                loses_queued,
+            };
+            let sheet = leaving_sheet(signs_out, Some(&leaving), &l10n);
+            (sheet.title, sheet.message)
+        };
+        let running = l10n.desktop_reply_in_progress();
+        let lost = l10n.accounts_queued_lost_title();
+        assert_eq!(
+            of(false, (true, true, true)),
+            (
+                running.clone(),
+                [
+                    l10n.accounts_switch_stops_reply(),
+                    l10n.accounts_switch_keeps_queued(),
+                    l10n.accounts_switch_loses_queued(),
+                ]
+                .join("\n\n")
+            )
+        );
+        assert_eq!(
+            of(false, (false, false, true)),
+            (lost.clone(), l10n.accounts_switch_loses_queued())
+        );
+        assert_eq!(
+            of(true, (true, false, true)),
+            (
+                running.clone(),
+                [
+                    l10n.accounts_sign_out_stops_reply(),
+                    l10n.accounts_sign_out_loses_queued(),
+                ]
+                .join("\n\n")
+            )
+        );
+        assert_eq!(of(true, (false, false, true)).0, lost.clone());
+        // The app's own chat is in the way.
+        assert_eq!(leaving_sheet(false, None, &l10n).title, running.clone());
     }
 }

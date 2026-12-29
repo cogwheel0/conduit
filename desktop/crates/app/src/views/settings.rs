@@ -101,7 +101,7 @@ use crate::stores::connection::ConnectionStore;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
 use crate::views::accounts::{
-    accounts_sections, kept_only_here, remove_account, sign_out_message, sign_outs,
+    accounts_sections, kept_only_here, leaving_title, remove_account, sign_out_message, sign_outs,
 };
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
@@ -2501,7 +2501,7 @@ impl SettingsView {
                                 present_sheet(
                                     window,
                                     SheetSpec::new(
-                                        l10n.desktop_reply_in_progress(),
+                                        leaving_title(r.leaving.as_ref(), &l10n),
                                         sign_out_all_message(&l10n),
                                         l10n.desktop_sign_out_anyway(),
                                         l10n.cancel(),

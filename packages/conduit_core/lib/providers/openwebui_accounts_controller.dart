@@ -303,25 +303,27 @@ void fullSignOutOver(ProviderContainer container) {
 final waitingMessagesProvider = Provider<({bool kept, bool lost}) Function()>((
   ref,
 ) {
-  return () {
-    final container = ref.container;
-    if (!container.read(chatDraftQueueProvider.exists)) {
-      return (kept: false, lost: false);
-    }
-    final leaving = container
-        .read(chatDraftQueueProvider)
-        .where(
-          (queue) =>
-              (queue.kind == ChatDraftQueueChat.openWebUi ||
-                  queue.kind == ChatDraftQueueChat.libreChat) &&
-              queue.account == chatDraftQueueAccount(container.read, queue.kind),
-        );
-    return (
-      kept: leaving.any((queue) => !queue.goesWithAccount),
-      lost: leaving.any((queue) => queue.goesWithAccount),
-    );
-  };
+  return () => waitingMessagesOf(ref.container);
 });
+
+/// [waitingMessagesProvider], of the chats whose queues [container] holds.
+({bool kept, bool lost}) waitingMessagesOf(ProviderContainer container) {
+  if (!container.read(chatDraftQueueProvider.exists)) {
+    return (kept: false, lost: false);
+  }
+  final leaving = container
+      .read(chatDraftQueueProvider)
+      .where(
+        (queue) =>
+            (queue.kind == ChatDraftQueueChat.openWebUi ||
+                queue.kind == ChatDraftQueueChat.libreChat) &&
+            queue.account == chatDraftQueueAccount(container.read, queue.kind),
+      );
+  return (
+    kept: leaving.any((queue) => !queue.goesWithAccount),
+    lost: leaving.any((queue) => queue.goesWithAccount),
+  );
+}
 
 /// Whether the user is asked before the account is left for another one: a
 /// reply would be cut off, or a waiting message lost.

@@ -913,6 +913,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "force": true
 }''',
 
+  'accountLeaving': r'''
+{
+  "answering": false,
+  "keepsQueued": true,
+  "losesQueued": false
+}''',
+
   'keptOnlyHereQuery': r'''
 {
   "accountId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d"
@@ -935,6 +942,11 @@ const Map<String, String> protocolGoldens = <String, String>{
     "primary": "openWebUi",
     "libreChatSession": "none",
     "inCharge": ""
+  },
+  "leaving": {
+    "answering": true,
+    "keepsQueued": true,
+    "losesQueued": true
   }
 }''',
 

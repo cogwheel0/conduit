@@ -39,6 +39,7 @@ use crate::shell::sso::{SsoOutcome, proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::stores::rpc::Rpc;
+use crate::views::accounts::leaving_sheet;
 use crate::views::forms::{
     self, HeaderError, HeaderRow, PemFile, PemLabels, field, field_locked, form_buttons,
     form_error, form_group, header_rows_locked, headers_from_rows, normalize_url,
@@ -647,12 +648,7 @@ impl ServerForm {
                 if let Ok(r) = &result
                     && r.outcome == AccountChangeOutcome::BlockedByActiveReply
                 {
-                    let spec = SheetSpec::new(
-                        l10n.desktop_reply_in_progress(),
-                        l10n.accounts_switch_stops_reply(),
-                        l10n.desktop_switch_anyway(),
-                        l10n.cancel(),
-                    );
+                    let spec = leaving_sheet(false, r.leaving.as_ref(), &l10n);
                     let ask = cx.update(|window, cx| present_sheet(window, spec, cx));
                     let confirmed = match ask {
                         Ok(task) => task.await,
@@ -1025,14 +1021,17 @@ mod undo_tests {
         daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
             outcome: AccountChangeOutcome::NeedsSignIn,
             accounts: adding.clone(),
+            leaving: None,
         });
         daemon.returns::<methods::AccountsCancelAdd>(AccountChangeResult {
             outcome: AccountChangeOutcome::Unchanged,
             accounts: adding,
+            leaving: None,
         });
         daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
             outcome: AccountChangeOutcome::Done,
             accounts: list(vec![account("a", "Avery", true, false)]),
+            leaving: None,
         });
         daemon.on::<methods::ServersStatus>(|_| {
             Ok(json!({
@@ -1096,10 +1095,12 @@ mod undo_tests {
         daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
             outcome: AccountChangeOutcome::NeedsSignIn,
             accounts: adding.clone(),
+            leaving: None,
         });
         daemon.returns::<methods::AccountsCancelAdd>(AccountChangeResult {
             outcome: AccountChangeOutcome::Done,
             accounts: list(vec![avery.clone()]),
+            leaving: None,
         });
         daemon.on::<methods::ServersStatus>(move |_| {
             Ok(match reachability {
@@ -1187,10 +1188,12 @@ mod undo_tests {
             daemon.returns::<methods::AccountsAdd>(AccountChangeResult {
                 outcome: AccountChangeOutcome::NeedsSignIn,
                 accounts: adding.clone(),
+                leaving: None,
             });
             daemon.returns::<methods::AccountsCancelAdd>(AccountChangeResult {
                 outcome: AccountChangeOutcome::Done,
                 accounts: list(vec![avery.clone()]),
+                leaving: None,
             });
             daemon.returns::<methods::AccountsList>(adding);
             // Typed with http, it is added at the https address offered.
@@ -1334,6 +1337,7 @@ mod undo_tests {
             Ok(serde_json::to_value(AccountChangeResult {
                 outcome: AccountChangeOutcome::NeedsSignIn,
                 accounts: list(accounts),
+                leaving: None,
             })
             .unwrap())
         };
