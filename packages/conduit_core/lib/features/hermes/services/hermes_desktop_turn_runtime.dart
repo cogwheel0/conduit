@@ -173,7 +173,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
-      _queues.own.remove(submissionId);
+      _ownTurnEnded(submissionId, error);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
       if (authoritativeIdle && promptAcknowledged && hasAuthoritativeState()) {

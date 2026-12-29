@@ -10,6 +10,7 @@ final class _HermesQueueListing {
     required this.epoch,
     required this.sequence,
     required this.turns,
+    this.own,
   });
 
   final int socket;
@@ -21,6 +22,10 @@ final class _HermesQueueListing {
 
   /// The turns still queued, in the order the gateway runs them.
   final List<HermesQueuedTurn> turns;
+
+  /// The turn of this client's that the gateway is about to run, left out of
+  /// [turns].
+  final HermesQueuedTurn? own;
 
   bool newerThan(String? epoch, int? sequence) =>
       epoch != null &&
@@ -44,8 +49,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// Takes a session's `pending` list (a resume's snapshot, a
   /// `session.info` event) as its queue. Rows the gateway already runs
   /// (`started`, a steer handed to the running turn, `unknown`) are not
-  /// queued, nor is a turn of this client's that it is about to run: the first,
-  /// with none running. Behind another it waits as any does.
+  /// queued, nor is a turn of this client's that it is about to run: the first
+  /// that waits, shown or not, with none `started` or `unknown`, which holds the
+  /// queue. Behind another it waits as any does.
   void _adoptQueue(
     String? runtimeId,
     Object? pending, {
@@ -87,10 +93,14 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
                   (row['controls'] as List).contains('replace'),
             ),
     ];
-    if (turns.firstOrNull case final first?
-        when _queues.own.contains(first.submissionId) &&
-            !rows.any((row) => row['status'] == 'started')) {
-      turns.removeAt(0);
+    HermesQueuedTurn? own;
+    if (!rows.any((row) => const {'started', 'unknown'}.contains(row['status']))) {
+      final next = rows.where((row) => row['status'] == 'queued').firstOrNull;
+      final id = next?['input_id'];
+      if (_queues.own.contains(id)) {
+        own = turns.where((turn) => turn.submissionId == id).firstOrNull;
+        turns.remove(own);
+      }
     }
     _queues.remove(runtime);
     if (_queues.length >= _kMaxHermesQueueListings) {
@@ -101,6 +111,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       epoch: epoch,
       sequence: sequence,
       turns: List.unmodifiable(turns),
+      own: own,
     );
     if (known == null ||
         known.socket != socket ||
@@ -118,6 +129,28 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         },
       );
       _queueChanges.add(storedId ?? _storedIdForRuntime(runtime) ?? runtime);
+    }
+  }
+
+  /// Turn [submissionId] is told no more in its chat. Where [error] doesn't know
+  /// what became of it, it may still wait, and is listed again.
+  void _ownTurnEnded(String? submissionId, HermesRunError? error) {
+    if (!_queues.own.remove(submissionId) ||
+        error?.code != AnswerErrorCode.hermesUnsure ||
+        identical(error, kHermesUnknownAdmission)) {
+      return;
+    }
+    for (final MapEntry(key: runtime, value: listing)
+        in _queues.entries.toList()) {
+      final own = listing.own;
+      if (own == null || own.submissionId != submissionId) continue;
+      _queues[runtime] = _HermesQueueListing(
+        socket: listing.socket,
+        epoch: listing.epoch,
+        sequence: listing.sequence,
+        turns: List.unmodifiable([own, ...listing.turns]),
+      );
+      _queueChanges.add(_storedIdForRuntime(runtime) ?? runtime);
     }
   }
 

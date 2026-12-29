@@ -9,6 +9,7 @@ Map<String, Object?> _pendingRow(
   List<String> controls = const ['steer', 'replace'],
   bool steering = false,
   String? inputId,
+  String? displayKind,
 }) => {
   'admission_id': id,
   'ref': {'profile_id': 'default', 'session_id': 'local-1'},
@@ -21,6 +22,7 @@ Map<String, Object?> _pendingRow(
   'text': text,
   'controls': controls,
   'steering': steering,
+  'display_kind': ?displayKind,
 };
 
 /// A turn sent from here, in the gateway's list of what waits.
@@ -37,24 +39,30 @@ void _ownTurnCases(
       options: const HermesDesktopSessionOptions(),
     );
     final done = turn.events.drain<void>();
-    await _settle();
     final own = gateway().calls('prompt.submit').single['submission_id'];
     final mine = _pendingRow('adm-1', 5, inputId: '$own');
     for (final (seq, (pending, queued)) in [
       ([mine], const <String>[]),
       ([mine, _pendingRow('adm-2', 6)], ['adm-2']),
-      ([_pendingRow('adm-0', 1, status: 'started'), mine], ['adm-1']),
       ([_pendingRow('adm-0', 1), mine], ['adm-0', 'adm-1']),
+      // Hidden or not, what is first goes first.
+      ([_pendingRow('adm-0', 1, displayKind: 'hidden'), mine], ['adm-1']),
+      // It holds the queue until somebody says what becomes of it.
+      ([_pendingRow('adm-0', 1, status: 'unknown'), mine], ['adm-1']),
+      // Last, as an idle session after a running one ends the turn.
+      ([_pendingRow('adm-0', 1, status: 'started'), mine], ['adm-1']),
       (
         [_pendingRow('adm-1', 5, status: 'started', inputId: '$own')],
         const <String>[],
       ),
     ].indexed) {
+      // The service hears each event before this does.
+      final taken = service().rpc.events.first;
       gateway().event('session.info', {
         'running': pending.first['status'] == 'started',
         'pending': pending,
       }, seq: seq + 1);
-      await _settle();
+      await taken;
       check(
         because: '$seq',
         service().queuedTurnsFor('local-1')!.map((turn) => turn.id),
@@ -66,8 +74,57 @@ void _ownTurnCases(
       'session.info',
       {'running': false, 'pending': <Object?>[]},
       admission: 'adm-1',
-      seq: 9,
+      seq: 20,
     );
     await done;
   });
+
+  // Nothing tells it in the chat any more, so the queue has it again.
+  for (final lost in ['receipt', 'submit']) {
+    test('is a queued message again when its $lost stays unanswered', () async {
+      await service().readQueue('local-1');
+      Iterable<String> queued() =>
+          service().queuedTurnsFor('local-1')?.map((turn) => turn.id) ??
+          const [];
+      var submits = 0;
+      void waits(Object? submissionId) => gateway().pending = [
+        _pendingRow('adm-1', 5, inputId: '$submissionId'),
+      ];
+      gateway().handler = (method, params) {
+        switch (method) {
+          case 'prompt.submit' when lost == 'submit':
+            waits(params['submission_id']);
+            if (submits++ == 0) {
+              scheduleMicrotask(
+                () => gateway().incoming.addError(StateError('gone')),
+              );
+              return _Authority.silent;
+            }
+            check(queued()).isEmpty();
+            throw const _Refusal(-32000, 'storage_unavailable');
+          case 'prompt.receipt':
+            check(queued()).isEmpty();
+            throw const _Refusal(-32000, 'storage_unavailable');
+        }
+        return gateway().defaults(method, params);
+      };
+      final again = service().queueChanges
+          .where((_) => queued().isNotEmpty)
+          .first;
+      final turn = await service().streamDesktopResponse(
+        HermesChatInput.text('hello'),
+        sessionId: 'local-1',
+        options: const HermesDesktopSessionOptions(),
+      );
+      final events = turn.events.toList();
+      if (lost == 'receipt') {
+        waits(gateway().calls('prompt.submit').single['submission_id']);
+        gateway().incoming.addError(StateError('gone'));
+      }
+      check((await events).whereType<HermesRunError>().single.code)
+          .equals(AnswerErrorCode.hermesUnsure);
+      await again.timeout(const Duration(seconds: 5));
+      check(queued()).deepEquals(['adm-1']);
+    });
+  }
 }
