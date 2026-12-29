@@ -83,6 +83,10 @@ final class FakeOwuiChats {
 
   Map<String, dynamic>? refusal;
 
+  /// While set, a new turn is refused with it, as 403, before anything of it is
+  /// stored.
+  Map<String, dynamic>? turnRefusal;
+
   /// The summary a Compact (`POST /api/v1/chats/{id}/compact`) writes on
   /// the chat's current message, as Open WebUI stores it.
   String compactSummary = 'The kettle was put on.';
@@ -797,9 +801,12 @@ final class FakeOwuiChats {
       await request.drain<void>();
       await holdChatLists?.future;
       return json(<Object>[
-        // A chat the server keeps for itself (a sub-agent's) is never listed.
+        // A chat the server keeps for itself (a sub-agent's) is never listed,
+        // nor one that somebody else shares with the user.
         for (final row in stored.values.toList().reversed)
-          if ((row['meta'] as Map?)?['internal'] != true) <String, dynamic>{
+          if ((row['meta'] as Map?)?['internal'] != true &&
+              (row['user_id'] == userId || row['write_access'] == null))
+            <String, dynamic>{
             'id': row['id'],
             'title': row['title'],
             'updated_at': row['updated_at'],
@@ -995,9 +1002,12 @@ final class FakeOwuiChats {
       }, 401);
     }
     // Another user's chat is not found, as Open WebUI answers a user it does
-    // not share with (`get_accessible_chat_by_id`).
+    // not share with (`get_accessible_chat_by_id`). One whose row says whether
+    // the user may write in it is shared with them, to read; only its owner
+    // saves it.
     final owner = chatId == null ? null : stored[chatId]?['user_id'];
-    if (!post && owner is String && owner != userId) {
+    final shared = stored[chatId]?['write_access'] != null;
+    if (owner is String && owner != userId && (post ? shared : !shared)) {
       await request.drain<void>();
       return json(<String, dynamic>{
         'detail': "We could not find what you're looking for :/",
@@ -1098,6 +1108,7 @@ final class FakeOwuiChats {
           'chat_id': chat,
         });
       }
+      if (turnRefusal case final refused?) return json(refused, 403);
       // The question and its answer are in the stored chat before the task
       // starts, as Open WebUI writes the turn first; the answer fills in
       // while the task runs.

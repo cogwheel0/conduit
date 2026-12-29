@@ -137,11 +137,17 @@ final class _ScriptedRoom extends core.HermesRoomController {
     final during = script.duringRead;
     script.duringRead = null;
     during?.call();
+    if (script.signedOut) {
+      final error = HermesGatewaySignInRequired();
+      state = state.copyWith(loaded: true, readError: error);
+      return;
+    }
     final json = script.state;
     state = state.copyWith(
       snapshot: core.HermesRoomState.fromJson(json),
       events: script.events,
       loaded: true,
+      readError: null,
       gone: script.gone,
     );
   }
@@ -469,8 +475,17 @@ void main() {
     );
     await expectLater(rooms.bots(), refused);
     await expectLater(rooms.rooms('w1'), refused);
+    await expectLater(rooms.watch('w1', 'room-1'), refused);
     script.signedOut = false;
     expect((await rooms.rooms('w1')).rooms, hasLength(1));
+    final read = await rooms.watch('w1', 'room-1');
+    expect(read.room, isNotNull);
+    expect(read.readFailed, isFalse);
+    // Shown already, it stays and says that it couldn't be read.
+    script.signedOut = true;
+    final kept = await rooms.watch('w1', 'room-1');
+    expect(kept.room, isNotNull);
+    expect(kept.readFailed, isTrue);
   });
 
   test('the list marks news since a room was last shown', () async {

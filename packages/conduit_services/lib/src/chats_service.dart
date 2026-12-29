@@ -1238,6 +1238,7 @@ final class ChatsService {
         regenerate: offered.regenerate,
         readAloud: offered.readAloud,
         rate: offered.rate,
+        takesReplies: offered.takesReplies,
         markUnread: offered.markUnread,
         generateTitle: offered.generateTitle,
         share: offered.share,

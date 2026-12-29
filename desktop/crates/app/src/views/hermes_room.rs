@@ -42,13 +42,14 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
-use crate::stores::hermes_rooms::{HermesRoomsStore, RoomKey, SendOutcome, newest_seq};
+use crate::stores::hermes_rooms::{Failure, HermesRoomsStore, RoomKey, SendOutcome, newest_seq};
 use crate::views::hermes_faces::{self, Face};
 use crate::views::timeline_days::{DayChanged, StuckDay, day_row};
 
 mod lines;
 
 use crate::views::hermes_rooms::{self, RoomCommand};
+use crate::views::hermes_sign_in;
 use lines::{item_rows, notice_label, quiet_line, route_text};
 
 /// The most bots the mention list shows at once.
@@ -1441,7 +1442,14 @@ impl HermesRoomPane {
                 notes.push(("not-running", l.hermes_room_not_running()));
             }
             if !view.gone && view.read_failed {
-                notes.push(("refresh-failed", l.hermes_room_refresh_failed()));
+                let text = l.hermes_room_refresh_failed();
+                notes.push(match hermes_sign_in::has_ended(&self.stores, cx) {
+                    true => {
+                        let why = l.hermes_error_gateway_sign_in();
+                        ("signed-out", format!("{text} {why}."))
+                    }
+                    false => ("refresh-failed", text),
+                });
             }
         }
         // A send whose fate is unknown shows as pending until it is settled.
@@ -1493,6 +1501,13 @@ impl HermesRoomPane {
                     .text_color(r.text_subtle)
                     .child(icon(IconName::Info, 13., r.text_subtle))
                     .child(div().flex_1().child(SharedString::from(text)))
+                    .when(id == "signed-out", |d| {
+                        d.child(hermes_sign_in::button(
+                            "hermes-room-again",
+                            &self.stores,
+                            cx,
+                        ))
+                    })
                     .when(id == "unsent" && retry_offered, |d| {
                         let retry = retry.clone();
                         d.child(
@@ -1686,7 +1701,8 @@ impl Render for HermesRoomPane {
             .read(cx)
             .room
             .as_ref()
-            .is_some_and(|o| o.room_id == self.room_id && o.failed);
+            .filter(|o| o.room_id == self.room_id)
+            .and_then(|o| o.failed);
         // Ask once for the pictures of the room's bots.
         if let Some(room) = view.as_ref().and_then(|v| v.room.as_ref()) {
             let missing: Vec<&str> = room
@@ -1713,9 +1729,14 @@ impl Render for HermesRoomPane {
             _ => {
                 let (text, retry) = match &view {
                     Some(v) if v.gone => (l.hermes_room_gone(), false),
-                    Some(v) if v.loaded || open_failed => (l.hermes_room_load_failed(), true),
-                    None if open_failed => (l.hermes_room_load_failed(), true),
+                    Some(v) if v.loaded => (l.hermes_room_load_failed(), true),
+                    _ if open_failed.is_some() => (l.hermes_room_load_failed(), true),
                     _ => (l.loading_short(), false),
+                };
+                let signed_out = retry && open_failed == Some(Failure::SignedOut);
+                let text = match signed_out {
+                    true => format!("{text} {}.", l.hermes_error_gateway_sign_in()),
+                    false => text,
                 };
                 let stores = self.stores.clone();
                 div()
@@ -1735,13 +1756,13 @@ impl Render for HermesRoomPane {
                             .child(SharedString::from(text)),
                     )
                     .when(retry, |d| {
-                        d.child(
-                            Button::new("hermes-room-retry", l.desktop_try_again()).on_click(
-                                Rc::new(move |_, _, cx| {
+                        d.child(match signed_out {
+                            true => hermes_sign_in::button("hermes-room-sign-in", &stores, cx),
+                            false => Button::new("hermes-room-retry", l.desktop_try_again())
+                                .on_click(Rc::new(move |_, _, cx| {
                                     stores.hermes_rooms.update(cx, |h, cx| h.watch_open(cx))
-                                }),
-                            ),
-                        )
+                                })),
+                        })
                     })
                     .into_any_element()
             }

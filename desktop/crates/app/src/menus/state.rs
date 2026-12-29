@@ -20,18 +20,36 @@ pub struct ChatMenuState {
     pub branches: bool,
 }
 
+/// What View › Show or Hide Side Pane acts on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SidePaneToggle {
+    /// The pane beside the chats.
+    Chats { open: bool },
+    /// The page opened from the Artifacts page's list, on screen now.
+    Page,
+    /// That list with no page beside it: one opens from its row.
+    Nothing,
+}
+
+impl SidePaneToggle {
+    pub fn open(self) -> bool {
+        matches!(self, Self::Chats { open: true } | Self::Page)
+    }
+}
+
 /// What the menu bar follows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuState {
-    /// The Go menu's sections: the areas the sidebar shows, in its order
-    /// (⌘1 the first). Empty without the main frame.
+    /// The Go menu's sections: the areas the sidebar shows, in
+    /// [`crate::stores::areas::go_order`] (⌘1 the first). Empty without the
+    /// main frame.
     pub areas: Vec<Area>,
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub sidebar_visible: bool,
-    /// View › Show or Hide Side Pane: whether it is open; `None` where the
-    /// side pane is not offered (off the Mac).
-    pub side_pane: Option<bool>,
+    /// View › Show or Hide Side Pane; `None` where the side pane is not
+    /// offered (off the Mac).
+    pub side_pane: Option<SidePaneToggle>,
     pub full_screen: bool,
     /// The open chat, when it takes changes (not another user's).
     pub chat: Option<ChatMenuState>,

@@ -62,6 +62,8 @@ pub struct AreaPane {
     pub notes: Entity<NotesArea>,
     /// The calendar's pane, once it was shown.
     pub calendar: Option<Entity<crate::views::calendar::CalendarPane>>,
+    /// The Artifacts page, once it was shown.
+    pub artifacts: Option<Entity<crate::views::artifacts::ArtifactsPane>>,
     /// Scheduled tasks' pane, once it was shown.
     pub tasks: Option<Entity<crate::views::tasks::TasksPane>>,
     /// The item the pane showed last, so an area that comes back is read
@@ -154,6 +156,7 @@ impl AreaPane {
             notes,
             calendar: None,
             tasks: None,
+            artifacts: None,
             last_item: None,
             terminals: HashMap::new(),
             terminals_account,
@@ -407,6 +410,7 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .filter(|n| !n.trim().is_empty())
             .or_else(|| Some(id.clone())),
         AreaItem::AllNotes
+        | AreaItem::Artifacts
         | AreaItem::Workspace(_)
         | AreaItem::WorkspaceSections
         | AreaItem::TerminalServers
@@ -532,6 +536,21 @@ impl Render for AreaPane {
         };
         let body = match &item {
             AreaItem::AllNotes | AreaItem::Note(_) => self.notes.clone().into_any_element(),
+            AreaItem::Artifacts => match &self.artifacts {
+                Some(page) => {
+                    if !returning {
+                        page.update(cx, |p, cx| p.show(cx));
+                    }
+                    page.clone().into_any_element()
+                }
+                None => {
+                    let stores = self.stores.clone();
+                    let page = cx
+                        .new(|cx| crate::views::artifacts::ArtifactsPane::new(stores, window, cx));
+                    self.artifacts = Some(page.clone());
+                    page.into_any_element()
+                }
+            },
             AreaItem::Channel(id) => channels::pane(self, id, &title, &t, &l),
             // Shown in the chat pane; here only while the main window
             // switches over.

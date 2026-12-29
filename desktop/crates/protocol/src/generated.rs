@@ -6582,6 +6582,10 @@ pub struct ChatMessageDto {
     /// unknown ids. Absent or empty means no actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_actions: Option<Vec<String>>,
+    /// Who asked this question, where that was somebody else than the account:
+    /// a chat shared with replies has questions of several people.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_name: Option<String>,
     /// True while the daemon is still appending to `content`.
     #[serde(default)]
     pub streaming: bool,
@@ -7024,6 +7028,11 @@ pub struct ChatAbilities {
     /// on a server with context compaction on. Refused while it answers.
     #[serde(default)]
     pub compact: bool,
+    /// Another person's chat (`ChatDetail.readOnly`) that takes this account's
+    /// messages: its message box is there. Nothing else its owner may do is
+    /// offered with it.
+    #[serde(default)]
+    pub takes_replies: bool,
 }
 
 impl Default for ChatAbilities {
@@ -7055,6 +7064,7 @@ impl Default for ChatAbilities {
             continue_response: Default::default(),
             run_code: Default::default(),
             compact: Default::default(),
+            takes_replies: Default::default(),
         }
     }
 }
@@ -35282,7 +35292,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
-    0xb5a86adbaab3, // dto ChatAbilities
+    0x243ba0b41570, // dto ChatAbilities
     0x2ee814e793ca, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
@@ -35297,7 +35307,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0x7bfaabf4cc08, // dto ChatMenuAbilities
-    0xed6c6b26e195, // dto ChatMessageDto
+    0x85264bbf4e94, // dto ChatMessageDto
     0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
     0x65489d1927aa, // dto ChatPictureDto

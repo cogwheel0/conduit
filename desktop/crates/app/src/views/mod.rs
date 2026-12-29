@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod add_account;
 pub mod admin;
 pub mod approvals;
+pub mod artifacts;
 #[cfg(test)]
 mod attached_file_tests;
 pub mod calendar;

@@ -24,5 +24,6 @@
   "hermesContext": true,
   "continueResponse": false,
   "runCode": false,
-  "compact": false
+  "compact": false,
+  "takesReplies": false
 }

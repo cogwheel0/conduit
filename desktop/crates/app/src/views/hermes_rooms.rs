@@ -182,6 +182,9 @@ pub fn open_bot(stores: &Stores, name: &str, cx: &mut App) {
                 }
                 Err(e) => {
                     log::warn!("hermes.bots.open: {e}");
+                    if crate::stores::hermes_signed_out(&e) {
+                        return crate::views::hermes_sign_in::tell(&stores, cx);
+                    }
                     let text = bot_open_failure_text(&e, cx.l10n());
                     toast(&stores, NoticeLevel::Warning, text, cx);
                 }

@@ -3176,7 +3176,8 @@ impl Render for UserRow {
                 .track_focus(&row_focus);
         }
         let interface = self.flags.interface.clone();
-        let you = your_name(&interface, &l10n, cx);
+        let author = item.author.clone();
+        let you = author.unwrap_or_else(|| your_name(&interface, &l10n, cx));
         let rtl = reads_right_to_left(interface.chat_direction, &item.text);
         let bubbles = interface.chat_bubble;
         let held = item.held.then(|| l10n.desktop_held_message_waiting());
@@ -3444,9 +3445,17 @@ impl Render for UserRow {
                 cx,
             )
         });
+        let name = div()
+            .id(ElementId::Name(format!("question-author-{key}").into()))
+            .text_size(px(m.small))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(r.text_subtle)
+            .child(SharedString::from(you.clone()));
         let article = article.children(summary).children(files);
         let article = if bubbles {
-            article.child(
+            // Only somebody else's needs a name there.
+            let name = item.author.is_some().then(|| name.px(px(BUBBLE_PADDING_X)));
+            article.children(name).child(
                 div()
                     .w_full()
                     .flex()
@@ -3471,14 +3480,7 @@ impl Render for UserRow {
                         .when(rtl, |d| d.flex_row_reverse())
                         .items_center()
                         .gap(px(6.))
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("question-author-{key}").into()))
-                                .text_size(px(m.small))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(r.text_subtle)
-                                .child(SharedString::from(you.clone())),
-                        )
+                        .child(name)
                         .child(actions),
                 )
                 .children(body)

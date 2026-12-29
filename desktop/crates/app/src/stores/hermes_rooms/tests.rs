@@ -453,7 +453,7 @@ fn failed_bots_and_room_are_read_again_when_the_network_returns(cx: &mut TestApp
     cx.run_until_parked();
     store.read_with(cx, |s, _| {
         assert!(s.bots.is_none());
-        assert!(s.room.as_ref().unwrap().failed);
+        assert_eq!(s.room.as_ref().unwrap().failed, Some(Failure::Other));
     });
 
     offline_then_online(&stores, cx);
@@ -571,4 +571,67 @@ fn rooms_and_a_room_the_daemon_could_not_read_are_read_again(cx: &mut TestAppCon
     stores.connection.update(cx, |c, cx| c.woke(cx));
     cx.run_until_parked();
     assert_eq!(daemon.calls::<methods::HermesRoomsList>().len(), 2);
+}
+
+fn signed_out() -> conduit_daemon::RpcError {
+    let mut e = conduit_daemon::protocol::error("rpc.unauthorized", "");
+    e.args.insert("reason".into(), "signedOut".into());
+    e
+}
+
+/// A list refused as the sign-in at Hermes has ended says so until it fails for
+/// another reason.
+#[gpui_kit::test]
+fn a_list_that_fails_otherwise_since_is_not_signed_out(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
+    daemon.once::<methods::HermesRoomsList>(Err(signed_out()));
+    let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
+    store.update(cx, |s, cx| s.set_wanted(true, cx));
+    cx.run_until_parked();
+    assert!(store.read_with(cx, |s, _| s.signed_out()));
+    store.update(cx, |s, cx| {
+        s.on_event(
+            &Event::HermesRoomsListChanged(HermesRooms {
+                failed: true,
+                ..rooms_on("c1", "Greenhouse crew")
+            }),
+            cx,
+        );
+    });
+    store.read_with(cx, |s, _| {
+        assert!(s.rooms_missing());
+        assert!(!s.signed_out());
+    });
+}
+
+/// An open room that can't be read any more has the list read, once, which says
+/// why; read again, so is the list.
+#[gpui_kit::test]
+fn an_open_room_that_fails_learns_why_from_the_list(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
+    daemon.returns::<methods::HermesRoomsList>(rooms_on("c1", "Greenhouse crew"));
+    daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "Greenhouse crew", 1, "c1"));
+    let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
+    store.update(cx, |s, cx| {
+        s.set_wanted(true, cx);
+        s.show(Some("r1"), cx);
+    });
+    cx.run_until_parked();
+    let says = |failed: bool, cx: &mut TestAppContext| {
+        let view = HermesRoomView {
+            read_failed: failed,
+            ..view_on("r1", "Greenhouse crew", 1, "c1")
+        };
+        store.update(cx, |s, cx| s.on_event(&Event::HermesRoomsChanged(view), cx));
+        cx.run_until_parked();
+        let asked = daemon.calls::<methods::HermesRoomsList>().len();
+        (asked, store.read_with(cx, |s, _| s.signed_out()))
+    };
+    assert_eq!(says(false, cx), (1, false));
+    daemon.once::<methods::HermesRoomsList>(Err(signed_out()));
+    assert_eq!(says(true, cx), (2, true));
+    assert_eq!(says(true, cx), (2, true), "asked again though it knew");
+    assert_eq!(says(false, cx), (3, false));
 }
