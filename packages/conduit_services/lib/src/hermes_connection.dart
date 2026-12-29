@@ -147,6 +147,12 @@ final class HermesConnectionKey {
   /// What is kept here of the sessions' transcripts, by connection.
   late final transcripts = HermesTranscripts(this);
 
+  /// The identity of the connection [sessionId] is on, where that isn't the one in
+  /// use ([isElsewhere]).
+  String? elsewhere(String sessionId) => isElsewhere(sessionId)
+      ? transcripts.elsewhere(sessionId)?.connection
+      : null;
+
   /// Whether [sessionId] is another connection's than the one in use, by what
   /// is kept of it and the list of the one in use, as far as that is read:
   /// nothing typed or named in its chat goes to this one.
