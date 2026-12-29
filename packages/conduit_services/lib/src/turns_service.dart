@@ -2285,7 +2285,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'only a user message can be edited',
         );
       }
-      if (messages[index].content.trim() == text) {
+      if (messages[index].content.trim() == text &&
+          !isUnansweredQuestion(messages, request.messageId)) {
         throw const RpcError(
           code: ConduitErrorCodes.invalidParams,
           debugMessage: 'the edited text is the same as the original',
@@ -3931,7 +3932,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // ([_stillOpen]), never on another chat's answer.
     final answer = session.root && session.requestedChatId == null
         ? null
-        : _pendingAnswer(session, pending, messages);
+        : _pendingAnswer(session, pending, messages) ??
+              _stoppedUnsent(pending);
     if (pending.compare && answer != null) {
       for (final column in _comparisonColumns(messages, answer)) {
         pending.columns.add(column.id);
@@ -4622,6 +4624,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         ok: !failed,
         code: failed ? ConduitErrorCodes.serverError : null,
+        stoppedEmpty: !failed && _stoppedEmpty(session, turn, answer),
       ),
     );
     final settling = _settleTurn(session, turn, answer, failed: failed);
@@ -6592,6 +6595,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
             settled: pending.sendSettled,
           );
   }
+
+  /// The answer of a send stopped before its request went out, which left the
+  /// chat with that request: its turn still starts, and ends at once.
+  static ChatMessage? _stoppedUnsent(_PendingTurn pending) =>
+      switch (pending.assistantMessageId) {
+        final id?
+            when pending.dropped &&
+                pending.sendSettled &&
+                pending.sendError == null =>
+          ChatMessage(
+            id: id,
+            role: 'assistant',
+            content: '',
+            timestamp: DateTime.now(),
+            model: pending.model,
+          ),
+        _ => null,
+      };
 
   static String _currentId(_ChatSession session, String id) =>
       session.scope.isDisposed

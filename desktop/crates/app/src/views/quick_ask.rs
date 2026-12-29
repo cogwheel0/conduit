@@ -796,6 +796,7 @@ impl QuickAskView {
             cx.notify();
             return;
         };
+        self.composer.update(cx, |c, _| c.went_out());
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())

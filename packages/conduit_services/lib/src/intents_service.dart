@@ -247,7 +247,11 @@ final class _AnswerWatch {
       case ConduitEvents.turnFinished:
         final finished = TurnFinished.fromJson(payload);
         progress(finished.messageId).chatId = finished.chatId;
-        final end = _AnswerEnd(ok: finished.ok, queued: finished.queued);
+        // One stopped before anything of it came has no answer to give.
+        final end = _AnswerEnd(
+          ok: finished.ok && !finished.stoppedEmpty,
+          queued: finished.queued,
+        );
         _ends[finished.messageId] = end;
         _waiting.remove(finished.messageId)?.complete(end);
     }

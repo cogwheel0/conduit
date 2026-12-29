@@ -620,6 +620,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ok: true,
     queued: true,
   ),
+  'turnFinishedStoppedEmpty': const TurnFinished(
+    chatId: 'chat-7c1f0b2a',
+    messageId: 'msg-assistant-1',
+    ok: true,
+    stoppedEmpty: true,
+  ),
   'stopTurn': const StopTurn(chatId: 'chat-7c1f0b2a'),
   'stopTurnAnswer': const StopTurn(
     chatId: 'chat-7c1f0b2a',

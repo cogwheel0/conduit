@@ -3054,11 +3054,16 @@ impl UserRow {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        if text.trim().is_empty() || text == self.item.text {
+        let key = self.item.key.clone();
+        let unanswered = self
+            .host
+            .store
+            .upgrade()
+            .is_some_and(|s| s.read(cx).question_unanswered(&key));
+        if text.trim().is_empty() || text == self.item.text && !unanswered {
             self.cancel(cx);
             return;
         }
-        let key = self.item.key.clone();
         // The chat keeps the edit until the send is taken: a refused one
         // opens the field again with these words.
         let _ = self

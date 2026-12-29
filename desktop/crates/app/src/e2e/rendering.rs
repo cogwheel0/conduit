@@ -715,9 +715,7 @@ async fn offline_queue(dir: &Path, cx: &mut AsyncApp) -> bool {
         None => (None, vec![]),
     };
     let quiet = handoffs.iter().all(|f| {
-        f.queued
-            && crate::shell::notify::kind_for(crate::shell::notify::Outcome::of(f.ok, f.queued))
-                .is_none()
+        f.queued && crate::shell::notify::kind_for(crate::shell::notify::Outcome::of(f)).is_none()
     });
     pass &= ok(
         &format!(

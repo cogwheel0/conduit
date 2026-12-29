@@ -326,8 +326,8 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// sends the edited text (with the message's uploads and the selected tools)
 /// through [durableSend].
 ///
-/// Returns false when there is nothing to do (blank or unchanged text, or
-/// the message is gone). A failed send rethrows, so the host can report it.
+/// Returns false when there is nothing to do (blank text, unchanged text of a
+/// question that has its answer, or the message is gone). A failed send rethrows, so the host can report it.
 ///
 /// [onTaken] runs once when the edit is the chat's for good: the send says so
 /// itself ([ChatSendPlaceholderHandle.accepted]) or its run has started, or,
@@ -371,7 +371,10 @@ Future<bool> resendEditedUserMessage(
   final text = newText.trim();
   bool nothingToDo(List<ChatMessage> messages) {
     final index = indexOfMessageId(messages, messageId);
-    return index < 0 || text.isEmpty || text == messages[index].content;
+    return index < 0 ||
+        text.isEmpty ||
+        text == messages[index].content &&
+            !isUnansweredQuestion(messages, messageId);
   }
 
   // An edit that changes nothing asks nothing of the backend.
