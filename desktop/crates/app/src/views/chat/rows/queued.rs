@@ -139,9 +139,9 @@ pub(in crate::views::chat) fn start(
 }
 
 /// Moves the address in use of the account's server to its `https` one, asking
-/// what the core asks, and tells `ended`: moved, not before the account
-/// says so, or the old address would be offered to be moved again. What went wrong
-/// is said, also when what it was pressed on is gone by then.
+/// what the core asks, and tells `ended`: once moved, not before
+/// [`address_known`], or the old address would be offered to be moved again. What
+/// went wrong is said, also when what it was pressed on is gone by then.
 pub fn use_https_address(
     window: &mut Window,
     cx: &mut App,
