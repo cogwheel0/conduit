@@ -26,6 +26,9 @@ class ComposerRecordingStore {
   ComposerRecordingStore(this._database);
 
   final AppDatabase _database;
+
+  /// Done once the draft store has moved what it is about to: a read waits for it.
+  Future<void> moving = Future<void>.value();
   final _failures = <String, ComposerRecordingFailureNote>{};
   final _failureChanges = StreamController<void>.broadcast(sync: true);
   var _noted = 0;
@@ -97,8 +100,10 @@ class ComposerRecordingStore {
   }
 
   /// Every recording stored for draft [scope]/[chatId], empty ones included.
-  Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
-      _database.composerRecordingsDao.watch(scope, chatId);
+  Stream<List<ComposerRecording>> watch(String scope, String chatId) async* {
+    await moving;
+    yield* _database.composerRecordingsDao.watch(scope, chatId);
+  }
 
   /// The recordings draft [scope]/[chatId] holds at the time of the call: one
   /// begun later is left out, even when it is saved before this answers, and

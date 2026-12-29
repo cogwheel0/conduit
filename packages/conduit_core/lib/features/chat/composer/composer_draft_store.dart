@@ -238,6 +238,62 @@ class ComposerDraftStore {
   /// Those that waited and are in a draft now, in place of what was kept of them.
   final _inDraft = <String>{};
 
+  final _lookedAt = <(String from, String scope, String chatId)>{};
+
+  /// What is unsent in [chatId] was kept at [from] once, and belongs to [scope].
+  /// Looked at once in a run, before anything asked for after this; again where
+  /// that failed. It stays at [from] if [staysThere] by the time it would move.
+  void takesFrom(
+    String from,
+    String scope,
+    String chatId, {
+    required bool Function() staysThere,
+  }) {
+    final look = (from, scope, chatId);
+    if (!_lookedAt.add(look)) return;
+    recordings.moving = _queue(
+      () => _bringOwn(from, scope, chatId, staysThere),
+    ).then(
+      (_) {},
+      onError: (Object error) {
+        _lookedAt.remove(look);
+        DebugLogger.warning(
+          'draft-not-moved',
+          scope: 'chat/drafts',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      },
+    );
+  }
+
+  /// Only the plain case: nothing is at [scope] yet, and at [from] no edit waits,
+  /// no message is on its way and no draft is covered. Anything else stays where it
+  /// is, as it is. Nothing goes that wasn't moved in the same write.
+  Future<void> _bringOwn(
+    String from,
+    String scope,
+    String chatId,
+    bool Function() staysThere,
+  ) =>
+      _database.transaction(() async {
+        final dao = _database.composerItemsDao;
+        final drafts = _database.composerDraftsDao;
+        if (await _database.keepsSentWords(scope, chatId) ||
+            !await _isIdle(scope, chatId, await dao.read(scope, chatId)) ||
+            await _database.keepsSentWords(from, chatId, but: _going)) {
+          return;
+        }
+        final row = await drafts.readDraft(from, chatId);
+        if (uncoverDraft(row?.content ?? '').covered != null) return;
+        await _putBack(from, chatId);
+        if (await _isIdle(from, chatId, await dao.read(from, chatId))) return;
+        if (staysThere()) return;
+        await dao.replace(scope, chatId, const []);
+        await dao.move(from, chatId, scope, chatId);
+        await _database.composerRecordingsDao.moveChat(from, chatId, scope);
+        await drafts.moveDraft(from, chatId, scope, updatedAt: _stamp());
+      });
+
   /// [words] are sent from the draft [scope]/[chatId] as message [id], with what
   /// is stored beside its words, unless not [withItems]; with [takes] that draft
   /// is empty then. Kept until [safe], also when the process ends;
@@ -316,8 +372,8 @@ class ComposerDraftStore {
       )).isNotEmpty;
 
   /// Asks Hermes for all the questions of the session each edit went into
-  /// ([questionsAt]; null where they can't be read now, and the edit waits). What was taken is no draft; the rest is in it when it is read
-  /// next.
+  /// ([questionsAt]; null where they can't be read now, and the edit waits). What
+  /// was taken is no draft; the rest is in it when it is read next.
   Future<void> settleEdits(
     String scope,
     String chatId, {

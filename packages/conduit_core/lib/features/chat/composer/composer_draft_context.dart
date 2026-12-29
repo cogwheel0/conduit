@@ -14,11 +14,14 @@ import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -78,6 +81,25 @@ final _goingProvider = Provider<Set<String>>((_) => {});
 ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>
     ref.read(_composerDraftStoreProvider(database));
 
+/// The saved connection that a Hermes [chat]'s session is on, whichever is in use;
+/// that one where the chat doesn't say, or its own isn't saved any more. A chat's
+/// draft goes by it.
+HermesConnectionProfile? hermesConnectionOfChat(
+  ComposerDraftRead read,
+  Conversation? chat,
+) {
+  final saved = read(hermesConnectionsProvider);
+  if (chat?.metadata[kHermesConnectionIdentityMetadataKey]
+      case final String identity) {
+    final own = read(hermesConfigProvider.notifier)
+        .sessionOwners
+        .ownerOf(identity, saved);
+    if (own != null) return own;
+  }
+  final inUse = read(hermesActiveConnectionIdProvider);
+  return saved.where((profile) => profile.id == inUse).firstOrNull;
+}
+
 /// Where the drafts of the Hermes chats of [draftOwner] are.
 ({String scope, ComposerDraftStore store}) hermesChatDrafts(
   ComposerDraftRead read,
@@ -120,11 +142,18 @@ ComposerDraftContext resolveComposerDraftContext(
   final hermes = active != null
       ? isNativeHermesConversation(active)
       : selected != null && isHermesModel(selected);
-  final hermesOwner = hermes ? read(hermesDraftOwnerProvider) : null;
+  final inUse = hermes ? read(hermesDraftOwnerProvider) : null;
+  final connection = hermes && active != null
+      ? hermesConnectionOfChat(read, active)
+      : null;
+  final hermesOwner = connection == null
+      ? inUse
+      : HermesConnectionStore.draftOwner(connection);
   final ComposerDraftOwner owner = hermes
       ? (
           backend: 'hermes',
-          account: read(hermesActiveConnectionIdProvider) ?? '',
+          account:
+              connection?.id ?? read(hermesActiveConnectionIdProvider) ?? '',
           principal: hermesOwner ?? '',
           session: null,
         )
@@ -167,16 +196,53 @@ ComposerDraftContext resolveComposerDraftContext(
       );
     }
   }
+  final store = database == null
+      ? null
+      : read(_composerDraftStoreProvider(database));
+  if (connection != null &&
+      inUse != null &&
+      inUse != hermesOwner &&
+      !_isListedHere(read, active!.id)) {
+    // Once kept with the connection in use, and seen while it was.
+    final listedLater = read(_listedHereProvider);
+    store?.takesFrom(
+      'hermes:$inUse',
+      scope,
+      active.id,
+      staysThere: () => listedLater(active.id),
+    );
+  }
   return (
     owner: owner,
     scope: scope,
     chatId: active?.id ?? '',
-    store: database == null
-        ? null
-        : read(_composerDraftStoreProvider(database)),
+    store: store,
     temporary: temporary,
   );
 }
+
+/// Whether the Hermes in use is known to have a session of the chat [chatId]'s id
+/// itself: what is kept with it is that one's then.
+bool _isListedHere(ComposerDraftRead read, String chatId) =>
+    read(hermesSessionsProvider.exists) &&
+    read(
+      hermesSessionsProvider.select(
+        (listed) =>
+            !listed.isLoading &&
+            (listed.value?.any(
+                  (session) =>
+                      chatId ==
+                      '$kHermesSessionConversationIdPrefix${session.id}',
+                ) ??
+                false),
+      ),
+    );
+
+/// [_isListedHere] for a later moment, when the `read` of now may be over.
+final _listedHereProvider = Provider<bool Function(String chatId)>(
+  (ref) =>
+      (chatId) => _isListedHere(ref.container.read, chatId),
+);
 
 /// Whether the host's windows keep their drafts: as plain texts, and one for a new
 /// chat, whatever model it is for ([newChatDraftOfAnyModel]).

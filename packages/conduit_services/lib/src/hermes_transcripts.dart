@@ -63,6 +63,17 @@ final class HermesTranscripts {
   final Map<(String, String), HermesTranscript> _kept =
       <(String, String), HermesTranscript>{};
 
+  /// By session, the connections it was met on, the last one last. Unlike a
+  /// transcript this isn't dropped: a window can show a chat for longer.
+  final _metOn = <String, Set<String>>{};
+
+  /// The connection [sessionId] is on, by its identity; null for the one in use, or
+  /// where that isn't known.
+  String? ownerOf(String sessionId) {
+    final met = _metOn[sessionId];
+    return met == null || met.any(_connection.isInUse) ? null : met.last;
+  }
+
   /// The connection in use when it last changed.
   String _inUse;
 
@@ -77,9 +88,16 @@ final class HermesTranscripts {
       _kept[(_of(connection), sessionId)];
 
   /// [find], begun when there is none.
-  HermesTranscript keep(String sessionId, {String? connection}) =>
-      _kept.putIfAbsent((_of(connection), sessionId), HermesTranscript.new)
-        ..connectionName ??= _connection.nameOf(connection);
+  HermesTranscript keep(String sessionId, {String? connection}) {
+    final owner = _of(connection);
+    if (owner.isNotEmpty) {
+      (_metOn[sessionId] ??= {})
+        ..remove(owner)
+        ..add(owner);
+    }
+    return _kept.putIfAbsent((owner, sessionId), HermesTranscript.new)
+      ..connectionName ??= _connection.nameOf(connection);
+  }
 
   /// The saved connections changed: one may have another name now.
   void connectionsSaved() {

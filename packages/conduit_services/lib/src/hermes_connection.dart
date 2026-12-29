@@ -147,14 +147,23 @@ final class HermesConnectionKey {
   /// What is kept here of the sessions' transcripts, by connection.
   late final transcripts = HermesTranscripts(this);
 
+  /// The identity of the connection [sessionId] is on, where that isn't the one in
+  /// use, also once nothing of its transcript is kept.
+  String? elsewhere(String sessionId) {
+    final owner = transcripts.ownerOf(sessionId);
+    return owner == null || _isListed(sessionId) ? null : owner;
+  }
+
   /// Whether [sessionId] is another connection's than the one in use, by what
   /// is kept of it and the list of the one in use, as far as that is read:
   /// nothing typed or named in its chat goes to this one.
-  bool isElsewhere(String sessionId) {
-    if (transcripts.elsewhere(sessionId) == null) return false;
+  bool isElsewhere(String sessionId) =>
+      transcripts.elsewhere(sessionId) != null && !_isListed(sessionId);
+
+  bool _isListed(String sessionId) {
     final listed = _container.read(hermesSessionsProvider);
-    return listed.isLoading ||
-        !(listed.value?.any((session) => session.id == sessionId) ?? false);
+    return !listed.isLoading &&
+        (listed.value?.any((session) => session.id == sessionId) ?? false);
   }
 
   /// Refuses what would name [sessionId] to a connection it isn't on.
