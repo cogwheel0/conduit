@@ -311,6 +311,7 @@ Future<ModelsApp> start({
   List<Override> overrides = const [],
   List<Model> more = const [],
   StateProvider<AuthStatus>? status,
+  StateProvider<bool>? client,
 }) async {
   final (more: listed, :hidden) = (more: _Api.more, hidden: _Api.hidden);
   addTearDown(() {
@@ -350,7 +351,11 @@ Future<ModelsApp> start({
         (ref) async => signedIn ? _server : null,
       ),
       apiServiceProvider.overrideWith(
-        (ref) => ref.watch(isAuthLoadingProvider2) ? null : api,
+        (ref) =>
+            ref.watch(isAuthLoadingProvider2) ||
+                client != null && !ref.watch(client)
+            ? null
+            : api,
       ),
       socketServiceProvider.overrideWithValue(null),
       appSettingsProvider.overrideWith(_Settings.new),

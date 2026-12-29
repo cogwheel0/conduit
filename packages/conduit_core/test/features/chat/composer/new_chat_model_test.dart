@@ -57,6 +57,9 @@ final _chat = withChatStorageProvenance(
   ChatStorageKind.directLocal,
 );
 
+/// What changes while a call waits as the app starts.
+enum _Start { signedIn, client, box }
+
 /// Direct connections that say who was asked.
 final class _Services implements DirectProviderAdapter {
   final asked = <String>[];
@@ -140,6 +143,7 @@ void main() {
       List<Override> overrides = const [],
       List<Model> more = const [],
       StateProvider<AuthStatus>? status,
+      StateProvider<bool>? client,
     ]) async {
       final app = await start(
         signedIn: signedIn,
@@ -151,6 +155,7 @@ void main() {
         ],
         more: more,
         status: status,
+        client: client,
       );
       final box = DraftInput();
       final boxes = app.container.read(messageBoxesProvider);
@@ -309,44 +314,64 @@ void main() {
       }
 
       if (signedIn) {
-        test('a call asked for as the app starts waits for the sign-in its '
-            "words' server still has to answer", () async {
-          // Not among the models kept from the last run.
-          const kestrel = Model(id: 'kestrel', name: 'Kestrel');
-          final status = StateProvider((_) => AuthStatus.loading);
-          final (:app, box: _) = await run(
-            [
-              authNavigationStateProvider.overrideWith(
-                (ref) => ref.watch(status) == AuthStatus.loading
-                    ? AuthNavigationState.loading
-                    : AuthNavigationState.authenticated,
-              ),
-            ],
-            [kestrel],
-            status,
-          );
-          final usual = mint(app, 'cloud');
-          app.discovery.list([usual]);
-          await settle();
-          app.container
-              .read(waitingModelProvider.notifier)
-              .wait(
-                storedModel(
-                  app.container.read,
-                  kestrel,
+        // Not among the models kept from the last run.
+        const kestrel = Model(id: 'kestrel', name: 'Kestrel');
+        for (final (what, change, goesTo) in [
+          ('the sign-in, still being read', _Start.signedIn, kestrel.id),
+          (
+            "the server's client, made a moment later",
+            _Start.client,
+            kestrel.id,
+          ),
+          ('neither, once the box has no model of its own', _Start.box, null),
+        ]) {
+          test('a call asked for as the app starts waits for $what', () async {
+            final status = StateProvider(
+              (_) => change == _Start.client
+                  ? AuthStatus.authenticated
+                  : AuthStatus.loading,
+            );
+            final client = StateProvider((_) => change != _Start.client);
+            final (:app, box: _) = await run(
+              [
+                authNavigationStateProvider.overrideWith(
+                  (ref) => ref.watch(status) == AuthStatus.loading
+                      ? AuthNavigationState.loading
+                      : AuthNavigationState.authenticated,
                 ),
-              );
-          VoiceCallEligibility? told;
-          final call = app.container
-              .read(
-                FutureProvider((ref) => resolveVoiceCallEligibility(ref)).future,
-              )
-              .then((it) => told = it);
-          await settle();
-          check(told).isNull();
-          app.container.read(status.notifier).state = AuthStatus.authenticated;
-          check((await call).model?.id).equals(kestrel.id);
-        });
+              ],
+              [kestrel],
+              status,
+              client,
+            );
+            final usual = mint(app, 'cloud');
+            app.discovery.list([usual]);
+            await settle();
+            app.container
+                .read(waitingModelProvider.notifier)
+                .wait(storedModel(app.container.read, kestrel));
+            VoiceCallEligibility? told;
+            final call = app.container
+                .read(
+                  FutureProvider(
+                    (ref) => resolveVoiceCallEligibility(ref),
+                  ).future,
+                )
+                .then((it) => told = it);
+            await settle();
+            check(told).isNull();
+            switch (change) {
+              case _Start.signedIn:
+                app.container.read(status.notifier).state =
+                    AuthStatus.authenticated;
+              case _Start.client:
+                app.container.read(client.notifier).state = true;
+              case _Start.box:
+                chooseModelByHand(app.container, usual);
+            }
+            check((await call).model?.id).equals(goesTo ?? usual.id);
+          });
+        }
       }
 
       // Without an account the words are not shown before a Direct model is there.

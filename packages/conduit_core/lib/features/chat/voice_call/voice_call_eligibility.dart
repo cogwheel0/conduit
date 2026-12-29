@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
@@ -13,7 +13,7 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
-    show draftsModel, waitingModel;
+    show draftsModel, waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
     show StoredComposerModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -200,7 +200,8 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   );
   // As a message from the new chat on show waits for what its draft says, then
   // for its folder's model.
-  if (ref.read(activeConversationProvider) == null) {
+  final limit = DateTime.now().add(readinessTimeout);
+  while (ref.read(activeConversationProvider) == null) {
     final draft = draftsModel(ref.read);
     if (draft.isAsked) await cancellation.wait(draft.answered);
     if (folderModelToCome(ref.read) case final coming?) {
@@ -208,36 +209,26 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     }
     // The draft's own can still have to be found: the one shown meanwhile is not
     // the call's, and nothing takes the place of one that is gone.
-    if (waitingModel(ref.read) case final own?) {
-      final limit = DateTime.now().add(readinessTimeout);
-      Future<VoiceCallEligibility?> ask() => cancellation.wait(
-        _whyNotDraftsModel(ref, own, _remainingReadinessTime(limit)),
-      );
-      var refused = await ask();
-      // As the app starts, whether it is signed in may still be read.
-      final signingIn = authNavigationStateProvider.select(
-        (state) => state == AuthNavigationState.loading,
-      );
-      if (refused?.refusal == VoiceCallRefusal.signInRequired &&
-          ref.read(signingIn)) {
-        final loaded = Completer<void>();
-        final watching = ref.listen(signingIn, (_, still) {
-          if (!still && !loaded.isCompleted) loaded.complete();
-        });
-        try {
-          await cancellation.wait(
-            loaded.future.timeout(
-              _remainingReadinessTime(limit),
-              onTimeout: () {},
-            ),
-          );
-        } finally {
-          watching.close();
-        }
-        refused = await ask();
-      }
-      if (refused != null) return refused;
+    final own = waitingModel(ref.read);
+    if (own == null) break;
+    final asked = _signInStanding(ref);
+    final refused = await cancellation.wait(
+      _whyNotDraftsModel(ref, own, _remainingReadinessTime(limit)),
+    );
+    // Said of a model that the box waits for no more, or of another chat's.
+    if (waitingModel(ref.read) != own) continue;
+    if (refused == null) break;
+    if (refused.refusal != VoiceCallRefusal.signInRequired ||
+        _remainingReadinessTime(limit) == Duration.zero) {
+      return refused;
     }
+    if (_signInStanding(ref) != asked) continue;
+    // As the app starts, the sign-in may still be read, or its client be made.
+    if (asked.state != AuthNavigationState.loading &&
+        asked.state != AuthNavigationState.authenticated) {
+      return refused;
+    }
+    await _nextSignInChange(ref, limit, cancellation);
   }
   final deadline = DateTime.now().add(readinessTimeout);
 
@@ -340,6 +331,45 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     );
     cancellation.throwIfRequested();
     if (!changed) return _callEligibility(ref, newChat);
+  }
+}
+
+/// What a refusal for a signed-out server hangs on.
+({AuthNavigationState state, bool authenticated, Object? client})
+_signInStanding(Ref ref) => (
+  state: ref.read(authNavigationStateProvider),
+  authenticated: ref.read(isAuthenticatedProvider2),
+  client: ref.read(apiServiceProvider),
+);
+
+/// Until another [_signInStanding], another model for the new chat's words, or
+/// the [limit].
+Future<void> _nextSignInChange(
+  Ref ref,
+  DateTime limit,
+  _VoiceCallEligibilityCancellation cancellation,
+) async {
+  final changed = Completer<void>();
+  final watching = [
+    for (final provider in <ProviderListenable<Object?>>[
+      authNavigationStateProvider,
+      isAuthenticatedProvider2,
+      apiServiceProvider,
+      waitingModelProvider,
+      activeConversationProvider,
+    ])
+      ref.container.listen(provider, (_, _) {
+        if (!changed.isCompleted) changed.complete();
+      }),
+  ];
+  try {
+    await cancellation.wait(
+      changed.future.timeout(_remainingReadinessTime(limit), onTimeout: () {}),
+    );
+  } finally {
+    for (final subscription in watching) {
+      subscription.close();
+    }
   }
 }
 

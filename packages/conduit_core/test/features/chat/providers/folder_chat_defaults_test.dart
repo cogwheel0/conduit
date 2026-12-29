@@ -1171,6 +1171,7 @@ void main() {
         (null, VoiceCallRefusal.modelsUnread),
         (const [_modelB], VoiceCallRefusal.modelRequired),
       ]) {
+        api.offers = list ?? _offered;
         final c = await written(_modelA);
         final call = c.read(_callProvider.future);
         await settle();
@@ -1179,6 +1180,24 @@ void main() {
             : modelsGate.complete(list);
         check((await call).refusal).equals(told);
       }
+      api.offers = _offered;
+
+      // The words there are for another one before the first is found, or gone.
+      for (final list in [
+        _offered,
+        const [_modelB],
+      ]) {
+        api.offers = list;
+        final c = await written(_modelA);
+        final call = c.read(_callProvider.future);
+        await settle();
+        c
+            .read(waitingModelProvider.notifier)
+            .wait(storedModel(c.read, _modelB));
+        modelsGate.complete(list);
+        check((await call).model?.id).equals(_modelB.id);
+      }
+      api.offers = _offered;
 
       final gone = await written(Model(id: localId, name: 'Local'));
       modelsGate.complete(_offered);
