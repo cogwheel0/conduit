@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use conduit_protocol::ChatFileDto;
-use gpui_kit::{App, ElementId, Image, Window};
+use gpui_kit::{App, ElementId, Image, ImageFormat, ImageSource, Window};
 
-use super::decode_data_image;
+use super::{ImageState, decode_data_image, fit_image};
+use crate::stores::media::CarriedImage;
 
 type Decoded = Vec<Option<Arc<Image>>>;
 
@@ -60,4 +61,20 @@ pub(super) fn kept_pictures(
         }
         pictures.clone()
     })
+}
+
+/// Where a picture the message carries is.
+pub(super) fn carried(image: Arc<Image>, window: &mut Window, cx: &mut App) -> ImageState {
+    // Drawn by GPUI, which knows an SVG's own size.
+    if image.format == ImageFormat::Svg {
+        return ImageState::Ready(ImageSource::Image(image), None);
+    }
+    match window.use_asset::<CarriedImage>(&image, cx) {
+        Some(Ok(tile)) => {
+            let size = fit_image(tile.size.0, tile.size.1);
+            ImageState::Ready(ImageSource::Render(tile.render), Some(size))
+        }
+        Some(Err(_)) => ImageState::Failed,
+        None => ImageState::Loading,
+    }
 }

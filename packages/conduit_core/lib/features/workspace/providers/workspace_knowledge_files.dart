@@ -739,7 +739,21 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       await action();
       session.ensureCurrent(ref);
       state = AsyncData(_current.copyWith(clearUpload: true));
-      await refresh();
+      // The server took the change: a folder that cannot be read after it
+      // keeps that in its own state, and the change is not told as failed.
+      try {
+        await refresh();
+      } catch (error) {
+        DebugLogger.warning(
+          'post-write refresh failed',
+          scope: 'workspace/knowledge',
+          data: {'error': '${error.runtimeType}'},
+        );
+        if (session.isCurrent(ref)) {
+          state = AsyncData(_current.copyWith(isBusy: false));
+        }
+      }
+      session.ensureCurrent(ref);
       _reconcile();
     } on KnowledgeUploadRefused {
       // The server said why; the caller shows it, and the browser is not

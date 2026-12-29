@@ -823,6 +823,8 @@ pub struct SidebarView {
     /// The search field is open under the top row (the search button,
     /// Edit › Find, or a query typed into it).
     search_open: bool,
+    /// Whose list the field searches ([`ChatListStore::account`]).
+    searched_list: u64,
     /// Where the keyboard was when the search field opened: Esc in an
     /// empty field closes it and gives the keyboard back there.
     search_restore: Option<FocusHandle>,
@@ -878,6 +880,7 @@ impl SidebarView {
         // leaves it, as NSSearchField's.
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let list_focus = cx.focus_handle().tab_stop(true);
+        let searched_list = stores.chat_list.read(cx).account();
         let subscriptions = vec![
             // Coming into the list (Tab, Previous Area): the list scrolled
             // to the cursor's row, or the row the keyboard is on goes
@@ -888,7 +891,14 @@ impl SidebarView {
                     cx.notify();
                 }
             }),
-            cx.observe(&stores.chat_list, |_, _, cx| cx.notify()),
+            cx.observe_in(&stores.chat_list, window, |this, chats, window, cx| {
+                // Another account's list: the words went with the last one's.
+                let list = chats.read(cx).account();
+                if std::mem::replace(&mut this.searched_list, list) != list {
+                    this.clear_search(window, cx);
+                }
+                cx.notify()
+            }),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
             cx.observe(&stores.areas, |this, _, cx| {
                 this.resume_note_reveal(cx);
@@ -1064,6 +1074,7 @@ impl SidebarView {
             pending_new_folder: false,
             list_focus,
             search_open: false,
+            searched_list,
             search_restore: None,
             head_focus: cx.focus_handle(),
             cursor: None,
@@ -6981,6 +6992,41 @@ mod selection_tests {
         });
         assert!(!stopped.get(), "Esc in the name field stopped a reply");
         assert!(daemon.calls::<methods::ChatsRename>().is_empty());
+    }
+
+    /// The words searched for in one account go with it: the next one's list
+    /// shows whole, under an empty field.
+    #[gpui_kit::test]
+    fn another_accounts_list_comes_with_an_empty_search_field(cx: &mut TestAppContext) {
+        let (stores, view, vcx) = bench_on(two_chats_and_a_folder(), cx);
+        vcx.update(|_, cx| crate::stores::chat_list::wire(&stores, cx));
+        let blake = || account("b", "Blake", true, true);
+        let mut on_libre_chat = list(vec![blake()]);
+        on_libre_chat.primary = conduit_protocol::PrimaryAccount::LibreChat;
+        on_libre_chat.active_libre_chat_account_id = Some("l".into());
+        for (now, accounts) in [
+            ("another account", list(vec![blake()])),
+            ("LibreChat", on_libre_chat),
+            ("Open WebUI again", list(vec![blake()])),
+            ("no account", list(vec![])),
+        ] {
+            view.update_in(vcx, |s, window, cx| s.search_for("tide", window, cx));
+            vcx.run_until_parked();
+            // The same accounts told again change nothing.
+            stores.accounts.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            view.read_with(vcx, |s, cx| {
+                assert_eq!(s.search.read(cx).value().as_ref(), "tide", "{now}");
+            });
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(accounts.clone(), cx));
+            vcx.run_until_parked();
+            assert!(!stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+            view.read_with(vcx, |s, cx| {
+                assert_eq!(s.search.read(cx).value().as_ref(), "", "{now}");
+            });
+        }
     }
 
     /// Esc in the search field clears the query, and in the empty field

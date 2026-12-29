@@ -22,6 +22,7 @@ import 'calendar_service.dart';
 import 'calls_service.dart';
 import 'capabilities_service.dart';
 import 'channels_service.dart';
+import 'chat_pictures.dart';
 import 'chat_prompts_service.dart';
 import 'chat_settings_service.dart';
 import 'chats_service.dart';
@@ -75,6 +76,7 @@ import 'turns_service.dart';
 import 'ui_requests_service.dart';
 import 'valves_service.dart';
 import 'voice_service.dart';
+import 'waiting_messages.dart';
 import 'web_search_service.dart';
 import 'webhooks_service.dart';
 import 'window_ports.dart';
@@ -94,6 +96,7 @@ final class ProtocolHostPorts {
     this.chatDataFiles = const ChatDataFiles(),
     this.embedNetwork = WebEmbedNetwork.blocked,
     this.embedReady,
+    this.namesChatPictures = false,
   });
 
   /// The ports the windows answer; the container must hold the overrides
@@ -146,6 +149,10 @@ final class ProtocolHostPorts {
   /// address. A host whose web views take the Tailscale rule asks for it
   /// here; null for one that asks elsewhere.
   final Future<bool> Function([Uri? page])? embedReady;
+
+  /// A chat's own pictures go by name ([ChatPictures]), not inside its
+  /// messages. For a host all of whose windows read them so.
+  final bool namesChatPictures;
 }
 
 /// What a host that shares an app's container does not serve: the app does
@@ -257,6 +264,11 @@ final class ProtocolServices {
     ports.window.uiRequests.hermesChatOf = turns.hermesChatOf;
     // The list's unread dots and a chat's abilities read the turns.
     chats.turns = turns;
+    if (ports.namesChatPictures) {
+      final pictures = chats.pictures = turns.pictures = ChatPictures();
+      directFiles.onReleased = pictures.forget;
+      temporary.onForgotten = pictures.forget;
+    }
     chats.directFiles = directFiles;
     // Changing the address in use asks first while one of them answers.
     servers.replies = turns;
@@ -277,8 +289,16 @@ final class ProtocolServices {
       claims: (chatId) => turns.hasScope(chatId) || events.watches(chatId),
     );
     ports.window.handoff.attach(handoff);
+    final waiting = shared
+        ? null
+        : WaitingMessages(
+            container,
+            chats: () => turns.chatsAnAccountChangeEnds,
+            draftOf: (chatId) => _drafts!.contextFor(chatId, null),
+          );
     _drafts = DraftsService(
       container,
+      waiting: waiting,
       temporary: temporary,
       windowsPickModels: !shared,
       items: _draftItems = shared ? null : DraftItemsService(container),
@@ -297,6 +317,7 @@ final class ProtocolServices {
       container,
       events: events,
       turns: turns,
+      waiting: waiting,
       sharesAppContainer: shared,
     );
     final temporaryChat = (

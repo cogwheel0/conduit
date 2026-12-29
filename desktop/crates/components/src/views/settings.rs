@@ -17,7 +17,6 @@ use crate::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use crate::views::kit::{Button, IconButton, SelectHandler, avatar, grouped, heading};
 use crate::views::model::{Account, Backend};
 use crate::window::TRAFFIC_LIGHTS_WIDTH;
-use gpui_kit::relative;
 
 /// A Settings category in the window's sidebar.
 #[derive(Clone, Debug, PartialEq)]
@@ -688,8 +687,6 @@ fn section_with_inset(
     cx: &App,
 ) -> Div {
     let title: SharedString = title.into();
-    let t = cx.conduit();
-    let r = t.roles;
     let id = ElementId::Name(format!("settings-heading-{title}").into());
     div()
         .w_full()
@@ -698,21 +695,15 @@ fn section_with_inset(
         .gap(px(PAGE_GAP))
         .when(!title.is_empty(), |d| {
             d.child(crate::views::primitives::settings_heading(
-                id, title, note, cx,
+                id,
+                title.clone(),
+                note,
+                cx,
             ))
         })
         .child(crate::views::kit::grouped_inset(rows, inset, cx))
         .when_some(footer, |d, footer| {
-            d.child(
-                div()
-                    .id(ElementId::Name(format!("settings-footer-{footer}").into()))
-                    .role(Role::Label)
-                    .px(px(12.))
-                    .text_size(px(11.))
-                    .line_height(relative(1.35))
-                    .text_color(r.text_subtle)
-                    .says(footer),
-            )
+            d.child(crate::views::kit::group_note(title, footer, 11., cx))
         })
 }
 

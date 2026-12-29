@@ -37,4 +37,26 @@ void main() {
       }
     }
   });
+
+  test('words right behind code are shown as they were written', () {
+    for (final (answer, shown) in [
+      ('A `List`<`T`> is it.', 'A List<T> is it.'),
+      ('`a`&`b`, `a`&& b', 'a&b, a&& b'),
+      ('`a`&lt;', 'a&lt;'),
+      ('- `a`>b', 'a>b'),
+      ('An open `<b> there', 'An open `<b> there'),
+      ('```\n`a`&lt;\n```', '`a`&lt;\n'),
+    ]) {
+      final document = compilePreparedMarkdownSync(
+        prepareMarkdownContent(
+          renderSemanticMessageBlocks([SemanticTextBlock.openWebUI(answer)]),
+          streaming: false,
+        ),
+      );
+      check(
+        because: answer,
+        document.nodes.map((node) => node.textContent).join(),
+      ).equals(shown);
+    }
+  });
 }

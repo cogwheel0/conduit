@@ -426,6 +426,7 @@ final class ModelsService {
           if (unread(previous) && next.hasValue && !unread(next)) _announce();
         },
       ),
+      watchLibreChatRead(_container, _announce),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),
@@ -694,15 +695,18 @@ final class ModelsService {
   /// The account's settings (pins, default model), which the picker reads,
   /// once they arrive; a server out of reach leaves the device's copy.
   ///
-  /// The list waits briefly ([_listSettingsWait]), and only while they are
-  /// still loading: offline it must answer with what it has.
+  /// The list waits briefly ([_listSettingsWait]), and only for their first
+  /// answer: offline it must answer with what it has. After a failure they are
+  /// asked for again. That they are loading says nothing then: Riverpod's own
+  /// tries stand still while nobody listens.
   Future<void> _accountSettings({Duration wait = _defaultModelWait}) async {
     try {
       if (_container.read(apiServiceProvider) == null) return;
+      forgetFailure(_container, personalizationSettingsProvider);
       if (!_container.read(personalizationSettingsProvider).isLoading) return;
-      await readSettled(
+      await readFirstAnswer(
         _container,
-        personalizationSettingsProvider.future,
+        personalizationSettingsProvider,
       ).timeout(wait);
     } on Object {
       // The local pins stand in.

@@ -855,6 +855,8 @@ pub enum ComposerEvent {
     FilesRefusedForMessage,
     /// The same, as it would start a temporary chat the account may not have.
     FilesRefusedForTemporaryChat,
+    /// Files were refused, as the account may add none.
+    FilesNotAllowed,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -910,7 +912,9 @@ pub enum ComposerEvent {
     ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
     /// Send, in a new chat that has no model: whether there is one to choose.
     NoModelChosen { any: bool },
-    /// The new chat has a model by now: what was said of it goes.
+    /// Send, while a file waits for a model, in a chat whose own is gone.
+    OwnModelGone,
+    /// The chat has a model by now: what was said of it goes.
     ModelChosen,
     /// Another change of the approval mode was asked for: what was said of
     /// the last one is over.
@@ -3305,6 +3309,7 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
+            Files::Unknown if self.refused_before_model() => Some(ComposerEvent::FilesNotAllowed),
             Files::Take | Files::Gateway | Files::Device | Files::LibreChat | Files::Unknown => {
                 None
             }
@@ -3359,6 +3364,7 @@ impl ComposerStore {
         self.ask_hermes_files(cx);
         let files = self.files();
         if files == Files::Unknown {
+            self.refuse_what_waits(cx);
             return;
         }
         // Files the gateway holds go with a message to Hermes only: one to
@@ -4543,23 +4549,27 @@ impl ComposerStore {
 
     /// Whether the message may be queued behind a running answer, or handed
     /// to it: not one with models of its own, which would go to the chat's;
-    /// nor with a file held on this computer for an `@` model, whose files go
-    /// with that model's own request, never the queued one.
+    /// nor with a file held on this computer for a model's own request, which
+    /// the queue does not take.
     pub fn queueable(&self) -> bool {
         !self.has_own_models()
-            && !(self.mention.is_some()
-                && self
-                    .attachments
-                    .iter()
-                    .any(|a| a.to == Some(UploadTo::Device) || a.waiting()))
+            && !self
+                .attachments
+                .iter()
+                .any(|a| a.to == Some(UploadTo::Device) || (self.mention.is_some() && a.waiting()))
     }
 
     /// Says why a message that may not be queued stays in the box, behind an
     /// answer that runs, or that `waits` to be sent.
     pub fn say_not_queueable(&self, waits: bool, cx: &mut Context<Self>) {
         if !self.queueable() {
-            cx.emit(ComposerEvent::KeptForAnswer { waits });
+            self.say_kept(waits, cx);
         }
+    }
+
+    /// Says that the message stays in the box until the answer has ended.
+    pub fn say_kept(&self, waits: bool, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::KeptForAnswer { waits });
     }
 
     /// Something to send besides text.
@@ -4582,6 +4592,7 @@ impl ComposerStore {
                     image: a.image.is_some(),
                     content_type: a.content_type.clone(),
                     data_url: None,
+                    in_chat: None,
                     library_kind: None,
                     terminal: None,
                 }),

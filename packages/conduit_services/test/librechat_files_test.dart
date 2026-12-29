@@ -72,7 +72,10 @@ void main() {
       return FakeLibreChatResponse.json({
         'file_id': id?.group(1) ?? 'server-file',
         'filepath': '/uploads/$kind/${id?.group(1)}',
-        'filename': RegExp('filename="([^"]+)"').firstMatch(form)?.group(1),
+        // As its server does: the app sends the name encoded.
+        'filename': Uri.decodeComponent(
+          RegExp('filename="([^"]+)"').firstMatch(form)?.group(1) ?? '',
+        ),
         'type': kind == 'images' ? 'image/png' : 'text/plain',
       });
     }
@@ -241,7 +244,7 @@ void main() {
   test('a file whose message waits behind an answer keeps its '
       'name there', () async {
     final answer = await send(
-      'tide-notes.txt',
+      'tide notes.txt',
       utf8.encode('Low tide at dusk.'),
       contentType: 'text/plain',
     );
@@ -261,7 +264,7 @@ void main() {
       ),
     );
     final file = waiting.drafts.single.files.single;
-    check(file.name).equals('tide-notes.txt');
+    check(file.name).equals('tide notes.txt');
   });
 
   test('a file for another LibreChat account than the one in use is refused, '

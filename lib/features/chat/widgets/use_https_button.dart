@@ -81,31 +81,42 @@ Future<String?> _problemOf(
 
 /// [text], what an answer's [error] says. Where the server's http address is why,
 /// as long as that is in use, [UseHttpsButton] stands below in place of the way
-/// through Settings. A temporary chat's message doesn't wait: it is asked again by
-/// hand.
+/// through Settings, but not in a chat that is [readOnly]. Once the https one is,
+/// nothing is left to change there. A temporary chat's message doesn't wait: it is
+/// asked again by hand.
 class UseHttpsOffer extends ConsumerWidget {
   const UseHttpsOffer({
     super.key,
     required this.error,
     required this.text,
     required this.style,
+    required this.readOnly,
   });
 
-  final ChatMessageError? error;
+  final ChatMessageError error;
   final String text;
+  final bool readOnly;
   final TextStyle? style;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final said = Text(text, style: style);
-    if (error?.failure?.known != AnswerErrorCode.httpsOnly) return said;
-    if (!httpsCanHelp(ref.watch(activeServerProvider).asData?.value)) return said;
+    if (error.failure?.known != AnswerErrorCode.httpsOnly) return said;
+    final server = ref.watch(activeServerProvider).asData?.value;
+    if (server == null) return said;
+    final offered = httpsCanHelp(server);
+    if (offered && readOnly) return said;
+    final reason = Text(
+      AppLocalizations.of(context)!.queuedNeedsHttps,
+      style: style,
+    );
+    if (!offered) return reason;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       spacing: Spacing.sm,
       children: [
-        Text(AppLocalizations.of(context)!.queuedNeedsHttps, style: style),
+        reason,
         const UseHttpsButton(),
       ],
     );

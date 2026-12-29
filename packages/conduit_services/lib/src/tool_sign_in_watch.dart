@@ -1,3 +1,6 @@
+import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show toolsListProvider;
 import 'package:conduit_core/models/tool.dart';
@@ -28,3 +31,14 @@ ProviderSubscription<AsyncValue<List<Tool>>> watchToolSignIns(
     }
   }, weak: true);
 }
+
+/// Calls [changed] once a LibreChat server says what its account may do, after
+/// that could not be read: until then its switches are left out.
+ProviderSubscription<AsyncValue<LibreChatCapabilities>> watchLibreChatRead(
+  ProviderContainer container,
+  void Function() changed,
+) => container.listen(libreChatCapabilitiesProvider, (previous, next) {
+  if ((previous?.hasError ?? false) && next.hasValue && !next.hasError) {
+    changed();
+  }
+});

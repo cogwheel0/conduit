@@ -48,7 +48,8 @@ use super::pace::Pace;
 use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{
-    AnswerGroup, ChatAction, ChatStore, Role as MessageRole, RowItem, shows, words_of,
+    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, shows,
+    words_of,
 };
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
@@ -867,6 +868,38 @@ struct ColumnOf {
     row_writes: bool,
 }
 
+/// The row `col` of the comparison `item` is drawn as, and its flags, in a row
+/// drawn with `flags`.
+fn column_row(
+    item: &RowItem,
+    col: &CompareColumn,
+    flags: &RowFlags,
+) -> (RowItem, RowFlags, ColumnOf) {
+    let row = RowItem {
+        key: col.answer_id.clone(),
+        role: MessageRole::Assistant,
+        text: col.text.clone(),
+        blocks: col.blocks.clone(),
+        open_web_ui_links: col.open_web_ui_links,
+        model: col.model.clone(),
+        model_name: col.model_name.clone(),
+        streaming: col.streaming,
+        stored: item.stored,
+        runs_again: col.runs_again(item),
+        ..Default::default()
+    };
+    let mut flags = flags.clone();
+    flags.can_follow_up = false;
+    let of = ColumnOf {
+        current: col.current,
+        message: item.key.clone(),
+        versions: col.versions.clone(),
+        version: col.version,
+        row_writes: item.streaming,
+    };
+    (row, flags, of)
+}
+
 /// The least width a Compare Models column is drawn at side by side; with
 /// less, the answers are tabs.
 pub const COMPARE_COLUMN_MIN: f32 = 220.;
@@ -1516,28 +1549,7 @@ impl AssistantRow {
         let r = cx.conduit().roles;
         let mut next = vec![];
         for col in &item.columns {
-            let col_item = RowItem {
-                key: col.answer_id.clone(),
-                role: MessageRole::Assistant,
-                text: col.text.clone(),
-                blocks: col.blocks.clone(),
-                open_web_ui_links: col.open_web_ui_links,
-                model: col.model.clone(),
-                model_name: col.model_name.clone(),
-                streaming: col.streaming,
-                stored: item.stored,
-                runs_again: col.runs_again(item),
-                ..Default::default()
-            };
-            let mut flags = self.flags.clone();
-            flags.can_follow_up = false;
-            let of = ColumnOf {
-                current: col.current,
-                message: item.key.clone(),
-                versions: col.versions.clone(),
-                version: col.version,
-                row_writes: item.streaming,
-            };
+            let (col_item, flags, of) = column_row(item, col, &self.flags);
             let view = match self.compare.iter().find(|(id, _)| *id == col.answer_id) {
                 Some((_, view)) => {
                     view.update(cx, |row, cx| {
@@ -4273,7 +4285,7 @@ pub mod rhythm {
     pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
 }
 
-mod again;
+pub mod again;
 mod hover;
 pub mod queued;
 mod row_view;

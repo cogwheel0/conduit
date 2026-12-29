@@ -8,6 +8,16 @@ part of 'turns_service.dart';
 /// app's own, on a phone), and how its batch goes out through
 /// [TurnsService]'s turns.
 extension TurnsQueue on TurnsService {
+  /// The windows' chats that a change of account closes, their queues with
+  /// them.
+  Iterable<ProviderContainer> get chatsAnAccountChangeEnds => [
+    for (final session in _sessions)
+      if (!session.root &&
+          !session.scope.isDisposed &&
+          _endedBy(AccountChange.chatsAccount, session))
+        session.scope.container,
+  ];
+
   /// [chatId]'s queue: the core's [ChatDraftQueueController] in the chat's
   /// scope. A chat with no scope has no answer running and nothing queued.
   QueueState queueGet(String chatId) {
@@ -99,7 +109,11 @@ extension TurnsQueue on TurnsService {
     // The scope's tray is the draft's: the core captures it for the queue.
     final tray = scope.read(attachedFilesProvider.notifier)..clearAll();
     for (final id in request.fileIds) {
-      tray.addRemoteFile(_uploaded(id));
+      if (_files?.states([id]) case final file?) {
+        tray.addUploaded(file);
+      } else {
+        tray.addRemoteFile(_uploaded(id));
+      }
     }
     final context = scope.read(contextAttachmentsProvider.notifier)..clear();
     for (final attachment in request.context) {
@@ -342,12 +356,10 @@ extension TurnsQueue on TurnsService {
     debugMessage: 'that message is being sent, or is gone',
   );
 
-  /// A file this daemon uploaded (or one picked from the server), as the
-  /// server describes a file the tray takes as already uploaded.
+  /// A file this daemon did not upload to Open WebUI: LibreChat's, or one
+  /// picked from the server, as the tray takes one already uploaded.
   FileInfo _uploaded(String id) {
-    final known = _files?.describe(id);
     final name =
-        known?.name ??
         chatFileName(_container.read(libreChatUploadedFilesProvider)[id]) ??
         'file';
     final now = DateTime.now();
@@ -355,8 +367,8 @@ extension TurnsQueue on TurnsService {
       id: id,
       filename: name,
       originalFilename: name,
-      size: known?.size ?? 0,
-      mimeType: known?.contentType ?? '',
+      size: 0,
+      mimeType: '',
       createdAt: now,
       updatedAt: now,
     );

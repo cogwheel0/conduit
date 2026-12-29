@@ -871,7 +871,11 @@ pub(crate) mod tests {
     }
 
     fn result(outcome: AccountChangeOutcome, accounts: AccountList) -> AccountChangeResult {
-        AccountChangeResult { outcome, accounts }
+        AccountChangeResult {
+            outcome,
+            accounts,
+            leaving: None,
+        }
     }
 
     #[test]

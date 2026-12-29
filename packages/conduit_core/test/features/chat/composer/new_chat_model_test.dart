@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -14,16 +17,18 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
-    show resolveVoiceCallEligibility;
+    show VoiceCallEligibility, resolveVoiceCallEligibility;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRefusalReason;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:riverpod/legacy.dart' show StateProvider;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart' show FutureProvider;
 import 'package:test/test.dart';
@@ -52,6 +57,9 @@ final _chat = withChatStorageProvenance(
   ),
   ChatStorageKind.directLocal,
 );
+
+/// What changes while a call waits as the app starts.
+enum _Start { signedIn, client, box }
 
 /// Direct connections that say who was asked.
 final class _Services implements DirectProviderAdapter {
@@ -135,6 +143,8 @@ void main() {
     Future<({ModelsApp app, DraftInput box})> run([
       List<Override> overrides = const [],
       List<Model> more = const [],
+      StateProvider<AuthStatus>? status,
+      StateProvider<bool>? client,
     ]) async {
       final app = await start(
         signedIn: signedIn,
@@ -145,6 +155,8 @@ void main() {
           ...overrides,
         ],
         more: more,
+        status: status,
+        client: client,
       );
       final box = DraftInput();
       final boxes = app.container.read(messageBoxesProvider);
@@ -278,6 +290,126 @@ void main() {
         await prepareChatTurnBackend(app.container);
         check(selected(app)).identicalTo(local);
       });
+
+      if (!signedIn) {
+        test("a call does not take the usual Direct model's side for words "
+            'written for a server that is signed out', () async {
+          final (:app, box: _) = await run();
+          final usual = mint(app, 'cloud');
+          app.discovery.list([usual]);
+          await settle();
+          check(selected(app)).identicalTo(usual);
+          app.container
+              .read(waitingModelProvider.notifier)
+              .wait(
+                storedModel(
+                  app.container.read,
+                  const Model(id: 'kestrel', name: 'Kestrel'),
+                ),
+              );
+          final call = await app.container.read(
+            FutureProvider((ref) => resolveVoiceCallEligibility(ref)).future,
+          );
+          check(call.refusal).equals(VoiceCallRefusal.signInRequired);
+        });
+      }
+
+      if (signedIn) {
+        test('a call has its whole time for the model after a slow read of the '
+            'draft', () async {
+          await written('When is it low?');
+          final held = Completer<void>();
+          addTearDown(() => held.isCompleted ? null : held.complete());
+          final holds = [
+            for (final drafts in [account, device])
+              drafts.transaction(() => held.future),
+          ];
+          final (:app, box: _) = await run();
+          await pumpEventQueue();
+          check(draftsModel(app.container.read).isAsked).isTrue();
+
+          var now = DateTime.utc(2026);
+          VoiceCallEligibility? told;
+          final call = withClock(
+            Clock(() => now),
+            () => app.container
+                .read(
+                  FutureProvider(
+                    (ref) => resolveVoiceCallEligibility(ref),
+                  ).future,
+                )
+                .then((it) => told = it),
+          );
+          await pumpEventQueue();
+          now = now.add(const Duration(seconds: 10));
+          held.complete();
+          await Future.wait(holds);
+          await settle();
+          check(told).isNull();
+          final local = mint(app, 'local');
+          app.discovery.list([mint(app, 'cloud'), local]);
+          check((await call).model).identicalTo(local);
+        });
+
+        // Not among the models kept from the last run.
+        const kestrel = Model(id: 'kestrel', name: 'Kestrel');
+        for (final (what, change, goesTo) in [
+          ('the sign-in, still being read', _Start.signedIn, kestrel.id),
+          (
+            "the server's client, made a moment later",
+            _Start.client,
+            kestrel.id,
+          ),
+          ('neither, once the box has no model of its own', _Start.box, null),
+        ]) {
+          test('a call asked for as the app starts waits for $what', () async {
+            final status = StateProvider(
+              (_) => change == _Start.client
+                  ? AuthStatus.authenticated
+                  : AuthStatus.loading,
+            );
+            final client = StateProvider((_) => change != _Start.client);
+            final (:app, box: _) = await run(
+              [
+                authNavigationStateProvider.overrideWith(
+                  (ref) => ref.watch(status) == AuthStatus.loading
+                      ? AuthNavigationState.loading
+                      : AuthNavigationState.authenticated,
+                ),
+              ],
+              [kestrel],
+              status,
+              client,
+            );
+            final usual = mint(app, 'cloud');
+            app.discovery.list([usual]);
+            await settle();
+            app.container
+                .read(waitingModelProvider.notifier)
+                .wait(storedModel(app.container.read, kestrel));
+            VoiceCallEligibility? told;
+            final call = app.container
+                .read(
+                  FutureProvider(
+                    (ref) => resolveVoiceCallEligibility(ref),
+                  ).future,
+                )
+                .then((it) => told = it);
+            await settle();
+            check(told).isNull();
+            switch (change) {
+              case _Start.signedIn:
+                app.container.read(status.notifier).state =
+                    AuthStatus.authenticated;
+              case _Start.client:
+                app.container.read(client.notifier).state = true;
+              case _Start.box:
+                chooseModelByHand(app.container, usual);
+            }
+            check((await call).model?.id).equals(goesTo ?? usual.id);
+          });
+        }
+      }
 
       // Without an account the words are not shown before a Direct model is there.
       if (signedIn) {

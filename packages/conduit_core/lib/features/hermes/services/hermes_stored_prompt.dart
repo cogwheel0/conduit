@@ -149,6 +149,49 @@ HermesStoredPrompt splitHermesStoredPrompt(
   return HermesStoredPrompt._(text, List.unmodifiable(files));
 }
 
+/// The files of a [stored] prompt that a model has with it, by the names that
+/// [splitHermesStoredPrompt] gives them: [texts] whose contents are in it, and [pdfs]
+/// that are among its pictures. Of any other, Hermes writes down only where it lies on
+/// its own machine (`_on_disk_reference_block` in `agent/context_references.py`).
+/// [pictures] says of each picture that the prompt names, in order, which PDF it is a
+/// page of; null for none, and for all where the pages don't add up.
+({Set<String> texts, Set<String> pdfs, List<String?> pictures})
+hermesFilesInPrompt(String stored) {
+  final context = stored.indexOf(_attachedContext);
+  final words = context < 0 ? stored : stored.substring(0, context);
+  final named = [
+    for (final line in stored.split('\n')) ?_stagedImage(line.trim()),
+  ];
+  final pages = named.where((one) => one.kind == _AttachmentKind.page).length;
+  final pdfs = <String>{};
+  // Never more of them than there are pictures, whatever a line claims.
+  final pageOf = <String>[];
+  var fits = true;
+  for (final line in words.split('\n')) {
+    final pdf = _attachedPdf.firstMatch(line.trim());
+    if (pdf == null) continue;
+    final name = sanitizeHermesDocumentFilename(pdf.group(1)!);
+    pdfs.add(name);
+    final count = int.parse(pdf.group(2)!);
+    fits = fits && count <= pages - pageOf.length;
+    if (fits) pageOf.addAll(Iterable.generate(count, (_) => name));
+  }
+  fits = fits && pageOf.length == pages;
+  var page = 0;
+  return (
+    texts: {
+      if (context >= 0)
+        for (final match in _inlinedFile.allMatches(stored, context))
+          ?_stagedAttachment(match.group(1)!)?.name,
+    },
+    pdfs: pdfs,
+    pictures: [
+      for (final one in named)
+        fits && one.kind == _AttachmentKind.page ? pageOf[page++] : null,
+    ],
+  );
+}
+
 /// Whether [file], a message's file, is a PDF.
 bool isHermesPdfFile(Map<String, dynamic> file) {
   final type = file['content_type'];
@@ -203,10 +246,15 @@ final RegExp _hermesStagedImage = RegExp(
 /// `pdf.attach`'s name for a rendered page.
 final RegExp _hermesPdfPage = RegExp(r'^pdf_p\d+_');
 final RegExp _attachedPdf = RegExp(
-  r'^\[User attached PDF: ([^\n]{1,1024}) \(\d+ page\(s\)\)\]$',
+  r'^\[User attached PDF: ([^\n]{1,1024}) \((\d{1,4}) page\(s\)\)\]$',
 );
 final RegExp _attachedImageOrFile = RegExp(
   r'^\[User attached (image|file): ([^\]\n]{1,1024})\]$',
+);
+/// The head of a text file's contents (`_format_file_reference`).
+final RegExp _inlinedFile = RegExp(
+  r'^📄 (@file:[^\n]{1,4096}) \(\d+ tokens\)\n```',
+  multiLine: true,
 );
 final RegExp _imagePlaceholder = RegExp(
   r'^\[screenshot(?: detail=(?:low|high|auto))?\]$',

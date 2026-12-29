@@ -169,6 +169,9 @@ final class ProtocolByteRoutes {
         path.startsWith('${ConduitHttpRoutes.draftFiles}/')) {
       return _draftFile(request, path);
     }
+    if (path.startsWith('${ConduitHttpRoutes.chatPictures}/')) {
+      return _chatPicture(request, path);
+    }
     if (path == ConduitHttpRoutes.libreChatFiles) {
       return _libreChatFile(request);
     }
@@ -598,6 +601,56 @@ final class ProtocolByteRoutes {
         ConduitErrorCodes.serverError,
         'the file could not be kept or read',
         failure: ByteFailure('draft file failed', error, stack),
+      );
+    }
+  }
+
+  /// `GET /chat-pictures/{name}`: a picture that a chat holds itself.
+  Future<ByteResponse> _chatPicture(ByteRequest request, String path) async {
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'GET') {
+      return const ByteResponse(405, body: 'GET only');
+    }
+    ByteResponse none() =>
+        _problem(404, ConduitErrorCodes.notFound, 'no such picture');
+    try {
+      final name = path.substring(ConduitHttpRoutes.chatPictures.length + 1);
+      final chat = Uri.decodeComponent(request.headers['x-conduit-chat'] ?? '');
+      if (chat.isEmpty) return none();
+      final picture = await services.chats.picture(chat, name);
+      if (picture == null) return none();
+      return ByteResponse(
+        200,
+        body: picture.bytes,
+        headers: <String, String>{
+          'content-type': picture.type,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on ArgumentError {
+      return none();
+    } on RpcError catch (error) {
+      return _problem(_statusFor(error), error.code, 'the chat was not read');
+    } on Object catch (error) {
+      // Its kind alone: what it says can name the chat.
+      DebugLogger.warning(
+        'chat-picture-failed',
+        scope: 'daemon/chats',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'the picture could not be read',
       );
     }
   }

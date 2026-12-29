@@ -310,6 +310,8 @@ Future<ModelsApp> start({
   bool accountStorage = true,
   List<Override> overrides = const [],
   List<Model> more = const [],
+  StateProvider<AuthStatus>? status,
+  StateProvider<bool>? client,
 }) async {
   final (more: listed, :hidden) = (more: _Api.more, hidden: _Api.hidden);
   addTearDown(() {
@@ -331,16 +333,30 @@ Future<ModelsApp> start({
               (signedIn ? PreferredBackend.owui : PreferredBackend.direct),
         ),
       ),
-      isAuthenticatedProvider2.overrideWithValue(signedIn),
-      isAuthLoadingProvider2.overrideWithValue(false),
-      authStatusProvider.overrideWithValue(
-        signedIn ? AuthStatus.authenticated : AuthStatus.unauthenticated,
+      isAuthenticatedProvider2.overrideWith(
+        (ref) => ref.watch(authStatusProvider) == AuthStatus.authenticated,
+      ),
+      isAuthLoadingProvider2.overrideWith(
+        (ref) => ref.watch(authStatusProvider) == AuthStatus.loading,
+      ),
+      authStatusProvider.overrideWith(
+        (ref) => status != null
+            ? ref.watch(status)
+            : signedIn
+            ? AuthStatus.authenticated
+            : AuthStatus.unauthenticated,
       ),
       authTokenProvider3.overrideWithValue(signedIn ? 'token' : null),
       activeServerProvider.overrideWith(
         (ref) async => signedIn ? _server : null,
       ),
-      apiServiceProvider.overrideWithValue(api),
+      apiServiceProvider.overrideWith(
+        (ref) =>
+            ref.watch(isAuthLoadingProvider2) ||
+                client != null && !ref.watch(client)
+            ? null
+            : api,
+      ),
       socketServiceProvider.overrideWithValue(null),
       appSettingsProvider.overrideWith(_Settings.new),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),

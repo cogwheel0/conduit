@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Dodaj wiadomość do kolejki",
   "desktopQueuedMessageField": "Wiadomość w kolejce",
   "desktopReadingPage": "Czytanie strony…",
+  "desktopQueuedFileFailed": "Nie udało się przesłać pliku. Usuń plik lub wiadomość.",
   "desktopRemoveFromQueue": "Usuń z kolejki",
   "desktopEditQueuedMessage": "Edytuj {message}",
   "desktopSavedAsNote": "Zapisano jako notatkę.",

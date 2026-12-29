@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show Override;
+import 'package:clock/clock.dart';
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
@@ -13,9 +14,13 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
-    show draftsModel;
+    show draftsModel, waitingModel, waitingModelProvider;
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatModelIsGone, folderModelToCome;
+    show chatModelIsGone, chatTurnModel, folderModelToCome;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -196,14 +201,39 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   );
   // As a message from the new chat on show waits for what its draft says, then
   // for its folder's model.
-  if (ref.read(activeConversationProvider) == null) {
+  DateTime? limit;
+  while (ref.read(activeConversationProvider) == null) {
     final draft = draftsModel(ref.read);
     if (draft.isAsked) await cancellation.wait(draft.answered);
     if (folderModelToCome(ref.read) case final coming?) {
       await cancellation.wait(coming());
     }
+    // The draft's own can still have to be found: the one shown meanwhile is not
+    // the call's, and nothing takes the place of one that is gone.
+    final own = waitingModel(ref.read);
+    if (own == null) break;
+    // The model's own time, with nothing taken off for those waits.
+    limit ??= clock.now().add(readinessTimeout);
+    final asked = _signInStanding(ref);
+    final refused = await cancellation.wait(
+      _whyNotDraftsModel(ref, own, _remainingReadinessTime(limit)),
+    );
+    // Said of a model that the box waits for no more, or of another chat's.
+    if (waitingModel(ref.read) != own) continue;
+    if (refused == null) break;
+    if (refused.refusal != VoiceCallRefusal.signInRequired ||
+        _remainingReadinessTime(limit) == Duration.zero) {
+      return refused;
+    }
+    if (_signInStanding(ref) != asked) continue;
+    // As the app starts, the sign-in may still be read, or its client be made.
+    if (asked.state != AuthNavigationState.loading &&
+        asked.state != AuthNavigationState.authenticated) {
+      return refused;
+    }
+    await _nextSignInChange(ref, limit, cancellation);
   }
-  final deadline = DateTime.now().add(readinessTimeout);
+  final deadline = clock.now().add(readinessTimeout);
 
   while (true) {
     cancellation.throwIfRequested();
@@ -307,6 +337,85 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   }
 }
 
+/// What a refusal for a signed-out server hangs on.
+({AuthNavigationState state, bool authenticated, Object? client})
+_signInStanding(Ref ref) => (
+  state: ref.read(authNavigationStateProvider),
+  authenticated: ref.read(isAuthenticatedProvider2),
+  client: ref.read(apiServiceProvider),
+);
+
+/// Until another [_signInStanding], another model for the new chat's words, or
+/// the [limit].
+Future<void> _nextSignInChange(
+  Ref ref,
+  DateTime limit,
+  _VoiceCallEligibilityCancellation cancellation,
+) async {
+  final changed = Completer<void>();
+  final watching = [
+    for (final provider in <ProviderListenable<Object?>>[
+      authNavigationStateProvider,
+      isAuthenticatedProvider2,
+      apiServiceProvider,
+      waitingModelProvider,
+      activeConversationProvider,
+    ])
+      ref.container.listen(provider, (_, _) {
+        if (!changed.isCompleted) changed.complete();
+      }),
+  ];
+  try {
+    await cancellation.wait(
+      changed.future.timeout(_remainingReadinessTime(limit), onTimeout: () {}),
+    );
+  } finally {
+    for (final subscription in watching) {
+      subscription.close();
+    }
+  }
+}
+
+/// Why the model [own] of the new chat's draft can't be called [within] this
+/// time. Null once it is the one selected, and only then: the call goes to the
+/// one selected.
+Future<VoiceCallEligibility?> _whyNotDraftsModel(
+  Ref ref,
+  StoredComposerModel own,
+  Duration within,
+) async {
+  VoiceCallRefusal refusal;
+  try {
+    await Future.value(chatTurnModel(ref, null)).timeout(within);
+    return null;
+  } on ChatBackendNotReadyException catch (error) {
+    refusal = switch (error.reason) {
+      ChatBackendNotReady.openWebUiSignedOut => VoiceCallRefusal.signInRequired,
+      ChatBackendNotReady.hermesNotConfigured ||
+      ChatBackendNotReady.hermesTurnedOff ||
+      ChatBackendNotReady.hermesAwaitsSignIn =>
+        VoiceCallRefusal.hermesUnavailable,
+      ChatBackendNotReady.libreChatSignedOut =>
+        VoiceCallRefusal.backendUnsupported,
+      ChatBackendNotReady.modelsUnread => VoiceCallRefusal.modelsUnread,
+      _ when DirectModelId.decode(own.id) != null =>
+        VoiceCallRefusal.directUnavailable,
+      // Not in a list nobody could read is not gone.
+      _ when openWebUiModelsUnread(ref.read) => VoiceCallRefusal.modelsUnread,
+      _ => VoiceCallRefusal.modelRequired,
+    };
+  } on Object {
+    // Not found in time, or another chat is there by now.
+    refusal = VoiceCallRefusal.modelsUnread;
+  }
+  return VoiceCallEligibility.blocked(
+    reason: refusal == VoiceCallRefusal.signInRequired
+        ? VoiceCallEligibilityReason.authenticationRequired
+        : VoiceCallEligibilityReason.backendUnavailable,
+    refusal: refusal,
+  );
+}
+
 /// The model the call runs on: the one selected or, in a [newChat], the
 /// default where the open chat's own is gone, shown still or not.
 Model? _callModel(Ref ref, bool newChat) {
@@ -378,7 +487,7 @@ bool _voiceCallNeedsHermesHydration(Ref ref) {
 }
 
 Duration _remainingReadinessTime(DateTime deadline) {
-  final remaining = deadline.difference(DateTime.now());
+  final remaining = deadline.difference(clock.now());
   return remaining.isNegative ? Duration.zero : remaining;
 }
 

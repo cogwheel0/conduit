@@ -289,7 +289,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_serv
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_stored_prompt.dart'
-    show kHermesStoredPromptMeta;
+    show hermesFilesInPrompt, kHermesStoredPromptMeta;
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';

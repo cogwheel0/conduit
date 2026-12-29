@@ -519,6 +519,28 @@ HermesChatInput _hermesInputFromPersistedMessage(
   final documentBudget = replayDocumentBudget ?? _HermesReplayDocumentBudget();
   var scannedItems = 0;
   final files = message.files ?? const <Map<String, dynamic>>[];
+  final inPrompt = message.metadata?[kHermesStoredPromptMeta] == message.content
+      ? hermesFilesInPrompt(message.content)
+      : null;
+  bool isImage(Map<String, dynamic> file) =>
+      file['url'] is String &&
+      switch (file['type']) {
+        final String type => type.length <= 32 && type.toLowerCase() == 'image',
+        _ => false,
+      };
+  // Which PDF each picture is a page of, where the prompt names just these.
+  final pageOf =
+      inPrompt?.pictures.length ==
+          files.take(_maxHermesPersistedAttachmentScanItems).where(isImage).length
+      ? inPrompt!.pictures
+      : const <String?>[];
+  var picture = 0;
+  final pdfs = <String, DirectAttachment?>{};
+  final leftPages = <String>{};
+  // What the message's ids name, and how many more a file stands for unnamed: one
+  // that is sent to Hermes is written down without the id of its upload.
+  final references = <String>{};
+  var unnamed = 0;
   for (
     var index = 0;
     index < files.length &&
@@ -526,57 +548,90 @@ HermesChatInput _hermesInputFromPersistedMessage(
     index++, scannedItems++
   ) {
     final file = files[index];
-    if (file['source'] == 'hermes_local' &&
-        isTrustedHermesLocalDocumentDescriptor(file)) {
-      final document = _hermesDocumentFromDescriptor(file);
-      if (document != null && documentBudget.claim(document)) {
-        documents.add(document);
-      } else if (document != null) {
-        leftOut?.add(directAttachmentOf(file));
+    references.addAll(directReferencesOf(file));
+    final bool goes;
+    if (isImage(file)) {
+      final url = file['url'] as String;
+      final pdf = pageOf.elementAtOrNull(picture++);
+      if (!seenImages.add(url)) continue;
+      goes =
+          inputImagesSupported &&
+          _isHermesReplayImageUrl(url) &&
+          imageBudget.claim(url);
+      if (goes) images.add(url);
+      if (pdf != null) {
+        if (!goes) leftPages.add(pdf);
+        continue;
       }
-    }
-    final typeValue = file['type'];
-    final isImage =
-        typeValue is String &&
-        typeValue.length <= 32 &&
-        typeValue.toLowerCase() == 'image';
-    final urlValue = file['url'];
-    if (inputImagesSupported && isImage && urlValue is String) {
-      final url = urlValue;
-      if (seenImages.add(url)) {
-        if (_isHermesReplayImageUrl(url) && imageBudget.claim(url)) {
-          images.add(url);
-        } else {
-          leftOut?.add(directAttachmentOf(file));
-        }
+    } else {
+      final source = file['source'];
+      if (const {
+        'hermes_local',
+        'hermes_desktop_file',
+        'hermes_responses_file',
+      }.contains(source)) {
+        unnamed++;
       }
+      HermesPreparedDocument? document;
+      if (source == 'hermes_local') {
+        // One that anybody could have written into the chat is not spoken of.
+        if (!isTrustedHermesLocalDocumentDescriptor(file)) continue;
+        document = _hermesDocumentFromDescriptor(file);
+        if (document == null) continue;
+      }
+      final name = file['name'];
+      if (name is String && (inPrompt?.pdfs.contains(name) ?? false)) {
+        pdfs[name] = directAttachmentOf(file);
+        continue;
+      }
+      goes = document != null
+          ? documentBudget.claim(document)
+          : inPrompt?.texts.contains(name) ?? false;
+      if (goes && document != null) documents.add(document);
     }
+    if (!goes) leftOut?.addAll([?directAttachmentOf(file)]);
   }
-  if (inputImagesSupported) {
-    final attachmentIds = message.attachmentIds ?? const <String>[];
-    for (
-      var index = 0;
-      index < attachmentIds.length &&
-          scannedItems < _maxHermesPersistedAttachmentScanItems;
-      index++, scannedItems++
-    ) {
-      final value = attachmentIds[index];
-      if (_isHermesReplayImageUrl(value) && seenImages.add(value)) {
-        if (imageBudget.claim(value)) {
-          images.add(value);
-        } else {
-          leftOut?.add((reference: value, name: ''));
-        }
-      }
+  final attachmentIds = message.attachmentIds ?? const <String>[];
+  for (
+    var index = 0;
+    index < attachmentIds.length &&
+        scannedItems < _maxHermesPersistedAttachmentScanItems;
+    index++, scannedItems++
+  ) {
+    final value = attachmentIds[index];
+    if (seenImages.contains(value) ||
+        references.contains(normalizeDirectFileReference(value))) {
+      continue;
     }
+    if (_isHermesReplayImageUrl(value)) {
+      seenImages.add(value);
+      if (inputImagesSupported && imageBudget.claim(value)) {
+        images.add(value);
+        continue;
+      }
+    } else if (unnamed > 0) {
+      unnamed--;
+      continue;
+    }
+    leftOut?.add((reference: value, name: ''));
   }
+  leftOut?.addAll([
+    for (final MapEntry(key: name, value: pdf) in pdfs.entries)
+      if (leftPages.contains(name) ||
+          !pageOf.contains(name) && images.isEmpty)
+        ?pdf,
+  ]);
   final renderedDocuments = documents
       .map((document) => document.renderForPrompt())
       .join('\n\n');
   var text = renderedDocuments.isEmpty
       ? message.content
       : '${message.content}\n\n$renderedDocuments';
-  if (leftOut?.isNotEmpty ?? false) {
+  final saysNothing =
+      text.trim().isEmpty &&
+      images.isEmpty &&
+      (files.isNotEmpty || attachmentIds.isNotEmpty);
+  if (leftOut != null && (leftOut.isNotEmpty || saysNothing)) {
     text = text.trim().isEmpty
         ? kDirectOmittedAttachmentsReplayText
         : '$text\n\n$kDirectOmittedAttachmentsReplayText';
@@ -680,6 +735,11 @@ HermesReplay _hermesVisibleHistory(
       if (prompt.content.length > replayHistoryBudget.remainingCharacters) {
         continue;
       }
+      if (prompt.content.trim().isEmpty &&
+          (prompt.files ?? const []).isEmpty &&
+          (prompt.attachmentIds ?? const []).isEmpty) {
+        continue;
+      }
       final leftOutOfPrompt = <DirectAttachment>[];
       final input = _hermesInputFromPersistedMessage(
         prompt,
@@ -713,6 +773,12 @@ HermesReplay _hermesVisibleHistory(
     leftOut: leftOut,
   );
 }
+
+/// What of [messages] a history of words alone leaves out.
+@visibleForTesting
+List<DirectAttachment> hermesHistoryLeftOutForTest(
+  Iterable<ChatMessage> messages,
+) => _hermesVisibleHistory(messages, inputImagesSupported: false).leftOut;
 
 @visibleForTesting
 List<Map<String, dynamic>> buildHermesVisibleHistoryForTest(

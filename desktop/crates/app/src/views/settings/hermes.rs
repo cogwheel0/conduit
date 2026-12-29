@@ -154,6 +154,9 @@ pub fn sections(
                 }
         });
     if !usable {
+        if list.enabled && active.is_some() {
+            out.push(signed_out_section(stores, &l, cx));
+        }
         return out;
     }
     // Reachable and what it can do; then what is managed on it (MCP
@@ -471,6 +474,34 @@ fn connection_row(
         })
         .keyboard_list_item(Ring::Inset(6.), window, cx)
         .into_any_element()
+}
+
+/// The connection in use needs its sign-in, which can be done from here.
+fn signed_out_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement {
+    use crate::views::hermes_sign_in;
+    let said = l.hermes_error_gateway_sign_in();
+    let state = div()
+        .id("hermes-status-value")
+        .role(Role::Status)
+        .aria_label(SharedString::from(said.clone()))
+        .child(value(said, cx));
+    let offered = hermes_sign_in::way(stores.hermes_admin.read(cx)).is_some();
+    let row = settings_row(
+        Some(IconName::Wifi),
+        l.desktop_hermes_status(),
+        None,
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(state)
+            .when(offered, |d| {
+                d.child(hermes_sign_in::button("hermes-status-sign-in", stores, cx))
+            }),
+        cx,
+    )
+    .into_any_element();
+    settings_section(SharedString::default(), None, vec![row], cx).into_any_element()
 }
 
 fn status_section(

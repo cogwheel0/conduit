@@ -2006,7 +2006,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: UseHttpsOffer(
-              error: widget.readOnly ? null : error,
+              error: error,
+              readOnly: widget.readOnly,
               text: displayText,
               style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
             ),

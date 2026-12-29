@@ -52,6 +52,7 @@ use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{FileRef, file_image_state, retry_file_image};
+use crate::stores::media::Tile;
 use crate::views::held_file;
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
@@ -1832,7 +1833,7 @@ pub fn alert_style(
 
 /// The largest an inline image is drawn (it keeps its proportions); a
 /// click opens it full size in Quick Look.
-const IMAGE_MAX: (f32, f32) = (480., 400.);
+const IMAGE_MAX: (f32, f32) = crate::stores::media::TILE_MAX;
 
 /// `size` scaled down (never up) to fit [`IMAGE_MAX`].
 pub fn fit_image(width: f32, height: f32) -> (f32, f32) {
@@ -1910,12 +1911,14 @@ pub fn file_list(
         if f.image {
             let state = match (&f.data_url, &file_ref) {
                 (Some(_), _) => match decoded[n].clone() {
-                    Some(image) => ImageState::Ready(gpui_kit::ImageSource::Image(image), None),
+                    Some(image) => pictures::carried(image, window, cx),
                     None => ImageState::Failed,
                 },
                 (None, Some(file)) => match file_image_state(file, window, cx) {
-                    Some(Ok(image)) => {
-                        let size = image.size(0);
+                    Some(Ok(Tile {
+                        render: image,
+                        size,
+                    })) => {
                         // Dark: a chart or diagram drawn on white is redrawn
                         // in the window's tones (see `diagram`).
                         let image = if t.dark {
@@ -1925,7 +1928,7 @@ pub fn file_list(
                         };
                         ImageState::Ready(
                             gpui_kit::ImageSource::Render(image),
-                            Some(fit_image(size.width.0 as f32, size.height.0 as f32)),
+                            Some(fit_image(size.0, size.1)),
                         )
                     }
                     Some(Err(_)) => ImageState::Failed,
@@ -2022,8 +2025,8 @@ pub fn file_list(
 enum ImageState {
     /// Still loading, or the daemon is not running yet.
     Loading,
-    /// Ready, with the size to draw it at (a data URL decodes later and
-    /// sizes itself, within [`IMAGE_MAX`]).
+    /// Ready, with the size to draw it at (an SVG the message carries sizes
+    /// itself, within [`IMAGE_MAX`]).
     Ready(gpui_kit::ImageSource, Option<(f32, f32)>),
     Failed,
 }
