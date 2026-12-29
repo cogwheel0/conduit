@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:test/test.dart';
@@ -49,6 +50,9 @@ void main() {
       'baseUrl': page.baseUrl,
       'frameScripts': page.frameScripts,
     };
-    expect({...tried}..remove('about'), made, reason: jsonEncode(made));
+    check(
+      because: jsonEncode(made),
+      {...tried}..remove('about'),
+    ).deepEquals(made);
   });
 }

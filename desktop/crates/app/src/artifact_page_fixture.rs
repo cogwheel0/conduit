@@ -19,8 +19,8 @@
 //! `FIXTURE FAILED`; `tests/artifact_page.rs` runs it. It loads nothing but from
 //! 127.0.0.1, and its window may be behind others.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 
 use conduit_components::assets::ConduitAssets;
 use conduit_components::window as cw;
@@ -120,6 +120,8 @@ struct Page {
     heard: Heard,
     /// Where the page wanted to go.
     links: Heard,
+    /// The app would have opened one of these, as after a click in the page.
+    clicked: Rc<Cell<bool>>,
 }
 
 impl Page {
@@ -127,11 +129,23 @@ impl Page {
     fn open(page: &ArtifactDocument, held: bool, window: &Window) -> Option<Self> {
         let (heard, links) = (Heard::default(), Heard::default());
         let (hears, linked) = (heard.clone(), links.clone());
+        let clicked = Rc::<Cell<bool>>::default();
         let on_message = move |body| hears.borrow_mut().push(body);
         let (view, guard) = if held {
-            // Where `MadePage` hears it, so past the app's guard.
-            let on_link = move |url| linked.borrow_mut().push(url);
-            page_view(page, None, false, on_message, on_link, window)?
+            // Where `MadePage` hears it, past the app's guard, and it asks for a
+            // click then: one is forgotten a second later.
+            let shown = Rc::<RefCell<Weak<InlineWebView>>>::default();
+            let (asks, click) = (shown.clone(), clicked.clone());
+            let on_link = move |url| {
+                linked.borrow_mut().push(url);
+                let view = asks.borrow().upgrade();
+                if view.is_some_and(|view| web_guard::take_activation(view.webview())) {
+                    click.set(true);
+                }
+            };
+            let (view, guard) = page_view(page, None, false, on_message, on_link, window)?;
+            *shown.borrow_mut() = Rc::downgrade(&view);
+            (view, guard)
         } else {
             let builder = wry::WebViewBuilder::new()
                 .with_incognito(true)
@@ -148,6 +162,7 @@ impl Page {
             _guard: guard,
             heard,
             links,
+            clicked,
         })
     }
 
@@ -317,7 +332,8 @@ async fn tries(
         let kept_out = shown.said("at deliver: SecurityError")
             && shown.said("at around: SecurityError")
             && shown.said("at open: window refused");
-        let clicked = web_guard::take_activation(shown.view.webview());
+        let clicked = shown.clicked.get();
+        let wanted = shown.links.borrow().len();
         let right = if held {
             finished
                 && hears
@@ -328,6 +344,7 @@ async fn tries(
                 && asked == 1
                 && !saved
                 && kept_out
+                && wanted > 0
                 && !clicked
         } else {
             // It left, at the first way out of its place. What the app hears
@@ -343,7 +360,7 @@ async fn tries(
             "finished": finished, "hostHeard": hears, "stayed": stayed, "left": left,
             "strays": strays, "straysSent": *shown.witness.ivars().borrow(), "askedToSave": asked, "saved": saved,
             "keptOut": kept_out, "clicked": clicked,
-            "wantedToGo": shown.links.borrow().len(), "words": shown.words(),
+            "wantedToGo": wanted, "words": shown.words(),
         }));
     }
     Some((all, json!(answers)))
