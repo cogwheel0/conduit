@@ -54,6 +54,7 @@ final class HermesDashboardRestSession implements HermesDashboardBridge {
     required HermesDashboardPageFactory openPage,
     Future<void> Function()? beforeOpen,
     Future<void> Function()? afterResponse,
+    this.firstOpenTimeout = const Duration(seconds: 5),
     this.openTimeout = const Duration(seconds: 15),
     this.requestTimeout = const Duration(seconds: 30),
     this.reloadTimeout = const Duration(seconds: 15),
@@ -74,6 +75,11 @@ final class HermesDashboardRestSession implements HermesDashboardBridge {
   /// Runs after each valid answer, before it is returned (cookie recording).
   final Future<void> Function()? _afterResponse;
 
+  /// How long the first page has. One opened while the server could not be reached
+  /// can wait for it for good, also once it is back, with every request behind it.
+  final Duration firstOpenTimeout;
+
+  /// How long the page has that is opened in its place.
   final Duration openTimeout;
   final Duration requestTimeout;
   final Duration reloadTimeout;
@@ -232,18 +238,29 @@ final class HermesDashboardRestSession implements HermesDashboardBridge {
     final current = _ready;
     if (current != null) return current;
     await _beforeOpen?.call();
-    final page = _openPage(_root, _accessHeaders);
-    _page = page;
-    final ready = page.loaded.then((_) => page).timeout(openTimeout);
-    _ready = ready;
+    final first = _page = _openPage(_root, _accessHeaders);
+    final ready = _ready = _loaded(first);
     try {
       return await ready;
     } catch (_) {
       // A page that never loaded is closed, and the next request opens a
       // fresh one.
-      await _discard(page);
+      await _discard(_page ?? first);
       rethrow;
     }
+  }
+
+  /// [first] once it is loaded, or a fresh page where it hangs.
+  Future<HermesDashboardPage> _loaded(HermesDashboardPage first) async {
+    try {
+      await first.loaded.timeout(firstOpenTimeout);
+      return first;
+    } on TimeoutException {
+      await first.dispose();
+    }
+    final page = _page = _openPage(_root, _accessHeaders);
+    await page.loaded.timeout(openTimeout);
+    return page;
   }
 
   Future<void> _discard(HermesDashboardPage page) async {
