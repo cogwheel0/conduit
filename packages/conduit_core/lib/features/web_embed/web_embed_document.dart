@@ -523,14 +523,16 @@ final String _stoppedLoadsScript =
   addEventListener('load', () => setTimeout(() => { started = true; }, 2000));
   document.addEventListener('securitypolicyviolation', (event) => {
     if (!/^(https?|wss?):/i.test(event.blockedURI)) return;
+    // An address can be asked for as a picture and as data.
+    const load = `\${event.effectiveDirective} \${event.blockedURI}`;
     if (one(event.originalPolicy) !== own) {
-      elsewhere.add(event.blockedURI);
+      elsewhere.add(load);
       return;
     }
     const early = !started && !navigator.userActivation?.hasBeenActive;
     // Several policies may stop it, and each says so by itself.
     setTimeout(() => {
-      if (elsewhere.has(event.blockedURI) || told.has(early)) return;
+      if (elsewhere.has(load) || told.has(early)) return;
       told.add(early);
       parent.postMessage({type: 'conduit-embed-stopped', early}, '*');
     }, 50);

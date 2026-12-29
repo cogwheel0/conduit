@@ -589,7 +589,10 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
     ).firstMatch(frame)![1]!;
     // What it says of [stops], in order: an address, the policy that stopped
     // it, and whether it was a touch or the time that came before.
-    String says(List<(String, String, String)> stops) => '''
+    String says(
+      List<(String, String, String)> stops, {
+      List<String> kinds = const [],
+    }) => '''
 (() => {
   const hears = {}, waits = [], said = [];
   let touched = false;
@@ -601,8 +604,9 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
     {postMessage: (data) => said.push([data.type, data.early])},
     {userActivation: {get hasBeenActive() { return touched; }}},
     (run) => waits.push(run));
-  for (const [blockedURI, originalPolicy, before] of ${jsonEncode([
-      for (final (address, policy, before) in stops) [address, policy, before],
+  for (const [blockedURI, originalPolicy, before, effectiveDirective] of ${jsonEncode([
+      for (final (i, (address, policy, before)) in stops.indexed)
+        [address, policy, before, kinds.elementAtOrNull(i) ?? 'connect-src'],
     ])}) {
     if (before === 'touch') touched = true;
     if (before === 'time') {
@@ -610,7 +614,7 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       for (const run of waits.splice(0)) run();
     }
     for (const run of hears.securitypolicyviolation ?? []) {
-      run({blockedURI, originalPolicy});
+      run({blockedURI, originalPolicy, effectiveDirective});
     }
     if (before) for (const run of waits.splice(0)) run();
   }
@@ -635,6 +639,11 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
           ('https://cdn.example/a', own, ''), ('https://cdn.example/a', pages, ''),
           ('https://cdn.example/b', own, ''),
         ]),
+        // The same address as a picture, which is forbidden, and as data.
+        says([
+          ('https://cdn.example/a', own, ''), ('https://cdn.example/a', part, ''),
+          ('https://cdn.example/a', own, 'touch'),
+        ], kinds: ['img-src', 'img-src', 'connect-src']),
       ].join(', ')}]));',
     );
     if (said == null) return;
@@ -647,6 +656,7 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
       <Object?>[],
       for (var i = 0; i < 8; i++) <Object?>[],
       [[stopped, true]],
+      [[stopped, false]],
     ]);
     check(
       ComposedPage(

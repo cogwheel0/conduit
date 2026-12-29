@@ -7,8 +7,14 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/held_web_view.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit/shared/widgets/web_embed_scope.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,20 +42,47 @@ void main() {
     }
   }
 
-  Future<void> show(WidgetTester tester, {String source = _page}) async {
+  /// The page as a tool called with [args] gave it, in a chat under [rule].
+  Future<void> show(
+    WidgetTester tester, {
+    String source = _page,
+    String args = '',
+    String rule = '',
+  }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(TweakcnThemes.t3Chat),
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: WebContentEmbed(
-              source: source,
-              opensItself: true,
-              onResize: (_, by) => resized.add(by),
-              placeId: 'answer|embed:0',
-              debugTreatAsSupported: true,
+      ProviderScope(
+        overrides: [
+          webEmbedServerRuleProvider.overrideWithValue(rule),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+          activeServerProvider.overrideWith(
+            (ref) async => const ServerConfig(
+              id: 'harbour',
+              name: 'Harbour',
+              url: 'https://chat.example.test',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WebEmbedServerScope(
+                playsMedia: false,
+                underRule: true,
+                server: 'harbour',
+                child: WebContentEmbed(
+                  source: source,
+                  argsText: args,
+                  opensItself: true,
+                  onResize: (_, by) => resized.add(by),
+                  placeId: 'answer|embed:0',
+                  debugTreatAsSupported: true,
+                ),
+              ),
             ),
           ),
         ),
@@ -204,6 +237,45 @@ void main() {
     await settle(tester);
     check(shown(tester).initialSettings!.blockNetworkLoads).equals(false);
     check(_wants.evaluate()).isEmpty();
+    await leave(tester);
+  }, variant: iOS);
+
+  testWidgets('one somebody opened is not open for other arguments', (
+    tester,
+  ) async {
+    await show(tester, args: '{"berth": 1}');
+    webViews.pages.last.tell(kWebEmbedStoppedHandler, [false]);
+    await settle(tester);
+    await tester.ensureVisible(_button);
+    await tester.tap(_button);
+    await settle(tester);
+    check(shown(tester).initialSettings!.blockNetworkLoads).equals(false);
+
+    await show(tester, args: '{"berth": 2}');
+    // The page before still has its turn.
+    await tester.pump(heldWebViewTurnLimit);
+    final params = shown(tester);
+    check(params.initialSettings!.blockNetworkLoads).equals(true);
+    check(params.initialData!.data).contains('berth');
+    await leave(tester);
+  }, variant: iOS);
+
+  testWidgets('that one was a card says nothing of it under another rule or '
+      'with other arguments', (tester) async {
+    await show(tester);
+    webViews.pages.single.tell(kWebEmbedStoppedHandler, [true]);
+    await settle(tester);
+    check(find.byType(InAppWebView).evaluate()).isEmpty();
+
+    await show(tester, rule: "img-src 'none'");
+    await tester.pump(heldWebViewTurnLimit);
+    check(shown(tester).initialData!.data).contains('img-src &amp;#39;none');
+    await leave(tester);
+    await show(tester, args: '{"berth": 2}');
+    check(find.byType(InAppWebView).evaluate()).isNotEmpty();
+    await leave(tester);
+    await show(tester);
+    check(find.byType(InAppWebView).evaluate()).isEmpty();
     await leave(tester);
   }, variant: iOS);
 
