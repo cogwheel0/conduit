@@ -44,5 +44,11 @@ void main() {
       expect(readFences(whole).lines[1], role);
       sameAsTheWhole(whole);
     }
+    // It is counted from the fence, however much of its code came first.
+    String indented(int words) =>
+        '- ```sh\n${'  code\n' * 900}${'word\n' * words}';
+    expect(stepByStep(indented(farthestFence - 901)), isEmpty);
+    sameAsTheWhole(indented(farthestFence - 900));
+    sameAsTheWhole('${indented(150)}End.');
   });
 }

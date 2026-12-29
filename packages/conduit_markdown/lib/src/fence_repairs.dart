@@ -72,11 +72,9 @@ final class FenceReader {
   var _ahead = FenceScanner();
   var _left = false;
 
-  /// Whether what a held line is hangs on a fence further on.
-  var _waits = false;
-
-  /// How many of the held lines were there as they were last read together.
-  var _read = 0;
+  /// The first of the held lines that a wait for a fence further on is counted
+  /// from, if what one of them is hangs on such a fence.
+  int? _waitsFrom;
 
   /// Whether nothing further on can change what the lines so far are, and no
   /// fence is open.
@@ -97,23 +95,23 @@ final class FenceReader {
       }
       _ahead = _scanner.copy();
       _left = false;
-      _waits = false;
+      _waitsFrom = null;
     }
     _held.add(line);
     final fence = _ahead.fence;
     final role = _ahead.read(line);
     final leaves = role == FenceRole.none && fence != null;
     // Any other line leaves the block as it is.
-    final tells = _waits
-        ? line.contains('```') || _held.length - _read > farthestFence
+    final waitsFrom = _waitsFrom;
+    final tells = waitsFrom != null
+        ? line.contains('```') || _held.length - 1 - waitsFrom > farthestFence
         : leaves && !_left || hasFence && _canClose(line, fence, role);
     if (!tells) return const [];
 
     final repair = _FenceRepair.after(_held, _scanner.copy(), _before);
     final lines = repair.run().lines;
-    if (repair._waits || repair._scanner.fence != null) {
-      _waits = repair._waits;
-      _read = _held.length;
+    if (repair._waitsFrom != null || repair._scanner.fence != null) {
+      _waitsFrom = repair._waitsFrom;
       _ahead = repair._scanner.copy();
       _left = _ahead.fence == null;
       return const [];
@@ -158,8 +156,9 @@ final class _FenceRepair {
   final Map<int, int>? _sections;
   final FenceScanner _scanner;
 
-  /// Whether what a line is hangs on a fence behind the last one.
-  var _waits = false;
+  /// The first line that a wait for a fence behind the last line is counted
+  /// from, if what a line is hangs on one.
+  int? _waitsFrom;
 
   /// The line of the open fence.
   var _openedAt = 0;
@@ -203,6 +202,11 @@ final class _FenceRepair {
     final (:fence, :at) = _next[index];
     final last = fence == _Next.none ? _lines.length - 1 : at;
     return last - from > farthestFence ? _Next.far : fence;
+  }
+
+  void _waitFrom(int line) {
+    final first = _waitsFrom;
+    if (first == null || line < first) _waitsFrom = line;
   }
 
   FencedText run() {
@@ -335,7 +339,7 @@ final class _FenceRepair {
       if (indent > 3 && alone != null && alone.length >= fence.length) {
         final next = _nextFrom(index, index);
         if (!_inner && next != _Next.bare) {
-          _waits |= next == _Next.none;
+          if (next == _Next.none) _waitFrom(index);
           _add('${line.substring(0, offset)}$content');
           return true;
         }
@@ -365,7 +369,7 @@ final class _FenceRepair {
     final next = _nextFrom(_openedAt, index);
     final closes = _fenceAlone.matchAsPrefix(content) != null;
     if (closes ? goesOn : !goesOn) return closes;
-    _waits |= next == _Next.none;
+    if (next == _Next.none) _waitFrom(_openedAt);
     if (closes) return next != _Next.bare;
     return switch (next) {
       _Next.bare => true,

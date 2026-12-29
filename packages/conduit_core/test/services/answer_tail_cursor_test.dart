@@ -5,12 +5,16 @@ import 'package:conduit_markdown/conduit_markdown.dart' show farthestFence;
 import 'package:test/test.dart';
 
 void main() {
-  test('what waited for a fence in vain is written anew', () {
+  void isWrittenAnew(String begin) {
     final projector = StructuredOutputStreamingProjector();
     var visible = '';
-    final text = StringBuffer('- ```sh\na < b\n');
+    final text = StringBuffer(begin);
     var shown = 0;
-    for (var line = 0; line < farthestFence + 50; line++) {
+    for (
+      var line = '\n'.allMatches(begin).length;
+      line < farthestFence + 50;
+      line++
+    ) {
       text.write('word\n');
       final blocks = [StructuredOutputTextBlock(text: '$text')];
       switch (projector.project(blocks)) {
@@ -29,5 +33,11 @@ void main() {
       }
     }
     check(shown).isGreaterThan(farthestFence ~/ 2);
+  }
+
+  test('what waited for a fence in vain is written anew', () {
+    isWrittenAnew('- ```sh\na < b\n');
+    // Tildes can not end the wait, nor put it off.
+    isWrittenAnew('- ```sh\na < b\n~~~\n');
   });
 }

@@ -137,7 +137,8 @@ final class _AnswerTailLine {
   final bool htmlSeen;
   // Null as the answer begins.
   final FenceScanner? fences;
-  // How many lines it is behind the last one with a fence in it.
+  // How many lines it is behind the last one with a fence of backticks in it:
+  // no other has code wait for a further one.
   final int behindFence;
   final String text;
   final int stableLength;
@@ -252,7 +253,7 @@ final class _AnswerTailLine {
     final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
     final (:fences, :mended) = _readFences(line);
     final html = htmlSeen || _cursorDetailsTag.hasMatch(line) || mended;
-    final behindFence = _cursorFence.hasMatch(line) ? 1 : this.behindFence + 1;
+    final behindFence = line.contains('```') ? 1 : this.behindFence + 1;
     final openFence = fenceChar;
     if (openFence != null) {
       final run = _cursorClosingFence.firstMatch(line)?.group(1);
