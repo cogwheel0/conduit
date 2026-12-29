@@ -72,10 +72,27 @@ class LatexPreprocessor {
   /// [nodes], parsed from what [extract] gave, with what it took out of their
   /// code back in as it was written: a formula in code is code. A line break is a
   /// space in a code span, as markdown has it.
+  ///
+  /// The same goes for a section's title and body: the title is no markdown, and
+  /// the body is drawn and copied on its own, without the maps of this text. The
+  /// title was unescaped without its formulas, so they are here; the body, with
+  /// all a section has, is unescaped later.
   List<md.Node> withCode(List<md.Node> nodes, {bool inBlock = false}) {
     for (final node in nodes) {
       if (!hasLatex || node is! md.Element) continue;
-      if (node.tag != 'code') {
+      if (node.tag == 'details') {
+        node.attributes.updateAll((_, value) => _tokenizer.restore(value));
+      }
+      if (node.tag == 'summary') {
+        final title = _tokenizer.replaceTokens(
+          node.textContent,
+          (_, span, {required wrapped}) =>
+              unescapeStoredText(_tokenizer.restore(span.source)),
+        );
+        node.children!
+          ..clear()
+          ..add(md.Text(title));
+      } else if (node.tag != 'code') {
         withCode(node.children ?? const [], inBlock: node.tag == 'pre');
       } else if (containsPlaceholder(node.textContent)) {
         final code = _tokenizer.restore(node.textContent);
