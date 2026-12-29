@@ -4549,14 +4549,11 @@ impl ComposerStore {
 
     /// Whether the message may be queued behind a running answer, or handed
     /// to it: not one with models of its own, which would go to the chat's;
-    /// nor with a file held on this computer for a model's own request, which
-    /// the queue does not take.
+    /// nor with a file held on this computer for the `@` model.
     pub fn queueable(&self) -> bool {
+        let for_mention = |a: &Attachment| a.to == Some(UploadTo::Device) || a.waiting();
         !self.has_own_models()
-            && !self
-                .attachments
-                .iter()
-                .any(|a| a.to == Some(UploadTo::Device) || (self.mention.is_some() && a.waiting()))
+            && !(self.mention.is_some() && self.attachments.iter().any(for_mention))
     }
 
     /// Says why a message that may not be queued stays in the box, behind an

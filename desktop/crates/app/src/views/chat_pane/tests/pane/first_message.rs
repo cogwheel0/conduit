@@ -589,14 +589,6 @@ fn what_waits_is_never_sent_as_another_account(cx: &mut TestAppContext) {
     }
 }
 
-/// Queues `text` past what the message box itself holds back.
-fn queue_directly(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
-    pane.update_in(vcx, |p, window, cx| {
-        p.queue_text(text.into(), vec![], window, cx)
-    });
-    vcx.run_until_parked();
-}
-
 /// A waiting message taken away lets go of its file.
 #[gpui_kit::test]
 fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
@@ -614,7 +606,7 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
             c.hold_for_test(7, "Heron.png", "direct-local:held-7")
         })
     });
-    queue_directly("And egrets?", &pane, vcx);
+    type_and_send("And egrets?", &pane, vcx);
     assert_eq!(shown(&pane, vcx).1, ["And egrets?"]);
     assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
     pane.update(vcx, |p, cx| p.remove_queued("0", cx));
@@ -622,6 +614,80 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
     assert_eq!(
         daemon.calls::<methods::FilesReleaseHeld>(),
         [serde_json::json!({"ids": ["direct-local:held-7"]})]
+    );
+}
+
+/// Files held on this computer wait with their messages. One the queue has no
+/// room for is back with its words, and says why on its own chip; the file of
+/// the message the queue took is the queue's.
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_back_with_its_words_and_says_why(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+    });
+    daemon.returns::<methods::FilesReleaseHeld>(conduit_protocol::OkResult { ok: true });
+    daemon.on::<methods::QueueAdd>(|add| {
+        if add["fileIds"] != serde_json::json!(["direct-local:held-8"]) {
+            return Ok(
+                serde_json::to_value(crate::stores::chat::empty_queue("c1".into())).unwrap(),
+            );
+        }
+        let mut full = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+        for (key, value) in [
+            ("reason", "tooManyDocuments"),
+            ("limit", "4"),
+            ("fileId", "direct-local:held-8"),
+        ] {
+            full.args.insert(key.into(), value.into());
+        }
+        Err(full)
+    });
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.refresh_options(cx))
+    });
+    vcx.run_until_parked();
+    for (id, text) in [(7, "And egrets?"), (8, "Or a nightjar?")] {
+        pane.update(vcx, |p, cx| {
+            p.composer_store.update(cx, |c, _| {
+                c.hold_for_test(id, "Heron.txt", &format!("direct-local:held-{id}"))
+            })
+        });
+        type_and_send(text, &pane, vcx);
+    }
+    held.release();
+    vcx.run_until_parked();
+
+    let files: Vec<_> = (daemon.calls::<methods::QueueAdd>().iter())
+        .map(|add| add["fileIds"].clone())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            serde_json::json!(["direct-local:held-7"]),
+            serde_json::json!(["direct-local:held-8"])
+        ]
+    );
+    assert_eq!(typed(&pane, vcx), "Or a nightjar?");
+    the_file_failed(&pane, vcx);
+    let (why, failed) = pane.read_with(vcx, |_, cx| {
+        let l10n = crate::l10n::ActiveL10n::l10n(cx);
+        (
+            l10n.desktop_direct_file_too_many_documents(4),
+            l10n.desktop_action_failed(),
+        )
+    });
+    let said = stores.toasts.read_with(vcx, |t, _| {
+        t.toasts
+            .iter()
+            .map(|t| t.message.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(said.iter().filter(|t| **t == why).count(), 1, "{said:?}");
+    assert!(!said.contains(&failed), "{said:?}");
+    assert_eq!(
+        daemon.calls::<methods::FilesReleaseHeld>(),
+        [serde_json::json!({"ids": ["direct-local:held-8"]})]
     );
 }
 
@@ -909,7 +975,7 @@ fn what_waits_behind_an_older_first_message_is_told_of_too(cx: &mut TestAppConte
                 c.hold_for_test(id, "Heron.png", &format!("direct-local:held-{id}"))
             })
         });
-        queue_directly(text, &pane, vcx);
+        type_and_send(text, &pane, vcx);
         assert_eq!(shown(&pane, vcx).1, [text]);
     };
     daemon.on::<methods::ComposerOptions>(|_| {
