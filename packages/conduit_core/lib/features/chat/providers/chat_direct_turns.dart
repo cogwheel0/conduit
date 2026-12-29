@@ -236,52 +236,59 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
 
     final existingLocation = location;
     await ensureLocationLease(existingLocation);
-    final chatId = active.id;
     final parentId = userMessage.metadata?['parentId']?.toString();
     final parentMessage = parentId == null
         ? null
         : allMessages.where((message) => message.id == parentId).firstOrNull;
-    final parentRow = parentMessage == null
-        ? null
-        : _directMessageRow(
-            chatId: chatId,
-            message: parentMessage,
-            parentId: message_tree.chatMessageParentId(parentMessage),
-            childrenIds: message_tree
-                .chatMessageChildrenIds(parentMessage)
-                .toList(growable: false),
-            orderIndex: 0,
-          );
-    final userRow = _directMessageRow(
-      chatId: chatId,
-      message: userMessage,
-      parentId: parentId,
-      childrenIds: <String>[assistantMessage.id],
-      orderIndex: 0,
-    );
-    final assistantRow = _directMessageRow(
-      chatId: chatId,
-      message: assistantMessage,
-      parentId: userMessage.id,
-      childrenIds: const <String>[],
-      orderIndex: 1,
-    );
-    final locks = ref.read(chatLocksProvider) as ChatLocks;
-    await locks.runTurnWrite(chatId, () async {
-      _requireDirectLocationAuthSession(
-        ref,
-        location: existingLocation,
-        capturedEpoch: openWebUiAuthSessionEpoch,
-      );
-      beforeStoring();
-      await repository.persistDirectMessages(
-        existingLocation,
+    List<MessageRowData> rowsIn(String chatId) => [
+      if (parentMessage != null)
+        _directMessageRow(
+          chatId: chatId,
+          message: parentMessage,
+          parentId: message_tree.chatMessageParentId(parentMessage),
+          childrenIds: message_tree
+              .chatMessageChildrenIds(parentMessage)
+              .toList(growable: false),
+          orderIndex: 0,
+        ),
+      _directMessageRow(
         chatId: chatId,
-        messages: <MessageRowData>[?parentRow, userRow, assistantRow],
-        currentMessageId: assistantMessage.id,
-        updatedAt: now,
-      );
-    });
+        message: userMessage,
+        parentId: parentId,
+        childrenIds: <String>[assistantMessage.id],
+        orderIndex: 0,
+      ),
+      _directMessageRow(
+        chatId: chatId,
+        message: assistantMessage,
+        parentId: userMessage.id,
+        childrenIds: const <String>[],
+        orderIndex: 1,
+      ),
+    ];
+    final chatId = await persistWithResolvedDirectConversationOwner(
+      turnWrite: true,
+      locks: ref.read(chatLocksProvider) as ChatLocks,
+      recordedChatId: active.id,
+      // The chat can get its server's id while this waits for the lock.
+      resolveCurrentId: (id) async =>
+          (await storedChatIdNow(existingLocation.database, id)).id ?? id,
+      persist: (chatId) async {
+        _requireDirectLocationAuthSession(
+          ref,
+          location: existingLocation,
+          capturedEpoch: openWebUiAuthSessionEpoch,
+        );
+        beforeStoring();
+        await repository.persistDirectMessages(
+          existingLocation,
+          chatId: chatId,
+          messages: rowsIn(chatId),
+          currentMessageId: assistantMessage.id,
+          updatedAt: now,
+        );
+      },
+    );
     final owner = _DirectConversationOwner(
       conversationId: chatId,
       location: existingLocation,

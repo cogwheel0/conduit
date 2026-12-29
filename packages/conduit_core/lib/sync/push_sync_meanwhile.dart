@@ -20,9 +20,9 @@ final class _Meanwhile {
       _known = {for (final row in messages) row.id: row};
 
   /// The messages that still say what this save knows, and whether that is all
-  /// there is in the chat.
-  Future<({Set<String> ids, bool all})> unchanged() async {
-    final now = await _db.messagesDao.getForChat(_chatId);
+  /// there is in the chat, which a creation has moved to [chatId].
+  Future<({Set<String> ids, bool all})> unchanged({String? chatId}) async {
+    final now = await _db.messagesDao.getForChat(chatId ?? _chatId);
     final ids = {
       for (final row in now)
         if (_isKnown(row)) row.id,

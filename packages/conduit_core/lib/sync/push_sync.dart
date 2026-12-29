@@ -150,13 +150,15 @@ class PushSync {
     }
 
     final client = _ownedClient(localId);
-    return _chatLocks.runExclusive(localId, () async {
+    final meanwhile = _Meanwhile(_db, _chatLocks, localId);
+    return _chatLocks.runInBackground(localId, () async {
       final (:chat, :folderGone) = await _chatAndFolder(localId);
       if (chat == null) {
         // Annihilated by a delete before we ran, or already remapped.
         return null;
       }
       final messages = await _db.messagesDao.getForChat(localId);
+      meanwhile.read(messages);
       final rows = chatRowsFromDb(chat, messages);
       final prints = await _printsOf(messages);
       final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
@@ -173,19 +175,23 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
-      final found = await findSentChatElseNote(client, _db, seq, rows);
+      final found = await meanwhile.out(
+        findSentChatElseNote(client, _db, seq, rows),
+      );
       Map<String, dynamic> resp;
       try {
         resp =
             found ??
-            await client.createChat(
-              blob,
-              folderId: folderGone ? null : chat.folderId,
+            await meanwhile.out(
+              client.createChat(
+                blob,
+                folderId: folderGone ? null : chat.folderId,
+              ),
             );
       } on ChatFolderGoneException {
         // The server made nothing: the chat is created outside any folder,
         // here too, as a refused move is.
-        resp = await client.createChat(blob);
+        resp = await meanwhile.out(client.createChat(blob));
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
       }
       final serverId = resp['id'];
@@ -196,7 +202,6 @@ class PushSync {
         serverId: serverId,
         serverCreatedAt: _epoch(resp['created_at']) ?? chat.createdAt,
         serverUpdatedAt: _epoch(resp['updated_at']) ?? chat.updatedAt,
-        capturedMessageIds: [for (final m in messages) m.id],
       );
 
       // Keep the local-id lock while acquiring the server-id lock for remap.
@@ -228,10 +233,10 @@ class PushSync {
           case ChatRemapResult.alreadyCommitted:
             break;
         }
-        // Dirty-clear (§7.2): the whole reconstruct+POST happened under one
-        // local-id lock span, and remap+clear share this server-id lock span.
-        // Clear only the captured message snapshot (now living under serverId)
-        // and the chat row.
+        // Dirty-clear (§7.2): remap+clear share this server-id lock span. Clear
+        // only the captured message snapshot (now living under serverId) and the
+        // chat row. What a turn wrote since is still to send, by the update it
+        // queued.
         // Joined with what may have changed since it was sent, the chat has
         // its marks from the remap.
         final joined = await _db.chatsDao.getChat(pushed.serverId);
@@ -247,10 +252,16 @@ class PushSync {
             rows,
             const {},
           );
+          final here = await meanwhile.unchanged(chatId: pushed.serverId);
           await _clearDirty(
             chatId: pushed.serverId,
-            messageIds: pushed.capturedMessageIds,
-            chatRow: !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
+            messageIds: [
+              for (final message in messages)
+                if (here.ids.contains(message.id)) message.id,
+            ],
+            chatRow:
+                here.all &&
+                !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
           );
         });
       });
@@ -1394,13 +1405,11 @@ class _CreatePush {
     required this.serverId,
     required this.serverCreatedAt,
     required this.serverUpdatedAt,
-    required this.capturedMessageIds,
   });
 
   final String serverId;
   final int serverCreatedAt;
   final int serverUpdatedAt;
-  final List<String> capturedMessageIds;
 }
 
 List<Map<String, dynamic>>? _outputOf(MessageRowData message) {

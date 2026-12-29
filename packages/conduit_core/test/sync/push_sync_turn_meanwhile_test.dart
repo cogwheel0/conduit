@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
-    show MessageRowData;
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
     show kSettledHereMetadataKey;
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -13,6 +13,7 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show Variable, VirtualTableInfo;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -21,9 +22,10 @@ class _Clock implements SyncClock {
   int nowEpochSeconds() => 7000;
 }
 
-const _chatId = 'srv-kiln';
+/// The chat, by the id it has here.
+late String _chatId;
 
-/// Holds each save, and the first read, until a test lets it go.
+/// Holds each save or creation, and the first read, until a test lets it go.
 class _Client extends FakeSyncApiClient {
   _Client(super.server);
 
@@ -40,6 +42,20 @@ class _Client extends FakeSyncApiClient {
     if (hold == null) return;
     if (!asked.isCompleted) asked.complete();
     await hold.future;
+  }
+
+  @override
+  Future<Map<String, dynamic>> createChat(
+    Map<String, dynamic> chatBlob, {
+    String? folderId,
+  }) async {
+    await _held(holdSaves);
+    final response = await super.createChat(chatBlob, folderId: folderId);
+    if (answerLost case final lost?) {
+      answerLost = null;
+      throw lost;
+    }
+    return response;
   }
 
   @override
@@ -82,6 +98,7 @@ void main() {
   late PullSync pull;
 
   setUp(() {
+    _chatId = 'srv-kiln';
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
     client = _Client(server);
     db = AppDatabase(NativeDatabase.memory());
@@ -171,6 +188,34 @@ void main() {
     ], end: 'a1');
   }
 
+  /// A turn made here in a chat that the server is yet to have.
+  Future<void> seedNew({String text = 'Celadon.', bool done = true}) async {
+    _chatId = 'local:kiln';
+    final messages = [
+      message('q1', children: ['a1'], text: 'Which glaze?'),
+      message('a1', parent: 'q1', text: text, done: done ? true : null),
+    ];
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: _chatId,
+      blob: {
+        'title': 'Kiln',
+        'history': {
+          'messages': {for (final m in messages) m.id: m.payload},
+          'currentId': 'a1',
+        },
+      },
+      title: 'Kiln',
+      createdAt: 6400,
+      updatedAt: 6400,
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+  }
+
   Map<String, dynamic> stored() =>
       ((server.getChatById(_chatId)!['chat'] as Map)['history']
               as Map)['messages']
@@ -181,7 +226,7 @@ void main() {
       if (row.dirty) row.id,
   };
 
-  /// Runs the queued saves of the chat, one after the other, as the drainer
+  /// Runs the queued creation or save of the chat, one after the other, as the drainer
   /// does. A failed one waits.
   Future<Object?> save() async {
     final op = (await db.outboxDao.claimNextRunnable(
@@ -189,7 +234,17 @@ void main() {
       busyChatIds: {},
     ))!;
     try {
-      await push.pushUpdateChat(_chatId, opSeq: op.seq);
+      if (op.kind == OutboxKind.createChat.name) {
+        _chatId =
+            await push.pushCreateChat(
+              _chatId,
+              contentHash: op.contentHash,
+              seq: op.seq,
+            ) ??
+            _chatId;
+      } else {
+        await push.pushUpdateChat(_chatId, opSeq: op.seq);
+      }
     } catch (error) {
       await db.outboxDao.resetInFlightToPending();
       return error;
@@ -427,5 +482,117 @@ void main() {
     );
     check(await toSend()).unorderedEquals(['q1', 'a1', 'q2', 'a2']);
     await arrives();
+  });
+
+  group('a new chat', () {
+    test('a turn begins and ends while its creation is out: it is still to '
+        'send', () async {
+      await seedNew();
+      final held = hold();
+      final saving = save();
+      await client.asked.future;
+      await secondTurn();
+      await secondEnds();
+      held.complete();
+      check(await saving).isNull();
+
+      check(_chatId).not((it) => it.startsWith('local:'));
+      check(await toSend()).unorderedEquals(['a1', 'q2', 'a2']);
+      final chat = (await db.chatsDao.getChat(_chatId))!;
+      check(chat.dirty).isTrue();
+      check(chat.currentMessageId).equals('a2');
+      check(stored().keys).unorderedEquals(['q1', 'a1']);
+      await arrives();
+      check(server.getChatList()).length.equals(1);
+    });
+
+    test('an answer that ends while the creation with its question is out is '
+        'still to send', () async {
+      await seedNew(text: '', done: false);
+      final held = hold();
+      final saving = save();
+      await client.asked.future;
+      await turnWrites([
+        message('a1', parent: 'q1', text: 'Celadon.', done: true),
+      ]);
+      held.complete();
+      check(await saving).isNull();
+      check(await toSend()).unorderedEquals(['a1']);
+      check(await save()).isNull();
+      check(stored()['a1']['content']).equals('Celadon.');
+      check(await toSend()).isEmpty();
+    });
+
+    for (final (how, prepare) in <(String, void Function(_Client))>[
+      ('fails', (client) => client.failCreateChats = 1),
+      (
+        'has its answer lost',
+        (client) => client.answerLost = TimeoutException('no answer'),
+      ),
+    ]) {
+      test('its creation $how while a turn has written: all of it arrives, in '
+          'one chat', () async {
+        await seedNew();
+        final held = hold();
+        prepare(client);
+        final saving = save();
+        await client.asked.future;
+        await secondTurn();
+        held.complete();
+        check(await saving).isNotNull();
+        check(await toSend()).unorderedEquals(['q1', 'a1', 'q2', 'a2']);
+
+        client.holdSaves = null;
+        await secondEnds();
+        await arrives();
+        check(server.getChatList()).length.equals(1);
+      });
+    }
+
+    test('the app is closed while its creation is out: opened again, both '
+        'turns arrive, in one chat', () async {
+      await seedNew();
+      final held = hold();
+      unawaited(save());
+      await client.asked.future;
+      await secondTurn();
+      await secondEnds();
+
+      // Another run of the app, with a store that has what this one had. The
+      // server makes the chat, and nobody here hears of it.
+      final again = AppDatabase(NativeDatabase.memory());
+      addTearDown(again.close);
+      for (final table in again.allTables) {
+        for (final row
+            in await db
+                .customSelect('SELECT * FROM ${table.actualTableName}')
+                .get()) {
+          if (table is VirtualTableInfo) continue;
+          await again.customInsert(
+            'INSERT OR REPLACE INTO ${table.actualTableName} '
+            '(${row.data.keys.join(', ')}) '
+            'VALUES (${row.data.keys.map((_) => '?').join(', ')})',
+            variables: [for (final value in row.data.values) Variable(value)],
+          );
+        }
+      }
+      held.complete();
+      await pumpEventQueue();
+      check(server.getChatList()).length.equals(1);
+      db = again;
+      _chatId = 'local:kiln';
+      client.holdSaves = null;
+      await db.outboxDao.resetInFlightToPending();
+      push = PushSync(
+        client: client,
+        db: db,
+        chatLocks: ConversationLocks(),
+        folderLocks: FolderLocks(),
+        clock: _Clock(),
+        remapper: IdRemapper(db),
+      );
+      await arrives();
+      check(server.getChatList()).length.equals(1);
+    });
   });
 }

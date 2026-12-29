@@ -27,6 +27,7 @@ void main() {
   late String model;
   late String chatId;
   late Completer<void> held;
+  late Completer<String> moved;
   final finished = <String, TurnFinished>{};
   final waiting = <String, Completer<TurnFinished>>{};
 
@@ -95,7 +96,7 @@ void main() {
     provider = await ScriptedOpenAi.start();
     addTearDown(provider.close);
     final events = EventBus();
-    final moved = Completer<String>();
+    moved = Completer<String>();
     events.tap((event, _, payload) {
       if (event == ConduitEvents.routeRemap && !moved.isCompleted) {
         moved.complete('${payload['toId']}');
@@ -132,66 +133,123 @@ void main() {
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
     await signIn('ada');
+  });
 
-    // A chat the server has, and the save of its next turn, held there.
-    await end(await send('Which glaze?'));
-    chatId = await moved.future;
-    await runtime.container.read(syncEngineProvider.notifier).drainNow();
-    held = owui.chats.holdChatSaves = Completer<void>();
-    addTearDown(() {
-      if (!held.isCompleted) held.complete();
+  group('in a chat the server has', () {
+    setUp(() async {
+      // The save of its next turn is held there.
+      await end(await send('Which glaze?'));
+      chatId = await moved.future;
+      await runtime.container.read(syncEngineProvider.notifier).drainNow();
+      held = owui.chats.holdChatSaves = Completer<void>();
+      addTearDown(() {
+        if (!held.isCompleted) held.complete();
+      });
+      await end(await send('And the kiln?', chat: chatId));
+      await owui.chats.chatSaveAsked.future;
     });
-    await end(await send('And the kiln?', chat: chatId));
-    await owui.chats.chatSaveAsked.future;
+
+    test('is asked, answered and stored at once, and arrives after', () async {
+      final second = await send('How hot?', chat: chatId);
+      check((await end(second)).ok).isTrue();
+      await storedHere(second.assistantMessageId);
+      check(stored()).not((it) => it.containsKey(second.userMessageId));
+
+      held.complete();
+      await arrives(second.assistantMessageId, 'Answer to: How hot?');
+      check((stored()[second.userMessageId] as Map)['content'])
+          .equals('How hot?');
+      check(stored()).length.equals(6);
+    });
+
+    test('is stopped at once, and what it had arrives', () async {
+      final asked = provider.asked('hold:kiln');
+      final second = await send('hold:kiln Cone six', chat: chatId);
+      await asked;
+      await turns.stop(chatId);
+      check((await end(second)).ok).isTrue();
+      await storedHere(second.assistantMessageId);
+
+      held.complete();
+      await arrives(second.userMessageId, 'hold:kiln Cone six');
+    });
+
+    test('fails at once, and its question arrives', () async {
+      final second = await send('fail', chat: chatId);
+      check((await end(second)).ok).isFalse();
+      await storedHere(second.assistantMessageId);
+      held.complete();
+      await arrives(second.userMessageId, 'fail');
+    });
+
+    test('stays with its account when that changes, and arrives once it is '
+        'back', () async {
+      final second = await send('How hot?', chat: chatId);
+      await storedHere(second.assistantMessageId);
+      final leaving = signIn('bob');
+      held.complete();
+      await leaving;
+      final before = provider.requests.length;
+      await check(send('And how long?', chat: chatId)).throws<RpcError>();
+      check(provider.requests.length).equals(before);
+
+      await signIn('ada');
+      await runtime.container.read(syncEngineProvider.notifier).drainNow();
+      await arrives(second.assistantMessageId, 'Answer to: How hot?');
+      check(stored()).length.equals(6);
+    });
   });
 
-  test('is asked, answered and stored at once, and arrives after', () async {
-    final second = await send('How hot?', chat: chatId);
-    check((await end(second)).ok).isTrue();
-    await storedHere(second.assistantMessageId);
-    check(stored()).not((it) => it.containsKey(second.userMessageId));
+  group('in a chat the server is yet to make', () {
+    setUp(() async {
+      held = owui.chats.holdNewChats = Completer<void>();
+      addTearDown(() {
+        if (!held.isCompleted) held.complete();
+      });
+      final first = await send('Which glaze?');
+      chatId = first.chatId;
+      await end(first);
+      await owui.chats.newChatAsked.future;
+    });
 
-    held.complete();
-    await arrives(second.assistantMessageId, 'Answer to: How hot?');
-    check((stored()[second.userMessageId] as Map)['content'])
-        .equals('How hot?');
-    check(stored()).length.equals(6);
-  });
+    /// The server makes the chat: its id there.
+    Future<String> made() async {
+      held.complete();
+      return chatId = await moved.future;
+    }
 
-  test('is stopped at once, and what it had arrives', () async {
-    final asked = provider.asked('hold:kiln');
-    final second = await send('hold:kiln Cone six', chat: chatId);
-    await asked;
-    await turns.stop(chatId);
-    check((await end(second)).ok).isTrue();
-    await storedHere(second.assistantMessageId);
+    test('is asked, answered and stored at once, and arrives after', () async {
+      final second = await send('How hot?', chat: chatId);
+      check((await end(second)).ok).isTrue();
+      await storedHere(second.assistantMessageId);
+      check(owui.chats.stored).isEmpty();
 
-    held.complete();
-    await arrives(second.userMessageId, 'hold:kiln Cone six');
-  });
+      await made();
+      await arrives(second.assistantMessageId, 'Answer to: How hot?');
+      check(stored()).length.equals(4);
+      check(owui.chats.stored).length.equals(1);
+    });
 
-  test('fails at once, and its question arrives', () async {
-    final second = await send('fail', chat: chatId);
-    check((await end(second)).ok).isFalse();
-    await storedHere(second.assistantMessageId);
-    held.complete();
-    await arrives(second.userMessageId, 'fail');
-  });
-
-  test('stays with its account when that changes, and arrives once it is '
-      'back', () async {
-    final second = await send('How hot?', chat: chatId);
-    await storedHere(second.assistantMessageId);
-    final leaving = signIn('bob');
-    held.complete();
-    await leaving;
-    final before = provider.requests.length;
-    await check(send('And how long?', chat: chatId)).throws<RpcError>();
-    check(provider.requests.length).equals(before);
-
-    await signIn('ada');
-    await runtime.container.read(syncEngineProvider.notifier).drainNow();
-    await arrives(second.assistantMessageId, 'Answer to: How hot?');
-    check(stored()).length.equals(6);
+    for (final stops in [false, true]) {
+      test('is still answered as the chat gets its id there, and '
+          '${stops ? 'stops' : 'ends'} under it', () async {
+        final asked = provider.asked('hold:kiln');
+        final second = await send('hold:kiln Cone six', chat: chatId);
+        await asked;
+        final now = await made();
+        check(turns.isRunning(now)).isTrue();
+        stops ? await turns.stop(now) : provider.release('kiln');
+        final ended = await end(second);
+        check(ended.ok).isTrue();
+        check(ended.chatId).equals(now);
+        if (stops) {
+          await arrives(second.userMessageId, 'hold:kiln Cone six');
+        } else {
+          await arrives(second.assistantMessageId, 'Cone six');
+        }
+        check(stored()).length.equals(4);
+        check(owui.chats.stored).length.equals(1);
+      });
+    }
   });
 }
