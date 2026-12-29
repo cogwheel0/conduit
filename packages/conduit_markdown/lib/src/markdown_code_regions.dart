@@ -1,5 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'fences.dart';
 import 'linear_inline_syntaxes.dart';
 
 /// A half-open range of source offsets.
@@ -52,8 +53,8 @@ const int _maxMultilineCodeSpanCandidates = 4096;
 /// answer text outside code (issue #549): a line-based fence walk that
 /// matches the block parser (unclosed fences run to the end), indented code
 /// and multi-line code spans only where `package:markdown` confirms them, and
-/// single-line code spans and autolinks by pattern. Like the builder, it does
-/// not look inside list items or blockquotes for fences.
+/// single-line code spans and autolinks by pattern. Fences count in list
+/// items and quotes, too ([fencedLines]).
 ///
 /// Without [parse], `package:markdown` does not run, which is far cheaper:
 /// indented code and multi-line code spans are then left out.
@@ -62,7 +63,7 @@ List<SourceRange> findVerbatimMarkdownRanges(
   bool parse = true,
 }) {
   final lines = markdown.split('\n');
-  final fenced = fencedCodeLines(lines);
+  final fenced = fencedLines(lines);
   final multilineSpans = parse
       ? _parserConfirmedMultilineCodeSpans(markdown, lines, fenced)
       : const <SourceRange>[];

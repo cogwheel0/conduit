@@ -1,6 +1,9 @@
 import 'dart:convert';
 
-import 'semantic_message_builder.dart' show nestedFenceOpening;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show FenceRole, FenceScanner, fenceBehindWords;
+
+import 'semantic_message_builder.dart' show escapedContainerMarks;
 
 // The patterns [renderSemanticMessageBlocks] walks answer text with. They
 // must stay identical to the ones in semantic_message_builder.dart: the cursor
@@ -9,7 +12,6 @@ final _cursorOpeningBacktickFence = RegExp(r'^ {0,3}(`{3,})[^`]*$');
 final _cursorOpeningTildeFence = RegExp(r'^ {0,3}(~{3,}).*$');
 final _cursorClosingFence = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
 final _cursorIndentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
-final _cursorEscapedBlockquotePrefix = RegExp(r'^ {0,3}(?:&gt;[ \t]*)+');
 final _cursorSafeInlineMarkdown = RegExp(
   r'(?<!`)(`+(?!`))(.*?[^`])\1(?!`)|'
   r'<(?:[a-zA-Z][a-zA-Z\-\+\.]+):(?://)?[^\s>]*>|'
@@ -21,9 +23,15 @@ const _cursorElementEscape = HtmlEscape(HtmlEscapeMode.element);
 // A line that starts like a fence may be one once it is complete.
 final _cursorFenceRunStart = RegExp(r'^ {0,3}(?:`{3,}|~{3,})');
 final _cursorDetailsTag = RegExp('<details', caseSensitive: false);
+final _cursorFenceMark = RegExp('[`~]');
+final _cursorFence = RegExp('`{3}|~{3}');
 final _cursorInlineSensitive = RegExp('[`<>&]');
 const int _cursorMaxUnstableRender = 4096;
-final _cursorLineContentStart = RegExp(r'[^ \t>]');
+final _cursorContainerMarks = RegExp(
+  r'^[ \t]*(?:(?:>|[-*+](?=[ \t]|$)|\d{1,9}(?:[.)](?=[ \t]|$)|$))[ \t]*)*',
+);
+// An opening fence too far in for its container.
+final _cursorFarFence = RegExp(r'^[ \t>]*(?:    |\t)[ \t]*`{3}');
 // Markdown's blank line: only spaces and tabs. A line of other whitespace,
 // such as non-breaking spaces, continues the paragraph and any code span.
 final _cursorBlankLine = RegExp(r'^[ \t]*$');
@@ -110,6 +118,7 @@ final class _AnswerTailLine {
     this.fenceLength = 0,
     this.paragraphMayContinueCodeSpan = false,
     this.htmlSeen = false,
+    this.fences,
     this.text = '',
     this.stableLength = 0,
     this.unstableRenderedLength = 0,
@@ -122,9 +131,11 @@ final class _AnswerTailLine {
   final bool paragraphMayContinueCodeSpan;
   // Semantic `<details>` HTML can make the escaper keep whole regions
   // verbatim, including fence-like lines inside them, so the fence state is
-  // no longer trustworthy once one appears. Nor is it after a nested fence,
-  // whose code only the parser knows.
+  // no longer trustworthy once one appears. Nor is it after a fence in a
+  // list item or a quote, or one that has to be mended.
   final bool htmlSeen;
+  // Null as the answer begins.
+  final FenceScanner? fences;
   final String text;
   final int stableLength;
   // Length of the emitted rendering of `text.substring(stableLength)`; null
@@ -144,6 +155,14 @@ final class _AnswerTailLine {
     final updated = text + segment;
     final tail = text.length > 8 ? text.substring(text.length - 8) : text;
     final html = htmlSeen || _cursorDetailsTag.hasMatch(tail + segment);
+
+    // A fence that only a whole reading places may have a say in what the lines
+    // before it are. What is written behind it can make it another.
+    if (!emitted &&
+        (_cursorFenceMark.hasMatch(segment) || _cursorFence.hasMatch(text)) &&
+        (htmlSeen || _readFences(updated).mended)) {
+      return null;
+    }
 
     // Fenced lines, closing fence included, are emitted verbatim: nothing
     // already emitted can change, so the whole line is stable.
@@ -225,20 +244,19 @@ final class _AnswerTailLine {
     final raw = text + segment;
     // Fence patterns see the line as the escaper does, without a CRLF's `\r`.
     final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
+    final (:fences, :mended) = _readFences(line);
+    final html = htmlSeen || _cursorDetailsTag.hasMatch(line) || mended;
     final openFence = fenceChar;
-    final html =
-        htmlSeen ||
-        _cursorDetailsTag.hasMatch(line) ||
-        openFence == null && nestedFenceOpening.hasMatch(line);
     if (openFence != null) {
       final run = _cursorClosingFence.firstMatch(line)?.group(1);
       if (run != null && run[0] == openFence && run.length >= fenceLength) {
-        return _AnswerTailLine(htmlSeen: html);
+        return _AnswerTailLine(htmlSeen: html, fences: fences);
       }
       return _AnswerTailLine(
         fenceChar: openFence,
         fenceLength: fenceLength,
         htmlSeen: html,
+        fences: fences,
       );
     }
     final open =
@@ -250,14 +268,32 @@ final class _AnswerTailLine {
         fenceChar: run[0],
         fenceLength: run.length,
         htmlSeen: html,
+        fences: fences,
       );
     }
-    if (_cursorBlankLine.hasMatch(line)) return _AnswerTailLine(htmlSeen: html);
+    if (_cursorBlankLine.hasMatch(line)) {
+      return _AnswerTailLine(htmlSeen: html, fences: fences);
+    }
     return _AnswerTailLine(
       paragraphMayContinueCodeSpan:
           paragraphMayContinueCodeSpan ||
           line.replaceAll(_cursorSafeInlineMarkdown, '').contains('`'),
       htmlSeen: html,
+      fences: fences,
+    );
+  }
+
+  /// The fences behind [line], this one, and whether it has one that stands in a
+  /// list item or a quote, or that is to be mended.
+  ({FenceScanner fences, bool mended}) _readFences(String line) {
+    final fences = this.fences?.copy() ?? FenceScanner(sections: false);
+    final nested = fences.read(line) == FenceRole.opening && fences.inContainer;
+    return (
+      fences: fences,
+      mended:
+          nested ||
+          fenceBehindWords.hasMatch(line) ||
+          _cursorFarFence.hasMatch(line),
     );
   }
 
@@ -288,6 +324,7 @@ final class _AnswerTailLine {
     fenceLength: fenceLength,
     paragraphMayContinueCodeSpan: paragraphMayContinueCodeSpan,
     htmlSeen: html,
+    fences: fences,
     text: text,
     stableLength: stableLength ?? this.stableLength,
     unstableRenderedLength: unstableRenderedLength,
@@ -310,7 +347,10 @@ _cursorRenderInlineLine(String text, {bool atLineStart = true}) {
   var settled = true;
   var openAngle = -1;
   var consumed = 0;
-  final contentStart = atLineStart ? text.indexOf(_cursorLineContentStart) : 0;
+  final marks = atLineStart ? _cursorContainerMarks.stringMatch(text)! : '';
+  final contentStart = marks.isNotEmpty && marks.length == text.length
+      ? -1
+      : marks.length;
   // A `<` outside any match may still open an autolink that swallows later
   // text, even across what now matches as code, until whitespace or `>`
   // follows it. [opens] is false inside a match, whose `<` is consumed.
@@ -384,7 +424,7 @@ _cursorRenderInlineLine(String text, {bool atLineStart = true}) {
   // which lies inside the stable prefix whenever there is one.
   final raw = rendered.toString();
   final restored = raw.replaceFirstMapped(
-    _cursorEscapedBlockquotePrefix,
+    escapedContainerMarks,
     (match) => match[0]!.replaceAll('&gt;', '>'),
   );
   return (

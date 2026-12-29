@@ -2,6 +2,8 @@ import 'package:html_unescape/html_unescape.dart';
 
 import 'markup_blocks.dart';
 import 'next_in_text.dart';
+import 'fence_repairs.dart';
+import 'fences.dart';
 import 'reference_definitions.dart';
 import 'reference_links.dart';
 import 'semantic_details.dart';
@@ -23,15 +25,6 @@ class ConduitMarkdownPreprocessor {
   // Pre-compiled Patterns - Display/Sanitization
   // ============================================================
 
-  static final _bulletFenceRegex = RegExp(
-    r'^([ \t]*(?:[*+-]|\d+\.)[ \t]+)```([^\s`]*)[ \t]*$',
-    multiLine: true,
-  );
-  static final _dedentOpenRegex = RegExp(
-    r'^[ \t]+```([^\n`]*)$',
-    multiLine: true,
-  );
-  static final _inlineClosingRegex = RegExp(r'([^\r\n`])```(?=\s*(?:\r?\n|$))');
   static final _labelThenDashRegex = RegExp(
     r'^(\*\*[^\n*]+\*\*.*)\n([ \t]*-{3,}[ \t]*$)',
     multiLine: true,
@@ -40,7 +33,6 @@ class ConduitMarkdownPreprocessor {
     r'^(\s{0,3}#{1,6}[ \t]+\d+)\.([ \t]*)(\S)',
     multiLine: true,
   );
-  static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
   static final _linkWithTrailingSpaces = RegExp(r'\[[^\]]+\]\([^\)]+\)\s{2,}$');
   static final _linkReferenceDefinition = RegExp(
     r'^[ ]{0,3}\['
@@ -190,7 +182,7 @@ class ConduitMarkdownPreprocessor {
     output = _stripLinkReferenceDefinitions(output);
 
     // Fix fence issues
-    output = _normalizeFences(output);
+    output = repairFences(output);
 
     // Fix Setext heading false positives
     if (output.contains('**') && output.contains('---')) {
@@ -425,66 +417,6 @@ class ConduitMarkdownPreprocessor {
   // Private Helpers
   // ============================================================
 
-  static String _normalizeFences(String input) {
-    if (!input.contains('```')) return input;
-    var output = input;
-
-    // Move fences after list markers to new line
-    output = output.replaceAllMapped(
-      _bulletFenceRegex,
-      (match) => '${match[1]}\n```${match[2]}',
-    );
-
-    // Dedent fences; a closing fence is one with an empty info string
-    output = output.replaceAllMapped(
-      _dedentOpenRegex,
-      (match) => '```${match[1]}',
-    );
-
-    // Ensure closing fences stand alone
-    output = output.replaceAllMapped(
-      _inlineClosingRegex,
-      (match) => _closesInlineSpan(output, match.start + 1)
-          ? match[0]!
-          : '${match[1]}\n```',
-    );
-
-    // Auto-close unmatched fence
-    final fenceCount = _fenceAtBolRegex.allMatches(output).length;
-    if (fenceCount.isOdd) {
-      if (!output.endsWith('\n')) output += '\n';
-      output += '```';
-    }
-
-    return output;
-  }
-
-  /// Whether the triple-backtick run at [runStart], which ends its line,
-  /// closes an inline span: an odd number of runs of exactly three backticks
-  /// come before it on the line, and the line is not itself a fence line.
-  /// The rule ignores whether a fence is open, so it stays local to the line.
-  static bool _closesInlineSpan(String text, int runStart) {
-    var index = text.lastIndexOf('\n', runStart - 1) + 1;
-    while (index < runStart &&
-        (text.codeUnitAt(index) == 0x20 || text.codeUnitAt(index) == 0x09)) {
-      index += 1;
-    }
-    if (text.startsWith('```', index)) return false;
-    var runs = 0;
-    while (index < runStart) {
-      if (text.codeUnitAt(index) != 0x60) {
-        index += 1;
-        continue;
-      }
-      final start = index;
-      while (index < runStart && text.codeUnitAt(index) == 0x60) {
-        index += 1;
-      }
-      if (index - start == 3) runs += 1;
-    }
-    return runs.isOdd;
-  }
-
   /// Models often write a numbered step followed directly by its details as
   /// unindented bullets:
   ///
@@ -511,7 +443,7 @@ class ConduitMarkdownPreprocessor {
     }
 
     final lines = input.split('\n');
-    String? openFence;
+    final fences = fenceRoles(lines);
     // Marker indent and content column of the numbered item that owns the
     // current run of lines, if any.
     int? orderedMarkerIndent;
@@ -519,6 +451,8 @@ class ConduitMarkdownPreprocessor {
     // Indent of the first nested bullet and the spaces added to the run.
     int? nestBulletIndent;
     String? nestPrefix;
+    // What was added to the line that opened the fence, and is to its code.
+    var codePrefix = '';
     var changed = false;
 
     void reset() {
@@ -528,30 +462,12 @@ class ConduitMarkdownPreprocessor {
       nestPrefix = null;
     }
 
-    for (var index = 0; index < lines.length; index += 1) {
-      final line = lines[index];
-      final fence = _fenceLinePattern.firstMatch(line);
-      if (openFence != null) {
-        if (fence != null &&
-            fence[1]![0] == openFence[0] &&
-            fence[1]!.length >= openFence.length &&
-            line.trim() == fence[1]) {
-          openFence = null;
-        }
-        continue;
-      }
-      if (fence != null) {
-        // Fences sit at column 0 after [_normalizeFences], so they always
-        // close any list they follow.
-        openFence = fence[1];
-        reset();
-        continue;
-      }
+    /// The spaces that [line], no code, is moved in by.
+    String nest(String line, {required bool opensFence}) {
       if (line.trim().isEmpty) {
         reset();
-        continue;
+        return '';
       }
-
       final indent = _leadingIndent(line);
       final ordered = _orderedItemLine.firstMatch(line);
       if (ordered != null &&
@@ -562,40 +478,51 @@ class ConduitMarkdownPreprocessor {
             orderedMarkerIndent! + ordered[2]!.length + ordered[3]!.length;
         nestBulletIndent = null;
         nestPrefix = null;
-        continue;
+        return '';
       }
 
+      final isBullet = _isBulletLine(line);
+      final startsBlock =
+          _blockStartLine.hasMatch(line) || opensFence && !isBullet;
       final prefix = nestPrefix;
       if (prefix != null) {
         if (indent > nestBulletIndent! ||
-            (indent == nestBulletIndent && _isBulletLine(line))) {
+            (indent == nestBulletIndent && isBullet)) {
           // A sibling bullet, or content nested deeper inside one.
-          lines[index] = '$prefix$line';
-          changed = true;
-        } else if (_blockStartLine.hasMatch(line)) {
-          reset();
+          return prefix;
         }
         // Anything else is lazy paragraph continuation, which joins the
         // nested item's paragraph without indentation.
-        continue;
+        if (startsBlock) reset();
+        return '';
       }
 
-      final bullet = _isBulletLine(line)
-          ? _bulletItemLine.firstMatch(line)
-          : null;
+      final bullet = isBullet ? _bulletItemLine.firstMatch(line) : null;
       if (bullet != null &&
           orderedMarkerIndent != null &&
           bullet[1]!.length == orderedMarkerIndent) {
         nestBulletIndent = bullet[1]!.length;
-        final added = ' ' * (orderedContentColumn! - orderedMarkerIndent!);
-        nestPrefix = added;
-        lines[index] = '$added$line';
-        changed = true;
-        continue;
+        return nestPrefix =
+            ' ' * (orderedContentColumn! - orderedMarkerIndent!);
       }
-      if (_blockStartLine.hasMatch(line)) {
-        reset();
+      if (startsBlock) reset();
+      return '';
+    }
+
+    for (final (index, line) in lines.indexed) {
+      final fence = fences[index];
+      final String added;
+      if (fence == FenceRole.code || fence == FenceRole.closing) {
+        added = line.trim().isEmpty ? '' : codePrefix;
+        // Behind code of its own a numbered item takes in no bullets.
+        if (codePrefix.isEmpty) reset();
+      } else {
+        added = nest(line, opensFence: fence == FenceRole.opening);
+        codePrefix = added;
       }
+      if (added.isEmpty) continue;
+      lines[index] = '$added$line';
+      changed = true;
     }
 
     return changed ? lines.join('\n') : input;
@@ -626,7 +553,6 @@ class ConduitMarkdownPreprocessor {
   static final _bulletItemGate = RegExp(r'^ {0,3}[-*+][ \t]', multiLine: true);
   static final _orderedItemLine = RegExp(r'^( {0,3})(\d{1,9}[.)])([ \t]+)\S');
   static final _bulletItemLine = RegExp(r'^( {0,3})[-*+][ \t]+\S');
-  static final _fenceLinePattern = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 
   /// Lines that start a new block instead of continuing a paragraph.
   static final _blockStartLine = RegExp(
