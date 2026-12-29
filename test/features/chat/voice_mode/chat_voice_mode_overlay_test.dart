@@ -7,6 +7,8 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
+    show conduitAdaptiveToolbarHeightOf;
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/models/model.dart';
@@ -845,32 +847,41 @@ void main() {
       expectOnFloatingIslandGlass(tester, action(l10n.voiceCallEnd));
     }
 
-    /// Expects the whole sentence about the Voice Provider above the controls:
-    /// its end says where to set it up.
-    /// The error about the Voice Provider, and why a server took no call, with
-    /// what it said. Of longer words what fits is shown, and the controls keep
-    /// their place.
-    Future<void> expectLongErrorsSaidWhole(
+    String refused(AppLocalizations l10n, String words) =>
+        '${l10n.voiceCallFailed}\n'
+        '${l10n.answerErrorServerSays('Harbour', words)}';
+
+    /// Expects the panel on the screen, below its bar, with the state, the way
+    /// to make it small, and the controls on it.
+    void expectPanelInReach(WidgetTester tester, AppLocalizations l10n) {
+      expect(
+        floatingIslandGlass(tester).top,
+        greaterThanOrEqualTo(_barBottom(tester)),
+      );
+      for (final tooltip in [
+        l10n.voiceCallMinimize,
+        l10n.mute,
+        l10n.voiceCallEnd,
+      ]) {
+        expectOnFloatingIslandGlass(tester, action(tooltip));
+      }
+    }
+
+    /// Shows the error about the Voice Provider, and why a server took no call,
+    /// with what it said. All of each can be read, scrolled where there is no
+    /// more room.
+    Future<void> expectLongErrorsReadToTheirEnd(
       WidgetTester tester,
       AppLocalizations l10n,
-      _TestVoiceModeController controller,
-    ) async {
-      String refused(String words) =>
-          '${l10n.voiceCallFailed}\n'
-          '${l10n.answerErrorServerSays('Harbour', words)}';
-      for (final (kind, text, whole) in [
-        (
-          ChatVoiceModeError.voiceProviderNotSetUp,
-          l10n.voiceProviderNotSetUp,
-          true,
-        ),
+      _TestVoiceModeController controller, {
+      required bool scrolls,
+    }) async {
+      for (final (kind, text) in [
+        (ChatVoiceModeError.voiceProviderNotSetUp, l10n.voiceProviderNotSetUp),
         (
           ChatVoiceModeError.message,
-          // Short, as the test font is far wider than the app's.
-          refused('Chat not found'),
-          true,
+          refused(l10n, 'Check model, voice, and transcription model. ' * 2),
         ),
-        (ChatVoiceModeError.message, refused('tide ' * 100), false),
       ]) {
         controller.update(
           ChatVoiceModeSnapshot(
@@ -880,20 +891,33 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expectPanelInReach(tester, l10n);
         final sentence = find.text(text);
-        if (whole) {
-          expect(
-            tester.renderObject<RenderParagraph>(
-              find.descendant(of: sentence, matching: find.byType(RichText)),
-            ).didExceedMaxLines,
-            isFalse,
-            reason: text,
-          );
-        }
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(of: sentence, matching: find.byType(RichText)),
+              )
+              .didExceedMaxLines,
+          isFalse,
+        );
+        final position = Scrollable.of(tester.element(sentence)).position;
+        expect(position.maxScrollExtent > 0, scrolls, reason: text);
+        if (!scrolls) continue;
+        final glass = floatingIslandGlass(tester);
+        await tester.fling(
+          find.ancestor(
+            of: sentence,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          const Offset(0, -3000),
+          5000,
+        );
+        await tester.pumpAndSettle();
+        expect(floatingIslandGlass(tester), glass);
         expect(
           tester.getRect(sentence).bottom,
           lessThanOrEqualTo(tester.getRect(action(l10n.voiceCallEnd)).top),
-          reason: text,
         );
       }
     }
@@ -927,17 +951,47 @@ void main() {
         expect(floatingIsland(tester).isExpanded, isTrue);
         expect(panel.width, 402 - 2 * Spacing.inputPadding);
 
-        // Heard and spoken text never shows, and an error fits without
-        // resizing the island.
+        // Nothing that comes and goes in a call resizes it, nor does a short
+        // error.
+        for (final snapshot in [
+          for (final phase in [
+            ChatVoiceModePhase.sending,
+            ChatVoiceModePhase.speaking,
+            ChatVoiceModePhase.listening,
+          ])
+            ChatVoiceModeSnapshot(phase: phase, transcript: transcript),
+          const ChatVoiceModeSnapshot(
+            phase: ChatVoiceModePhase.error,
+            errorMessage: 'no speech',
+            errorKind: ChatVoiceModeError.noSpeech,
+          ),
+        ]) {
+          controller.update(snapshot);
+          await tester.pumpAndSettle();
+          expect(floatingIslandGlass(tester), panel);
+        }
+        // Heard and spoken text never shows.
         for (final snapshot in [listening, speaking]) {
           controller.update(snapshot);
           await tester.pumpAndSettle();
           expect(tester.state(find.byType(CNFloatingIsland)), same(island));
-          expect(floatingIslandGlass(tester), panel);
           expectErrorFitsWithoutCallText(tester, l10n);
         }
-        await expectLongErrorsSaidWhole(tester, l10n, controller);
+        // A longer one makes the panel higher while it is there.
+        await expectLongErrorsReadToTheirEnd(
+          tester,
+          l10n,
+          controller,
+          scrolls: false,
+        );
+        expect(
+          floatingIslandGlass(tester).height,
+          greaterThan(panel.height),
+        );
+        controller.update(quiet);
+        await tester.pumpAndSettle();
         expect(floatingIslandGlass(tester), panel);
+        expect(tester.state(find.byType(CNFloatingIsland)), same(island));
         controller.update(speaking);
         await tester.pumpAndSettle();
 
@@ -997,16 +1051,59 @@ void main() {
         expect(tester.state(find.byType(CNFloatingIsland)), same(island));
         expect(floatingIsland(tester).expandedHeight, greaterThan(height));
         expectErrorFitsWithoutCallText(tester, l10n);
-        await expectLongErrorsSaidWhole(
-          tester,
-          l10n,
-          container.read(chatVoiceModeControllerProvider.notifier)
-              as _TestVoiceModeController,
-        );
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
+
+    for (final (locale, scale) in [
+      for (final locale in ['en', 'de', 'fr'])
+        for (final scale in [1.94, 3.12]) (locale, scale),
+    ]) {
+      testWidgets(
+        'on a small iPhone with text $scale times as large, in $locale, the '
+        'state and the controls stay on the screen',
+        (tester) async {
+          tester.view
+            ..physicalSize = const Size(375, 667)
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          useNativeIOS26();
+          final container = ProviderContainer(
+            overrides: [
+              chatVoiceModeControllerProvider.overrideWith(
+                () => _TestVoiceModeController(quiet),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          await tester.pumpWidget(
+            _buildActiveHarness(
+              container,
+              textScaler: TextScaler.linear(scale),
+              width: 375,
+              locale: Locale(locale),
+              // What the message box takes with one line of such text.
+              bottomOffset: 90 + 24 * scale,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(ChatVoiceModeOverlay)),
+          )!;
+          expectPanelInReach(tester, l10n);
+          await expectLongErrorsReadToTheirEnd(
+            tester,
+            l10n,
+            container.read(chatVoiceModeControllerProvider.notifier)
+                as _TestVoiceModeController,
+            scrolls: true,
+          );
+          expect(tester.takeException(), isNull);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      );
+    }
 
     testWidgets('under Reduce Motion the glass takes each new shape at once', (
       tester,
@@ -1034,15 +1131,27 @@ void main() {
   });
 }
 
+/// Where the page's bar ends, which the panel must stay below.
+double _barBottom(WidgetTester tester) =>
+    conduitAdaptiveToolbarHeightOf(
+      tester.element(find.byType(ChatVoiceModeOverlay)),
+    ) +
+    _statusBar;
+
+const double _statusBar = 20;
+
 Widget _buildActiveHarness(
   ProviderContainer container, {
   bool disableAnimations = false,
   TextScaler textScaler = TextScaler.noScaling,
   double width = 402,
+  Locale? locale,
+  double bottomOffset = 0,
 }) {
   return UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
+      locale: locale,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -1052,14 +1161,15 @@ Widget _buildActiveHarness(
           data: MediaQueryData(
             disableAnimations: disableAnimations,
             textScaler: textScaler,
+            viewPadding: const EdgeInsets.only(top: _statusBar),
           ),
           child: SizedBox(
             width: width,
             height: 874,
-            child: const Stack(
+            child: Stack(
               children: [
-                Positioned.fill(child: SizedBox.shrink()),
-                ChatVoiceModeOverlay(bottomOffset: 0),
+                const Positioned.fill(child: SizedBox.shrink()),
+                ChatVoiceModeOverlay(bottomOffset: bottomOffset),
               ],
             ),
           ),
