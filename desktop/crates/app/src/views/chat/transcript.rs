@@ -1962,7 +1962,7 @@ fn opening_mark(l10n: &crate::l10n::L10n, color: gpui_kit::Hsla) -> impl IntoEle
         .role(Role::Status)
         .aria_label(SharedString::from(l10n.loading_content()))
         .absolute()
-        .size_full()
+        .inset_0()
         .flex()
         .items_center()
         .justify_center()
