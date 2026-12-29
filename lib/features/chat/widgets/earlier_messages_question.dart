@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -13,6 +15,7 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'temporary_chat_refused_notice.dart';
+import 'use_https_button.dart';
 
 /// Runs [turn] and, where it would take what was said in a temporary chat to a
 /// server that has not had it ([EarlierMessagesNotSent]), asks first: after a
@@ -95,15 +98,25 @@ Future<EarlierMessagesYes?> _yesTo(
       error: error.runtimeType,
       stackTrace: stackTrace,
     );
-    final words =
-        error is TemporaryChatNeedsConnectionException && error.httpsOnly
-        ? l10n.serverTakesHttpsOnly
-        : l10n.errorMessage;
+    final forHttps =
+        error is TemporaryChatNeedsConnectionException && error.httpsOnly;
+    final words = forHttps ? l10n.serverTakesHttpsOnly : l10n.errorMessage;
     if (context.mounted && !(tell?.call(words) ?? false)) {
+      final offers =
+          forHttps &&
+          httpsCanHelp(container.read(activeServerProvider).asData?.value);
+      // The page's own: the bar can outlast what asked.
+      final page = Navigator.of(context, rootNavigator: true).context;
       AdaptiveSnackBar.show(
         context,
-        message: words,
+        message: offers ? l10n.queuedNeedsHttps : words,
         type: AdaptiveSnackBarType.error,
+        action: offers ? l10n.serverHttpsOfferAccept : null,
+        onActionPressed: offers
+            ? () {
+                if (page.mounted) unawaited(useHttps(page, container));
+              }
+            : null,
       );
     }
   }

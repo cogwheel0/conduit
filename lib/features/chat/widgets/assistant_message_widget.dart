@@ -2007,10 +2007,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           Expanded(
             child: UseHttpsOffer(
               error: widget.readOnly ? null : error,
-              child: Text(
-                displayText,
-                style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
-              ),
+              text: displayText,
+              style: theme.textTheme.bodyMedium?.copyWith(color: errorColor),
             ),
           ),
         ],

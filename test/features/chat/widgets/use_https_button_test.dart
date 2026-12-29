@@ -171,6 +171,17 @@ void main() {
         offered ? findsOne : findsNothing,
         reason: '${server.url} ${failed.name}, read only: $readOnly',
       );
+      // Settings are named only where there is no button.
+      expect(
+        find.text(l10n.queuedNeedsHttps),
+        offered ? findsOne : findsNothing,
+      );
+      expect(
+        find.text(l10n.serverTakesHttpsOnly),
+        !offered && failed == AnswerErrorCode.httpsOnly
+            ? findsOne
+            : findsNothing,
+      );
       await tester.pumpWidget(const SizedBox());
     }
   });
