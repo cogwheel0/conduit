@@ -12,31 +12,51 @@ const notAFootnote = r'(?!\^[^\]\s]+\])';
 /// leads to a bare `#` is left out: an Open WebUI pipe marks an answer with
 /// `[openai_responses:v2:reasoning:ID]: #` on the next line, wherever it is.
 ///
-/// One that the parser doesn't read as a definition is text, too.
-Iterable<RegExpMatch> definitionsToHide(
+/// One that the parser doesn't read as a definition is text, too, and so is what
+/// it leaves of one, a next line that is no title: each goes up to its `end`.
+///
+/// Where something stands for the code in [text], [asWritten] puts it back: the
+/// parser is asked about the line as it was written.
+Iterable<({RegExpMatch line, int end})> definitionsToHide(
   String text,
-  Iterable<RegExpMatch> lines,
-) sync* {
+  Iterable<RegExpMatch> lines, {
+  String Function(String part)? asWritten,
+}) sync* {
   (int, bool)? above;
   for (final line in lines) {
-    final inParagraph =
-        continuesParagraph(text, line.start, above: above) ||
-        !_isDefinition(line[0]!);
-    above = (line.end, inParagraph);
-    if (!inParagraph || _marker.hasMatch(line[0]!)) yield line;
+    final written = line[0]!;
+    final left = continuesParagraph(text, line.start, above: above)
+        ? null
+        : _leftOf(asWritten?.call(written) ?? written);
+    above = (line.end, left != 0);
+    if (left != null) {
+      final parts = written.split('\n');
+      final after = parts.skip(parts.length - left);
+      yield (
+        line: line,
+        end: after.fold(line.end, (end, part) => end - part.length - 1),
+      );
+    } else if (_marker.hasMatch(written)) {
+      yield (line: line, end: line.end);
+    }
   }
 }
 
-/// Whether the parser reads [line], with a title on the next one, as nothing
-/// but a definition.
-bool _isDefinition(String line) {
+/// How many lines the parser leaves of a definition, which [line] may be with
+/// what looks like a title on the next one, or null where it reads none.
+int? _leftOf(String line) {
   final document = md.Document(withDefaultBlockSyntaxes: false);
   final parser = md.BlockParser([
     for (final part in line.split('\n'))
       md.Line(part.replaceFirst(_containers, '')),
   ], document);
   const md.LinkReferenceDefinitionSyntax().parse(parser);
-  return parser.isDone && document.linkReferences.isNotEmpty;
+  if (document.linkReferences.isEmpty) return null;
+  var left = 0;
+  for (; !parser.isDone; parser.advance()) {
+    left++;
+  }
+  return left;
 }
 
 final _containers = RegExp(r'^[ \t>]+');

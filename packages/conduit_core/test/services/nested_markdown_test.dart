@@ -71,14 +71,4 @@ void main() {
       });
     }
   });
-
-  test('a picture has its description as it was written', () {
-    final nodes = md.Document(
-      extensionSet: conduitGitHubWebExtensionSet,
-      encodeHtml: false,
-    ).parse('![The harbour\'s "old" map, 3 < 4](https://a.example/m.png)');
-    showCodeAsWritten(nodes);
-    final picture = (nodes.single as md.Element).children!.single as md.Element;
-    check(picture.attributes['alt']).equals('The harbour\'s "old" map, 3 < 4');
-  });
 }

@@ -13,11 +13,12 @@ import 'reference_definitions.dart';
 ///
 /// Still [growing], it ends before what may become a definition, and before a
 /// footnote nothing refers to yet: nothing is said and then hidden, nor comes
-/// up before what was said.
+/// up before what was said. [asWritten] puts the code of a part back.
 String withoutDefinitions(
   String text, {
   required RegExp atMargin,
   required bool growing,
+  String Function(String part)? asWritten,
   @visibleForTesting List<md.InlineSyntax> also = const [],
 }) {
   if (growing) {
@@ -27,6 +28,7 @@ String withoutDefinitions(
         text.substring(0, last.start),
         atMargin,
         growing,
+        asWritten,
         also,
       );
       if (_marker.hasMatch(last[0]!) ||
@@ -36,21 +38,26 @@ String withoutDefinitions(
       }
     }
   }
-  return _without(text, atMargin, growing, also);
+  return _without(text, atMargin, growing, asWritten, also);
 }
 
 String _without(
   String text,
   RegExp atMargin,
   bool growing,
+  String Function(String part)? asWritten,
   List<md.InlineSyntax> also,
 ) {
   if (!text.contains(']:')) return text;
   final kept = StringBuffer();
   var from = 0;
-  for (final line in definitionsToHide(text, atMargin.allMatches(text))) {
+  for (final (:line, :end) in definitionsToHide(
+    text,
+    atMargin.allMatches(text),
+    asWritten: asWritten,
+  )) {
     kept.write(text.substring(from, line.start));
-    from = line.end;
+    from = end;
   }
   kept.write(text.substring(from));
   return _asRead(kept.toString(), growing, also);

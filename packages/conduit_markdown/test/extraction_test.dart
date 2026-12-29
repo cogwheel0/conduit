@@ -54,6 +54,29 @@ void main() {
           expect(shown, read ? 'Tide.' : text, reason: '$name, $definition');
         }
       }
+      // A name with code is as long as it was written.
+      final code = 'Tide.\n\n[${List.filled(60, '`x`').join(' ')}]: /x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(code),
+        'Tide.',
+      );
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(code, growing: false).trim(),
+        'Tide.',
+      );
+      // The line under it is a title or else text.
+      for (final (under, left) in [
+        ('"tide"', 'Tide.'),
+        ('(a (b)', 'Tide.\n\n(a (b)'),
+        ('"tide" b', 'Tide.\n\n"tide" b'),
+      ]) {
+        final text = 'Tide.\n\n[a]: /x\n$under';
+        expect(
+          picturesByName(text, hidesUnused: true).trimRight(),
+          left,
+          reason: under,
+        );
+      }
       // What isn't one is text, and what is right under it, too.
       const log =
           'Tide.\n\n[a]: https://a.example/a(b\n[c]: https://a.example/x';

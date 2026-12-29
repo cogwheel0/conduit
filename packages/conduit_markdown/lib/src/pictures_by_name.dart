@@ -60,31 +60,31 @@ final _definition = RegExp(
 String _withoutReferences(String text, Set<String> used, {required bool all}) {
   if (!text.contains(']:')) return text;
   final lines = [
-    for (final match in definitionsToHide(text, _definition.allMatches(text)))
-      if (all || used.contains(_label(match[2]!))) match,
+    for (final found in definitionsToHide(text, _definition.allMatches(text)))
+      if (all || used.contains(_label(found.line[2]!))) found,
   ];
-  final inCode = offsetsInCode(text, [
-    for (final line in lines) line.start + line[0]!.indexOf('['),
-  ]);
-  lines.removeWhere(
-    (line) => inCode.contains(line.start + line[0]!.indexOf('[')),
-  );
+  int bracket(_Definition found) =>
+      found.line.start + found.line[0]!.indexOf('[');
+  final inCode = offsetsInCode(text, lines.map(bracket).toList());
+  lines.removeWhere((found) => inCode.contains(bracket(found)));
   if (lines.isEmpty) return text;
   final linked = _linked(text, lines);
   final out = StringBuffer();
   var cursor = 0;
-  for (final line in lines) {
+  for (final (:line, :end) in lines) {
     if (linked.contains(_label(line[2]!)) || line.start < cursor) continue;
     final before = text.substring(cursor, line.start);
     out.write(before);
-    final after = _blankAfter.matchAsPrefix(text, line.end)![0]!;
+    final after = _blankAfter.matchAsPrefix(text, end)![0]!;
     final onItsOwn = _blankBefore.hasMatch(text.substring(0, line.start));
     // With its line goes the space after it, where there is space before it.
-    cursor = line.end + (onItsOwn || after.isEmpty ? after.length : 1);
+    cursor = end + (onItsOwn || after.isEmpty ? after.length : 1);
   }
   out.write(text.substring(cursor));
   return out.toString();
 }
+
+typedef _Definition = ({RegExpMatch line, int end});
 
 final _blankBefore = RegExp(r'(?:^|\n)[ \t]*\n$|^$');
 final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
@@ -92,16 +92,16 @@ final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
 /// The labels of [lines], definitions in [text], that a link there uses: each
 /// is made to lead to a place of its own, and looked for in what the parser
 /// made of it.
-Set<String> _linked(String text, List<RegExpMatch> lines) {
-  final labels = {for (final line in lines) _label(line[2]!)}.toList();
+Set<String> _linked(String text, List<_Definition> lines) {
+  final labels = {for (final found in lines) _label(found.line[2]!)}.toList();
   final marked = StringBuffer();
   var cursor = 0;
-  for (final line in lines) {
+  for (final (:line, :end) in lines) {
     final label = line[0]!.indexOf(']:') + 2;
     marked
       ..write(text.substring(cursor, line.start + label))
       ..write(' $_place${labels.indexOf(_label(line[2]!))}');
-    cursor = line.end;
+    cursor = end;
   }
   marked.write(text.substring(cursor));
   final found = <String>{};

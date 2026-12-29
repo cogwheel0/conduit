@@ -36,23 +36,12 @@ String codeAsWritten(String code) => !code.contains('#0060;')
               : line,
       ].join('\n');
 
-/// Undoes what the parser does to a picture's description.
-String _unescaped(String description) => description
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#x27;', "'")
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>');
-
 /// Gives the code blocks among [nodes], from the parser, their code as the model
-/// wrote it ([codeAsWritten]), and the pictures their description: the parser
-/// escapes a quotation mark there for HTML, which nobody here writes.
+/// wrote it ([codeAsWritten]).
 void showCodeAsWritten(Iterable<md.Node> nodes) {
   for (final node in nodes) {
     if (node is! md.Element) continue;
     final children = node.children ?? const [];
-    if (node.attributes['alt'] case final description?) {
-      node.attributes['alt'] = _unescaped(description);
-    }
     if (node.tag != 'pre') {
       showCodeAsWritten(children);
     } else if (children.firstOrNull case final md.Element code
@@ -62,5 +51,25 @@ void showCodeAsWritten(Iterable<md.Node> nodes) {
         ..clear()
         ..add(md.Text(written));
     }
+  }
+}
+
+/// A picture whose description is as it was written: the parser's own escapes it
+/// for HTML, which the app doesn't make of it, and a `<` is then no other than a
+/// `&lt;` in code.
+class PictureSyntax extends md.ImageSyntax {
+  @override
+  md.Element createNode(
+    String destination,
+    String? title, {
+    required List<md.Node> Function() getChildren,
+  }) {
+    final children = getChildren();
+    return super.createNode(destination, title, getChildren: () => children)
+      ..attributes['alt'] = [
+        for (final child in children)
+          (child is md.Element ? child.attributes['alt'] : null) ??
+              child.textContent,
+      ].join();
   }
 }
