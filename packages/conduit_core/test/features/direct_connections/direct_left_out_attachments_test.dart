@@ -95,6 +95,20 @@ void main() {
     }
   });
 
+  test('a picture goes by its id where its address is no text', () async {
+    final heron = {
+      ...picture(1, 'heron.png'),
+      'url': {'path': '/heron.png'},
+      'id': picture(1)['url'],
+    };
+    check(await left([message('user', files: [heron])])).isNull();
+    final said = await left([
+      message('user', files: [heron]),
+      message('user', files: [picture(2)]),
+    ]);
+    check(said?.description).equals(words.attachmentLeftOut('heron.png'));
+  });
+
   test('says each once: an earlier answer has said the ones before', () async {
     final chat = [
       message('user', files: [picture(1, 'heron.png')]),
