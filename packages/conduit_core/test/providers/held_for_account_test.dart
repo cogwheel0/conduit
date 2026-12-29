@@ -262,6 +262,41 @@ void main() {
     check(list().asked).length.equals(1);
   });
 
+  test('an account whose session the client has before it is known who it is '
+      'reads the list once, and signed out it is gone', () async {
+    const nobody = (server: null, user: null, session: null);
+    final client = container.read(apiAuthTokenMirrorProvider.notifier);
+    use(nobody);
+    client.set('one', account: 'harbour');
+    container.listen(_list, (_, _) {});
+    use(_wren);
+    now();
+    check(list().asked).length.equals(1);
+    list().asked.last.complete(['Tide table']);
+    await container.read(_list.future);
+
+    client.set(null, account: null);
+    use(nobody);
+    check(now().hasValue).isFalse();
+  });
+
+  for (final (what, known) in [
+    ('before it is known whose it is goes', false),
+    ('after that stays', true),
+  ]) {
+    test('what is held $what as the list is read again', () async {
+      use((server: null, user: null, session: 'one'));
+      container.listen(_list, (_, _) {});
+      if (known) use(_wren);
+      now();
+      list().asked.last.complete([if (known) 'Tide table']);
+      await container.read(_list.future);
+      use(_wren);
+      container.read(_tick.notifier).move();
+      check(now().hasValue).equals(known);
+    });
+  }
+
   // Riverpod gives no such state by a constructor, so another version of it
   // may no longer take it as it is.
   test(
