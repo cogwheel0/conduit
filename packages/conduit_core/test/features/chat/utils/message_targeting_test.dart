@@ -1,4 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart'
+    show kStopTakesSendsPlace;
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageHeldByServerMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:test/test.dart';
@@ -17,6 +24,37 @@ ChatMessage _message({
 }
 
 void main() {
+  final shared = jsonDecode(
+    File('test/fixtures/chat_page/stop_and_ask_again.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+
+  test('Stop takes Send\'s place for as long as every UI says', () {
+    check(kStopTakesSendsPlace.inMilliseconds)
+        .equals(shared['stopTakesSendsPlaceMs'] as int);
+  });
+
+  for (final one in (shared['cases'] as List).cast<Map<String, dynamic>>()) {
+    test('Edit ${one['sentAgain'] == true ? 'sends' : 'does not send'} the '
+        'same words again for ${one['name']}', () {
+      final messages = [
+        for (final (index, message)
+            in (one['messages'] as List).cast<Map>().indexed)
+          _message(
+            id: 'm$index',
+            role: message['role'] as String,
+            content: 'Which glaze?',
+          ).copyWith(
+            metadata: {
+              if (message['held'] == true) kMessageHeldByServerMetadataKey: true,
+            },
+          ),
+      ];
+      final asked = one['question'] as int? ?? messages.length - 1;
+      check(isUnansweredQuestion(messages, 'm$asked'))
+          .equals(one['sentAgain'] as bool);
+    });
+  }
+
   group('resolveAssistantRegenerationTarget', () {
     test('finds the matching assistant and its preceding user by id', () {
       final messages = [

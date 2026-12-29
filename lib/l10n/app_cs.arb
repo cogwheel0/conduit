@@ -1480,6 +1480,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Barvy zařízení",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Barvy motivu vašeho zařízení.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "Světlý",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -7998,6 +8006,10 @@
   "embedPreviewDescription": "Vložený náhled se načte, až ho budete potřebovat.",
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedWantsInternet": "Tato stránka chce něco načíst z internetu. Tlačítko Otevřít náhled jí dovolí načíst vše, o co požádá.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
   },
   "embedLoadFailed": "Vložený obsah se nepodařilo načíst.",
   "@embedLoadFailed": {

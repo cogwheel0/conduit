@@ -6,7 +6,9 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show defaultModelProvider, modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -132,4 +134,63 @@ void main() {
     );
     check(answer.content).equals('The kettle is on.');
   });
+
+  for (final followUp in [false, true]) {
+    test('Stop of a ${followUp ? 'follow-up' : 'first message'} that never '
+        'reached the server leaves the question without an answer, and Edit '
+        'sends its own words again', () async {
+      // The model list is read, as a page has it by the time one can type.
+      runtime.container
+        ..listen(modelsProvider, (_, _) {})
+        ..listen(defaultModelProvider, (_, _) {});
+      await runtime.container.read(modelsProvider.future);
+      await runtime.container.read(defaultModelProvider.future);
+      final db = runtime.container.read(appDatabaseProvider)!;
+      String? chatId;
+      if (followUp) {
+        final first = await answered();
+        chatId = first.chatId;
+        await turns.settled(first.chatId);
+      }
+      Future<List<String>> shown() async => [
+        for (final message in (await chats.get(chatId!))!.messages)
+          message.content,
+      ];
+      Future<bool> waits() async => (await db.outboxDao.chatQueueWithCompletions(
+        chatId!,
+      )).isNotEmpty;
+      final before = followUp ? await shown() : <String>[];
+      await owui.close();
+
+      final sent = await turns.send(
+        SendTurn(chatId: chatId, text: 'And the tide?', model: 'kiln-model'),
+      );
+      chatId = sent.chatId;
+      check(await waits()).isTrue();
+      check(await shown()).deepEquals([...before, 'And the tide?', '']);
+
+      final empty = <Object?>[];
+      final untap = events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        empty.add(payload['stoppedEmpty']);
+      });
+      await turns.stop(sent.chatId);
+      untap();
+      check(empty).deepEquals([true]);
+      check(await waits()).isFalse();
+      check(await shown()).deepEquals([...before, 'And the tide?']);
+
+      final again = await turns.edit(
+        EditTurn(
+          chatId: sent.chatId,
+          messageId: sent.userMessageId,
+          text: 'And the tide?',
+          model: 'kiln-model',
+        ),
+      );
+      check(again.chatId).equals(sent.chatId);
+      check(await waits()).isTrue();
+      check(await shown()).deepEquals([...before, 'And the tide?', '']);
+    });
+  }
 }

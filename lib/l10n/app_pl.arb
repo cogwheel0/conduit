@@ -1764,6 +1764,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Kolory urządzenia",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Kolory motywu Twojego urządzenia.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "Jasny",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -10807,6 +10815,10 @@
   "embedPreviewDescription": "Wczytaj osadzony podgląd, gdy będzie potrzebny.",
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedWantsInternet": "Ta strona chce wczytać coś z internetu. „Otwórz podgląd” pozwala jej wczytać wszystko, o co poprosi.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
   },
   "embedLoadFailed": "Nie udało się wczytać osadzonej zawartości.",
   "@embedLoadFailed": {

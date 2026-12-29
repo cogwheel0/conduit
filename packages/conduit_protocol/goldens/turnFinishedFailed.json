@@ -4,5 +4,6 @@
   "ok": false,
   "code": "net.serverError",
   "queued": false,
-  "held": false
+  "held": false,
+  "stoppedEmpty": false
 }

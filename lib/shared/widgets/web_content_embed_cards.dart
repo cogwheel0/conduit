@@ -1,7 +1,9 @@
 part of 'web_content_embed.dart';
 
 class _EmbedLoadingCard extends StatelessWidget {
-  const _EmbedLoadingCard();
+  const _EmbedLoadingCard({this.height = _embedFallbackHeight});
+
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -13,9 +15,9 @@ class _EmbedLoadingCard extends StatelessWidget {
         border: Border.all(color: theme.cardBorder),
         borderRadius: BorderRadius.circular(AppBorderRadius.md),
       ),
-      child: const SizedBox(
-        height: _embedFallbackHeight,
-        child: Center(child: AdaptiveProgressIndicator()),
+      child: SizedBox(
+        height: height,
+        child: const Center(child: AdaptiveProgressIndicator()),
       ),
     );
   }
@@ -81,4 +83,72 @@ class _EmbedFallbackCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _EmbedDeferredCard extends StatelessWidget {
+  const _EmbedDeferredCard({
+    required this.title,
+    required this.description,
+    required this.onOpen,
+  });
+
+  final String title;
+  final String description;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.cardBackground,
+        border: Border.all(color: theme.cardBorder),
+        borderRadius: BorderRadius.circular(AppBorderRadius.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTypography.bodyMediumStyle.copyWith(
+                color: theme.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: Spacing.xs),
+            Text(
+              description,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: Spacing.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _OpenPreviewButton(onPressed: onOpen),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OpenPreviewButton extends StatelessWidget {
+  const _OpenPreviewButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AdaptiveButton(
+    onPressed: onPressed,
+    label: AppLocalizations.of(context)?.openPreview ?? 'Open preview',
+    labelStyle: AppTypography.bodyMediumStyle,
+    style: AdaptiveButtonStyle.plain,
+    size: AdaptiveButtonSize.large,
+    // Many of them scroll by in a chat.
+    useNative: false,
+  );
 }

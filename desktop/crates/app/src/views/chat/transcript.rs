@@ -2126,6 +2126,7 @@ impl Render for Transcript {
 
 #[cfg(test)]
 mod tests {
+    mod ask_again;
     mod auto_scroll;
     mod follow;
     mod ran_out;

@@ -11,6 +11,8 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
+import 'package:conduit_core/features/settings_pages/device_palette_provider.dart';
+import 'package:conduit_theme/conduit_theme.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -394,6 +396,25 @@ void main() {
       check(color.r).equals(color.g);
       check(color.g).equals(color.b);
     }
+
+    // The device's own colours are a choice only where it has any.
+    check([for (final o in palette.options) o.id])
+        .not((it) => it.contains(kDevicePaletteId));
+    container
+        .read(devicePaletteProvider.notifier)
+        .show(devicePalette(List.filled(kDeviceToneCount, 0x336699)));
+    final again = service.hydrateDetail(NativeSheetRoutes.appearance);
+    await tester.pump();
+    await again;
+    final device = patches
+        .lastWhere((p) => p.detailId == 'appearance')
+        .sections[1]
+        .items
+        .first
+        .options
+        .last;
+    check(device.id).equals(kDevicePaletteId);
+    check(device.label).isNotEmpty();
   });
 
   group('Chats advanced toggle', () {

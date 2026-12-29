@@ -170,3 +170,15 @@ List<String> comparisonLeavesOut(
       if (!_comparisonTakes(read, model) || isGone(model)) model.id,
   ];
 }
+
+/// [TurnModel.chosenNow] for [question] answered again on [modelId], which the
+/// caller names (Regenerate With): in a comparison it goes before the column's
+/// own, this once.
+TurnModel turnModelNamed(
+  dynamic ref,
+  Conversation chat, {
+  required String modelId,
+  required ChatMessage question,
+}) =>
+    TurnModel.chosenNow(ref, chat)
+      .._pick = (chatId: chat.id, modelId: modelId, promptIds: {question.id});

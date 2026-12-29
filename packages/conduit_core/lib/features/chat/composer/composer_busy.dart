@@ -12,6 +12,11 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
+/// How long a press on Stop does nothing once it has taken Send's place in the
+/// message box: a second press meant for Send. For that button alone, and not
+/// for a screen reader's; a key, a menu and every other way stop at once.
+const Duration kStopTakesSendsPlace = Duration(milliseconds: 500);
+
 /// What a Hermes Desktop Gateway takes from the message box while it works.
 enum ComposerBusyHermes {
   /// Not a Hermes Desktop chat, or nothing runs there.

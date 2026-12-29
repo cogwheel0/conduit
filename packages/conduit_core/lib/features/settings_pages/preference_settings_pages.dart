@@ -12,6 +12,7 @@ import 'package:conduit_theme/conduit_theme.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'chat_data_settings_page.dart';
+import 'device_palette_provider.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
 import 'temporary_chat_setting.dart';
@@ -34,9 +35,11 @@ bool isPreferenceSettingsPage(String id) => const {
 /// Both the page and settings.setApp write these device preferences.
 final settingsThemeProvider = Provider.autoDispose((ref) {
   final storage = ref.watch(optimizedStorageServiceProvider);
+  final device = ref.watch(devicePaletteProvider);
+  final paletteId = storage.getThemePaletteId();
   return (
     StoredThemeMode.parse(storage.getThemeMode()),
-    paletteById(storage.getThemePaletteId()),
+    device != null && paletteId == device.id ? device : paletteById(paletteId),
   );
 });
 
@@ -122,7 +125,13 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
       );
     case settingsAppearancePageId:
       final (mode, palette) = ref.watch(settingsThemeProvider);
-      return _appearance(s, settings, mode, palette);
+      return _appearance(
+        s,
+        settings,
+        mode,
+        palette,
+        _palettes(ref.watch(devicePaletteProvider)),
+      );
     case settingsAccessibilityPageId:
       return settingsListPage(
         id: id,
@@ -199,11 +208,17 @@ SettingsRow _transport(Ref ref, CoreStrings s, String mode) {
   );
 }
 
+List<ThemePalette> _palettes(ThemePalette? device) => [
+  ...kConduitPalettes,
+  ?device,
+];
+
 SettingsPage _appearance(
   CoreStrings s,
   AppSettings settings,
   StoredThemeMode mode,
   ThemePalette palette,
+  List<ThemePalette> palettes,
 ) {
   List<int> preview(ThemeVariant v) => [
     v.background,
@@ -217,6 +232,7 @@ SettingsPage _appearance(
     'themePaletteT3ChatLabel': s.themePaletteT3ChatLabel,
     'themePaletteCatppuccinLabel': s.themePaletteCatppuccinLabel,
     'themePaletteTangerineLabel': s.themePaletteTangerineLabel,
+    'themePaletteDeviceLabel': s.themePaletteDeviceLabel,
   };
   return SettingsPage(
     id: settingsAppearancePageId,
@@ -261,7 +277,7 @@ SettingsPage _appearance(
             symbol: SettingsSymbol.circleFill,
             value: SettingsValue.text(palette.id),
             options: [
-              for (final p in kConduitPalettes)
+              for (final p in palettes)
                 SettingsOption(
                   id: p.id,
                   label: labels[p.labelKey] ?? p.id,
@@ -348,7 +364,8 @@ Future<void> actOnPreferenceSettingsPage(
       await ref.read(optimizedStorageServiceProvider).setThemeMode(text);
       if (ref.mounted) ref.invalidate(settingsThemeProvider);
     case (settingsAppearancePageId, 'theme-palette', SettingsText(:final text)):
-      if (!kConduitPalettes.any((p) => p.id == text)) return;
+      final palettes = _palettes(ref.read(devicePaletteProvider));
+      if (!palettes.any((p) => p.id == text)) return;
       await ref.read(optimizedStorageServiceProvider).setThemePaletteId(text);
       if (ref.mounted) ref.invalidate(settingsThemeProvider);
     case (

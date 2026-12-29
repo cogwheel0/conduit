@@ -471,6 +471,8 @@
   "themePaletteCatppuccinDescription": "부드러운 파스텔 팔레트.",
   "themePaletteTangerineLabel": "탠저린",
   "themePaletteTangerineDescription": "따뜻한 오렌지와 슬레이트 팔레트.",
+  "themePaletteDeviceLabel": "기기 색상",
+  "themePaletteDeviceDescription": "기기 테마의 색상입니다.",
   "themeLight": "라이트",
   "currentlyUsingDarkTheme": "현재 다크 테마 사용 중",
   "currentlyUsingLightTheme": "현재 라이트 테마 사용 중",
@@ -5621,6 +5623,10 @@
   "embedPreviewDescription": "필요할 때 임베드 미리보기를 불러옵니다.",
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedWantsInternet": "이 페이지가 인터넷에서 무언가를 불러오려고 합니다. ‘미리보기 열기’를 누르면 페이지가 요청하는 것을 모두 불러올 수 있습니다.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
   },
   "embedLoadFailed": "임베드된 콘텐츠를 불러올 수 없습니다.",
   "@embedLoadFailed": {

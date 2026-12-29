@@ -1884,6 +1884,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Device Colors",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "The colors of your device’s own theme.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "Light",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -13908,6 +13916,10 @@
   "embedPreviewDescription": "Load the embedded preview when you need it.",
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedWantsInternet": "This page wants to load something from the internet. Open Preview lets it load everything it asks for.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
   },
   "embedLoadFailed": "Unable to load embedded content.",
   "@embedLoadFailed": {

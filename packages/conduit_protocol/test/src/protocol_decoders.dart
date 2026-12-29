@@ -104,6 +104,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'turnFinished': TurnFinished.fromJson,
       'turnFinishedFailed': TurnFinished.fromJson,
       'turnFinishedQueued': TurnFinished.fromJson,
+      'turnFinishedStoppedEmpty': TurnFinished.fromJson,
       'stopTurn': StopTurn.fromJson,
       'stopTurnAnswer': StopTurn.fromJson,
       'toolSummary': ToolSummary.fromJson,

@@ -869,6 +869,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Gerätefarben",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Die Farben des Designs deines Geräts.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
     "placeholders": {
@@ -5849,6 +5857,10 @@
   "embedPreviewDescription": "Lade die eingebettete Vorschau, wenn du sie brauchst.",
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedWantsInternet": "Diese Seite möchte etwas aus dem Internet laden. Mit „Vorschau öffnen“ darf sie alles laden, was sie anfordert.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
   },
   "embedLoadFailed": "Eingebetteter Inhalt konnte nicht geladen werden.",
   "@embedLoadFailed": {

@@ -1518,14 +1518,8 @@ mod tests {
     }
 
     fn finished(chat: &str) -> TurnFinished {
-        TurnFinished {
-            chat_id: chat.into(),
-            message_id: format!("{chat}-answer"),
-            ok: true,
-            code: None,
-            queued: false,
-            held: false,
-        }
+        let ended = format!(r#"{{"chatId":"{chat}","messageId":"{chat}-answer","ok":true}}"#);
+        serde_json::from_str(&ended).unwrap()
     }
 
     #[test]

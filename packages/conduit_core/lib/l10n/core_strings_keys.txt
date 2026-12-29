@@ -154,6 +154,7 @@ themePaletteClaudeLabel
 themePaletteT3ChatLabel
 themePaletteCatppuccinLabel
 themePaletteTangerineLabel
+themePaletteDeviceLabel
 citationBackground
 citationBackgroundDescription
 slidingSidebar

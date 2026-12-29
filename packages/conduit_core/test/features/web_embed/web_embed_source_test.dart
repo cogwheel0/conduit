@@ -6,6 +6,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:html/parser.dart' as html;
 import 'package:test/test.dart';
 
+import '../../support/composed_page.dart';
 import '../../support/run_node.dart';
 
 void main() {
@@ -559,6 +560,132 @@ console.log(JSON.stringify({${[for (final MapEntry(:key, :value) in pages.entrie
         [kWebEmbedPartHandler, null],
       ],
       <Object?>[],
+    ]);
+  });
+
+  test('a held page tells of a load that was stopped, once by itself and once '
+      'after a touch', () {
+    // As an engine gives them back: a rule over two lines in one, with a comma as
+    // two, and the page's own.
+    const lines = "img-src 'none';  script-src 'self'";
+    const part = "img-src 'none'";
+    const other = "script-src 'self'";
+    const pages = "connect-src https://api.example";
+    final page = wrapSandboxedHtmlDocument(
+      '<p>Tides</p>',
+      network: WebEmbedNetwork.blocked,
+      serverRule: "img-src 'none';\n  script-src 'self', $part",
+      tellsStoppedLoads: true,
+    );
+    // The app's policy, as the page around the frame has it.
+    final own = RegExp(
+      'http-equiv="Content-Security-Policy" content="([^"]*)"',
+    ).firstMatch(page)![1]!;
+    final frame = ComposedPage(page).frame;
+    check(frame).startsWith('<script nonce="conduit">');
+    final script = RegExp(
+      '<script nonce="conduit">(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(frame)![1]!;
+    // What it says of [stops], in order: an address, the policy that stopped
+    // it, and whether it was a touch or the time that came before.
+    String says(
+      List<(String, String, String)> stops, {
+      List<String> kinds = const [],
+    }) => '''
+(() => {
+  const hears = {}, waits = [], said = [];
+  let touched = false;
+  const hear = (type, run) => (hears[type] ??= []).push(run);
+  const document = {addEventListener: hear};
+  const window = {addEventListener: hear};
+  new Function('window', 'document', 'addEventListener', 'parent', 'navigator',
+    'setTimeout', ${jsonEncode(script)})(window, document, hear,
+    {postMessage: (data) => said.push([data.type, data.early])},
+    {userActivation: {get hasBeenActive() { return touched; }}},
+    (run) => waits.push(run));
+  for (const [blockedURI, originalPolicy, before, effectiveDirective] of ${jsonEncode([
+      for (final (i, (address, policy, before)) in stops.indexed)
+        [address, policy, before, kinds.elementAtOrNull(i) ?? 'connect-src'],
+    ])}) {
+    if (before === 'touch') touched = true;
+    if (before === 'time') {
+      for (const run of hears.load ?? []) run();
+      for (const run of waits.splice(0)) run();
+    }
+    for (const run of hears.securitypolicyviolation ?? []) {
+      run({blockedURI, originalPolicy, effectiveDirective});
+    }
+    if (before) for (const run of waits.splice(0)) run();
+  }
+  for (const run of waits.splice(0)) run();
+  return said;
+})()''';
+    final said = runNode(
+      'console.log(JSON.stringify([${[
+        says([('https://cdn.example/a.js', own, ''), ('https://cdn.example/b', own, '')]),
+        says([('https://api.example/x', own, 'touch')]),
+        says([('wss://live.example', own, 'time')]),
+        says([('http://cdn.example/a', own, ''), ('https://api.example/x', own, 'touch')]),
+        // No address of the web, and what the server's admin or the page itself
+        // forbids too: opening it with everything would not bring these.
+        says([('inline', own, ''), ('data', own, '')]),
+        for (final policy in [lines, part, other, pages]) ...[
+          says([('https://cdn.example/a', own, ''), ('https://cdn.example/a', policy, '')]),
+          says([('https://cdn.example/a', policy, ''), ('https://cdn.example/a', own, '')]),
+        ],
+        // One of the two is forbidden, the other only waits for the internet.
+        says([
+          ('https://cdn.example/a', own, ''), ('https://cdn.example/a', pages, ''),
+          ('https://cdn.example/b', own, ''),
+        ]),
+        // The same address as a picture, which is forbidden, and as data.
+        says([
+          ('https://cdn.example/a', own, ''), ('https://cdn.example/a', part, ''),
+          ('https://cdn.example/a', own, 'touch'),
+        ], kinds: ['img-src', 'img-src', 'connect-src']),
+      ].join(', ')}]));',
+    );
+    if (said == null) return;
+    const stopped = 'conduit-embed-stopped';
+    check(said as List<Object?>).deepEquals([
+      [[stopped, true]],
+      [[stopped, false]],
+      [[stopped, false]],
+      [[stopped, true], [stopped, false]],
+      <Object?>[],
+      for (var i = 0; i < 8; i++) <Object?>[],
+      [[stopped, true]],
+      [[stopped, false]],
+    ]);
+    check(
+      ComposedPage(
+        wrapSandboxedHtmlDocument('<p>Tides</p>', network: WebEmbedNetwork.blocked),
+      ).frame,
+    ).not((it) => it.contains(stopped));
+  });
+
+  test('the page around a held one hands on what it tells of stopped loads', () {
+    final told = runNode('''
+const hears = [], told = [];
+const window = {addEventListener: (_, hear) => hears.push(hear),
+  flutter_inappwebview: {callHandler: (...what) => told.push(what)}};
+const frame = {contentWindow: {}, style: {}};
+new Function('window', 'document', ${jsonEncode(_frameScript())})(
+  window, {getElementById: () => frame});
+for (const [source, early] of [
+  [frame.contentWindow, true], [{}, true], [frame.contentWindow, 'x'],
+]) {
+  for (const hear of hears) {
+    hear({source, data: {type: 'conduit-embed-stopped', early}});
+  }
+}
+console.log(JSON.stringify(told));
+''');
+    if (told == null) return;
+    check(told as List<Object?>).deepEquals([
+      [kWebEmbedStoppedHandler, true],
+      [kWebEmbedStoppedHandler, false],
     ]);
   });
 

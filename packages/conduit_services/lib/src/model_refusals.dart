@@ -2,6 +2,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessageErrorFor;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show AnswerErrorCode, AnswerSource, withoutKeys;
+import 'package:conduit_core/models/chat_message.dart'
+    show AnswerFailure, ChatMessageError;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
@@ -93,8 +95,9 @@ RpcError noModelRefusal(ProviderContainer container, String debugMessage) =>
 Map<String, String> answerFailureArgs(
   Object error, {
   required AnswerSource source,
-}) {
-  final failure = chatMessageErrorFor(error, source).failure;
+}) => _failureArgs(chatMessageErrorFor(error, source).failure);
+
+Map<String, String> _failureArgs(AnswerFailure? failure) {
   final code = failure?.known;
   return code == null || code == AnswerErrorCode.unknown
       ? const {}
@@ -104,6 +107,22 @@ Map<String, String> answerFailureArgs(
           'name': ?shownFailureName(failure!),
           'words': ?failure.words,
         };
+}
+
+/// The refusal of a new chat's first message whose answer ended with [error]
+/// and no chat: whoever makes the chat (Hermes) never got it.
+RpcError chatNotMade(ChatMessageError? error) {
+  final args = _failureArgs(error?.failure);
+  final detail = error?.content ?? 'the message made no chat';
+  return RpcError(
+    code: switch (error?.failure?.known) {
+      AnswerErrorCode.unreachable ||
+      AnswerErrorCode.timedOut => ConduitErrorCodes.connectionFailed,
+      _ => ConduitErrorCodes.serverError,
+    },
+    args: {'detail': detail, ...args},
+    debugMessage: detail,
+  );
 }
 
 /// [error], of a turn asked of [source], for the log, a Shortcut or a script:
