@@ -672,10 +672,8 @@ final class LibreChatService {
   Future<LibreChatMemories> memories() async {
     _requireSignedIn();
     final account = _container.read(libreChatApiServiceProvider);
-    final state = await readSettled(
-      _container,
-      libreChatMemoriesProvider.future,
-    );
+    forgetFailure(_container, libreChatMemoriesProvider);
+    final state = await readFirstAnswer(_container, libreChatMemoriesProvider);
     final capabilities = await readSettled(
       _container,
       libreChatCapabilitiesProvider.future,
@@ -756,7 +754,7 @@ final class LibreChatService {
   /// signed in while the list was read, it is refused, never sent there.
   Future<void> _write(Future<void> Function() write) async {
     final account = _container.read(libreChatApiServiceProvider);
-    await readSettled(_container, libreChatMemoriesProvider.future);
+    await readFirstAnswer(_container, libreChatMemoriesProvider);
     _sameAccount(account);
     try {
       await write();
