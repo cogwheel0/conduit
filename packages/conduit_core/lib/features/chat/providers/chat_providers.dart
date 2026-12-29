@@ -365,7 +365,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
-    show waitingModel, waitingModelProvider;
+    show DraftsModel, draftsModel, waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
     show StoredComposerModel;

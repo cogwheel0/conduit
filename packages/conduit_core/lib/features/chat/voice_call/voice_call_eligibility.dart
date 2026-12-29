@@ -12,6 +12,8 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show draftsModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatModelIsGone;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -188,11 +190,16 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Future<void>? cancellationSignal,
   bool Function()? cancellationRequested,
 }) async {
-  final deadline = DateTime.now().add(readinessTimeout);
   final cancellation = _VoiceCallEligibilityCancellation(
     signal: cancellationSignal,
     requested: cancellationRequested,
   );
+  // As a message from the new chat on show waits for what its draft says.
+  final draft = draftsModel(ref.read);
+  if (draft.isAsked && ref.read(activeConversationProvider) == null) {
+    await cancellation.wait(draft.answered);
+  }
+  final deadline = DateTime.now().add(readinessTimeout);
 
   while (true) {
     cancellation.throwIfRequested();
