@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "排隊中的訊息",
   "queuedDraftsCount": "排隊中的訊息：{count} 則",
   "queuedDraftsSessionNote": "排隊中的訊息只會在 Conduit 保持開啟時保留。回覆結束後，它們會合併成一則訊息一併傳送。",
+  "queuedDraftsKeptNote": "回覆結束後，排隊中的訊息會合併成一則訊息一併傳送。如果 Conduit 在此之前關閉，它們會在此聊天的輸入框中。",
   "queuedDraftSendNow": "停止並傳送",
   "queuedDraftUploading": "正在等待檔案上傳完成",
   "queuedDraftFileFailed": "有檔案未能上傳。請重試或移除它。",

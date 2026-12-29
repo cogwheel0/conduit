@@ -505,7 +505,7 @@ void main() {
     await appIdle(chatId);
   });
 
-  test('the first message queued says so once', () async {
+  test('a queued message has its names as markup, and is not said to be lost', () async {
     final chatId = await chatOpenInApp();
     await answering(chatId);
 
@@ -532,7 +532,7 @@ void main() {
     check(first.drafts.single)
       ..has((d) => d.text, 'text').equals('First <@M:k|Kiln>')
       ..has((d) => d.shownText, 'as drawn').equals('First @Kiln');
-    check(first.firstInSession).isTrue();
+    check(first.firstInSession, because: 'the chat keeps it').isFalse();
     check(second.firstInSession).isFalse();
     emptyQueue(chatId);
   });

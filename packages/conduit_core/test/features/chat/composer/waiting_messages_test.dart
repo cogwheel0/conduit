@@ -1,0 +1,354 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
+    show keepWaitingMessagesProvider;
+import 'package:conduit_core/services/stored_file_names.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
+import 'package:test/test.dart';
+
+import '../../../support/chat_app.dart';
+
+final class _Storage extends NoNativeShareStaging {
+  _Storage(this.kept);
+
+  final Directory kept;
+
+  @override
+  Future<Directory?> keptRoot() async => kept;
+}
+
+final class _Log extends NullLogSink {
+  final lines = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => lines.add(message);
+}
+
+/// What waits in a queue, over the end of the app.
+void main() {
+  late AppDatabase account;
+  late AppDatabase device;
+  late Directory storage;
+  late ChatApp app;
+
+  setUp(() async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    account = AppDatabase(NativeDatabase.memory());
+    device = AppDatabase(NativeDatabase.memory());
+    storage = await Directory.systemTemp.createTemp('conduit_support_');
+    final before = ShareStagingPort.hostDefault;
+    ShareStagingPort.hostDefault = _Storage(storage);
+    addTearDown(() async {
+      ShareStagingPort.hostDefault = before;
+      PreferencesStore.debugReset();
+      await account.close();
+      await device.close();
+      await storage.delete(recursive: true);
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = false;
+    });
+  });
+
+  Future<void> start([List<Override> also = const []]) async {
+    app = ChatApp(
+      account,
+      device,
+      ChatSyncClient(FakeOpenWebUiServer(nowEpochSeconds: () => 7000)),
+      online: false,
+      also: [
+        storedFileNamesProvider.overrideWithValue(
+          () async => {
+            for (final store in [account, device])
+              for (final payload in await store.composerItemsDao.everyPayload())
+                ...StoredComposerItem.fileNames(payload),
+          },
+        ),
+        ...also,
+      ],
+    );
+    addTearDown(app.container.dispose);
+    app.container.listen(chatDraftQueueProvider, (_, _) {});
+    await app.container.read(modelsProvider.future);
+    await app.container.read(draftItemsProvider).settled;
+  }
+
+  ChatDraftQueueController queue() =>
+      app.container.read(chatDraftQueueProvider.notifier);
+  ChatDraftQueue? waits() => app.container.read(activeChatDraftQueueProvider);
+  ComposerDraftContext place() =>
+      app.container.read(composerDraftContextProvider);
+
+  Future<void> stored(AppDatabase database, String id) => database
+      .into(database.chats)
+      .insert(
+        ChatsCompanion.insert(id: id, title: id, createdAt: 1, updatedAt: 1),
+      );
+
+  /// Opens the chat [id], in which an answer runs.
+  Future<void> open(
+    String id, {
+    ChatStorageKind? kind = ChatStorageKind.openWebUi,
+    String? userId,
+  }) async {
+    final plain = Conversation(
+      id: id,
+      title: id,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+      userId: userId,
+    );
+    final chat = kind == null ? plain : withChatStorageProvenance(plain, kind);
+    app.container.read(draftBoxesProvider).opening(chat);
+    app.container.read(activeConversationProvider.notifier).set(chat);
+    app.container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'q-$id',
+        role: 'user',
+        content: 'How hot for bisque?',
+        timestamp: DateTime.utc(2026),
+      ),
+      ChatMessage(
+        id: 'a-$id',
+        role: 'assistant',
+        content: 'About',
+        timestamp: DateTime.utc(2026),
+        isStreaming: true,
+      ),
+    ]);
+    await app.container.read(draftItemsProvider).settled;
+  }
+
+  /// All that was asked to be written is.
+  Future<void> written() async {
+    await pumpEventQueue();
+    if (waits() case final queue?) {
+      await app.container.read(chatDraftQueueProvider.notifier).keptOf(queue);
+    }
+    await app.container.read(draftItemsProvider).settled;
+    await place().store?.flush();
+  }
+
+  /// The words in the message box of [chatId] as the next run finds them.
+  Future<String> nextRun(String chatId, [AppDatabase? database]) async {
+    await written();
+    app.container.dispose();
+    final draft = await ComposerDraftStore(
+      database ?? account,
+    ).read(chatId.isEmpty ? 'new:' : 'chat', chatId);
+    return RegExp(r'"text":"((?:[^"\\]|\\.)*)"').firstMatch(draft ?? '')?[1] ??
+        '';
+  }
+
+  String add(String text) => queue().enqueue(text)!.id;
+
+  for (final (what, kind, database) in [
+    ('an Open WebUI chat', ChatStorageKind.openWebUi, () => account),
+    ('a chat on this device', ChatStorageKind.directLocal, () => device),
+  ]) {
+    test('what waited in $what is in its message box, in its order and behind '
+        'what is there, once', () async {
+      final id = kind == ChatStorageKind.directLocal ? 'direct-local:k' : 'k';
+      await stored(database(), id);
+      await start();
+      await open(id, kind: kind);
+      await place().store!.save('chat', id, '{"v":1,"text":"Half a thought"}');
+      add('One');
+      final two = add('Two');
+      add('Three');
+      final four = add('Four');
+      await written();
+      queue()
+        ..editDraft(two, 'Two and a half')
+        ..removeDraft(four);
+
+      check(await nextRun(id, database()))
+          .equals(r'Half a thought\n\nOne\n\nTwo and a half\n\nThree');
+      final again = ComposerDraftStore(database());
+      check((await again.read('chat', id))!).not((it) => it.contains('Four'));
+      check(
+        await database().select(database().composerDrafts).get(),
+      ).length.equals(1);
+    });
+  }
+
+  test('nobody finds it in the draft while the app runs', () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    add('One');
+    await written();
+    check(await place().store!.read('chat', 'k')).isNull();
+    check(await place().store!.readItems('chat', 'k')).isEmpty();
+  });
+
+  test('one put back by Undo is where it was', () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    final ids = [add('One'), add('Two'), add('Three')];
+    await written();
+    final before = waits()!;
+    final two = before.draftById(ids[1])!;
+    queue().removeDraft(ids[1]);
+    await written();
+    queue().restoreDraft(before, two, 1, seenOrder: ids);
+    check(await nextRun('k')).equals(r'One\n\nTwo\n\nThree');
+  });
+
+  test('its files and notes come back with it, and an ended upload is known',
+      () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    final source = File('${storage.path}/plan.txt')..writeAsStringSync('plan');
+    app.container
+        .read(attachedFilesProvider.notifier)
+        .addFiles([LocalAttachment(file: source, displayName: 'plan.txt')]);
+    app.container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'tides', displayName: 'Tides');
+    await app.container.read(draftItemsProvider).settled;
+    add('');
+    await written();
+    final held = app.container.read(queuedDraftAttachmentsProvider).single;
+    app.container.read(queuedDraftAttachmentsProvider.notifier).replaceUpload(
+      held.upload,
+      FileUploadState(
+        file: held.upload.file,
+        fileName: 'plan.txt',
+        fileSize: 4,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: 'server-file',
+        isImage: false,
+      ),
+    );
+    await written();
+    await app.container.read(draftItemsProvider).sweep();
+    app.container.dispose();
+    source.deleteSync();
+
+    await start();
+    await open('k');
+    final file = app.container.read(attachedFilesProvider).single;
+    check(file.fileName).equals('plan.txt');
+    check(file.fileId).equals('server-file');
+    check(file.file.readAsStringSync()).equals('plan');
+    check(app.container.read(contextAttachmentsProvider).single.displayName)
+        .equals('Tides');
+    check(waits(), because: 'nothing goes by itself').isNull();
+  });
+
+  test('a chat that is not stored yet has it once it is, and New Chat until '
+      'then', () async {
+    await start();
+    await open('made');
+    add('One');
+    check(await nextRun('')).equals('One');
+
+    await start();
+    await open('made');
+    add('Two');
+    await written();
+    await stored(account, 'made');
+    await written();
+    await pumpEventQueue();
+    check(await nextRun('made')).equals('Two');
+    check((await ComposerDraftStore(account).read('new:', '')) ?? '')
+        .not((it) => it.contains('Two'));
+  });
+
+  test('a temporary chat and another person\'s keep nothing, and say so once',
+      () async {
+    await start();
+    await open('local:quiet', kind: null);
+    add('One');
+    check(queue().takeLifetimeNotice()).isTrue();
+    check(queue().takeLifetimeNotice()).isFalse();
+    await stored(account, 'theirs');
+    await open('theirs', userId: 'somebody-else');
+    add('Two');
+    await written();
+    check(await account.select(account.composerDrafts).get()).isEmpty();
+    check(await device.select(device.composerDrafts).get()).isEmpty();
+  });
+
+  test('nothing is said to be lost where it is kept', () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    add('One');
+    check(app.container.read(queueIsKeptProvider)).isTrue();
+    check(queue().takeLifetimeNotice()).isFalse();
+  });
+
+  test('a deleted chat takes it along', () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    add('One');
+    await written();
+    await account.composerDraftsDao.deleteChatDraft('k');
+    check(await account.select(account.composerDrafts).get()).isEmpty();
+  });
+
+  test('left for another account, it is in the draft once', () async {
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    add('One');
+    add('Two');
+    await written();
+    await app.container.read(keepWaitingMessagesProvider)();
+    check(waits()).isNull();
+    check(await nextRun('k')).equals(r'One\n\nTwo');
+    check(await account.select(account.composerDrafts).get()).length.equals(1);
+  });
+
+  test('where it cannot be stored the queue goes on, and a line says so',
+      () async {
+    final log = _Log();
+    DebugLogger.sink = log;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    await stored(account, 'k');
+    await start();
+    await open('k');
+    await account.customStatement('DROP TABLE composer_items');
+    add('One');
+    await written();
+    check(waits()!.drafts.single.text).equals('One');
+    check(log.lines.join()).contains('sent-words-not-kept');
+    check(log.lines.join()).not((it) => it.contains('One'));
+  });
+}

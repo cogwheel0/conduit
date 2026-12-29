@@ -84,4 +84,8 @@ Future<void> _durableQueueSend(
   onCommitted: onCommitted,
   agreed: agreed,
   askedBy: askedBy,
+  // Through the container: the queue's own ref can't read the queue.
+  sent: (ref is ProviderContainer ? ref : (ref as Ref).container)
+      .read(chatDraftQueueProvider.notifier)
+      ._batchOut,
 );

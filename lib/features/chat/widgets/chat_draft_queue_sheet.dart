@@ -728,7 +728,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
             if (!(queue.admissionFailed || queue.held) || busy) ...[
               const SizedBox(height: Spacing.sm),
               Text(
-                l10n.queuedDraftsSessionNote,
+                ref.watch(queueIsKeptProvider)
+                    ? l10n.queuedDraftsKeptNote
+                    : l10n.queuedDraftsSessionNote,
                 style: theme.bodySmall?.copyWith(color: theme.textSecondary),
               ),
             ],

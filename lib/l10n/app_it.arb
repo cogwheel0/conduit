@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "Messaggi in coda",
   "queuedDraftsCount": "{count, plural, one{{count} messaggio in coda} other{{count} messaggi in coda}}",
   "queuedDraftsSessionNote": "I messaggi in coda restano solo finché Conduit è aperto. Quando la risposta termina, vengono inviati insieme come un unico messaggio.",
+  "queuedDraftsKeptNote": "Quando la risposta termina, i messaggi in coda vengono inviati insieme come un unico messaggio. Se Conduit si chiude prima, saranno nella casella di testo di questa chat.",
   "queuedDraftSendNow": "Interrompi e invia",
   "queuedDraftUploading": "In attesa che un file finisca di caricarsi",
   "queuedDraftFileFailed": "Un file non è stato caricato. Riprova o rimuovilo.",
