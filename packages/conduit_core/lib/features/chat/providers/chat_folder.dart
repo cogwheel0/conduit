@@ -109,6 +109,11 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
   /// The model that a folder said last, and which folder.
   (String, Model)? _said;
 
+  /// The folder asked last, and in which session.
+  (String, Object)? _asked;
+
+  bool hasAsked(String id, Object session) => _asked == (id, session);
+
   /// Selects what folder [id] says, which is the app's pick, not the user's: it
   /// changes with the folder.
   void _take(String id, Model model) {
@@ -155,6 +160,7 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
     Future<void> Function(bool Function() counts) look,
   ) async {
     _said = null;
+    _asked = (id, ref.container.read(openWebUiAuthSessionEpochProvider));
     final lookup = FolderModelLookup._(
       id,
       owner: captureOpenWebUiConversationSelectionOwner(ref),

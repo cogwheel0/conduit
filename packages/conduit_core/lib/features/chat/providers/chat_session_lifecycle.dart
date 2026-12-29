@@ -167,16 +167,45 @@ Future<void> takeNewChatFolderModel(ProviderContainer container) async {
   );
 }
 
+/// The folder new chats go in, and the session it can be asked in for its model:
+/// none before the sign-in has settled.
+final _askableFolderProvider = Provider<({String? id, Object? session})>((ref) {
+  final id = ref.watch(newChatFolderProvider);
+  if (id == null) return (id: null, session: null);
+  ref.watch(openWebUiAccountAvailableProvider);
+  ref.watch(authTokenProvider3);
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  return (
+    id: id,
+    session: captureOpenWebUiConversationSelectionOwner(ref)?.authSessionEpoch,
+  );
+});
+
 /// Has the empty new chat take its model again when the folder it goes in
-/// changes under it: once the folders are read at launch, or by the setting.
+/// changes under it: once the folders are read at launch, or by the setting. At
+/// launch that folder can be known before the chat is on show or the sign-in has
+/// settled: it is asked once in each session.
 void _followNewChatFolder(Ref ref) {
-  ref.listen<String?>(newChatFolderProvider, (_, _) {
+  void follow(({String? id, Object? session}) to, {required bool moved}) {
     if (ref.read(activeConversationProvider) != null ||
         _isPickedForGood(ref.read) ||
         !ref.read(pendingFolderIdProvider.notifier).followsChoice) {
       return;
     }
-    unawaited(restoreNewChatModel(ref));
+    final (:id, :session) = to;
+    final asks =
+        id != null &&
+        session != null &&
+        !ref.read(folderModelLookupProvider.notifier).hasAsked(id, session);
+    if (moved || asks) unawaited(restoreNewChatModel(ref));
+  }
+
+  ref.listen(_askableFolderProvider, (last, to) {
+    follow(to, moved: last?.id != to.id);
+  });
+  // Nothing is selected while something is built.
+  scheduleMicrotask(() {
+    if (ref.mounted) follow(ref.read(_askableFolderProvider), moved: false);
   });
 }
 

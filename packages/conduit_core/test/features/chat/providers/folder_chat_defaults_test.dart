@@ -36,184 +36,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
-const _previous = Model(id: 'previous', name: 'Previous chat model');
-const _fallback = Model(id: 'fallback', name: 'User default');
-const _modelA = Model(id: 'm-a', name: 'Model A');
-const _modelB = Model(id: 'm-b', name: 'Model B');
-
-const _offered = [_modelA, _modelB, _fallback];
-
-enum _Wait {
-  savedPick('a saved model is about to be picked', ['m-b']),
-  retiredSaved('the user default replaces retired saved models', ['retired']),
-  serverDefault('the server default is being resolved', null),
-  defaultResolution('the user default is being resolved', null),
-  // The cache says Model A; the held answer, Model B.
-  folderDetail("the folder's own defaults are being read", ['m-a']);
-
-  const _Wait(this.label, this.saved);
-
-  final String label;
-  final List<Object?>? saved;
-}
-
-class _GatedModels extends Models {
-  _GatedModels(this.gate);
-
-  Completer<List<Model>> gate;
-
-  @override
-  Future<List<Model>> build() => gate.future;
-}
-
-class _Selected extends SelectedModel {
-  @override
-  Model? build() => _previous;
-}
-
-class _Active extends ActiveConversationNotifier {
-  _Active(this.initial);
-
-  final Conversation? initial;
-
-  @override
-  Conversation? build() => initial;
-}
-
-class _Epoch extends Notifier<Object> {
-  @override
-  Object build() => Object();
-
-  void rotate() => state = Object();
-}
-
-class _Account extends SettledActiveAccountId {
-  @override
-  String? build() => null;
-
-  void use(String id) => state = id;
-}
-
-final _epochProvider = NotifierProvider<_Epoch, Object>(_Epoch.new);
-
-class _Storage extends Fake implements OptimizedStorageService {
-  @override
-  Future<Model?> getLocalDefaultModel() async => null;
-
-  @override
-  Future<void> saveLocalDefaultModel(Model? model) async {}
-}
-
-/// No request of a test leaves the machine: one the fake does not answer fails.
-class _NoNetwork implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) => throw StateError('not answered here: ${options.path}');
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// The server's folder-by-id answers. A folder it has no answer for is a
-/// failed request (offline), and [hold] keeps every answer back until
-/// [release].
-class _ServerApi extends ApiService {
-  _ServerApi()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'server-a',
-          name: 'Server A',
-          url: 'https://server-a.example.test',
-        ),
-        workerManager: WorkerManager(),
-      ) {
-    dio.httpClientAdapter = _NoNetwork();
-  }
-
-  @override
-  Future<List<Model>> getModels({
-    bool includeHidden = false,
-    ApiAuthSnapshot? authSnapshot,
-  }) async => _offered;
-
-  final defaultAsked = Completer<void>();
-  final defaultAnswer = Completer<String?>();
-  int defaultAsks = 0;
-
-  /// Whether only the first question is ever answered.
-  bool answersOnce = false;
-
-  @override
-  Future<String?> getDefaultModel({List<Model>? listed}) {
-    if (!defaultAsked.isCompleted) defaultAsked.complete();
-    return ++defaultAsks > 1 && answersOnce
-        ? Completer<String?>().future
-        : defaultAnswer.future;
-  }
-
-  final answers = <String, Map<String, dynamic>>{};
-  Completer<void>? _gate;
-
-  void hold() => _gate = Completer<void>();
-
-  void release() => _gate!.complete();
-
-  @override
-  Future<Map<String, dynamic>?> getFolderById(
-    String id, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async {
-    await _gate?.future;
-    final answer = answers[id];
-    if (answer != null) return answer;
-    throw DioException(
-      requestOptions: RequestOptions(path: '/api/v1/folders/$id'),
-      type: DioExceptionType.connectionError,
-    );
-  }
-}
-
-/// The project data the server holds for [id], as `GET /folders/{id}` answers.
-Map<String, dynamic> _detail(String id, {Object? modelIds}) => {
-  'id': id,
-  'name': id,
-  'created_at': 1,
-  'updated_at': 3,
-  'data': {'system_prompt': 'Folder prompt', 'model_ids': modelIds},
-};
-
-/// A listed folder. The server's real list is [lean] and has no `data` at all.
-Map<String, dynamic> _folder(
-  String id, {
-  List<Object?>? modelIds,
-  bool lean = false,
-}) => {
-  'id': id,
-  'name': id,
-  'created_at': 1,
-  'updated_at': 2,
-  if (lean) ...{
-    'meta': null,
-    'is_expanded': false,
-    'unread_count': 0,
-  } else
-    'data': {
-      'system_prompt': 'Folder prompt',
-      'files': [
-        {'type': 'collection', 'id': 'kb-1', 'name': 'Docs'},
-      ],
-      'model_ids': ?modelIds,
-    },
-};
-
-final _callProvider = FutureProvider(
-  (ref) => resolveVoiceCallEligibility(ref, newChat: true),
-);
-
-typedef _Since = void Function(ProviderContainer);
+part 'folder_chat_defaults_fakes.dart';
 
 void main() {
   late AppDatabase db;
@@ -257,7 +80,7 @@ void main() {
         appDatabaseProvider.overrideWith((ref) => db),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
-        authTokenProvider3.overrideWithValue('token'),
+        authTokenProvider3.overrideWith((ref) => ref.watch(_tokenProvider)),
         currentUserProvider2.overrideWithValue(
           const User(
             id: 'me',
@@ -1124,6 +947,94 @@ void main() {
         check(c.read(selectedModelProvider)).identicalTo(_modelB);
       });
     }
+
+    // Each comes in its own time.
+    for (final (order, start) in <(String, _Start)>[
+      (
+        'the folder and the default are there before the chat is on show',
+        (c, showChat) async {
+          await c.read(foldersProvider.future);
+          await c.read(defaultModelProvider.future);
+          await settle();
+          showChat();
+        },
+      ),
+      (
+        'the folder is there before the sign-in',
+        (c, showChat) async {
+          c.read(_tokenProvider.notifier).settle(null);
+          showChat();
+          await c.read(foldersProvider.future);
+          await settle();
+          c.read(_tokenProvider.notifier).settle('token');
+          await c.read(defaultModelProvider.future);
+        },
+      ),
+      (
+        'the session is another one while the folder is asked',
+        (c, showChat) async {
+          showChat();
+          await c.read(foldersProvider.future);
+          api.hold();
+          await settle();
+          c.read(_epochProvider.notifier).rotate();
+          await settle();
+          api.release();
+          await c.read(defaultModelProvider.future);
+        },
+      ),
+    ]) {
+      test('is the new chat\'s at the start of the app where $order', () async {
+        await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+        modelsGate = Completer()..complete(_offered);
+        final c = await draftIn(lean: true);
+        api.answers['f-1'] = _detail('f-1', modelIds: ['m-b']);
+        c.read(pendingFolderIdProvider.notifier).clear();
+        c.read(selectedModelProvider.notifier).clear();
+        await start(c, () => c.listen(chatMessagesProvider, (_, _) {}));
+        await settle();
+        check(c.read(pendingFolderIdProvider)).equals('f-1');
+        check(c.read(selectedModelProvider)).identicalTo(_modelB);
+        check((await Future.value(chatTurnModel(c, null)))?.id)
+            .equals(_modelB.id);
+      });
+    }
+
+    test('is waited for at the start of the app by a message sent before the '
+        'sign-in has said who it is', () async {
+      await PreferencesStore.put(PreferenceKeys.newChatFolder, 'f-1');
+      modelsGate = Completer()..complete(_offered);
+      final c = await draftIn(lean: true);
+      api
+        ..answers['f-1'] = _detail('f-1', modelIds: ['m-b'])
+        ..hold();
+      c.read(pendingFolderIdProvider.notifier).clear();
+      c.read(selectedModelProvider.notifier).clear();
+      c.listen(chatMessagesProvider, (_, _) {});
+      await c.read(foldersProvider.future);
+      await c.read(defaultModelProvider.future);
+      await settle();
+      final turn = captureChatSendOwner(c).model;
+      final found = <String?>[];
+      unawaited(() async {
+        for (
+          var coming = folderModelToCome(c.read);
+          coming != null;
+          coming = folderModelToCome(c.read)
+        ) {
+          await coming();
+          found.add(turn.now(c)?.id);
+        }
+      }());
+      c.read(_epochProvider.notifier).rotate();
+      await settle();
+      check(chatModelNow(c.read, null)).isA<FindingModel>();
+      api.release();
+      await settle();
+      // It goes on waiting for the answer that the session it is now gets.
+      check(found).deepEquals([_fallback.id, _modelB.id]);
+      check(turn.now(c)?.id).equals(_modelB.id);
+    });
 
     test('is found for the new chat though the page that asked is gone',
         () async {
