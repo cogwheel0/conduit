@@ -206,6 +206,18 @@ void main() {
       check(messageCopyText([answer])).equals(copied);
       check(messageCopyTextWithThinking([answer])).equals(copied);
     });
+    test('a tag that begins a line of indented code is copied as written', () {
+      const text =
+          'So:\n\n    <details>\n    a && b &amp;\n    </details>\n\nEnd.';
+      for (final block in [
+        const SemanticTextBlock(text),
+        SemanticTextBlock.openWebUI(text),
+      ]) {
+        final answer = renderSemanticMessageBlocks([block]);
+        check(messageCopyText([answer])).equals(text);
+        check(messageCopyTextWithThinking([answer])).equals(text);
+      }
+    });
     test('a grouped response joins its rows, then cleans them', () {
       final rows = [
         '  Measure the pond. ',

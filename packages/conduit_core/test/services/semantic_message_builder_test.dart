@@ -726,6 +726,9 @@ void main() {
         check(stored(answer)).equals(answer);
         check(unescapeRenderedAnswerText(answer)).equals(answer);
       }
+      // One that leads its line is escaped, code or not.
+      check(stored('# So\n    <details>\n$code'))
+          .equals('# So\n    &lt;details&gt;\n$code');
       // In the item it stands in, this is no code.
       check(stored('- ```\n  a\n  ```\n    <details>'))
           .equals('- ```\n  a\n  ```\n    &lt;details&gt;');
@@ -737,6 +740,14 @@ void main() {
         '- a\n    ```\n    x\n    ```\n$section',
         '    x\n\t$section\nb\n~~~\n$section',
         '    x\n\n\t$section\nb\n~~~\n$section',
+        '2. a\n|a|\n|-|\n\t~~~\n# h\n> - ```\n~~~\nx\n$line',
+        // A line that is code can be the first of a block in an item or a quote.
+        '> 2. ```\n    $line',
+        '1. -     \t$section\n\n    $line',
+        '2. \n    \t$line\n\$\$',
+        '    - $line',
+        '    a<details type="tool_calls" done="true">$line',
+        '    a<details\n    type="tool_calls" done="true">$line',
         // The quote takes the first line of the code behind it.
         '> ```\n    x\n\t$line',
         '> # So\n    x\n\t$line',

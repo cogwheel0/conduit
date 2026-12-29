@@ -31,6 +31,7 @@ export 'src/message_blocks.dart';
 export 'src/message_segmenter.dart'
     show
         assistantContentPieces,
+        drawnSectionCount,
         prepareAssistantMarkdown,
         segmentAssistantMessage,
         stripTrailingIncompleteToolCallDetails;
