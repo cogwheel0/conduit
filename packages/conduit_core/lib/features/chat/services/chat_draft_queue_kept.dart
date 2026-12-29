@@ -35,8 +35,9 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   final Map<String, SentMessage> _batches = {};
   bool _keepDue = false;
 
-  /// The highest place given in this run, and what that was as each queue began. A
-  /// batch that went and failed keeps its places: what waits after it is behind it.
+  /// The highest place given in this run, and by queue the highest before its
+  /// first message. A batch that went and failed keeps its places: what waits after
+  /// it is behind it.
   double _last = 0;
   final Map<String, double> _under = {};
 
@@ -149,7 +150,13 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   }
 
   /// What was sent from queue [queueId] is the send's from now on.
-  void _batchLeft(String queueId) => _batches.remove(queueId)?.outOfQueue();
+  void _batchLeft(String queueId, List<String> ids) {
+    _batches.remove(queueId)?.outOfQueue();
+    for (final id in ids) {
+      final place = _kept[id]?.place ?? 0;
+      if (place > (_under[queueId] ?? 0)) _under[queueId] = place;
+    }
+  }
 
   /// The batch of queue [queueId] is over. Not sent, it waits on.
   void _batchOver(String queueId, List<String> ids) {
