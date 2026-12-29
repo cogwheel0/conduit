@@ -471,6 +471,7 @@ mod parser_tests {
             ("- ```sh\n  ls\n1. then", &["ls", "then"]),
             ("1. Depth:\n   $$\n   d\n- then", &["Depth", "then"]),
             ("- | depth |\n  |---|\n- <3 m", &["depth", "<3 m"]),
+            ("[a]: b\n-\nTides\n-", &["Tides"]),
             (
                 "See [the tides](https://a.example/ \"High  \nlow\") here",
                 &["the tides", "here"],
