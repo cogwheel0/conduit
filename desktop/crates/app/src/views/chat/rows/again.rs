@@ -402,7 +402,8 @@ mod tests {
 
     /// Pressed, Use https is busy until the accounts say that the address is
     /// another, however long that takes: it can't be pressed for the old one again.
-    /// Then the row offers and says what is so now.
+    /// Then the row offers and says what is so now. Where the accounts couldn't be
+    /// read, it can be pressed again, which asks for them anew.
     #[gpui_kit::test]
     fn a_failed_answer_follows_the_address(cx: &mut TestAppContext) {
         let l10n = crate::l10n::L10n::new("en");
@@ -440,6 +441,18 @@ mod tests {
             let mut on = account("a", "Avery", true, true);
             on.connection.url = "https://chat.example".into();
             daemon.returns::<methods::AccountsList>(list(vec![on]));
+            let held = daemon.hold::<methods::AccountsList>();
+            daemon.once::<methods::AccountsList>(Err(conduit_daemon::protocol::error(
+                "rpc.timeout",
+                "slow",
+            )));
+            vcx.update(|window, cx| queued::start(&weak, window, cx));
+            vcx.run_until_parked();
+            assert!(vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+            held.release();
+            vcx.run_until_parked();
+            assert!(!vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+
             let held = daemon.hold::<methods::AccountsList>();
             vcx.update(|window, cx| queued::start(&weak, window, cx));
             vcx.run_until_parked();
