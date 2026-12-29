@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -8,6 +9,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider;
+import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart';
@@ -25,6 +28,18 @@ final class _Session extends Notifier<Object> {
 }
 
 final _sessionProvider = NotifierProvider<_Session, Object>(_Session.new);
+
+/// Tells of chats that get their server's id.
+final class _Engine extends SyncEngine {
+  final StreamController<RemapEvent> remaps =
+      StreamController<RemapEvent>.broadcast(sync: true);
+
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Stream<RemapEvent> get remapEvents => remaps.stream;
+}
 
 /// The account changes while a chat's pictures are named.
 final class _Leaving extends ChatPictures {
@@ -72,6 +87,7 @@ void main() {
     runtime = await startTestCore(
       root,
       overrides: [
+        syncEngineProvider.overrideWith(_Engine.new),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_sessionProvider),
         ),
@@ -261,6 +277,62 @@ void main() {
       check(file.inChat!.size).equals(length);
       final answer = await read(routes, 'direct-local:pier', file.inChat!.name);
       check(answer.body! as List<int>).length.equals(length);
+    }
+  });
+
+  test('an account that is gone leaves no pictures behind', () async {
+    final (services, _) = host();
+    await store('direct-local:pier', [_url(_bytes(1))]);
+    await files(services, 'direct-local:pier');
+    final pictures = services.chats.pictures!;
+    check(pictures.kept).deepEquals(['direct-local:pier']);
+    runtime.container.read(_sessionProvider.notifier).next();
+    await pumpEventQueue();
+    // Nobody asked for a picture since.
+    check(pictures.kept).isEmpty();
+  });
+
+  test('a picture that an answer brought goes with its chat to the id its '
+      'server gives it', () async {
+    final (services, _) = host();
+    final pictures = services.chats.pictures!;
+    final account = AccountScope.capture(runtime.container);
+    String brings(String chat, int seed) => pictures
+        .namedInAnswer(chat, [
+          _filesOf(_url(_bytes(seed))),
+        ], account: () => account)
+        .single
+        .files!
+        .single
+        .inChat!
+        .name;
+    ChatMessageDto message(int seed) => ChatMessageDto(
+      id: 'm$seed',
+      role: 'user',
+      content: '',
+      timestampMs: 1,
+      files: _filesOf(_url(_bytes(seed))).files!,
+    );
+
+    final early = brings('local:pier', 1);
+    // The chat is being read as it gets its id.
+    final reading = pictures.named('local:pier', [
+      message(2),
+    ], account: account);
+    final engine =
+        runtime.container.read(syncEngineProvider.notifier) as _Engine;
+    engine.remaps.add(
+      const RemapEvent(
+        fromId: 'local:pier',
+        toId: 'c-pier',
+        entityKind: 'chat',
+      ),
+    );
+    final late = brings('c-pier', 3);
+    final read = (await reading).single.files.single.inChat!.name;
+    check(pictures.kept).deepEquals(['c-pier']);
+    for (final name in [early, late, read]) {
+      check(await services.chats.picture('c-pier', name)).isNotNull();
     }
   });
 

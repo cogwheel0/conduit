@@ -5726,6 +5726,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   void _followRemap(String fromId, String toId) {
     _chatPrompts?.remap(fromId, toId);
     _directFiles?.goesOnAs(fromId, toId);
+    pictures?.goesOnAs(fromId, toId);
     // A continuation preparing in the chat: a Stop under the new id finds it.
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;

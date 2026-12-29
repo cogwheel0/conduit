@@ -265,7 +265,9 @@ final class ProtocolServices {
     chats.turns = turns;
     if (ports.namesChatPictures) {
       final pictures = chats.pictures = turns.pictures = ChatPictures();
-      directFiles.onReleased = pictures.forget;
+      directFiles
+        ..onReleased = pictures.forget
+        ..onAccountChanged = pictures.forgetOthers;
       temporary.onForgotten = pictures.forget;
     }
     chats.directFiles = directFiles;
