@@ -2090,7 +2090,8 @@ fn image_tile(
             let picture = match size {
                 Some((w, h)) => img(source).w(px(w)).h(px(h)),
                 None => img(source).max_w(px(IMAGE_MAX.0)).max_h(px(IMAGE_MAX.1)),
-            };
+            }
+            .rounded(super::remote_image::inside_card(t));
             div()
                 .id(element_id)
                 .role(Role::Image)
