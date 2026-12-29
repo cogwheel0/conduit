@@ -86,6 +86,10 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
     required bool proxyAsks,
   }) async {
     final l10n = AppLocalizations.of(context)!;
+    final signInToProxy = proxySignInWords(
+      l10n,
+      ref.read(activeServerProvider).value,
+    ).action;
     if (PlatformUiCapabilities.usesNativeIOS26) {
       try {
         final result = await NativeSheetBridge.instance.presentSheet(
@@ -111,7 +115,7 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
                   if (proxyAsks)
                     NativeSheetItemConfig(
                       id: _DetailsChoice.signInToProxy.name,
-                      title: l10n.proxyAuthSignInAgain,
+                      title: signInToProxy,
                       sfSymbol: 'lock.shield',
                       showsDisclosure: false,
                       dismissOnSelect: true,
@@ -152,7 +156,7 @@ class _LiveConnectionButtonState extends ConsumerState<LiveConnectionButton> {
         ),
         if (proxyAsks)
           AlertAction(
-            title: l10n.proxyAuthSignInAgain,
+            title: signInToProxy,
             style: AlertActionStyle.primary,
             onPressed: () => choice = _DetailsChoice.signInToProxy,
           ),

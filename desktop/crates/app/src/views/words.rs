@@ -592,7 +592,12 @@ mod tests {
         };
         let state = crate::stores::chat::QueuedState::of(&waiting);
         assert_eq!(
-            crate::views::chat::rows::queued_words(state, &l10n, crate::keymap::KeyOs::Mac).1,
+            crate::views::chat::rows::queued_words(
+                state,
+                &l10n,
+                crate::views::proxy_sign_in_again::Way::Again
+            )
+            .1,
             words
         );
     }
