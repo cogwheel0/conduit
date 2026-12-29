@@ -40,6 +40,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -99,6 +100,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -151,6 +153,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermes": false,
   "terminal": false,
   "calendar": false,
+  "artifacts": false,
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
@@ -193,6 +196,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermes": false,
   "terminal": true,
   "calendar": true,
+  "artifacts": true,
   "automations": true,
   "scheduledTasks": true,
   "adminPanel": true,
@@ -236,6 +240,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermes": true,
   "terminal": false,
   "calendar": false,
+  "artifacts": false,
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
@@ -278,6 +283,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermes": false,
   "terminal": false,
   "calendar": false,
+  "artifacts": false,
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
@@ -325,6 +331,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hermes": false,
   "terminal": false,
   "calendar": false,
+  "artifacts": false,
   "automations": false,
   "scheduledTasks": false,
   "adminPanel": false,
@@ -1601,6 +1608,72 @@ const Map<String, String> protocolGoldens = <String, String>{
   "device": true,
   "needsSignIn": false,
   "signedIn": false
+}''',
+
+  'savedArtifact': r'''
+{
+  "id": "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10",
+  "title": "Tide table",
+  "updatedAtMs": 1798507867203,
+  "mine": true
+}''',
+
+  'savedArtifactShared': r'''
+{
+  "id": "7d0c6c1a-20f4-4d0b-9a52-0c1b7f0f6a11",
+  "title": "",
+  "mine": false,
+  "ownerName": "Robin"
+}''',
+
+  'artifactListQuery': r'''
+{
+  "query": "tide",
+  "shown": "mine",
+  "refresh": false,
+  "more": false
+}''',
+
+  'artifactListMore': r'''
+{
+  "refresh": false,
+  "more": true
+}''',
+
+  'artifactListRefresh': r'''
+{
+  "refresh": true,
+  "more": false
+}''',
+
+  'artifactList': r'''
+{
+  "query": "tide",
+  "shown": "mine",
+  "items": [
+    {
+      "id": "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10",
+      "title": "Tide table",
+      "mine": true
+    }
+  ],
+  "total": 61,
+  "hasMore": true
+}''',
+
+  'artifactListRefused': r'''
+{
+  "query": "",
+  "shown": "all",
+  "items": [],
+  "total": 0,
+  "hasMore": false,
+  "failure": "offline"
+}''',
+
+  'artifactRef': r'''
+{
+  "id": "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10"
 }''',
 
   'chatFile': r'''
@@ -8806,6 +8879,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -8858,6 +8932,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -8911,6 +8986,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -8964,6 +9040,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,
@@ -9017,6 +9094,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "hermes": false,
     "terminal": false,
     "calendar": false,
+    "artifacts": false,
     "automations": false,
     "scheduledTasks": false,
     "adminPanel": false,

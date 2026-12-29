@@ -5,6 +5,7 @@
   "hermes": false,
   "terminal": true,
   "calendar": true,
+  "artifacts": true,
   "automations": true,
   "scheduledTasks": true,
   "adminPanel": true,

@@ -17,6 +17,12 @@ typedef OpenArtifact = Future<ArtifactPage> Function(
   ArtifactBridge? bridge,
 });
 
+/// Who hears of an artifact that turned out to be gone as it was opened: the
+/// list, once it was asked for.
+final artifactGoneProvider = Provider<Set<void Function(String id)>>(
+  (ref) => {},
+);
+
 final openArtifactProvider = Provider<OpenArtifact>(
   (ref) => (artifact, {required dark, required language, bridge}) async {
     final strings = ref.read(coreStringsProvider);
@@ -48,7 +54,13 @@ final openArtifactProvider = Provider<OpenArtifact>(
         restless: strings.artifactNotOpened,
         notSaved: strings.artifactSaveFailed,
       ), debugLabel: 'artifact_page');
-    } on ArtifactRefusedException {
+    } on ArtifactRefusedException catch (refused) {
+      if (refused.reason == ArtifactRefusal.gone &&
+          identical(api, ref.read(apiServiceProvider))) {
+        for (final hear in [...ref.read(artifactGoneProvider)]) {
+          hear(artifact.id);
+        }
+      }
       rethrow;
     } catch (_) {
       // Not what it was: it could name the page's address.

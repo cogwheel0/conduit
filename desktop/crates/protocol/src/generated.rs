@@ -2260,6 +2260,98 @@ fn default_apple_report_ok() -> bool {
     true
 }
 
+/// An artifact the account's Open WebUI server keeps, as `artifacts.list`
+/// names it. `embeds.artifact` opens it, by `id` and `title`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedArtifactDto {
+    pub id: String,
+    /// Somebody's words, on one line and not too long: plain text, never
+    /// markup. Can be empty.
+    #[serde(default)]
+    pub title: String,
+    /// Its page or its title was last changed, in milliseconds since the
+    /// epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<i64>,
+    /// The account's own, which `artifacts.delete` takes.
+    #[serde(default)]
+    pub mine: bool,
+    /// Whose it is, as `title`, when it is not the account's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+}
+
+/// Params for `artifacts.list`. Another search or `shown` starts from the
+/// first page; what is null stays as it was. Nothing set answers with the list
+/// as it stands.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactListQuery {
+    /// Words the title has, in any order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// `all`, `mine` or `shared` (somebody else's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+    /// Read again what was read so far.
+    #[serde(default)]
+    pub refresh: bool,
+    /// Read the next page.
+    #[serde(default)]
+    pub more: bool,
+}
+
+/// Reply to `artifacts.list` and `artifacts.delete`: every page read so far,
+/// each artifact once, last changed first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactList {
+    #[serde(default)]
+    pub query: String,
+    /// `all`, `mine` or `shared`.
+    #[serde(default = "default_artifact_list_shown")]
+    pub shown: String,
+    #[serde(default)]
+    pub items: Vec<SavedArtifactDto>,
+    /// How many there are, on pages not read too.
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
+    pub has_more: bool,
+    /// Why the server's list could not be read, or not further: `offline`,
+    /// `signedOut`, `notAllowed` (switched off, no right, or a server without
+    /// artifacts) or `failed`. `items` then hold what was read before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
+}
+
+impl Default for ArtifactList {
+    fn default() -> Self {
+        Self {
+            query: Default::default(),
+            shown: default_artifact_list_shown(),
+            items: Default::default(),
+            total: Default::default(),
+            has_more: Default::default(),
+            failure: None,
+        }
+    }
+}
+
+fn default_artifact_list_shown() -> String {
+    "all".to_owned()
+}
+
+/// Params for `artifacts.delete`. It goes for everybody it is shared with, so
+/// ask first. Refused with `args.reason`: `notOwner` for somebody else's,
+/// which the server isn't asked to delete, else as `ArtifactList.failure`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactRef {
+    pub id: String,
+}
+
 /// Mirrors the core's `AuthStatus` one-for-one.
 ///
 /// Repeated rather than shared because `conduit_core` cannot cross into the
@@ -4563,6 +4655,9 @@ pub struct Capabilities {
     pub terminal: bool,
     #[serde(default)]
     pub calendar: bool,
+    /// Artifacts the server keeps (`artifacts.*`).
+    #[serde(default)]
+    pub artifacts: bool,
     /// Scheduled tasks.
     #[serde(default)]
     pub automations: bool,
@@ -25985,6 +26080,26 @@ pub mod methods {
         type Result = super::VisualizationLibrarySource;
     }
 
+    /// `artifacts.list`: ArtifactListQuery -> ArtifactList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ArtifactsList;
+
+    impl RpcMethod for ArtifactsList {
+        const NAME: &'static str = "artifacts.list";
+        type Params = super::ArtifactListQuery;
+        type Result = super::ArtifactList;
+    }
+
+    /// `artifacts.delete`: ArtifactRef -> ArtifactList.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ArtifactsDelete;
+
+    impl RpcMethod for ArtifactsDelete {
+        const NAME: &'static str = "artifacts.delete";
+        type Params = super::ArtifactRef;
+        type Result = super::ArtifactList;
+    }
+
     /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
     /// Flutter page draws with. Refused `rpc.invalidParams` with
     /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -30648,6 +30763,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("VisualizationLibrarySource"),
     },
     MethodSpec {
+        name: "artifacts.list",
+        params: Some("ArtifactListQuery"),
+        result: Some("ArtifactList"),
+    },
+    MethodSpec {
+        name: "artifacts.delete",
+        params: Some("ArtifactRef"),
+        result: Some("ArtifactList"),
+    },
+    MethodSpec {
         name: "diagrams.render",
         params: Some("DiagramQuery"),
         result: Some("DiagramSceneDto"),
@@ -33150,8 +33275,11 @@ pub mod conformance {
         "ArtifactDocument",
         "ArtifactDocumentQuery",
         "ArtifactDto",
+        "ArtifactList",
+        "ArtifactListQuery",
         "ArtifactPageAnswer",
         "ArtifactPageMessage",
+        "ArtifactRef",
         "AttachmentAvailability",
         "AttachmentRouteDto",
         "AuthSnapshot",
@@ -33730,6 +33858,7 @@ pub mod conformance {
         "RouteRemap",
         "RpcError",
         "RunCode",
+        "SavedArtifactDto",
         "SavedCredentialsResult",
         "SectionGroupDto",
         "SelectModel",
@@ -34062,8 +34191,11 @@ pub mod conformance {
             "ArtifactDocument" => roundtrip::<super::ArtifactDocument>(json),
             "ArtifactDocumentQuery" => roundtrip::<super::ArtifactDocumentQuery>(json),
             "ArtifactDto" => roundtrip::<super::ArtifactDto>(json),
+            "ArtifactList" => roundtrip::<super::ArtifactList>(json),
+            "ArtifactListQuery" => roundtrip::<super::ArtifactListQuery>(json),
             "ArtifactPageAnswer" => roundtrip::<super::ArtifactPageAnswer>(json),
             "ArtifactPageMessage" => roundtrip::<super::ArtifactPageMessage>(json),
+            "ArtifactRef" => roundtrip::<super::ArtifactRef>(json),
             "AttachmentAvailability" => roundtrip::<super::AttachmentAvailability>(json),
             "AttachmentRouteDto" => roundtrip::<super::AttachmentRouteDto>(json),
             "AuthSnapshot" => roundtrip::<super::AuthSnapshot>(json),
@@ -34650,6 +34782,7 @@ pub mod conformance {
             "RouteRemap" => roundtrip::<super::RouteRemap>(json),
             "RpcError" => roundtrip::<crate::RpcError>(json),
             "RunCode" => roundtrip::<super::RunCode>(json),
+            "SavedArtifactDto" => roundtrip::<super::SavedArtifactDto>(json),
             "SavedCredentialsResult" => roundtrip::<super::SavedCredentialsResult>(json),
             "SectionGroupDto" => roundtrip::<super::SectionGroupDto>(json),
             "SelectModel" => roundtrip::<super::SelectModel>(json),
@@ -34983,8 +35116,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb4f9f3c6199b, // dto ArtifactDocument
     0x5dc60b6692b1, // dto ArtifactDocumentQuery
     0xbac2f952ad73, // dto ArtifactDto
+    0x755a52f3a616, // dto ArtifactList
+    0xb6966527b363, // dto ArtifactListQuery
     0x289905de1db2, // dto ArtifactPageAnswer
     0x9800219f642e, // dto ArtifactPageMessage
+    0xf8f13dbaa00b, // dto ArtifactRef
     0xcc44de578d52, // dto AttachmentAvailability
     0x3d495fb98a69, // dto AttachmentRouteDto
     0x6a1bf41088e1, // dto AuthSnapshot
@@ -35035,7 +35171,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5347c96dd772, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
-    0xeb304071343e, // dto Capabilities
+    0xfebde00ef634, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto
@@ -35563,6 +35699,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1f11415407b6, // dto RouteRemap
     0x73e6d5358f00, // dto RpcError
     0x57d6f4965970, // dto RunCode
+    0x8e06e16619ce, // dto SavedArtifactDto
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
@@ -36022,6 +36159,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa0e7b1658d6, // method apple.refresh
     0xeb4d77ead32d, // method apple.report
     0x6826af160d50, // method apple.status
+    0xb99151806ac3, // method artifacts.delete
+    0x444bda96866f, // method artifacts.list
     0xa060b804bb1d, // method auth.beginWebSignIn
     0xef1c46e89101, // method auth.cancelWebSignIn
     0x2094065bc428, // method auth.completeExternal
@@ -36682,6 +36821,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdf2d62ccddec, // name ConduitMethods.appleRefresh
     0xda318ca9d31f, // name ConduitMethods.appleReport
     0x394b1234dfbf, // name ConduitMethods.appleStatus
+    0x9b8fbf202d62, // name ConduitMethods.artifactsDelete
+    0xc3c3145aca41, // name ConduitMethods.artifactsList
     0x078e3f25d1f9, // name ConduitMethods.authBeginWebSignIn
     0x012cf5c57461, // name ConduitMethods.authCancelWebSignIn
     0xf15a1ecf3b40, // name ConduitMethods.authCompleteExternal

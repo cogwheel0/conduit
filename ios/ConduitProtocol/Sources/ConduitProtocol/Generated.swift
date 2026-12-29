@@ -5044,6 +5044,199 @@ public struct AppleReport: Codable, Equatable, Sendable {
   }
 }
 
+/// An artifact the account's Open WebUI server keeps, as `artifacts.list`
+/// names it. `embeds.artifact` opens it, by [id] and [title].
+public struct SavedArtifactDto: Codable, Equatable, Sendable {
+  public var id: String
+  /// Somebody's words, on one line and not too long: plain text, never
+  /// markup. Can be empty.
+  public var title: String
+  /// Its page or its title was last changed, in milliseconds since the
+  /// epoch.
+  public var updatedAtMs: Int?
+  /// The account's own, which `artifacts.delete` takes.
+  public var mine: Bool
+  /// Whose it is, as [title], when it is not the account's own.
+  public var ownerName: String?
+
+  public init(
+    id: String,
+    title: String = "",
+    updatedAtMs: Int? = nil,
+    mine: Bool = false,
+    ownerName: String? = nil
+  ) {
+    self.id = id
+    self.title = title
+    self.updatedAtMs = updatedAtMs
+    self.mine = mine
+    self.ownerName = ownerName
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case updatedAtMs
+    case mine
+    case ownerName
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+    self.updatedAtMs = try container.decodeIfPresent(Int.self, forKey: .updatedAtMs)
+    self.mine = try container.decodeIfPresent(Bool.self, forKey: .mine) ?? false
+    self.ownerName = try container.decodeIfPresent(String.self, forKey: .ownerName)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.updatedAtMs, forKey: .updatedAtMs)
+    try container.encode(self.mine, forKey: .mine)
+    try container.encodeIfPresent(self.ownerName, forKey: .ownerName)
+  }
+}
+
+/// Params for `artifacts.list`. Another search or [shown] starts from the
+/// first page; what is null stays as it was. Nothing set answers with the list
+/// as it stands.
+public struct ArtifactListQuery: Codable, Equatable, Sendable {
+  /// Words the title has, in any order.
+  public var query: String?
+  /// `all`, `mine` or `shared` (somebody else's).
+  public var shown: String?
+  /// Read again what was read so far.
+  public var refresh: Bool
+  /// Read the next page.
+  public var more: Bool
+
+  public init(
+    query: String? = nil,
+    shown: String? = nil,
+    refresh: Bool = false,
+    more: Bool = false
+  ) {
+    self.query = query
+    self.shown = shown
+    self.refresh = refresh
+    self.more = more
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case query
+    case shown
+    case refresh
+    case more
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query)
+    self.shown = try container.decodeIfPresent(String.self, forKey: .shown)
+    self.refresh = try container.decodeIfPresent(Bool.self, forKey: .refresh) ?? false
+    self.more = try container.decodeIfPresent(Bool.self, forKey: .more) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.query, forKey: .query)
+    try container.encodeIfPresent(self.shown, forKey: .shown)
+    try container.encode(self.refresh, forKey: .refresh)
+    try container.encode(self.more, forKey: .more)
+  }
+}
+
+/// Reply to `artifacts.list` and `artifacts.delete`: every page read so far,
+/// each artifact once, last changed first.
+public struct ArtifactList: Codable, Equatable, Sendable {
+  public var query: String
+  /// `all`, `mine` or `shared`.
+  public var shown: String
+  public var items: [SavedArtifactDto]
+  /// How many there are, on pages not read too.
+  public var total: Int
+  public var hasMore: Bool
+  /// Why the server's list could not be read, or not further: `offline`,
+  /// `signedOut`, `notAllowed` (switched off, no right, or a server without
+  /// artifacts) or `failed`. [items] then hold what was read before.
+  public var failure: String?
+
+  public init(
+    query: String = "",
+    shown: String = "all",
+    items: [SavedArtifactDto] = [],
+    total: Int = 0,
+    hasMore: Bool = false,
+    failure: String? = nil
+  ) {
+    self.query = query
+    self.shown = shown
+    self.items = items
+    self.total = total
+    self.hasMore = hasMore
+    self.failure = failure
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case query
+    case shown
+    case items
+    case total
+    case hasMore
+    case failure
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.shown = try container.decodeIfPresent(String.self, forKey: .shown) ?? "all"
+    self.items = try container.decodeIfPresent([SavedArtifactDto].self, forKey: .items) ?? []
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total) ?? 0
+    self.hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
+    self.failure = try container.decodeIfPresent(String.self, forKey: .failure)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.shown, forKey: .shown)
+    try container.encode(self.items, forKey: .items)
+    try container.encode(self.total, forKey: .total)
+    try container.encode(self.hasMore, forKey: .hasMore)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
+  }
+}
+
+/// Params for `artifacts.delete`. It goes for everybody it is shared with, so
+/// ask first. Refused with `args.reason`: `notOwner` for somebody else's,
+/// which the server isn't asked to delete, else as [ArtifactList.failure].
+public struct ArtifactRef: Codable, Equatable, Sendable {
+  public var id: String
+
+  public init(
+    id: String
+  ) {
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+  }
+}
+
 /// Mirrors the core's `AuthStatus` one-for-one.
 ///
 /// Repeated rather than shared because `conduit_core` cannot cross into the
@@ -10088,6 +10281,8 @@ public struct Capabilities: Codable, Equatable, Sendable {
   public var hermes: Bool
   public var terminal: Bool
   public var calendar: Bool
+  /// Artifacts the server keeps (`artifacts.*`).
+  public var artifacts: Bool
   /// Scheduled tasks.
   public var automations: Bool
   /// Scheduled tasks are offered as a destination: [automations], and
@@ -10163,6 +10358,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     hermes: Bool = false,
     terminal: Bool = false,
     calendar: Bool = false,
+    artifacts: Bool = false,
     automations: Bool = false,
     scheduledTasks: Bool = false,
     adminPanel: Bool = false,
@@ -10204,6 +10400,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.hermes = hermes
     self.terminal = terminal
     self.calendar = calendar
+    self.artifacts = artifacts
     self.automations = automations
     self.scheduledTasks = scheduledTasks
     self.adminPanel = adminPanel
@@ -10247,6 +10444,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case hermes
     case terminal
     case calendar
+    case artifacts
     case automations
     case scheduledTasks
     case adminPanel
@@ -10291,6 +10489,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.hermes = try container.decodeIfPresent(Bool.self, forKey: .hermes) ?? false
     self.terminal = try container.decodeIfPresent(Bool.self, forKey: .terminal) ?? false
     self.calendar = try container.decodeIfPresent(Bool.self, forKey: .calendar) ?? false
+    self.artifacts = try container.decodeIfPresent(Bool.self, forKey: .artifacts) ?? false
     self.automations = try container.decodeIfPresent(Bool.self, forKey: .automations) ?? false
     self.scheduledTasks = try container.decodeIfPresent(Bool.self, forKey: .scheduledTasks) ?? false
     self.adminPanel = try container.decodeIfPresent(Bool.self, forKey: .adminPanel) ?? false
@@ -10335,6 +10534,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.hermes, forKey: .hermes)
     try container.encode(self.terminal, forKey: .terminal)
     try container.encode(self.calendar, forKey: .calendar)
+    try container.encode(self.artifacts, forKey: .artifacts)
     try container.encode(self.automations, forKey: .automations)
     try container.encode(self.scheduledTasks, forKey: .scheduledTasks)
     try container.encode(self.adminPanel, forKey: .adminPanel)
@@ -55525,6 +55725,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.VisualizationLibrarySource
   }
 
+  /// `artifacts.list`: ArtifactListQuery -> ArtifactList.
+  public enum ArtifactsList: ConduitMethod {
+    public static let name = "artifacts.list"
+    public typealias Params = ConduitProtocol.ArtifactListQuery
+    public typealias Result = ConduitProtocol.ArtifactList
+  }
+
+  /// `artifacts.delete`: ArtifactRef -> ArtifactList.
+  public enum ArtifactsDelete: ConduitMethod {
+    public static let name = "artifacts.delete"
+    public typealias Params = ConduitProtocol.ArtifactRef
+    public typealias Result = ConduitProtocol.ArtifactList
+  }
+
   /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
   /// Flutter page draws with. Refused `rpc.invalidParams` with
   /// `args.reason` `syntax` (with `line` when known), `unsupported` or
@@ -58263,6 +58477,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "embeds.artifactMessage", params: "ArtifactPageMessage", result: "ArtifactPageAnswer"),
   MethodSpec(name: "embeds.visualization", params: "VisualizationPageQuery", result: "VisualizationPage"),
   MethodSpec(name: "embeds.visualizationLibrary", params: "VisualizationLibraryQuery", result: "VisualizationLibrarySource"),
+  MethodSpec(name: "artifacts.list", params: "ArtifactListQuery", result: "ArtifactList"),
+  MethodSpec(name: "artifacts.delete", params: "ArtifactRef", result: "ArtifactList"),
   MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
@@ -59402,8 +59618,11 @@ public enum Conformance {
     "ArtifactDocument",
     "ArtifactDocumentQuery",
     "ArtifactDto",
+    "ArtifactList",
+    "ArtifactListQuery",
     "ArtifactPageAnswer",
     "ArtifactPageMessage",
+    "ArtifactRef",
     "AttachmentAvailability",
     "AttachmentRouteDto",
     "AuthSnapshot",
@@ -59982,6 +60201,7 @@ public enum Conformance {
     "RouteRemap",
     "RpcError",
     "RunCode",
+    "SavedArtifactDto",
     "SavedCredentialsResult",
     "SectionGroupDto",
     "SelectModel",
@@ -60300,8 +60520,11 @@ public enum Conformance {
     case "ArtifactDocument": return try json.roundTrip(ArtifactDocument.self)
     case "ArtifactDocumentQuery": return try json.roundTrip(ArtifactDocumentQuery.self)
     case "ArtifactDto": return try json.roundTrip(ArtifactDto.self)
+    case "ArtifactList": return try json.roundTrip(ArtifactList.self)
+    case "ArtifactListQuery": return try json.roundTrip(ArtifactListQuery.self)
     case "ArtifactPageAnswer": return try json.roundTrip(ArtifactPageAnswer.self)
     case "ArtifactPageMessage": return try json.roundTrip(ArtifactPageMessage.self)
+    case "ArtifactRef": return try json.roundTrip(ArtifactRef.self)
     case "AttachmentAvailability": return try json.roundTrip(AttachmentAvailability.self)
     case "AttachmentRouteDto": return try json.roundTrip(AttachmentRouteDto.self)
     case "AuthSnapshot": return try json.roundTrip(AuthSnapshot.self)
@@ -60880,6 +61103,7 @@ public enum Conformance {
     case "RouteRemap": return try json.roundTrip(RouteRemap.self)
     case "RpcError": return try json.roundTrip(RpcError.self)
     case "RunCode": return try json.roundTrip(RunCode.self)
+    case "SavedArtifactDto": return try json.roundTrip(SavedArtifactDto.self)
     case "SavedCredentialsResult": return try json.roundTrip(SavedCredentialsResult.self)
     case "SectionGroupDto": return try json.roundTrip(SectionGroupDto.self)
     case "SelectModel": return try json.roundTrip(SelectModel.self)
@@ -61211,8 +61435,11 @@ let wireEntries: [UInt64] = [
   0xb4f9f3c6199b, // dto ArtifactDocument
   0x5dc60b6692b1, // dto ArtifactDocumentQuery
   0xbac2f952ad73, // dto ArtifactDto
+  0x755a52f3a616, // dto ArtifactList
+  0xb6966527b363, // dto ArtifactListQuery
   0x289905de1db2, // dto ArtifactPageAnswer
   0x9800219f642e, // dto ArtifactPageMessage
+  0xf8f13dbaa00b, // dto ArtifactRef
   0xcc44de578d52, // dto AttachmentAvailability
   0x3d495fb98a69, // dto AttachmentRouteDto
   0x6a1bf41088e1, // dto AuthSnapshot
@@ -61263,7 +61490,7 @@ let wireEntries: [UInt64] = [
   0x5347c96dd772, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
-  0xeb304071343e, // dto Capabilities
+  0xfebde00ef634, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto
@@ -61791,6 +62018,7 @@ let wireEntries: [UInt64] = [
   0x1f11415407b6, // dto RouteRemap
   0x73e6d5358f00, // dto RpcError
   0x57d6f4965970, // dto RunCode
+  0x8e06e16619ce, // dto SavedArtifactDto
   0xc5494f0a7df8, // dto SavedCredentialsResult
   0xddf54be14e5a, // dto SectionGroupDto
   0xee8a5854cb31, // dto SelectModel
@@ -62250,6 +62478,8 @@ let wireEntries: [UInt64] = [
   0xaa0e7b1658d6, // method apple.refresh
   0xeb4d77ead32d, // method apple.report
   0x6826af160d50, // method apple.status
+  0xb99151806ac3, // method artifacts.delete
+  0x444bda96866f, // method artifacts.list
   0xa060b804bb1d, // method auth.beginWebSignIn
   0xef1c46e89101, // method auth.cancelWebSignIn
   0x2094065bc428, // method auth.completeExternal
@@ -62910,6 +63140,8 @@ let wireEntries: [UInt64] = [
   0xdf2d62ccddec, // name ConduitMethods.appleRefresh
   0xda318ca9d31f, // name ConduitMethods.appleReport
   0x394b1234dfbf, // name ConduitMethods.appleStatus
+  0x9b8fbf202d62, // name ConduitMethods.artifactsDelete
+  0xc3c3145aca41, // name ConduitMethods.artifactsList
   0x078e3f25d1f9, // name ConduitMethods.authBeginWebSignIn
   0x012cf5c57461, // name ConduitMethods.authCancelWebSignIn
   0xf15a1ecf3b40, // name ConduitMethods.authCompleteExternal

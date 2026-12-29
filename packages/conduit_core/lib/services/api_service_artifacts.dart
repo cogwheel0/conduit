@@ -1,7 +1,51 @@
 part of 'api_service.dart';
 
-/// Open WebUI's artifacts (0.14): pages a model made, which the server keeps.
+/// Open WebUI's artifacts (0.14.1): pages a model made, which the server keeps.
 mixin _ArtifactsApi on _ApiServiceBase {
+  /// A page of the artifacts the account can open, last changed first, whose
+  /// titles have every word of [query], and how many there are in all. A server
+  /// without them answers its web page.
+  Future<({List<SavedArtifact> items, int total})> searchArtifacts({
+    required String query,
+    required SavedArtifactsShown shown,
+    required int page,
+  }) => _refusingArtifact(() async {
+    final data = (await _dio.get(
+      '/api/v1/artifacts/search',
+      queryParameters: {
+        if (query.isNotEmpty) 'query': query,
+        'view_option': ?shown.viewOption,
+        'page': page,
+      },
+    )).data;
+    final items = data is Map ? data['items'] : null;
+    final total = data is Map ? data['total'] : null;
+    if (items is! List || total is! int) {
+      throw const ArtifactRefusedException(ArtifactRefusal.failed);
+    }
+    return (
+      items: [for (final row in items) ?SavedArtifact.tryParse(row)],
+      total: total,
+    );
+  });
+
+  /// The id of the user artifact [id] belongs to.
+  Future<String> getArtifactOwner(String id) => _refusingArtifact(() async {
+    final data = (await _dio.get(_artifactAddress(id))).data;
+    final owner = data is Map ? data['user_id'] : null;
+    return owner is String
+        ? owner
+        : throw const ArtifactRefusedException(ArtifactRefusal.failed);
+  });
+
+  /// Deletes artifact [id] for everybody. The server lets its owner, and an
+  /// admin.
+  Future<void> deleteArtifact(String id) => _refusingArtifact(() async {
+    if ((await _dio.delete('${_artifactAddress(id)}/delete')).data != true) {
+      throw const ArtifactRefusedException(ArtifactRefusal.failed);
+    }
+  });
+
   /// Opens artifact [id] for the signed-in user, at its current version. The
   /// answer's address is good for as long as the session: neither it nor an
   /// error that could name it goes on from here.

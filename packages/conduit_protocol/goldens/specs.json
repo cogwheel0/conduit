@@ -1399,6 +1399,16 @@
       "result": "VisualizationLibrarySource"
     },
     {
+      "name": "artifacts.list",
+      "params": "ArtifactListQuery",
+      "result": "ArtifactList"
+    },
+    {
+      "name": "artifacts.delete",
+      "params": "ArtifactRef",
+      "result": "ArtifactList"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"

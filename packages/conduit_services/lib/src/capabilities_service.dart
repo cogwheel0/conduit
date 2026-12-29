@@ -216,6 +216,7 @@ final class CapabilitiesService {
       hermes: tabs.contains(SidebarTabId.hermes),
       terminal: tabs.contains(SidebarTabId.terminal),
       calendar: features.calendar,
+      artifacts: features.artifacts,
       automations: features.automations,
       scheduledTasks: features.scheduledTasks,
       hermesOnly: features.sidebar.hermesOnly,

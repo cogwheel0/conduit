@@ -1,6 +1,7 @@
 import 'access.dart';
 import 'admin.dart';
 import 'accounts.dart';
+import 'artifacts.dart';
 import 'auth.dart';
 import 'automations.dart';
 import 'calendar.dart';
@@ -1586,6 +1587,20 @@ abstract final class ConduitMethodSpecs {
         params: VisualizationLibraryQuery.fromJson,
         result: VisualizationLibrarySource.fromJson,
       );
+
+  // artifacts.*
+
+  static const artifactsList =
+      ConduitMethodSpec<ArtifactListQuery, ArtifactList>(
+        ConduitMethods.artifactsList,
+        params: ArtifactListQuery.fromJson,
+        result: ArtifactList.fromJson,
+      );
+  static const artifactsDelete = ConduitMethodSpec<ArtifactRef, ArtifactList>(
+    ConduitMethods.artifactsDelete,
+    params: ArtifactRef.fromJson,
+    result: ArtifactList.fromJson,
+  );
 
   // diagrams.*
 
@@ -3453,6 +3468,8 @@ abstract final class ConduitMethodSpecs {
         embedsArtifactMessage,
         embedsVisualization,
         embedsVisualizationLibrary,
+        artifactsList,
+        artifactsDelete,
         diagramsRender,
         speechGet,
         speechToggle,

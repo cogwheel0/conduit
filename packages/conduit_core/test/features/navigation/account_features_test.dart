@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/features/artifacts/saved_artifacts.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -187,6 +188,7 @@ void main() {
           ),
           foldersAvailableProvider.overrideWithValue(flags),
           calendarAvailableProvider.overrideWithValue(flags),
+          artifactsAvailableProvider.overrideWithValue(flags),
           automationsAvailableProvider.overrideWithValue(flags),
           notificationTargetsAvailableProvider.overrideWithValue(flags),
           memoriesPermittedProvider.overrideWith((ref) async => flags),
@@ -228,6 +230,7 @@ void main() {
       );
       check(features.folders).isTrue();
       check(features.calendar).isTrue();
+      check(features.artifacts).isTrue();
       check(features.automations).isTrue();
       check(features.webhooks).isTrue();
       check(features.memories).isTrue();
@@ -252,6 +255,7 @@ void main() {
         ),
       );
       check(features.calendar).isFalse();
+      check(features.artifacts).isFalse();
       check(features.automations).isFalse();
       check(features.workspaceSections).isEmpty();
       check(features.sidebarTabs)
