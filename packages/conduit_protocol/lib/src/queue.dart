@@ -156,9 +156,13 @@ abstract class QueuedDraftDto with _$QueuedDraftDto {
   const factory QueuedDraftDto({
     required String id,
 
-    /// The text as it will be sent (mentions in Open WebUI's wire format, for
-    /// a model on its server).
+    /// The text, with the names picked in it in Open WebUI's wire format. As
+    /// it goes out, it is written for the model it goes to.
     required String text,
+
+    /// [text] as the queue draws it, where that is not [text]
+    /// ([ChatMessageDto.shownText]), and as its editor shows it.
+    String? shownText,
     @Default(<ChatFileDto>[]) List<ChatFileDto> files,
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
 
@@ -384,7 +388,8 @@ abstract class QueueFileRef with _$QueueFileRef {
       _$QueueFileRefFromJson(json);
 }
 
-/// Params for `queue.edit`.
+/// Params for `queue.edit`: [text] is what became of [QueuedDraftDto.shownText].
+/// Each picked name it left alone stays one.
 @freezed
 abstract class QueueEdit with _$QueueEdit {
   const factory QueueEdit({

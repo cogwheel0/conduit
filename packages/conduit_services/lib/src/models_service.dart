@@ -54,6 +54,8 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
     show showImageGenerationModel;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show HalfReadTerminalServers, TerminalServerInfo;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         terminalAvailableServersProvider,
@@ -399,6 +401,16 @@ final class ModelsService {
         if (previous == next) return;
         _announce();
       }),
+      // A folder's machine goes by its id until the terminals are read.
+      _container.listen<AsyncValue<List<TerminalServerInfo>>>(
+        terminalAvailableServersProvider,
+        (previous, next) {
+          bool unread(AsyncValue<List<TerminalServerInfo>>? servers) =>
+              servers != null &&
+              (servers.hasError || servers.value is HalfReadTerminalServers);
+          if (unread(previous) && next.hasValue && !unread(next)) _announce();
+        },
+      ),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),

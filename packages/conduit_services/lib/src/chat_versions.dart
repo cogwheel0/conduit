@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'composer_wire.dart';
+
 /// Root questions have no parent whose children the transcript parser
 /// can fold into versions. Use the stored graph, as the phone's pager
 /// does, but keep the alternatives out of the conversation sent to models.
@@ -58,6 +60,7 @@ Future<void> includeRootQuestions(
           ChatMessageVersionDto(
             id: id,
             content: contents[id] ?? '',
+            shownText: shownTextOf(contents[id] ?? ''),
             timestampMs: timestamps[id]!,
           ),
     ],

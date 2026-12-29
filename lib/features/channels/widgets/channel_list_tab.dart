@@ -9,6 +9,7 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../utils/channel_presentation.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -53,6 +54,9 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
 
   String? _activeChannelId;
   final ScrollController _scrollController = ScrollController();
+
+  /// Retry was pressed, and is not answered yet.
+  bool _retrying = false;
 
   @override
   SidebarTabId get sidebarTabId => SidebarTabId.channels;
@@ -313,6 +317,22 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     AdaptiveSnackBar.show(context, message: message);
   }
 
+  Future<void> _retry() async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    setState(() => _retrying = true);
+    try {
+      // A read that began meanwhile may answer in place of this one.
+      await readFirstAnswer(
+        container,
+        channelsListProvider,
+        ask: container.read(channelsListProvider.notifier).refresh,
+      );
+    } on Object {
+      // The tab says so.
+    }
+    if (mounted) setState(() => _retrying = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -327,7 +347,8 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       builder: (context, value, _) {
         final queryLower = value.text.trim().toLowerCase();
 
-        return channelsAsync.when(
+        return channelsAsync.whenRead(
+          retryPressed: _retrying,
           data: (channels) {
             final filtered = queryLower.isEmpty
                 ? channels
@@ -406,8 +427,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
                 Text(l10n.channelLoadError),
                 const SizedBox(height: 8),
                 ConduitTextButton(
-                  onPressed: () =>
-                      ref.read(channelsListProvider.notifier).refresh(),
+                  onPressed: _retry,
                   text: l10n.retry,
                   isPrimary: true,
                 ),

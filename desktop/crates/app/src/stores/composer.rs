@@ -859,6 +859,8 @@ pub enum ComposerEvent {
     /// Several models were chosen where only one may answer now: the message
     /// went to `answers`, the first of them.
     ComparisonOff { answers: String },
+    /// An MCP item's text was given up: the field holds too much for it.
+    ContentTooLarge,
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },
@@ -1050,6 +1052,8 @@ pub struct ComposerStore {
     /// Changes of the mode still out. No read starts meanwhile: its answer
     /// could be of before the change, and come after the change's own.
     approval_sets_out: std::rc::Rc<std::cell::Cell<u32>>,
+    /// How many changes of the mode have ended.
+    approval_sets_ended: u64,
     _approval: Option<Task<()>>,
     /// `@`: the server's users and channels for the query typed.
     pub mention_results: MentionList,
@@ -1257,6 +1261,7 @@ impl ComposerStore {
             approval_asked: 0,
             approval_answered: 0,
             approval_sets_out: Default::default(),
+            approval_sets_ended: 0,
             _approval: None,
             mention_results: MentionList::default(),
             channel: None,

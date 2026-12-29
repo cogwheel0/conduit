@@ -197,6 +197,7 @@ void main() {
     test('carries a one-line preview of each alternative', () {
       final long = List<String>.filled(60, 'word').join('  ');
       final blob = _blob({
+        'q': {..._message('q'), 'content': 'Is <@M:tide|Tide> right?'},
         'r': _message('r', children: ['x', 'y', 'z']),
         'x': _message('x', parent: 'r', role: 'assistant'),
         'y': {
@@ -215,6 +216,7 @@ void main() {
       final previews = graph.siblingsOf('x')!.previews;
       check(previews['x']).equals('text of x');
       check(previews['y']).equals('first line second line');
+      check(graph.siblingsOf('q')!.previews['q']).equals('Is @Tide right?');
       check(previews['z']!.length).isLessOrEqual(161);
       check(previews['z']!).endsWith('…');
       check(previews['z']!).not((it) => it.contains('  '));

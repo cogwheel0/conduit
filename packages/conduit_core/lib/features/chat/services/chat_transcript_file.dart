@@ -6,13 +6,15 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         picturesByName,
         readableThinking,
         semanticDetailsAt;
-import 'package:html_unescape/html_unescape.dart';
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
+import '../../../services/semantic_message_builder.dart'
+    show unescapeRenderedAnswerText;
 import '../../../utils/undisguised_name.dart';
 import '../../librechat/services/librechat_answer_errors.dart'
     show isLibreChatReplyError;
+import '../utils/shown_question_text.dart';
 
 /// The name an answer shows for its [model], which stored [storedName]; null
 /// when there is none a person would know.
@@ -21,9 +23,6 @@ typedef TranscriptModelName = String? Function(
   String? storedName,
 );
 
-final _mention = RegExp(r'<@[A-Z]:[^|>]+\|([^>]+)>');
-final _skillMention = RegExp(r'<\$[^|>]+\|([^>]+)>');
-final _unescape = HtmlUnescape();
 final _blankLinesFirst = RegExp(r'^(?:[ \t]*\n)+');
 final _backticks = RegExp('`+');
 
@@ -44,7 +43,7 @@ String writeChatTranscript({
   required TranscriptModelName modelName,
   bool libreChat = false,
 }) {
-  final heading = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final heading = shownQuestionText(title).replaceAll(RegExp(r'\s+'), ' ').trim();
   final sections = <String>['# ${heading.isEmpty ? 'Chat' : heading}'];
   void add(String speaker, List<String> blocks) => sections.addAll([
     '## $speaker',
@@ -90,11 +89,8 @@ String writeChatTranscript({
 String _oneLine(String text) =>
     undisguisedName(text.replaceAll(RegExp(r'\s+'), ' ').trim());
 
-String _question(String text) => picturesByName(
-  text
-      .replaceAllMapped(_mention, (match) => '@${match[1]}')
-      .replaceAllMapped(_skillMention, (match) => '\$${match[1]}'),
-).trim();
+String _question(String text) =>
+    picturesByName(shownQuestionText(text)).trim();
 
 /// Whether [content], a failed answer's text, is no answer but why it failed.
 /// LibreChat keeps that there, in words of its own ([libreChat]).
@@ -112,14 +108,15 @@ bool _isWhyItFailed(
 }
 
 /// The answer [content] in blocks. Its own words are as the chat shows them:
-/// characters stored for the page are themselves again. The blank lines are the
-/// answer's.
+/// characters stored for the page are themselves again, and code, which is stored
+/// as it was written, stays so. The blank lines are the answer's.
 List<String> _answer(String content, {required bool thinking}) => [
   for (final block in answerBlocks(
     content,
     words: (text, place) => picturesByName(
-      _unescape.convert(
+      unescapeRenderedAnswerText(
         picturesByName(text, hidesUnused: true, section: place),
+        preserveSemanticDetails: true,
       ),
       section: place,
     ),

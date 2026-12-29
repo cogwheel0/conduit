@@ -44,5 +44,6 @@
   "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }

@@ -416,6 +416,8 @@ pub struct RowItem {
     pub role: Role,
     /// The message's text (the shown version's, for answers).
     pub text: String,
+    /// A question's text as drawn, where it is another ([`RowItem::shown`]).
+    pub shown_text: Option<String>,
     /// Answers: the shown version's blocks.
     pub blocks: Vec<MessageBlockDto>,
     pub files: Vec<ChatFileDto>,
@@ -2954,6 +2956,7 @@ impl ChatStore {
                         Role::User
                     },
                     text,
+                    shown_text: shown.map_or(&m.shown_text, |v| &v.shown_text).clone(),
                     blocks,
                     files: m.files.clone(),
                     sources: if assistant { sources } else { vec![] },
@@ -3368,17 +3371,17 @@ impl ChatStore {
             .unwrap_or_default()
     }
 
-    /// The text of answer (or question) `id`: a message, or one of its
-    /// versions.
+    /// The text of answer (or question) `id` as it is drawn: a message, or one
+    /// of its versions.
     pub fn version_text(&self, id: &str) -> Option<String> {
         self.messages().iter().find_map(|m| {
             if m.id == id {
-                return Some(m.content.clone());
+                return Some(m.shown_text.as_ref().unwrap_or(&m.content).clone());
             }
             m.versions
                 .iter()
                 .find(|v| v.id == id)
-                .map(|v| v.content.clone())
+                .map(|v| v.shown_text.as_ref().unwrap_or(&v.content).clone())
         })
     }
 
@@ -4534,6 +4537,7 @@ mod tests {
             artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some(model.into()),
             model_name: None,
@@ -4607,6 +4611,7 @@ mod tests {
             id: id.into(),
             role: role.into(),
             content: content.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: (role == "assistant").then(|| "m".into()),
             model_name: None,
@@ -4657,6 +4662,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: id.into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,
@@ -6847,6 +6853,7 @@ mod tests {
     mod queued_effort;
     mod ran_out;
     mod sent_once;
+    mod shown_questions;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an
@@ -7312,6 +7319,7 @@ mod tests {
             error_code: None,
             id: id.into(),
             content: text.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7492,6 +7500,7 @@ mod tests {
             error_code: None,
             id: "a0".into(),
             content: "Overnight.".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7867,6 +7876,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -7984,6 +7994,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -8525,6 +8536,7 @@ mod tests {
             error_code: Some("rateLimit".into()),
             id: "a1".into(),
             content: String::new(),
+            shown_text: None,
             timestamp_ms: 1,
             model: Some("m".into()),
             model_name: None,
@@ -8573,6 +8585,7 @@ mod tests {
             error_code: None,
             id: "a1".into(),
             content: "old".into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: None,
             model_name: None,

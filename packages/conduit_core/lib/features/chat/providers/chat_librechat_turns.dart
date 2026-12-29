@@ -187,7 +187,7 @@ List<String>? reattachLibreChatFiles(dynamic ref, ChatMessage message) {
 }
 
 String _libreChatDraftTitle(String text) {
-  final line = text.trim().split('\n').first.trim();
+  final line = shownQuestionText(text).trim().split('\n').first.trim();
   if (line.isEmpty) return kNewChatTitle;
   return line.length <= 60 ? line : '${line.substring(0, 57)}...';
 }

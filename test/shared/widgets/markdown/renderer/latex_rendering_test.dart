@@ -181,6 +181,50 @@ void main() {
     }
   });
 
+  testWidgets('a formula shows no placeholder, wherever it stands', (
+    tester,
+  ) async {
+    final never = Completer<void>();
+    LatexRenderingServer.debugStartOverride = () => never.future;
+    for (final (content, shown) in [
+      (r'[at $h$ m](https://a.example/x)', 'h'),
+      (r'~~at $h$ m~~', 'h'),
+      (r'- ~~$h$~~', 'h'),
+      (
+        r'See ![at $h$ m](https://a.example/x.png) here.',
+        r'See at $h$ m here.',
+      ),
+      (r'![at $h$ m](https://a.example/x.png)', r'PICTURE at $h$ m'),
+      (r'Read [at $h$ m](https://a.example/x.pdf) now.', 'at h m'),
+      (r'[at $h$ m](https://a.example/x.pdf)', 'at h m'),
+    ]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ConduitMarkdownWidget(
+                compiledDocument: compilePreparedMarkdownSync(content),
+                imageBuilder: (_, alt, _) => Text('PICTURE $alt'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('LATEX', findRichText: true),
+        findsNothing,
+        reason: content,
+      );
+      expect(find.text(shown), findsOneWidget, reason: content);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   test('a title, a body and a tool\'s result have a formula as the model wrote '
       'it, unescaped once', () {
     const stored = r'\(h &lt; 3 \text{&amp;lt;}\)';

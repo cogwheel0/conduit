@@ -189,6 +189,15 @@ void _batchEndCases() {
           ).copyWith(metadata: const {'backend': kDirectTransport}),
         );
         final yes = EarlierMessagesYes(earlierMessagesNotSent(s.container)!);
+        // Its names are written for the model agreed to, whichever is picked
+        // by then.
+        const marked = 'Is <@M:tide|Tide> right?';
+        final asked = s.container.read(selectedModelProvider)!;
+        final picks = s.container.read(selectedModelProvider.notifier)
+          ..set(hermesSyntheticModel());
+        check(queuedTextNow(s.container, marked)).equals('Is @Tide right?');
+        check(queuedTextNow(s.container, marked, agreed: yes)).equals(marked);
+        picks.set(asked);
         open.set(chat);
         Future<void> refused() =>
             s.reaches(() => s.active?.admissionFailed ?? false);

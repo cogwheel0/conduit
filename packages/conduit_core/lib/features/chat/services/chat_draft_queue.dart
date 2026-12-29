@@ -27,16 +27,18 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
-    show isHermesDesktopComposer;
+    show isHermesDesktopComposer, mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -355,6 +357,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   /// make a message. Context its chat's model cannot use is refused here, as
   /// at Send ([ChatContextNotTakenException]), and stays in the composer.
   /// [model] is the model the message goes to when that is not the selection.
+  /// [text] has the names picked in it as Open WebUI's markup, whichever model
+  /// that is: another may be selected by the time it goes.
   QueuedChatDraft? enqueue(String text, {Model? model}) {
     final trimmed = text.trim();
     final tray = ref.read(attachedFilesProvider);
@@ -422,7 +426,8 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
     return draft;
   }
 
-  /// Replaces a draft's text. A draft being sent cannot change.
+  /// Replaces a draft's text by [text], what became of it as it is drawn
+  /// ([withEditedQuestionText]). A draft being sent cannot change.
   bool editDraft(String draftId, String text) {
     final queue = _active;
     final trimmed = text.trim();
@@ -437,7 +442,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
       (queue) => queue._copyWith(
         drafts: [
           for (final draft in queue.drafts)
-            if (draft.id == draftId) draft.copyWith(text: trimmed) else draft,
+            if (draft.id == draftId)
+              draft.copyWith(text: withEditedQuestionText(draft.text, trimmed))
+            else
+              draft,
         ],
         admissionFailed: false,
         refusal: () => null,

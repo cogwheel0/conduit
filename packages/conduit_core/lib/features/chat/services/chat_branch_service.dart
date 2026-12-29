@@ -5,6 +5,7 @@ import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart'
@@ -89,11 +90,12 @@ final class ChatBranchGraph {
         final id = normalizeMessageId(key);
         if (id == null || value is! Map) return;
         final parentId = normalizeMessageId(value['parentId']);
+        final role = normalizeMessageId(value['role']) ?? '';
         declared[id] = (
           parentId: parentId,
-          role: normalizeMessageId(value['role']) ?? '',
+          role: role,
           childrenIds: coerceMessageIdList(value['childrenIds']),
-          preview: _previewOf(value['content']),
+          preview: _previewOf(value['content'], question: role == 'user'),
         );
         if (parentId != null) {
           pointingAt.putIfAbsent(parentId, () => <String>[]).add(id);
@@ -187,8 +189,8 @@ final _previewWords = RegExp('\\S{1,${_previewLength + 1}}');
 
 /// A message's text on one line, shortened to [_previewLength]. Only plain text
 /// parts count; attachments and other parts have nothing to show here.
-String _previewOf(Object? content) {
-  final String text;
+String _previewOf(Object? content, {required bool question}) {
+  String text;
   if (content is String) {
     text = content;
   } else if (content is List) {
@@ -201,6 +203,7 @@ String _previewOf(Object? content) {
   } else {
     return '';
   }
+  if (question) text = shownQuestionText(text);
   // Read only enough normalized text to distinguish a full preview from a
   // truncated one. Bound each match too: a single word can be megabytes long.
   final preview = StringBuffer();

@@ -564,6 +564,9 @@ impl AssistantRow {
                 "newChat" => std::rc::Rc::new(|window, cx| {
                     window.dispatch_action(Box::new(crate::actions::NewChat), cx)
                 }),
+                "signInToGateway" => std::rc::Rc::new(|window, cx| {
+                    window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
+                }),
                 _ => continue,
             };
             return Some((label, run));

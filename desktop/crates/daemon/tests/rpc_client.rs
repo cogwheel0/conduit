@@ -230,6 +230,26 @@ fn connected(s: &ConnectionState) -> bool {
     matches!(s, ConnectionState::Connected(_))
 }
 
+/// A chat's pictures are inside the answer that opens it, which is one frame.
+#[tokio::test]
+async fn an_answer_with_many_large_pictures_arrives() {
+    let picture = "A".repeat(80 << 20);
+    let length = picture.len();
+    let fake = FakeDaemon::start(
+        "conduit.v1",
+        standard(move |_, _| Reply::Result(json!({"picture": picture}))),
+    )
+    .await;
+    let config = RpcConfig::new(TOKEN, "0.0.0-test");
+    let (client, mut rx) = RpcClient::start(config, &tokio::runtime::Handle::current());
+    client.set_endpoint(Some(fake.port));
+    wait_state(&mut rx, connected).await;
+    let chat = client.call_value("chats.get", json!({"id": "c1"})).await;
+    let chat = chat.expect("the chat does not open");
+    assert_eq!(chat["picture"].as_str().map(str::len), Some(length));
+    assert_eq!(fake.connections(), 1, "the link was lost");
+}
+
 #[tokio::test]
 async fn sends_origin_and_token_subprotocol_then_handshakes_first() {
     let fake = FakeDaemon::start(

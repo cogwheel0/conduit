@@ -215,6 +215,7 @@ impl ChatPane {
             .map(|(i, message)| QueuedDraftDto {
                 id: i.to_string(),
                 text: message.text.clone(),
+                shown_text: None,
                 files: message.files.clone(),
                 context: message.options.context.clone(),
                 frozen: false,

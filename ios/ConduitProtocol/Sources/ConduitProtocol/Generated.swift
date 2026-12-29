@@ -14357,6 +14357,10 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   public var id: String
   /// Empty while the chat has no name; a UI then says "New Chat".
   public var title: String
+  /// The title as it is stored, which Rename starts from, where [title]
+  /// draws it otherwise: it holds Open WebUI's markup of a picked model or
+  /// skill.
+  public var storedTitle: String?
   public var updatedAtMs: Int
   public var pinned: Bool
   public var archived: Bool
@@ -14400,6 +14404,7 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   public init(
     id: String,
     title: String,
+    storedTitle: String? = nil,
     updatedAtMs: Int,
     pinned: Bool = false,
     archived: Bool = false,
@@ -14416,6 +14421,7 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   ) {
     self.id = id
     self.title = title
+    self.storedTitle = storedTitle
     self.updatedAtMs = updatedAtMs
     self.pinned = pinned
     self.archived = archived
@@ -14434,6 +14440,7 @@ public struct ChatSummary: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case title
+    case storedTitle
     case updatedAtMs
     case pinned
     case archived
@@ -14453,6 +14460,7 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.title = try container.decode(String.self, forKey: .title)
+    self.storedTitle = try container.decodeIfPresent(String.self, forKey: .storedTitle)
     self.updatedAtMs = try container.decode(Int.self, forKey: .updatedAtMs)
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     self.archived = try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
@@ -14472,6 +14480,7 @@ public struct ChatSummary: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.storedTitle, forKey: .storedTitle)
     try container.encode(self.updatedAtMs, forKey: .updatedAtMs)
     try container.encode(self.pinned, forKey: .pinned)
     try container.encode(self.archived, forKey: .archived)
@@ -14744,6 +14753,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var id: String
   public var role: String
   public var content: String
+  /// A user's message as drawn, where [content] has markup for a picked
+  /// model or skill: with its name. Plain text; edits take [content].
+  public var shownText: String?
   public var timestampMs: Int
   public var model: String?
   /// The stored model name, independent of the current catalog.
@@ -14751,10 +14763,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// Current assistant rows only. Absent means no footer actions.
   public var answer: AnswerPresentationDto?
   /// The links in this answer are its Open WebUI server's (the core's
-  /// `answerLinksAreOpenWebUi`): one to a channel there is asked about with
-  /// `channels.resolveLink`. In any other answer a link is a web link. A
-  /// version, and an answer being written, say it for themselves
-  /// ([ChatMessageVersionDto.openWebUiLinks], [TurnBlocks.openWebUiLinks]).
+  /// `answerLinksAreOpenWebUi`): `channels.resolveLink` is asked about one to
+  /// a channel. A version and an answer being written say it for themselves.
   public var openWebUiLinks: Bool
   /// Enabled question actions in menu order (edit, copy, delete). Ignore
   /// unknown ids. Absent or empty means no actions.
@@ -14777,9 +14787,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var rating: Int?
   /// What was attached to a question, or generated with an answer.
   public var files: [ChatFileDto]
-  /// An assistant message, ready to draw: files, status, content,
-  /// error, code executions, sources and follow-ups, in the order
-  /// [MessageBlockKind] gives. Empty for the user's messages.
+  /// An assistant message, ready to draw, in the order [MessageBlockKind]
+  /// gives. Empty for the user's messages.
   public var blocks: [MessageBlockDto]
   /// An assistant message's artifacts, in order; empty for the user's
   /// messages and for answers without any.
@@ -14864,6 +14873,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     id: String,
     role: String,
     content: String,
+    shownText: String? = nil,
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
@@ -14900,6 +14910,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.id = id
     self.role = role
     self.content = content
+    self.shownText = shownText
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
@@ -14938,6 +14949,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case id
     case role
     case content
+    case shownText
     case timestampMs
     case model
     case modelName
@@ -14977,6 +14989,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.id = try container.decode(String.self, forKey: .id)
     self.role = try container.decode(String.self, forKey: .role)
     self.content = try container.decode(String.self, forKey: .content)
+    self.shownText = try container.decodeIfPresent(String.self, forKey: .shownText)
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
@@ -15016,6 +15029,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encode(self.role, forKey: .role)
     try container.encode(self.content, forKey: .content)
+    try container.encodeIfPresent(self.shownText, forKey: .shownText)
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
@@ -15302,6 +15316,8 @@ public struct ChatUsageDto: Codable, Equatable, Sendable {
 public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var id: String
   public var content: String
+  /// As [ChatMessageDto.shownText], for an earlier version of a question.
+  public var shownText: String?
   public var timestampMs: Int
   public var model: String?
   /// Its model's name when it answered, as [ChatMessageDto.modelName], and
@@ -15330,6 +15346,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public init(
     id: String,
     content: String,
+    shownText: String? = nil,
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
@@ -15346,6 +15363,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   ) {
     self.id = id
     self.content = content
+    self.shownText = shownText
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
@@ -15364,6 +15382,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case content
+    case shownText
     case timestampMs
     case model
     case modelName
@@ -15383,6 +15402,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.content = try container.decode(String.self, forKey: .content)
+    self.shownText = try container.decodeIfPresent(String.self, forKey: .shownText)
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
@@ -15402,6 +15422,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.content, forKey: .content)
+    try container.encodeIfPresent(self.shownText, forKey: .shownText)
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
@@ -39210,9 +39231,12 @@ public struct KeptDraftFile: Codable, Equatable, Sendable {
 /// One message queued behind a running answer.
 public struct QueuedDraftDto: Codable, Equatable, Sendable {
   public var id: String
-  /// The text as it will be sent (mentions in Open WebUI's wire format, for
-  /// a model on its server).
+  /// The text, with the names picked in it in Open WebUI's wire format. As
+  /// it goes out, it is written for the model it goes to.
   public var text: String
+  /// [text] as the queue draws it, where that is not [text]
+  /// ([ChatMessageDto.shownText]), and as its editor shows it.
+  public var shownText: String?
   public var files: [ChatFileDto]
   public var context: [ContextAttachmentDto]
   /// Being stopped for, or being sent: it cannot be edited or removed.
@@ -39228,6 +39252,7 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
   public init(
     id: String,
     text: String,
+    shownText: String? = nil,
     files: [ChatFileDto] = [],
     context: [ContextAttachmentDto] = [],
     frozen: Bool = false,
@@ -39236,6 +39261,7 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
   ) {
     self.id = id
     self.text = text
+    self.shownText = shownText
     self.files = files
     self.context = context
     self.frozen = frozen
@@ -39246,6 +39272,7 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case id
     case text
+    case shownText
     case files
     case context
     case frozen
@@ -39257,6 +39284,7 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.text = try container.decode(String.self, forKey: .text)
+    self.shownText = try container.decodeIfPresent(String.self, forKey: .shownText)
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files) ?? []
     self.context = try container.decodeIfPresent([ContextAttachmentDto].self, forKey: .context) ?? []
     self.frozen = try container.decodeIfPresent(Bool.self, forKey: .frozen) ?? false
@@ -39268,6 +39296,7 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.shownText, forKey: .shownText)
     try container.encode(self.files, forKey: .files)
     try container.encode(self.context, forKey: .context)
     try container.encode(self.frozen, forKey: .frozen)
@@ -39804,7 +39833,8 @@ public struct QueueFileRef: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `queue.edit`.
+/// Params for `queue.edit`: [text] is what became of [QueuedDraftDto.shownText].
+/// Each picked name it left alone stays one.
 public struct QueueEdit: Codable, Equatable, Sendable {
   public var chatId: String
   public var draftId: String
@@ -40797,6 +40827,10 @@ public struct ServerStatus: Codable, Equatable, Sendable {
   /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
   /// always` when the server is set to Always use Tailscale.
   public var errorArgs: [String: String]
+  /// A sign-in proxy answered in the server's place ([reachability] is
+  /// `notOpenWebUi` then). For an account being added, its sign-in goes
+  /// first: what that captures goes to `auth.completeExternal`.
+  public var behindProxy: Bool
 
   public init(
     activeServerId: String? = nil,
@@ -40808,7 +40842,8 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     maxSupportedVersion: String,
     takesPastedToken: Bool = true,
     errorCode: String? = nil,
-    errorArgs: [String: String] = [:]
+    errorArgs: [String: String] = [:],
+    behindProxy: Bool = false
   ) {
     self.activeServerId = activeServerId
     self.capabilities = capabilities
@@ -40820,6 +40855,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.takesPastedToken = takesPastedToken
     self.errorCode = errorCode
     self.errorArgs = errorArgs
+    self.behindProxy = behindProxy
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -40833,6 +40869,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     case takesPastedToken
     case errorCode
     case errorArgs
+    case behindProxy
   }
 
   public init(from decoder: Decoder) throws {
@@ -40847,6 +40884,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.takesPastedToken = try container.decodeIfPresent(Bool.self, forKey: .takesPastedToken) ?? true
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.errorArgs = try container.decodeIfPresent([String: String].self, forKey: .errorArgs) ?? [:]
+    self.behindProxy = try container.decodeIfPresent(Bool.self, forKey: .behindProxy) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -40861,6 +40899,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     try container.encode(self.takesPastedToken, forKey: .takesPastedToken)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.errorArgs, forKey: .errorArgs)
+    try container.encode(self.behindProxy, forKey: .behindProxy)
   }
 }
 
@@ -61239,8 +61278,8 @@ let wireEntries: [UInt64] = [
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0x7bfaabf4cc08, // dto ChatMenuAbilities
-  0x79b8889b4584, // dto ChatMessageDto
-  0xb93e4334f7fe, // dto ChatMessageVersionDto
+  0xed6c6b26e195, // dto ChatMessageDto
+  0xc481f948f081, // dto ChatMessageVersionDto
   0x7ed9e5f85103, // dto ChatOlderResult
   0x2b48781db083, // dto ChatPromptAnswer
   0x7eb2e271c557, // dto ChatPromptAnswerItem
@@ -61265,7 +61304,7 @@ let wireEntries: [UInt64] = [
   0x48a806dbab68, // dto ChatSettingsState
   0x31887429d9a6, // dto ChatShare
   0x8e672e524011, // dto ChatSourceDto
-  0x0519f73e5ff3, // dto ChatSummary
+  0x6fddef693b1d, // dto ChatSummary
   0x2bf6fecc4cb7, // dto ChatSystemPrompt
   0x3661b9d7d6f5, // dto ChatTagEdit
   0x5a753d68e806, // dto ChatTaskDto
@@ -61677,7 +61716,7 @@ let wireEntries: [UInt64] = [
   0x7b6026350f3f, // dto QueueState
   0x03f13ed876a7, // dto QueuedAttachmentDto
   0xd59c8cb38b73, // dto QueuedCompletionDto
-  0xc795824d4c57, // dto QueuedDraftDto
+  0x282c9b4a8ff8, // dto QueuedDraftDto
   0xa1448fc55b17, // dto QueuedTurnRef
   0xbf6b28a7f085, // dto QuickPillOption
   0xdc46bd46d326, // dto QuickPillOptions
@@ -61732,7 +61771,7 @@ let wireEntries: [UInt64] = [
   0x185c5f308f1f, // dto ServerHttpsOfferRequest
   0x4dd05af60b7d, // dto ServerRef
   0x9783b750a5cc, // dto ServerSaidDto
-  0xc658b646802c, // dto ServerStatus
+  0x933376c30d27, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
   0x811b8fabe2bc, // dto ServerUseHttpsRequest
   0x52d8c5a35582, // dto ServerVersionRef

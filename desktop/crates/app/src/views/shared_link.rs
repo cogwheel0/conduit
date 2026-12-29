@@ -1,6 +1,8 @@
-//! A shared chat's link (`https://server/s/{id}`, Open WebUI's): opened
-//! read-only in the main window when its server is the account in charge's,
-//! wherever it comes from (a link clicked in a chat, `conduit://shared`).
+//! A link to a chat on an Open WebUI server: a shared one
+//! (`https://server/s/{id}`) is opened read-only in the main window when its
+//! server is the account in charge's, wherever it comes from (a link clicked
+//! in a chat, `conduit://shared`); one of the account's own
+//! (`https://server/c/{id}`), clicked in a chat, opens as any chat.
 //!
 //! The daemon decides (`chats.openShared`) and fetches nothing from a server
 //! no account of the user's is on; this only says what it found. A link to
@@ -15,30 +17,67 @@ use gpui_kit::{App, AsyncApp};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::media::{LinkTarget, ServerOrigin, classify};
 use crate::views::channels::link::Click;
 
-/// Whether `url` is a shared chat's link: http(s), a host, and a path that
-/// ends in `/s/{id}` (the core's `parseSharedChatLink` decides the rest).
-pub fn is_shared_chat_link(url: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(url) else {
-        return false;
-    };
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        return false;
+/// What a link to a chat names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkKind {
+    /// A shared chat, `/s/{id}`.
+    Shared,
+    /// One of an account's own, `/c/{id}`.
+    Own,
+}
+
+/// What chat `url` links to, if it does: http(s), a host, and a path that
+/// ends in `/s/{id}` or `/c/{id}`, as the core's `parseChatLink` reads it
+/// (which also decides whose server it is). Its cases are in
+/// `openwebui_chat_link.json`.
+pub fn chat_link(url: &str) -> Option<LinkKind> {
+    // The parser takes a backslash for a slash.
+    let parsed = url::Url::parse(url).ok().filter(|_| !url.contains('\\'))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
     }
     let segments: Vec<&str> = parsed
         .path_segments()
         .map(|s| s.filter(|s| !s.is_empty()).collect())
         .unwrap_or_default();
-    match segments.as_slice() {
-        [.., "s", id] => {
-            (1..=128).contains(&id.len())
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        }
-        _ => false,
+    let (kind, id) = match segments.as_slice() {
+        [.., "s", id] => (LinkKind::Shared, id),
+        [.., "c", id] => (LinkKind::Own, id),
+        _ => return None,
+    };
+    let is_id = (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    is_id.then_some(kind)
+}
+
+/// The full address of `url`, a path alone to a chat (`/c/{id}`, `/s/{id}`) in
+/// words `server` holds, which it is then on: the core's `parseChatLink` with an
+/// `onServer`. Its cases are the `paths` of `openwebui_chat_link.json`.
+pub fn on_server(url: &str, server: Option<&ServerOrigin>) -> Option<String> {
+    let path = url.trim().split(['?', '#']).next()?;
+    // The server never writes the path it is served under.
+    let alone = path.split('/').filter(|s| !s.is_empty()).count() == 2;
+    if !alone || !path.starts_with('/') || url.contains('\\') {
+        return None;
     }
+    match classify(url, server) {
+        LinkTarget::Server(full) if chat_link(&full).is_some() => Some(full),
+        _ => None,
+    }
+}
+
+/// [`chat_link`] for a shared chat's link alone.
+pub fn is_shared_chat_link(url: &str) -> bool {
+    chat_link(url) == Some(LinkKind::Shared)
 }
 
 /// What the window does with the daemon's answer for a link.
@@ -55,8 +94,8 @@ pub enum Plan {
     },
     /// The server refused it: deleted, or not shared with this account.
     Unavailable,
-    /// The server refused the account's session: it says nothing of the chat.
-    SignedOut,
+    /// Said in a notice that goes by itself, with nothing to choose.
+    Say(String),
     /// Anything else went wrong (offline, the server failed).
     Failed,
     /// Straight to the browser, as any link clicked in a chat goes.
@@ -80,17 +119,34 @@ pub fn clicked_plan(plan: Plan, clicked: bool) -> Plan {
     }
 }
 
-/// The plan for `result`, the daemon's answer for a link.
-pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n) -> Plan {
+/// The plan for `result`, the daemon's answer for the link `url`.
+pub fn plan(
+    url: &str,
+    result: Result<SharedLinkOpened, conduit_daemon::RpcError>,
+    l: &L10n,
+) -> Plan {
+    let own = chat_link(url) == Some(LinkKind::Own);
+    let host = || {
+        url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default()
+    };
     let opened = match result {
         Ok(opened) => opened,
         Err(e) if e.code == ErrorCode::NotFound => {
-            let signed_out = e.args.get("reason").is_some_and(|r| r == "signedOut");
-            return if signed_out {
-                Plan::SignedOut
+            // The session was refused, which says nothing of the chat.
+            return if e.args.get("reason").is_some_and(|r| r == "signedOut") {
+                Plan::Say(l.answer_error_signed_out(&host()))
+            } else if own {
+                Plan::Say(l.chat_link_unavailable())
             } else {
                 Plan::Unavailable
             };
+        }
+        // A chat that is here opens without the server.
+        Err(e) if e.code == ErrorCode::Offline && own => {
+            return Plan::Say(l.chat_link_not_on_device(&host()));
         }
         Err(_) => return Plan::Failed,
     };
@@ -101,7 +157,11 @@ pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n
             None => Plan::Failed,
         },
         SharedLinkOutcome::OtherAccount => Plan::Browser {
-            title: l.desktop_shared_link_other_account_title(),
+            title: if own {
+                l.chat_link_other_account_title()
+            } else {
+                l.desktop_shared_link_other_account_title()
+            },
             message: l.desktop_shared_link_other_account_message(&server),
             no_account: false,
         },
@@ -115,7 +175,7 @@ pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n
     }
 }
 
-/// Opens `url`, a shared chat's link, as [`plan`] says. `clicked`: a link
+/// Opens `url`, a link to a chat, as [`plan`] says. `clicked`: a link
 /// clicked in a chat, which goes to the browser as any link does when no
 /// account of the user's is on its server, or when the lookup itself fails
 /// ([`clicked_plan`]), and does nothing once another link was clicked.
@@ -161,11 +221,8 @@ pub fn apply(plan: Plan, url: String, cx: &mut App) {
                 present_sheet(window, spec, cx).detach();
             });
         }
-        Plan::SignedOut => {
-            let server = url::Url::parse(&url).ok();
-            let server = server.as_ref().and_then(|u| u.host_str());
+        Plan::Say(text) => {
             if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
-                let text = l.answer_error_signed_out(server.unwrap_or_default());
                 toast(&stores, text, cx);
             }
         }
@@ -192,7 +249,7 @@ pub fn resolve(
         .connection
         .read(cx)
         .rpc()
-        .call::<methods::ChatsOpenShared>(&SharedLinkRef { url });
+        .call::<methods::ChatsOpenShared>(&SharedLinkRef { url: url.clone() });
     let stores = stores.clone();
     let asked = stores.accounts.read(cx).scope_key();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -206,7 +263,7 @@ pub fn resolve(
                 return;
             }
             let l = cx.l10n().clone();
-            done(Some(clicked_plan(plan(result, &l), clicked)), cx);
+            done(Some(clicked_plan(plan(&url, result, &l), clicked)), cx);
         });
     })
     .detach();
@@ -282,6 +339,9 @@ fn toast(stores: &Stores, text: String, cx: &mut App) {
 mod tests {
     use super::*;
 
+    const SHARED: &str = "https://glaze.example.org/s/p1";
+    const OWN: &str = "https://glaze.example.org/c/chat-9";
+
     /// Clone Chat names a server that wasn't reached, and keeps the reason of
     /// one that refused.
     #[test]
@@ -303,19 +363,31 @@ mod tests {
     }
 
     #[test]
-    fn a_shared_chat_link_is_http_with_s_and_an_id() {
-        for (url, is) in [
-            ("https://chat.example.com/s/5b1e0c2d-pond", true),
-            ("http://10.0.0.4:8080/s/abc_123", true),
-            ("https://example.com/owui/s/abc", true),
-            ("https://chat.example.com/c/5b1e0c2d", false),
-            ("https://chat.example.com/s/", false),
-            ("https://chat.example.com/s/a/b", false),
-            ("conduit://chat/s/abc", false),
-            ("file:///s/abc", false),
-            ("https://chat.example.com/s/a%2Fb", false),
-        ] {
-            assert_eq!(is_shared_chat_link(url), is, "{url}");
+    fn a_link_to_a_chat_is_read_as_the_core_reads_it() {
+        let file = crate::shared_cases::file("openwebui_chat_link.json");
+        for case in file["cases"].as_array().unwrap() {
+            let link = case["link"].as_str().unwrap();
+            let kind = match case["kind"].as_str() {
+                Some("shared") => Some(LinkKind::Shared),
+                Some("chat") => Some(LinkKind::Own),
+                _ => None,
+            };
+            assert_eq!(chat_link(link), kind, "{}", case["name"]);
+        }
+        for case in file["paths"].as_array().unwrap() {
+            let link = case["link"].as_str().unwrap();
+            let server = ServerOrigin {
+                id: "acct-1".into(),
+                url: case["server"].as_str().unwrap().into(),
+            };
+            let full = on_server(link, Some(&server));
+            // One with an address is read without the server.
+            if chat_link(link).is_some() {
+                assert_eq!(full, None, "{}", case["name"]);
+                continue;
+            }
+            let on = case["on"].as_str().map(|on| format!("{on}{}", link.trim()));
+            assert_eq!(full, on, "{}", case["name"]);
         }
     }
 
@@ -332,34 +404,58 @@ mod tests {
     fn the_window_opens_what_the_daemon_opened_and_offers_the_browser_otherwise() {
         let l = L10n::new("en");
         assert_eq!(
-            plan(Ok(opened(SharedLinkOutcome::Opened, Some("shared:p1"))), &l),
+            plan(
+                SHARED,
+                Ok(opened(SharedLinkOutcome::Opened, Some("shared:p1"))),
+                &l
+            ),
             Plan::Open("shared:p1".into())
         );
         assert_eq!(
-            plan(Ok(opened(SharedLinkOutcome::OwnChat, Some("chat-9"))), &l),
+            plan(
+                OWN,
+                Ok(opened(SharedLinkOutcome::OwnChat, Some("chat-9"))),
+                &l
+            ),
             Plan::Open("chat-9".into())
         );
         assert!(matches!(
-            plan(Ok(opened(SharedLinkOutcome::NoAccount, None)), &l),
+            plan(SHARED, Ok(opened(SharedLinkOutcome::NoAccount, None)), &l),
             Plan::Browser {
                 no_account: true,
                 ..
             }
         ));
         assert!(matches!(
-            plan(Ok(opened(SharedLinkOutcome::OtherAccount, None)), &l),
+            plan(
+                SHARED,
+                Ok(opened(SharedLinkOutcome::OtherAccount, None)),
+                &l
+            ),
             Plan::Browser {
                 no_account: false,
                 ..
             }
         ));
-        let gone = conduit_daemon::RpcError::new(ErrorCode::NotFound);
-        assert_eq!(plan(Err(gone), &l), Plan::Unavailable);
-        let mut ended = conduit_daemon::RpcError::new(ErrorCode::NotFound);
-        ended.args.insert("reason".into(), "signedOut".into());
-        assert_eq!(plan(Err(ended), &l), Plan::SignedOut);
-        let offline = conduit_daemon::RpcError::new(ErrorCode::Offline);
-        assert_eq!(plan(Err(offline), &l), Plan::Failed);
+        let refused = |code| conduit_daemon::RpcError::new(code);
+        let gone = || Err(refused(ErrorCode::NotFound));
+        assert_eq!(plan(SHARED, gone(), &l), Plan::Unavailable);
+        assert_eq!(plan(OWN, gone(), &l), Plan::Say(l.chat_link_unavailable()));
+        let offline = || Err(refused(ErrorCode::Offline));
+        assert_eq!(plan(SHARED, offline(), &l), Plan::Failed);
+        assert_eq!(
+            plan(OWN, offline(), &l),
+            Plan::Say(l.chat_link_not_on_device("glaze.example.org"))
+        );
+        // An ended session says nothing of the chat.
+        for url in [SHARED, OWN] {
+            let mut ended = refused(ErrorCode::NotFound);
+            ended.args.insert("reason".into(), "signedOut".into());
+            assert_eq!(
+                plan(url, Err(ended), &l),
+                Plan::Say(l.answer_error_signed_out("glaze.example.org"))
+            );
+        }
     }
 
     /// Clone Chat's copy opens only while the account that asked is still
@@ -483,14 +579,17 @@ mod tests {
     #[test]
     fn a_clicked_link_opens_in_the_browser_when_it_cannot_open_here() {
         let l = L10n::new("en");
-        let no_account = plan(Ok(opened(SharedLinkOutcome::NoAccount, None)), &l);
-        let other = plan(Ok(opened(SharedLinkOutcome::OtherAccount, None)), &l);
+        let no_account = plan(OWN, Ok(opened(SharedLinkOutcome::NoAccount, None)), &l);
+        let other = plan(OWN, Ok(opened(SharedLinkOutcome::OtherAccount, None)), &l);
+        assert!(matches!(&other, Plan::Browser { title, .. }
+            if *title == l.chat_link_other_account_title()));
         assert_eq!(clicked_plan(Plan::Failed, true), Plan::Web);
         assert_eq!(clicked_plan(no_account.clone(), true), Plan::Web);
         assert_eq!(clicked_plan(Plan::Failed, false), Plan::Failed);
         assert_eq!(clicked_plan(no_account.clone(), false), no_account);
         assert_eq!(clicked_plan(other.clone(), true), other);
         assert_eq!(clicked_plan(Plan::Unavailable, true), Plan::Unavailable);
-        assert_eq!(clicked_plan(Plan::SignedOut, true), Plan::SignedOut);
+        let said = Plan::Say("Signed out".into());
+        assert_eq!(clicked_plan(said.clone(), true), said);
     }
 }

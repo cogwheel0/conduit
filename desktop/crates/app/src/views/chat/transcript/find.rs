@@ -477,6 +477,7 @@ mod tests {
             id: id.into(),
             role: role.into(),
             content: content.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: (role == "assistant").then(|| "m".into()),
             model_name: None,
@@ -553,6 +554,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: "c1".into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,
@@ -678,7 +680,11 @@ mod tests {
     fn finds_questions_and_answers_in_reading_order_and_wraps(cx: &mut TestAppContext) {
         let (_, transcript, cx) = open(
             vec![
-                message("u1", "user", "How far is the moon?"),
+                // Found as drawn, by the core's text for it.
+                ChatMessageDto {
+                    shown_text: Some("How far is the @moon?".into()),
+                    ..message("u1", "user", "How far is the <@M:m|it>?")
+                },
                 message(
                     "a1",
                     "assistant",

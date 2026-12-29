@@ -377,7 +377,7 @@ final class NotificationsService {
       final notice = AnswerNotice(
         chatId: notification.sourceId,
         messageId: messageId,
-        title: chatNameOf(notification.title),
+        title: shownChatNameOf(notification.title),
       );
       // The notice carries the account it was heard under: told only while
       // that account (on the same socket) is still the one in charge, as a
