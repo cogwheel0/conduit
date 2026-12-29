@@ -5,8 +5,9 @@ use std::rc::Rc;
 use conduit_protocol::MessageBlockDto;
 use gpui_kit::App;
 
-use super::{AssistantRow, ColumnOffer};
+use super::{AssistantRow, ColumnOf, ColumnOffer, RowFlags, column_row};
 use crate::l10n::ActiveL10n as _;
+use crate::stores::chat::RowItem;
 use crate::views::chat::error_words::error_text;
 use crate::views::chat::hermes_blocks::Run;
 use crate::views::chat::transcript::Transcript;
@@ -17,12 +18,7 @@ impl AssistantRow {
     /// the chat shows: as Regenerate under that column, it moves the chat there
     /// first.
     pub(in crate::views::chat) fn run_again(&self) -> Option<Run> {
-        let other = self.column_of.as_ref().filter(|of| !of.current);
-        let offered = match other {
-            Some(of) => ColumnOffer::of(&self.flags, &self.item, of).retries,
-            None => crate::views::chat::actions::runs_again(&self.flags, &self.item),
-        };
-        if !offered || self.item.streaming {
+        if !offers_retry(&self.flags, &self.item, self.column_of.as_ref()) || self.item.streaming {
             return None;
         }
         let (store, answer) = (self.host.store.clone(), self.item.key.clone());
@@ -42,10 +38,17 @@ impl AssistantRow {
         block: &MessageBlockDto,
         cx: &App,
     ) -> Option<HttpsWords> {
-        let writes = self.flags.can_follow_up;
         (!self.item.streaming)
-            .then(|| https_words(block, writes, self.run_again().is_some(), cx))
+            .then(|| https_words(block, &self.flags, &self.item, self.column_of.as_ref(), cx))
             .flatten()
+    }
+}
+
+/// Whether the error of `item`, a row or the comparison column `of`, has Retry.
+fn offers_retry(flags: &RowFlags, item: &RowItem, of: Option<&ColumnOf>) -> bool {
+    match of.filter(|of| !of.current) {
+        Some(of) => ColumnOffer::of(flags, item, of).retries,
+        None => crate::views::chat::actions::runs_again(flags, item),
     }
 }
 
@@ -57,20 +60,28 @@ pub(in crate::views::chat) struct HttpsWords {
     pub offered: bool,
 }
 
-/// In a chat this account `writes` in, Use https is offered as long as the `http`
+/// Where this account can follow up, Use https is offered as long as the `http`
 /// address is in use. Once the `https` one is, nothing sends the person to
-/// Settings any more: Retry stands there, or without one (not `again`), as in a
-/// temporary chat, the message is to be sent again.
-fn https_words(block: &MessageBlockDto, writes: bool, again: bool, cx: &App) -> Option<HttpsWords> {
+/// Settings any more: Retry stands there, or without one, as in a temporary chat,
+/// the message is to be sent again. `item`, `flags` and `of` are those the answer
+/// is drawn with.
+fn https_words(
+    block: &MessageBlockDto,
+    flags: &RowFlags,
+    item: &RowItem,
+    of: Option<&ColumnOf>,
+    cx: &App,
+) -> Option<HttpsWords> {
     if block.r#type.as_deref() != Some("failure.httpsOnly") {
         return None;
     }
     let l10n = cx.l10n();
+    let writes = flags.can_follow_up;
     let offered = writes && super::queued::https_can_help(cx);
     if !offered && !super::queued::https_in_use(cx) {
         return None;
     }
-    let text = match (again || !writes, offered) {
+    let text = match (offers_retry(flags, item, of) || !writes, offered) {
         (true, _) => l10n.queued_needs_https(),
         (false, true) => l10n.desktop_https_then_send_again(),
         (false, false) => l10n.desktop_https_now_send_again(),
@@ -79,15 +90,22 @@ fn https_words(block: &MessageBlockDto, writes: bool, again: bool, cx: &App) -> 
 }
 
 /// What screen readers hear of an answer that just failed with `error`: what its
-/// row in `transcript` says.
+/// row in `transcript`, or its column there, says.
 pub fn failed_words(error: &MessageBlockDto, transcript: &Transcript, cx: &App) -> String {
     let flags = transcript.flags(cx);
     let store = transcript.store.read(cx);
-    let again = (store.rows().iter().rev())
+    (store.rows().iter().rev())
         .filter_map(|row| store.item(*row))
-        .find(|item| item.blocks.contains(error))
-        .is_some_and(|item| crate::views::chat::actions::runs_again(&flags, &item));
-    https_words(error, flags.can_follow_up, again, cx)
+        .find_map(|item| {
+            if item.columns.len() < 2 {
+                return (item.blocks.contains(error))
+                    .then(|| https_words(error, &flags, &item, None, cx));
+            }
+            let col = item.columns.iter().find(|c| c.blocks.contains(error))?;
+            let (row, flags, of) = column_row(&item, col, &flags);
+            Some(https_words(error, &flags, &row, Some(&of), cx))
+        })
+        .flatten()
         .map_or_else(|| error_text(error, cx.l10n()), |words| words.text)
 }
 
@@ -96,7 +114,7 @@ mod tests {
     use conduit_protocol::{Event, SendTurnAccepted, TurnFailed, methods};
     use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
-    use super::super::{RowFlags, RowHost, RowSink, queued};
+    use super::super::{RowHost, RowSink, queued};
     use super::*;
     use crate::stores::Stores;
     use crate::stores::accounts::tests::{account, list};
@@ -205,7 +223,8 @@ mod tests {
     }
 
     /// A chat of an account at `url`, whose one answer failed with `failure`: its
-    /// `own`, a `temporary` one, or one it can only `read`.
+    /// `own`, a `temporary` one, or one it can only `read`. In a comparison, the
+    /// answer the chat goes on from (`column`) or the `other column`'s.
     fn failed(
         cx: &mut TestAppContext,
         url: &'static str,
@@ -214,13 +233,26 @@ mod tests {
     ) -> (FakeDaemon, Stores, Entity<ChatStore>, tempfile::TempDir) {
         let daemon = FakeDaemon::new();
         daemon.on::<methods::ChatsGet>(move |_| {
+            let error = serde_json::json!([{"kind": "error", "type": failure}]);
+            let mut answer = serde_json::json!(
+                {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2});
+            if chat != "other column" {
+                answer["blocks"] = error.clone();
+            }
+            if chat.ends_with("column") {
+                answer["comparison"] = serde_json::json!([
+                    {"index": 0, "answerIds": ["a1"], "model": "m"},
+                    {"index": 1, "answerIds": ["b1"], "model": "n"}]);
+                answer["versions"] = serde_json::json!([
+                    {"id": "b1", "content": "", "timestampMs": 2, "model": "n", "slot": 1,
+                     "blocks": if chat == "column" { serde_json::json!([]) } else { error }}]);
+            }
             Ok(serde_json::json!({"chat": {
                 "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1},
                 "readOnly": chat == "read",
                 "messages": [
                     {"id": "u1", "role": "user", "content": "Low?", "timestampMs": 1},
-                    {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
-                     "blocks": [{"kind": "error", "type": failure}]},
+                    answer,
                 ],
             }}))
         });
@@ -296,7 +328,31 @@ mod tests {
                 "temporary",
                 sends_now,
             ),
-            ("https://chat.example", "failure.httpsOnly", "read", moved),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "read",
+                moved.clone(),
+            ),
+            ("http://chat.example", "failure.httpsOnly", "column", None),
+            (
+                "http://chat.example",
+                "failure.httpsOnly",
+                "other column",
+                None,
+            ),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "column",
+                moved.clone(),
+            ),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "other column",
+                moved,
+            ),
             ("http://chat.example", "failure.unreachable", "own", None),
         ] {
             let (_daemon, _stores, store, _temp) = failed(cx, url, failure, chat);
@@ -305,7 +361,11 @@ mod tests {
                 assert!(!s.is_streaming(), "{chat}");
                 s.item(*s.rows().last().unwrap()).unwrap()
             });
-            let block = item.blocks[0].clone();
+            let at = usize::from(chat == "other column");
+            let block = match item.columns.get(at) {
+                Some(col) => col.blocks[0].clone(),
+                None => item.blocks[0].clone(),
+            };
             let host = RowHost {
                 store: store.downgrade(),
                 pane: RowSink::None,
@@ -323,10 +383,19 @@ mod tests {
                 "{url} {failure} {chat}"
             );
             let flags = transcript.read_with(vcx, |t, cx| t.flags(cx));
-            let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
+            let drawn = item.clone();
+            let mut row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
+            if chat.ends_with("column") {
+                row = row.update(vcx, |r, cx| {
+                    let _ = r.columns(&drawn, (false, 0), None, cx);
+                    r.compare[at].1.clone()
+                });
+            }
             row.read_with(vcx, |r, cx| {
                 assert_eq!(r.https_words(&block, cx), offered, "{url} {failure} {chat}");
-                assert_eq!(r.run_again().is_some(), chat == "own", "{chat}");
+                if !chat.ends_with("column") {
+                    assert_eq!(r.run_again().is_some(), chat == "own", "{chat}");
+                }
             });
         }
     }
