@@ -34,7 +34,7 @@ use gpui_kit::{
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::files::{
-    FileRef, file_image_state, save_marked, say_failed, stage_bytes, stage_file,
+    FileRef, save_marked, say_failed, stage_bytes, stage_file, whole_picture,
 };
 
 /// One picture the viewer can show.
@@ -109,6 +109,12 @@ pub fn open(images: Vec<ViewerImage>, start: usize, cx: &mut App) {
     }
 }
 
+/// A picture's load, cancelled with it, and what came of it.
+struct Shown {
+    picture: Option<Result<Arc<RenderImage>, ()>>,
+    _load: gpui_kit::Task<()>,
+}
+
 pub struct ImageViewer {
     images: Vec<ViewerImage>,
     index: usize,
@@ -116,8 +122,8 @@ pub struct ImageViewer {
     focus: FocusHandle,
     /// The picture area's size last frame, for fit and zoom steps.
     area: Rc<std::cell::Cell<(f32, f32)>>,
-    /// Decoded inline pictures, by index.
-    decoded: std::collections::HashMap<usize, Arc<RenderImage>>,
+    /// The whole picture at `index`, which nothing else keeps.
+    shown: Option<Shown>,
     save_failed: bool,
 }
 
@@ -136,7 +142,7 @@ impl ImageViewer {
             zoom: Zoom::Fit,
             focus,
             area: Rc::new(std::cell::Cell::new((0., 0.))),
-            decoded: Default::default(),
+            shown: None,
             save_failed: false,
         }
     }
@@ -158,36 +164,55 @@ impl ImageViewer {
         self.load(window, cx).ok().flatten()
     }
 
+    /// Lets go of the picture shown, its texture too.
+    fn let_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Ok(picture)) = self.shown.take().and_then(|s| s.picture) {
+            cx.drop_image(picture, Some(window));
+        }
+    }
+
     /// The picture: `Ok(None)` while it loads, `Err` when it could not be
     /// read or decoded (the viewer says so, not "loading" for ever).
     fn load(
         &mut self,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Option<Arc<RenderImage>>, ()> {
-        match self.current().clone() {
-            ViewerImage::File { file, .. } => match file_image_state(&file, window, cx) {
-                None => Ok(None),
-                Some(result) => result.map(Some).map_err(|_| ()),
-            },
-            ViewerImage::Data { image, .. } => {
-                if let Some(done) = self.decoded.get(&self.index) {
-                    return Ok(Some(done.clone()));
+        if self.shown.is_none() {
+            let loading = match self.current().clone() {
+                ViewerImage::File { file, .. } => match whole_picture(file, cx) {
+                    Some(loading) => loading,
+                    None => return Ok(None),
+                },
+                ViewerImage::Data { image, .. } => {
+                    let renderer = cx.svg_renderer();
+                    cx.background_spawn(async move {
+                        crate::stores::media::decode_picture(&image, renderer)
+                    })
                 }
-                let decoded = crate::stores::media::decode_picture(&image, cx.svg_renderer())
-                    .map_err(|_| ())?;
-                self.decoded.insert(self.index, decoded.clone());
-                Ok(Some(decoded))
-            }
+            };
+            let load = cx.spawn(async move |this, cx| {
+                let picture = loading.await.map_err(|_| ());
+                let _ = this.update(cx, |s: &mut Self, cx| {
+                    if let Some(shown) = &mut s.shown {
+                        shown.picture = Some(picture);
+                    }
+                    cx.notify();
+                });
+            });
+            self.shown = Some(Shown {
+                picture: None,
+                _load: load,
+            });
         }
+        let picture = self.shown.as_ref().and_then(|s| s.picture.clone());
+        picture.transpose()
     }
 
     /// Try Again on a server picture that failed.
-    fn retry(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if let ViewerImage::File { file, .. } = self.current().clone() {
-            crate::stores::files::retry_file_image(&file, cx);
-            cx.notify();
-        }
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.let_go(window, cx);
+        cx.notify();
     }
 
     pub fn go(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -195,6 +220,7 @@ impl ImageViewer {
         if n < 2 {
             return;
         }
+        self.let_go(window, cx);
         self.index = (self.index as isize + by).rem_euclid(n) as usize;
         self.zoom = Zoom::Fit;
         self.save_failed = false;
@@ -713,6 +739,7 @@ mod tests {
         };
         let (view, vcx) =
             cx.add_window_view(move |window, cx| ImageViewer::new(vec![broken], 0, window, cx));
+        vcx.run_until_parked();
         view.update_in(vcx, |v, window, cx| {
             assert_eq!(
                 v.load(window, cx).map(|p| p.is_some()),
@@ -720,6 +747,42 @@ mod tests {
                 "loading for ever"
             );
         });
+    }
+
+    /// The viewer shows the whole picture, and keeps only the one it shows.
+    #[gpui_kit::test]
+    fn the_viewer_lets_go_of_a_picture_it_left(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(crate::views::test_globals);
+        let picture = |shade: u8| {
+            let mut png = std::io::Cursor::new(vec![]);
+            let pixels = image::RgbImage::from_pixel(2000, 1500, image::Rgb([shade; 3]));
+            image::DynamicImage::ImageRgb8(pixels)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            ViewerImage::Data {
+                image: Arc::new(Image::from_bytes(
+                    gpui_kit::ImageFormat::Png,
+                    png.into_inner(),
+                )),
+                name: format!("shade {shade}.png"),
+            }
+        };
+        let images = vec![picture(10), picture(200)];
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ImageViewer::new(images, 0, window, cx));
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            view.update_in(vcx, |v, window, cx| v.picture(window, cx).expect("shown"))
+        };
+        let first = {
+            let first = shown(vcx);
+            assert_eq!(first.size(0).width.0, 2000);
+            Arc::downgrade(&first)
+        };
+        view.update_in(vcx, |v, window, cx| v.go(1, window, cx));
+        let second = shown(vcx);
+        assert_eq!(second.as_bytes(0).unwrap()[0], 200);
+        assert!(first.upgrade().is_none(), "the first picture is still kept");
     }
 
     #[gpui_kit::test]

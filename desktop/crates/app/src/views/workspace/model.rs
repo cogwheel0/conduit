@@ -450,7 +450,7 @@ impl ModelEditor {
                 return None;
             }
             return match media::image_state(&url, window, cx)? {
-                Ok(loaded) => Some(gpui_kit::ImageSource::Render(loaded.render)),
+                Ok(loaded) => Some(gpui_kit::ImageSource::Render(loaded.tile.render)),
                 Err(_) => None,
             };
         }
