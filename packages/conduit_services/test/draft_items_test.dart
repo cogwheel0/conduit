@@ -11,6 +11,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart'
     show AppDatabase, ChatsCompanion;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -77,6 +78,35 @@ final class _KeptIn extends NoNativeShareStaging {
 
   @override
   Future<Directory?> keptRoot() async => root;
+}
+
+/// Stores items once the test says so, or refuses them. With [holdsRead] it
+/// waits before it reads what is there.
+final class _HeldStore extends ComposerDraftStore {
+  _HeldStore(super.database, {this.holdsRead = false});
+
+  final bool holdsRead;
+  final asked = Completer<void>();
+  final stores = Completer<bool>();
+
+  @override
+  Future<List<String>> readItems(String scope, String chatId) async {
+    if (holdsRead) {
+      asked.complete();
+      await stores.future;
+    }
+    return super.readItems(scope, chatId);
+  }
+
+  @override
+  Future<bool> saveItems(
+    String scope,
+    String chatId,
+    List<String> items,
+  ) async {
+    if (!asked.isCompleted) asked.complete();
+    return await stores.future && await super.saveItems(scope, chatId, items);
+  }
 }
 
 /// What an unsent message holds beside its words, as a window stores it and
@@ -320,6 +350,75 @@ void main() {
     await services.draftItems!.letGo([unnamed, named, 'direct-held-1']);
     check(copies()).deepEquals([named]);
   });
+
+  test('a copy that another window takes out of the draft while this one stores '
+      'it is still named', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final items = services.draftItems!;
+    final draft = await services.drafts.contextFor(null, null);
+    final store = _HeldStore(
+      runtime.container.read(directLocalDatabaseProvider),
+      holdsRead: true,
+    );
+    final saves = items.save(
+      (
+        owner: draft.owner,
+        scope: draft.scope,
+        chatId: draft.chatId,
+        store: store,
+        temporary: draft.temporary,
+      ),
+      [file(kept)],
+      atWrite: () {},
+    );
+    await store.asked.future;
+    await services.drafts.save(const DraftSave(items: []));
+    await items.sweep();
+    store.stores.complete(true);
+
+    check(await saves).isTrue();
+    await items.sweep();
+    check((await services.drafts.get(const DraftRef())).items)
+        .isNotNull()
+        .deepEquals([file(kept)]);
+    check((await read(routes, kept)).status).equals(200);
+  });
+
+  for (final stored in [true, false]) {
+    test('a copy let go while a draft that names it is being stored '
+        '${stored ? 'stays' : 'goes once that is refused'}', () async {
+      final (services, routes) = run();
+      final kept = await keep(routes);
+      final items = services.draftItems!;
+      final draft = await services.drafts.contextFor(null, null);
+      final store = _HeldStore(
+        runtime.container.read(directLocalDatabaseProvider),
+      );
+      final saves = items.save(
+        (
+          owner: draft.owner,
+          scope: draft.scope,
+          chatId: draft.chatId,
+          store: store,
+          temporary: draft.temporary,
+        ),
+        [file(kept)],
+        atWrite: () {},
+      );
+      await store.asked.future;
+
+      // Another window's draft was the last to name it.
+      await items.letGo([kept]);
+      check(copies()).deepEquals([kept]);
+
+      store.stores.complete(stored);
+      check(await saves).equals(stored);
+      await items.sweep();
+      check(copies()).deepEquals([if (stored) kept]);
+    });
+  }
 
   test(
     'a start deletes what an earlier run left that no draft names',

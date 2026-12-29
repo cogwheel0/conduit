@@ -70,6 +70,11 @@ final class DraftItemsService {
   /// under: only a window of that one can name it.
   final _made = <String, AccountScope>{};
 
+  /// The saves under way: the copies that each is about to name, and those that
+  /// it may though no draft names them.
+  final _saving =
+      <({AccountScope account, Set<String> names, Set<String> free})>[];
+
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
 
@@ -107,7 +112,9 @@ final class DraftItemsService {
   };
 
   bool _isAwaited(String name) =>
-      _making.contains(name) || (_made[name]?.isSameAccount ?? false);
+      _making.contains(name) ||
+      _saving.any((save) => save.names.contains(name)) ||
+      (_made[name]?.isSameAccount ?? false);
 
   /// What a draft holds that is [stored] so.
   static List<DraftItemDto> told(List<String> stored) {
@@ -142,14 +149,38 @@ final class DraftItemsService {
     List<DraftItemDto> items, {
     required void Function() atWrite,
   }) async {
+    // Whatever lets go of them meanwhile, as another window can.
+    final save = (
+      account: AccountScope.capture(_container),
+      names: {for (final item in items) ?item.file?.kept},
+      free: {
+        for (final MapEntry(:key, :value) in _made.entries)
+          if (value.isSameAccount) key,
+      },
+    );
+    _saving.add(save);
+    var stored = false;
+    try {
+      return stored = await _save(draft, items, save.free, atWrite: atWrite);
+    } finally {
+      _saving.removeWhere((other) => identical(other.names, save.names));
+      if (!stored) _look();
+    }
+  }
+
+  /// [free] are the copies that it may name though no draft does.
+  Future<bool> _save(
+    ComposerDraftContext draft,
+    List<DraftItemDto> items,
+    Set<String> free, {
+    required void Function() atWrite,
+  }) async {
     final store = draft.store!;
     final before = await store.readItems(draft.scope, draft.chatId);
-    final known = {
+    final had = {
       for (final payload in before) ?StoredComposerItem.keptName(payload),
-      ...await _namedIn(_inCharge),
-      for (final MapEntry(:key, :value) in _made.entries)
-        if (value.isSameAccount) key,
     };
+    final known = {...had, ...await _namedIn(_inCharge), ...free};
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
@@ -162,6 +193,10 @@ final class DraftItemsService {
     final names = {
       for (final payload in after) ?StoredComposerItem.keptName(payload),
     };
+    for (final other in _saving) {
+      if (!other.account.isSameAccount) continue;
+      other.free.addAll(had.difference(names).where(other.names.contains));
+    }
     // A sweep can have read this draft before, and the one a file comes from
     // after.
     _named.addAll(names);
