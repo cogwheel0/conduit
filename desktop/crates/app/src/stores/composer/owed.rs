@@ -325,12 +325,23 @@ impl ComposerStore {
             .collect()
     }
 
-    /// A message that was not sent goes back to `home`'s chat: the drafts of others
-    /// that it went out from hold its words no longer.
+    /// The draft that a message for `key`'s chat goes back to if it is not sent: that
+    /// chat's, or once that is deleted the one it was written in, also with newer words.
+    /// None where neither is there.
+    pub fn home_of(&self, key: &DraftKey, along: &Along) -> Option<DraftKey> {
+        let from = along.sending.iter().map(|(key, _)| key);
+        let mut homes = std::iter::once(key)
+            .chain(from)
+            .map(|key| self.owed.now(key));
+        homes.find(|key| !self.owed.is_gone(key))
+    }
+
+    /// A message that was not sent goes back to its `home` ([`Self::home_of`]): the
+    /// drafts of others that it went out from hold its words no longer.
     pub fn leaves_others(&mut self, home: &DraftKey, along: &Along, cx: &mut Context<Self>) {
         let home = self.owed.now(home);
         for key in self.still_out(along) {
-            if key != home && self.draft.as_ref() != Some(&key) {
+            if key != home {
                 self.save_now(&key, "", cx);
             }
         }
@@ -480,6 +491,8 @@ impl ComposerStore {
                     return;
                 };
                 let _ = call.await;
+                // What is held for a chat is stored there once that one is read.
+                let _ = this.update(cx, |s, cx| s.store_items(cx));
             }
         })
         .detach();
@@ -502,10 +515,10 @@ impl ComposerStore {
         if own {
             // It has these words already, as far as they were stored.
             self.save_now(&self.owed.now(&key), text, cx);
-            self.store_items(cx);
         } else {
             self.save_below(key, text, cx);
         }
+        self.store_items(cx);
     }
 
     fn hold_unsent(&mut self, home: Home, used: OneShot, cx: &mut Context<Self>) {

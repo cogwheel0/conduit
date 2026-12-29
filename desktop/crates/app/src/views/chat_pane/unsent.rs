@@ -277,25 +277,30 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shown = (home.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
-        let key = DraftKey {
+        let chat = DraftKey {
             chat_id: home.chat_id,
             folder_id: home.folder,
         };
+        let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
+            return self.not_sent(vec![used], cx);
+        };
+        // Back where it was written, it is in a chat that stores its draft.
+        let temporary = home.temporary && key == chat;
+        let shown = (key.chat_id.as_ref()).is_some_and(|chat_id| self.shows(chat_id, cx));
         let store = self.composer_store.read(cx);
-        if store.finds_back(&key, shown, home.temporary, &mut used) {
-            self.composer_store
-                .update(cx, |c, cx| c.leaves_others(&key, &used.along, cx));
-            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
-        }
-        if home.temporary || !self.composer_store.read(cx).takes_back(&used) {
+        let in_box = store.finds_back(&key, shown, temporary, &mut used);
+        if !in_box && (temporary || !store.takes_back(&used)) {
             return self.not_sent(vec![used], cx);
         }
+        // It has its place by now: only then do others let go of it.
+        self.composer_store
+            .update(cx, |c, cx| c.leaves_others(&key, &used.along, cx));
+        if in_box {
+            return (self.composer).update(cx, |c, cx| c.give_back(text, used, window, cx));
+        }
         // First: it knows by the draft's send which words are there.
-        self.composer_store.update(cx, |c, cx| {
-            c.leaves_others(&key, &used.along, cx);
-            c.keep_unsent(key, text, used.clone(), cx)
-        });
+        self.composer_store
+            .update(cx, |c, cx| c.keep_unsent(key, text, used.clone(), cx));
         self.composer.update(cx, |c, cx| c.message_kept(&used, cx));
     }
 

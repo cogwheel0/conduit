@@ -654,10 +654,16 @@ fn keeps_drafts(daemon: &FakeDaemon) -> Drafts {
 
 /// Words that were stored as they were typed, and are refused by the queue with
 /// another chat open, are in their chat's draft once, and in no other: also those that
-/// waited behind the first message of a new chat, whether that is shown then or not.
+/// waited behind the first message of a new chat, whether that is shown then, or
+/// another, or New Chat again.
 #[gpui_kit::test]
 fn refused_words_that_were_stored_before_are_back_once(cx: &mut TestAppContext) {
-    for (made, stays) in [(true, false), (false, false), (false, true)] {
+    for (made, then) in [
+        (true, "elsewhere"),
+        (false, "elsewhere"),
+        (false, "stays"),
+        (false, "new chat"),
+    ] {
         let (daemon, stores, pane, held, vcx) = sent(false, cx);
         refuse_the_queue(&daemon);
         let drafts = keeps_drafts(&daemon);
@@ -685,10 +691,12 @@ fn refused_words_that_were_stored_before_are_back_once(cx: &mut TestAppContext) 
             })
         });
         vcx.run_until_parked();
-        if !stays {
-            stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
-            vcx.run_until_parked();
-        }
+        stores.navigation.update(vcx, |n, cx| match then {
+            "elsewhere" => n.open("c9", cx),
+            "new chat" => n.new_chat(false, cx),
+            _ => {}
+        });
+        vcx.run_until_parked();
         if let Some(held) = held {
             held.release();
             vcx.run_until_parked();
@@ -700,12 +708,62 @@ fn refused_words_that_were_stored_before_are_back_once(cx: &mut TestAppContext) 
         wait(vcx);
         stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
         vcx.run_until_parked();
-        assert_eq!(typed(&pane, vcx), "And egrets?", "{made} {stays}");
+        assert_eq!(typed(&pane, vcx), "And egrets?", "{made} {then}");
         wait(vcx);
         let drafts = drafts.lock().unwrap();
-        assert_eq!(drafts["c1"], "And egrets?", "{made} {stays}");
+        assert_eq!(drafts["c1"], "And egrets?", "{made} {then}");
         let new_chats = drafts.get("").map_or("", String::as_str);
-        assert_eq!(new_chats, "", "{made} {stays}");
+        assert_eq!(new_chats, "", "{made} {then}");
+    }
+}
+
+/// The new chat that a message waited for is deleted before its queue refuses it:
+/// the words, and what went with them, are in New Chat again, where they were
+/// written, also when something newer was written there since.
+#[gpui_kit::test]
+fn refused_words_of_a_deleted_chat_are_back_in_new_chat(cx: &mut TestAppContext) {
+    for newer in [false, true] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let wait = |vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        type_text("And egrets?", &pane, vcx);
+        wait(vcx);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        waits_with_knowledge(&pane, vcx);
+        if newer {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+            type_text("Or a grebe?", &pane, vcx);
+            wait(vcx);
+        }
+        stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(queued(&daemon).len(), 1, "not on its way");
+        pane.update(vcx, |p, cx| {
+            p.composer_store
+                .update(cx, |c, cx| c.chat_deleted("c1", cx))
+        });
+        adding.release();
+        vcx.run_until_parked();
+        wait(vcx);
+        let words = match newer {
+            true => "Or a grebe?\n\nAnd egrets?",
+            false => "And egrets?",
+        };
+        assert_eq!(drafts.lock().unwrap()[""], words);
+        assert!(!drafts.lock().unwrap().contains_key("c1"));
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), words);
+        assert_eq!(knowledge(&pane, vcx), ["k1"]);
+        assert_eq!(notices(&stores, vcx), 0, "nothing is lost");
     }
 }
 
