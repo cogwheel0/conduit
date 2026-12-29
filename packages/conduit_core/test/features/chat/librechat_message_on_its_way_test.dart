@@ -95,6 +95,7 @@ final class _Device {
         ),
         directLocalDatabaseProvider.overrideWithValue(direct),
         isOnlineProvider.overrideWithValue(true),
+        libreChatStopFallbackProvider.overrideWithValue(Duration.zero),
         activeConversationProvider.overrideWith(_Active.new),
         isAuthenticatedProvider2.overrideWithValue(false),
         reviewerModeProvider.overrideWithValue(false),
@@ -262,9 +263,13 @@ final class _Device {
     await durableSend(app, words, null);
   }
 
-  Future<void> untilTold(String words) => _until(
-    () => app.read(streamingContentProvider)?.contains(words) ?? false,
-  );
+  Future<void> untilTold(String words) {
+    final told = Completer<void>();
+    final listening = app.listen(streamingContentProvider, (_, said) {
+      if (!told.isCompleted && (said?.contains(words) ?? false)) told.complete();
+    }, fireImmediately: true);
+    return told.future.whenComplete(listening.close);
+  }
 
   Future<void> untilAsked(int times) => _until(() => asked == times);
 }
@@ -580,14 +585,26 @@ void main() {
         .firstWhere((message) => message.role == 'user');
     var takes = 0;
     device.app.read(leftInBoxProvider).left(sent.id, () => takes++);
-    unawaited(
+    void again() => unawaited(
       regenerateHistoricalMessageById(
         device.app,
         device.app.read(chatMessagesProvider).last.id,
       ).catchError((Object _) {}),
     );
+    // Left there by an answer before.
+    device.app.read(streamingContentProvider.notifier).set('A reef knot.');
+    again();
     await device.untilStreamed();
     check(takes).equals(0);
+    await device.app.read(stopGenerationSettledProvider)();
+    await device.untilQuiet();
+    check(
+      device.app.read(chatMessagesProvider).last,
+    ).has((message) => message.error, 'error').isNull();
+    check(takes, because: 'stopped before its first word').equals(0);
+
+    again();
+    await device._until(() => device.chat.streams.length == 2);
     device.chat
       ..created('u-1', 'Which knot?')
       ..text('a-1', 'A bowline.');

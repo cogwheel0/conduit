@@ -355,6 +355,19 @@ List<List<ChatStatusUpdate>> groupHermesToolStatuses(
 bool _isHermesToolStatus(ChatStatusUpdate status) =>
     status.action?.startsWith('hermes_tool_') ?? false;
 
+/// Whether [message] says or holds anything of an answer, a tool's work alone
+/// included: not one that was stopped before its first word.
+bool holdsAnswer(ChatMessage message) =>
+    message.content.trim().isNotEmpty ||
+    hermesThoughtsOf(message.metadata).isNotEmpty ||
+    (message.attachmentIds?.isNotEmpty ?? false) ||
+    (message.files?.isNotEmpty ?? false) ||
+    (message.output?.isNotEmpty ?? false) ||
+    (message.embeds?.isNotEmpty ?? false) ||
+    message.codeExecutions.isNotEmpty ||
+    message.sources.isNotEmpty ||
+    message.statusHistory.any(_isHermesToolStatus);
+
 /// Whether a row of a grouped response, its tool statuses moved away
 /// ([groupHermesToolStatuses]), has nothing left to show and is drawn as
 /// nothing.
@@ -365,16 +378,9 @@ bool canCollapseGroupedAssistantRow(
 }) {
   return !showModelHeader &&
       !showActionBar &&
-      message.content.trim().isEmpty &&
-      hermesThoughtsOf(message.metadata).isEmpty &&
-      (message.attachmentIds?.isEmpty ?? true) &&
-      (message.files?.isEmpty ?? true) &&
-      (message.output?.isEmpty ?? true) &&
-      (message.embeds?.isEmpty ?? true) &&
+      !holdsAnswer(message) &&
       message.statusHistory.isEmpty &&
       message.followUps.isEmpty &&
-      message.codeExecutions.isEmpty &&
-      message.sources.isEmpty &&
       message.error == null;
 }
 

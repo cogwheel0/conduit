@@ -292,6 +292,18 @@ void main() {
           );
           await ask(again);
           check(takes, because: 'it failed again').equals(0);
+          hermes
+            ..asked = Completer<void>()
+            ..answer = Completer<void>();
+          final stopped = again().catchError((Object _) {});
+          await hermes.asked.future;
+          await app.read(stopGenerationSettledProvider)();
+          hermes.answer.completeError(StateError('Stopped.'));
+          await stopped;
+          check(app.read(chatMessagesProvider).last)
+            ..has((message) => message.isStreaming, 'streaming').isFalse()
+            ..has((message) => message.error, 'error').isNull();
+          check(takes, because: 'stopped before its first word').equals(0);
           if (edited) {
             await from.store!.save(from.scope, from.chatId, 'And high?');
           }

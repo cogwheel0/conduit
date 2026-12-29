@@ -3,6 +3,7 @@ import 'package:riverpod/riverpod.dart';
 import '../../../models/chat_message.dart';
 import '../../../providers/chat_picks_session.dart';
 import '../providers/chat_providers.dart';
+import '../views/transcript_rows.dart' show holdsAnswer;
 
 /// What a message that failed left in its message box: the box and its files let go
 /// of a message only once its turn runs, so one that never got that far is in its
@@ -45,12 +46,10 @@ final class LeftInBox {
 
   void _look() {
     final messages = _container.read(chatMessagesProvider);
-    final streams =
-        _container.read(streamingContentProvider)?.trim().isNotEmpty ?? false;
     final shown = _conversation;
     _left.removeWhere((_, left) => !identical(left.conversation, shown));
     for (final id in [..._left.keys]) {
-      if (!_isAnswered(messages, id, streams: streams)) continue;
+      if (!_isAnswered(messages, id)) continue;
       for (final take in _left.remove(id)!.takes) {
         take();
       }
@@ -58,11 +57,7 @@ final class LeftInBox {
     if (_left.isEmpty) _close();
   }
 
-  static bool _isAnswered(
-    List<ChatMessage> messages,
-    String id, {
-    required bool streams,
-  }) {
+  bool _isAnswered(List<ChatMessage> messages, String id) {
     final at = messages.lastIndexWhere((message) => message.id == id);
     return at >= 0 &&
         messages
@@ -72,11 +67,19 @@ final class LeftInBox {
               (message) =>
                   message.error == null &&
                   message.metadata?['archivedVariant'] != true &&
-                  (!message.isStreaming ||
-                      streams ||
-                      message.content.trim().isNotEmpty),
+                  (holdsAnswer(message) || _streams(message)),
             );
   }
+
+  /// Whether words of [message] have come that are not in it yet.
+  bool _streams(ChatMessage message) =>
+      message.isStreaming &&
+      (_container
+              .read(chatMessagesProvider.notifier)
+              .contentForStreamingMessage(message.id)
+              ?.trim()
+              .isNotEmpty ??
+          false);
 
   void _close() {
     for (final watch in _watches) {
