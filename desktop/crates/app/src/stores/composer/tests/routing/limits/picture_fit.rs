@@ -113,101 +113,174 @@ fn a_picture_with_room_again_while_converting_goes_as_it_was(cx: &mut TestAppCon
     assert!(done(&store, "Egret.png", cx), "converted though it fits");
 }
 
-/// `disk`'s copies; the one of `name` is told of once the test says so.
-fn slow_copy(disk: &Disk, name: &'static str) -> (Copies, futures::channel::oneshot::Sender<()>) {
-    let (tx, rx) = futures::channel::oneshot::channel::<()>();
-    let (rx, copies) = (Mutex::new(Some(rx)), disk.copies());
-    let keep = copies.keep;
+/// A conversion from before the message went to another model, which takes less:
+/// what it made does not go there, whichever ends first (each run has its own
+/// order).
+#[gpui_kit::test(iterations = 10)]
+fn a_conversion_for_the_model_before_does_not_count(cx: &mut TestAppContext) {
+    let (convert, made) = jpegs_of(10 * MIB);
+    let (_daemon, store, gates) = budget_store_with(Some(convert), cx);
+    let seen = events(&store, cx);
+    let egret = a_picture("Egret.png", 12 * MIB);
+    store.update(cx, |s, cx| s.add_paths(&[egret], cx));
+    cx.run_until_parked();
+    let _unanswered = std::mem::take(&mut *gates.lock().unwrap());
+    let refusal = |limit: usize| UploadError {
+        reason: Some("imagesTooLarge".into()),
+        limit: Some((limit * MIB) as u64),
+        ..UploadError::manual("imagesTooLarge")
+    };
+    store.update(cx, |s, cx| {
+        let egret = s.attachments[0].local_id;
+        s.upload_failed(egret, refusal(11), cx);
+        s.upload_failed(egret, refusal(5), cx);
+    });
+    cx.run_until_parked();
+    open_all_gates(&gates, cx);
+    assert_eq!(made.lock().unwrap().len(), 2);
+    assert_eq!(refusals(&seen), ["fileTooLarge"]);
+    store.read_with(cx, |s, _| assert_eq!(s.attachments[0].name, "Egret.png"));
+}
+
+/// What happens to the draft of a picture that became a JPEG.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    /// The picture's copy, begun as it was added, is there.
+    Picture,
+    /// The JPEG's copy is there, or could not be made.
+    Jpeg(bool),
+    /// The account's rule makes the chat a temporary one.
+    Temporary,
+}
+
+type Told = futures::channel::oneshot::Sender<bool>;
+
+/// `disk`'s copies of files; of each of `names` it is told by the test whether
+/// it was made.
+fn told_copies(disk: &Disk, names: [&'static str; 2]) -> (Copies, [Option<Told>; 2]) {
+    let copies = disk.copies();
+    let (keep, read) = (copies.keep, copies.read);
+    let (one, waits_one) = futures::channel::oneshot::channel::<bool>();
+    let (two, waits_two) = futures::channel::oneshot::channel::<bool>();
+    let waits = Mutex::new([Some(waits_one), Some(waits_two)]);
     let keep = Box::new(
         move |key, of: String, bytes| -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
-            let wait = (of == name).then(|| rx.lock().unwrap().take().expect("copied once"));
+            let at = names.iter().position(|name| *name == of);
+            let wait = at.map(|at| waits.lock().unwrap()[at].take().expect("copied once"));
             let kept = keep(key, of, bytes);
             Box::pin(async move {
-                if let Some(wait) = wait {
-                    let _ = wait.await;
+                if let Some(wait) = wait
+                    && !wait.await.unwrap_or(false)
+                {
+                    return None;
                 }
                 kept.await
             })
         },
     );
-    let read = copies.read;
-    (Copies { keep, read }, tx)
+    (Copies { keep, read }, [Some(one), Some(two)])
 }
 
-/// Egret as the draft has it: its name and what its copy holds.
-fn drafted(disk: &Disk) -> (String, Option<usize>) {
-    let egret = disk.items("c-direct").remove(1).file.unwrap();
-    let kept = disk.kept.lock().unwrap();
-    let size = egret.kept.map(|name| kept[&name].len());
-    (egret.name, size)
-}
-
-/// Adds two pictures over the budget: the second goes as a JPEG of 3 MB.
-fn add_two(store: &Entity<ComposerStore>, gates: &NamedGates, cx: &mut TestAppContext) {
+/// Two pictures of 12 MB, the second of which goes as a JPEG of 3 MB, over the
+/// drafts of `disk`. The test tells when Egret's copies are there.
+fn egret_as_jpeg(
+    disk: &Disk,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerStore>, [Option<Told>; 2]) {
+    let (convert, _) = jpegs_of(3 * MIB);
+    let (copies, told) = told_copies(disk, ["Egret.png", "Egret.jpg"]);
+    let (daemon, store, gates) = budget_store_over(Some((disk, copies)), Some(convert), cx);
     let heron = a_picture("Heron.png", 12 * MIB);
     let egret = a_picture("Egret.png", 12 * MIB);
     store.update(cx, |s, cx| s.add_paths(&[heron, egret], cx));
     cx.run_until_parked();
-    open_all_gates(gates, cx);
-    assert!(done(store, "Egret.jpg", cx), "not sent as a JPEG");
-}
-
-/// Whether Egret is back after a restart as `name`, `size` bytes long.
-fn back_as(disk: &Disk, name: &str, size: usize, cx: &mut TestAppContext) {
-    let (_daemon, store, gates) = budget_store_over(Some((disk, disk.copies())), None, cx);
     open_all_gates(&gates, cx);
-    store.read_with(cx, |s, _| {
-        let egret = &s.attachments[1];
-        assert_eq!(egret.name, name);
-        assert_eq!(egret.bytes.as_ref().map(|b| b.len()), Some(size));
-    });
+    assert!(done(&store, "Egret.jpg", cx), "not sent as a JPEG");
+    (daemon, store, told)
 }
 
-/// What the store gave back to the daemon that ends in `name`.
-fn given_back(daemon: &FakeDaemon, name: &str) -> usize {
+/// How often the copy of the picture as it was added was given back.
+fn picture_given_back(daemon: &FakeDaemon) -> usize {
     let calls = daemon.calls::<methods::FilesReleaseHeld>();
     let ids = calls.iter().flat_map(|c| c["ids"].as_array().unwrap());
-    ids.filter(|id| id.as_str().unwrap().ends_with(name))
+    ids.filter(|id| id.as_str().unwrap().ends_with("-Egret.png"))
         .count()
 }
 
-/// The draft keeps the JPEG, not the picture it was made of.
+/// The picture's copy goes only once a draft without it is stored: not while a
+/// save that names it is under way, nor where the one with the JPEG is refused.
 #[gpui_kit::test]
-fn a_restart_brings_back_the_jpeg(cx: &mut TestAppContext) {
-    let disk = Disk::default();
-    let (convert, _) = jpegs_of(3 * MIB);
-    let copies = Some((&disk, disk.copies()));
-    let (daemon, store, gates) = budget_store_over(copies, Some(convert), cx);
-    add_two(&store, &gates, cx);
-    assert_eq!(drafted(&disk), ("Egret.jpg".into(), Some(3 * MIB)));
-    assert_eq!(given_back(&daemon, "-Egret.png"), 1, "its copy stays");
-    back_as(&disk, "Egret.jpg", 3 * MIB, cx);
+fn the_pictures_copy_stays_while_a_draft_may_name_it(cx: &mut TestAppContext) {
+    for refused in [false, true] {
+        let disk = Disk::default();
+        let (daemon, _store, mut told) = egret_as_jpeg(&disk, cx);
+        let saves = daemon.hold::<methods::DraftsSave>();
+        for copy in &mut told {
+            copy.take().unwrap().send(true).unwrap();
+            cx.run_until_parked();
+        }
+        assert_eq!(picture_given_back(&daemon), 0, "while a save is under way");
+        if refused {
+            daemon.on::<methods::DraftsSave>(|_| {
+                Ok(serde_json::json!({"text": "", "stored": false}))
+            });
+        }
+        saves.release();
+        cx.run_until_parked();
+        assert_eq!(picture_given_back(&daemon), usize::from(!refused));
+    }
 }
 
-/// The copy of the picture as it was added is told of last: it is given back.
+/// The JPEG is what a restart brings back once it has a copy; until then, and
+/// where it gets none, the picture as it was added: whole, and in whatever order
+/// things end.
 #[gpui_kit::test]
-fn a_copy_from_before_that_ends_late_does_not_win(cx: &mut TestAppContext) {
-    let disk = Disk::default();
-    let (convert, _) = jpegs_of(3 * MIB);
-    let (copies, ends) = slow_copy(&disk, "Egret.png");
-    let (daemon, store, gates) = budget_store_over(Some((&disk, copies)), Some(convert), cx);
-    add_two(&store, &gates, cx);
-    let _ = ends.send(());
-    cx.run_until_parked();
-    assert_eq!(drafted(&disk), ("Egret.jpg".into(), Some(3 * MIB)));
-    assert_eq!(given_back(&daemon, "-Egret.png"), 1, "its copy stays");
-    back_as(&disk, "Egret.jpg", 3 * MIB, cx);
-}
+fn a_restart_brings_back_the_jpeg_or_the_picture(cx: &mut TestAppContext) {
+    use Then::*;
+    const PICTURE: (&str, usize) = ("Egret.png", 12 * MIB);
+    const JPEG: (&str, usize) = ("Egret.jpg", 3 * MIB);
+    let cases: [(&[Then], (&str, usize)); 9] = [
+        (&[Picture], PICTURE),
+        (&[Picture, Jpeg(true)], JPEG),
+        (&[Jpeg(true), Picture], JPEG),
+        (&[Jpeg(true)], JPEG),
+        (&[Picture, Jpeg(false)], PICTURE),
+        (&[Jpeg(false), Picture], PICTURE),
+        (&[Picture, Temporary, Jpeg(true)], PICTURE),
+        (&[Temporary, Picture, Jpeg(true)], PICTURE),
+        (&[Picture, Jpeg(true), Temporary], JPEG),
+    ];
+    for (then, (name, size)) in cases {
+        let disk = Disk::default();
+        let (daemon, store, mut told) = egret_as_jpeg(&disk, cx);
+        for step in then {
+            match *step {
+                Picture => told[0].take().unwrap().send(true).unwrap(),
+                Jpeg(made) => told[1].take().unwrap().send(made).unwrap(),
+                Temporary => store.update(cx, |s, cx| {
+                    s.temporary = true;
+                    cx.notify();
+                }),
+            }
+            cx.run_until_parked();
+        }
 
-/// Until the JPEG has a copy, the draft has the picture as it was added, whole.
-#[gpui_kit::test]
-fn a_restart_before_the_jpeg_is_copied_brings_back_the_picture(cx: &mut TestAppContext) {
-    let disk = Disk::default();
-    let (convert, _) = jpegs_of(3 * MIB);
-    let (copies, _never) = slow_copy(&disk, "Egret.jpg");
-    let (daemon, store, gates) = budget_store_over(Some((&disk, copies)), Some(convert), cx);
-    add_two(&store, &gates, cx);
-    assert_eq!(drafted(&disk), ("Egret.png".into(), Some(12 * MIB)));
-    assert_eq!(given_back(&daemon, "-Egret.png"), 0);
-    back_as(&disk, "Egret.png", 12 * MIB, cx);
+        let drafted = disk.items("c-direct").remove(1).file.unwrap();
+        let kept = drafted.kept.unwrap_or_else(|| panic!("no copy: {then:?}"));
+        assert_eq!(drafted.name, name, "{then:?}");
+        let bytes = disk.kept.lock().unwrap()[&kept].len();
+        assert_eq!(bytes, size, "{then:?}");
+        // The picture's copy is given back once the draft has the JPEG's.
+        let both = (name, size) == JPEG && then.iter().any(|t| matches!(t, Picture));
+        assert_eq!(picture_given_back(&daemon), usize::from(both), "{then:?}");
+
+        let (_daemon, store, gates) = budget_store_over(Some((&disk, disk.copies())), None, cx);
+        open_all_gates(&gates, cx);
+        store.read_with(cx, |s, _| {
+            let egret = &s.attachments[1];
+            assert_eq!(egret.name, name, "{then:?}");
+            let back = egret.bytes.as_ref().map(|b| b.len());
+            assert_eq!(back, Some(size), "{then:?}");
+        });
+    }
 }

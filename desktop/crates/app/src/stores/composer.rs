@@ -576,6 +576,8 @@ pub struct Attachment {
     refused_by: Option<String>,
     /// Its bytes are a JPEG made here of the picture added: not made again.
     converted: bool,
+    /// Which try at that is under way: the last one alone counts.
+    conversion: u64,
 }
 
 /// The model, the chat (none for a new one) and the daemon session a file
@@ -639,6 +641,7 @@ impl Attachment {
             over_limit: false,
             refused_by: None,
             converted: false,
+            conversion: 0,
         }
     }
 
@@ -3723,6 +3726,7 @@ impl ComposerStore {
             over_limit: false,
             refused_by: None,
             converted: false,
+            conversion: 0,
         }
     }
 

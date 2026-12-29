@@ -35,9 +35,12 @@ impl ComposerStore {
         let (Some(convert), Some(bytes)) = (self.converter.clone(), bytes) else {
             return self.refuse_alone(id, e, a.size, limit, cx);
         };
-        if let Some(a) = self.get(id) {
-            a.state = UploadState::Converting;
-        }
+        let Some(a) = self.get(id) else {
+            return false;
+        };
+        a.state = UploadState::Converting;
+        a.conversion += 1;
+        let conversion = a.conversion;
         cx.notify();
         let picture = bytes.clone();
         let made = cx
@@ -47,10 +50,11 @@ impl ComposerStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let jpeg = made.await;
             let _ = this.update(cx, |s, cx| {
-                // Removed meanwhile, or taken elsewhere.
+                // Removed meanwhile, or taken elsewhere; or converted again, for
+                // another model and what that one takes.
                 let Some(judged) = s
                     .get(id)
-                    .filter(|a| a.state == UploadState::Converting)
+                    .filter(|a| a.state == UploadState::Converting && a.conversion == conversion)
                     .map(|a| a.judged_with.clone())
                 else {
                     return;
@@ -67,7 +71,7 @@ impl ComposerStore {
                 let smallest = jpeg.as_ref().map_or(whole, |j| j.len() as u64);
                 match jpeg {
                     Some(jpeg) if smallest <= limit.saturating_sub(s.pictures_before(id)) => {
-                        s.copy_outdated(id);
+                        s.becomes_jpeg(id);
                         let jpeg = Arc::new(jpeg);
                         if let Some(a) = s.get(id) {
                             a.converted = true;
