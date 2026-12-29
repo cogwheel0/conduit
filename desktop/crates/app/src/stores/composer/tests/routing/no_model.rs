@@ -88,3 +88,60 @@ fn files_are_refused_where_the_account_may_add_none(cx: &mut TestAppContext) {
     assert!(store.read_with(cx, |s, _| s.attachments.is_empty()));
     assert!(asked.lock().unwrap().is_empty());
 }
+
+/// Taken before the options are there, files are refused once those say that the
+/// account may add none.
+#[gpui_kit::test]
+fn files_taken_too_early_are_refused_with_the_options(cx: &mut TestAppContext) {
+    for allowed in [true, false] {
+        let (daemon, store, asked) = no_model_store(allowed, cx);
+        let options = daemon.hold::<methods::ComposerOptions>();
+        open_chat(&store, "c-none", cx);
+        drop_and_paste(&store, cx);
+        store.read_with(cx, |s, _| assert_eq!(s.attachments.len(), 2));
+        let seen = events(&store, cx);
+        options.release();
+        cx.run_until_parked();
+        let told = (seen.lock().unwrap().iter())
+            .filter(|e| **e == ComposerEvent::FilesNotAllowed)
+            .count();
+        assert_eq!(told, usize::from(!allowed), "allowed: {allowed}");
+        let kept = store.read_with(cx, |s, _| s.attachments.len());
+        assert_eq!(kept, if allowed { 2 } else { 0 });
+        assert!(asked.lock().unwrap().is_empty());
+    }
+}
+
+/// A chat whose own model is gone sends, for the daemon to say so. While a file
+/// waits for a model Send can't, and says the same, until there is one.
+#[gpui_kit::test]
+fn a_file_waits_in_a_chat_whose_model_is_gone(cx: &mut TestAppContext) {
+    let (daemon, store, _) = no_model_store(true, cx);
+    daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+    open_chat(&store, "c-none", cx);
+    let l10n = crate::l10n::L10n::new("en");
+    let seen = events(&store, cx);
+    let said = || {
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        (seen.iter())
+            .filter_map(|e| crate::views::chat::composer::composer_notice(&l10n, e))
+            .collect::<Vec<_>>()
+    };
+    store.update(cx, |s, cx| {
+        assert!(s.can_name_model() && !s.uploading());
+        s.ask_list_again(true, cx);
+    });
+    assert!(said().is_empty(), "without a file");
+    drop_and_paste(&store, cx);
+    said();
+    store.update(cx, |s, cx| {
+        assert!(s.uploading());
+        s.ask_list_again(false, cx);
+    });
+    assert!(said().is_empty(), "with nothing to send");
+    store.update(cx, |s, cx| s.ask_list_again(true, cx));
+    assert_eq!(said(), [l10n.chat_backend_model_unavailable()]);
+    store.update(cx, |s, cx| s.models_changed(cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.said_no_model, "still none"));
+}
