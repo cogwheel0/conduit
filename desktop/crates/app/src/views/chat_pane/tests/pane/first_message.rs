@@ -628,14 +628,12 @@ enum ByThen {
     Reading,
 }
 
-/// Files held on this computer wait with their messages. One the queue has no
-/// room for is back with its words, wherever its chat is by then, and says why on
-/// its own chip; the file of the message the queue took is the queue's.
-fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
-    let (daemon, stores, pane, held, vcx) = sent(false, cx);
-    // Each chat's draft is what was saved of it last.
-    let drafts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        Default::default();
+/// The stored words by their chat; New Chat's by an empty id.
+type Drafts = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
+
+/// Each chat's draft is what was saved of it last.
+fn keeps_drafts(daemon: &FakeDaemon) -> Drafts {
+    let drafts = Drafts::default();
     let of = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
     daemon.on::<methods::DraftsGet>({
         let drafts = drafts.clone();
@@ -644,12 +642,109 @@ fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
             Ok(serde_json::json!({"text": text.unwrap_or_default()}))
         }
     });
+    let saved = drafts.clone();
     daemon.on::<methods::DraftsSave>(move |p| {
         if let Some(text) = p["text"].as_str() {
-            drafts.lock().unwrap().insert(of(p), text.to_string());
+            saved.lock().unwrap().insert(of(p), text.to_string());
         }
         Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
     });
+    drafts
+}
+
+/// Words that were stored as they were typed, and are refused by the queue with
+/// another chat open, are in their chat's draft once, and in no other: also those that
+/// waited behind the first message of a new chat, whether that is shown then or not.
+#[gpui_kit::test]
+fn refused_words_that_were_stored_before_are_back_once(cx: &mut TestAppContext) {
+    for (made, stays) in [(true, false), (false, false), (false, true)] {
+        let (daemon, stores, pane, held, vcx) = sent(false, cx);
+        refuse_the_queue(&daemon);
+        let drafts = keeps_drafts(&daemon);
+        let wait = |vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        let mut held = Some(held);
+        if made {
+            held.take().unwrap().release();
+            vcx.run_until_parked();
+        }
+        type_text("And egrets?", &pane, vcx);
+        wait(vcx);
+        let saves = daemon.calls::<methods::DraftsSave>();
+        let stored = saves.last().expect("not stored");
+        assert_eq!(stored["text"], "And egrets?");
+        assert_eq!(stored["chatId"] == "c1", made);
+        let adding = daemon.hold::<methods::QueueAdd>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| {
+                (c.streaming, c.queue_offer) = (true, true);
+                c.submit(window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        if !stays {
+            stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+            vcx.run_until_parked();
+        }
+        if let Some(held) = held {
+            held.release();
+            vcx.run_until_parked();
+        }
+        let words = |text: &str| ("c1".to_string(), text.to_string());
+        assert_eq!(queued(&daemon), [words("And egrets?")]);
+        adding.release();
+        vcx.run_until_parked();
+        wait(vcx);
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        assert_eq!(typed(&pane, vcx), "And egrets?", "{made} {stays}");
+        wait(vcx);
+        let drafts = drafts.lock().unwrap();
+        assert_eq!(drafts["c1"], "And egrets?", "{made} {stays}");
+        let new_chats = drafts.get("").map_or("", String::as_str);
+        assert_eq!(new_chats, "", "{made} {stays}");
+    }
+}
+
+/// The daemon puts the words of a first message it refuses back into New Chat's
+/// draft: with another chat open, they are there once.
+#[gpui_kit::test]
+fn a_refused_first_message_put_back_by_the_daemon_is_there_once(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(true, cx);
+    let drafts = keeps_drafts(&daemon);
+    let wait = |vcx: &mut VisualTestContext| {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+    };
+    // Refused in place once, and its draft is read by then.
+    held.release();
+    vcx.run_until_parked();
+    wait(vcx);
+    let sending = daemon.hold::<methods::TurnsSend>();
+    type_and_send("Which heron?", &pane, vcx);
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 2, "not sent");
+    stores.navigation.update(vcx, |n, cx| n.open("c9", cx));
+    vcx.run_until_parked();
+    let put_back = "Which heron?".to_string();
+    drafts.lock().unwrap().insert(String::new(), put_back);
+    sending.release();
+    vcx.run_until_parked();
+    wait(vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&pane, vcx), "Which heron?");
+}
+
+/// Files held on this computer wait with their messages. One the queue has no
+/// room for is back with its words, wherever its chat is by then, and says why on
+/// its own chip; the file of the message the queue took is the queue's.
+fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
+    let (daemon, stores, pane, held, vcx) = sent(false, cx);
+    keeps_drafts(&daemon);
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
     });

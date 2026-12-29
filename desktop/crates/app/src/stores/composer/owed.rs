@@ -300,21 +300,40 @@ impl ComposerStore {
     /// The message with `along` was `taken`, and its draft is stored as empty;
     /// or it was not, and that is still as it was.
     pub(crate) fn draft_settled(&mut self, along: &Along, taken: bool, cx: &mut Context<Self>) {
-        let Some((key, send)) = &along.sending else {
-            return;
-        };
-        let key = self.owed.now(key);
-        if self.owed.sending.get(&key) != Some(send) {
-            return;
+        let out = self.still_out(along);
+        for key in &out {
+            self.owed.sending.remove(key);
+            if taken {
+                self.save_now(key, "", cx);
+            } else {
+                self.owed.drafts.remove(key);
+                self.owed.emptied.remove(key);
+            }
         }
-        self.owed.sending.remove(&key);
-        if taken {
-            self.save_now(&key, "", cx);
-        } else {
-            self.owed.drafts.remove(&key);
-            self.owed.emptied.remove(&key);
+        if !out.is_empty() {
+            self.store_items(cx);
         }
-        self.store_items(cx);
+    }
+
+    /// The drafts that the message with `along` went out from, and that hold no more
+    /// than its words: nothing was stored there since.
+    fn still_out(&self, along: &Along) -> Vec<DraftKey> {
+        let sent = along.sending.iter();
+        sent.map(|(key, send)| (self.owed.now(key), send))
+            .filter(|(key, send)| self.owed.sending.get(key) == Some(send))
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    /// A message that was not sent goes back to `home`'s chat: the drafts of others
+    /// that it went out from hold its words no longer.
+    pub fn leaves_others(&mut self, home: &DraftKey, along: &Along, cx: &mut Context<Self>) {
+        let home = self.owed.now(home);
+        for key in self.still_out(along) {
+            if key != home && self.draft.as_ref() != Some(&key) {
+                self.save_now(&key, "", cx);
+            }
+        }
     }
 
     /// The box holds `text`, and may be gone before typing has stopped long
@@ -476,10 +495,17 @@ impl ComposerStore {
         used: OneShot,
         cx: &mut Context<Self>,
     ) {
+        let own = self.still_out(&used.along).contains(&self.owed.now(&key));
         // A stored draft is words alone.
         let used = used.with_mentions(vec![]).with_along(Along::default());
         self.hold_unsent(key.clone().into(), used, cx);
-        self.save_below(key, text, cx);
+        if own {
+            // It has these words already, as far as they were stored.
+            self.save_now(&self.owed.now(&key), text, cx);
+            self.store_items(cx);
+        } else {
+            self.save_below(key, text, cx);
+        }
     }
 
     fn hold_unsent(&mut self, home: Home, used: OneShot, cx: &mut Context<Self>) {
