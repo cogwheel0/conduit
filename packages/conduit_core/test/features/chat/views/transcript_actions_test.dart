@@ -9,6 +9,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' show hasThinking;
+import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:test/test.dart';
 
 /// Runs the shared cases for a transcript's actions in
@@ -187,6 +188,22 @@ void main() {
           'Boats:\nabout \$5 [1].\n\n$toolCall\n\nHigh water\nat noon [1].';
       check(messageCopyText([split]))
           .equals('Boats:\nabout \$5 [1].\n\nHigh water\nat noon [1].');
+    });
+    test('code is copied as it was written, words without their escapes', () {
+      const code = 'a && b &amp; c &lt; d';
+      final answer = renderSemanticMessageBlocks([
+        const SemanticTextBlock(
+          'If a < b & c:\n\n```html\n$code\n```\n\n'
+          '1. In a list\n\n    ```sh\n    $code\n    ```\n\n'
+          '# Further in\n    $code\n\nor `$code` &amp;',
+        ),
+      ]);
+      const copied =
+          'If a < b & c:\n\n```html\n$code\n```\n\n'
+          '1. In a list\n\n    ```sh\n    $code\n    ```\n\n'
+          '# Further in\n    $code\n\nor `$code` &amp;';
+      check(messageCopyText([answer])).equals(copied);
+      check(messageCopyTextWithThinking([answer])).equals(copied);
     });
     test('a grouped response joins its rows, then cleans them', () {
       final rows = [

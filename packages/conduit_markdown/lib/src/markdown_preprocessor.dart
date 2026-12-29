@@ -320,7 +320,13 @@ class ConduitMarkdownPreprocessor {
   /// Tool-call markup inside code spans is preserved so documentation and
   /// examples are copied faithfully. Ordinary `<details>` blocks are also left
   /// untouched.
-  static String sanitizeForClipboard(String input) {
+  ///
+  /// [unescape] takes off the escapes of what is left; without it, all of them
+  /// go, also those that code has as it was written.
+  static String sanitizeForClipboard(
+    String input, {
+    String Function(String text)? unescape,
+  }) {
     if (input.isEmpty) return input;
 
     final sanitized = sanitize(input);
@@ -329,7 +335,7 @@ class ConduitMarkdownPreprocessor {
         // clipboard needs the literal text back (`"` not `&quot;`). API
         // replay deliberately does NOT decode — it cannot distinguish
         // model-typed entities from presentation escaping.
-        .transform(_htmlUnescape.convert)
+        .transform(unescape ?? _htmlUnescape.convert)
         .replaceAll(_multipleNewlines, '\n\n')
         .trim();
   }
