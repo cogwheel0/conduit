@@ -406,3 +406,53 @@ fn delete_is_answered_in_the_session_it_was_asked_in(cx: &mut gpui_kit::TestAppC
         assert_eq!(deleted, usize::from(!switched), "switched: {switched}");
     }
 }
+
+/// Esc in the name field leaves it, for Rename and New Folder: what was typed
+/// is neither kept nor asked of the terminal.
+#[gpui_kit::test]
+fn escape_leaves_a_name_as_it_was(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::rpc::fake::FakeDaemon;
+    use gpui_kit::KeyBinding;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![TerminalEntry {
+            name: "a".into(),
+            path: "/srv/a".into(),
+            directory: false,
+            size: None,
+            modified_at_ms: None,
+        }],
+    });
+    let scratch = crate::temp_dir_kept_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        // As the app has it: Esc is Stop Generating everywhere.
+        cx.bind_keys([KeyBinding::new("escape", StopGenerating, None)]);
+        cx.on_action(|_: &StopGenerating, _| {});
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let (files, vcx) = cx.add_window_view(|window, cx| FilesView::new(stores, window, cx));
+    files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
+    vcx.run_until_parked();
+    for new_folder in [false, true] {
+        files.update_in(vcx, |f, window, cx| match new_folder {
+            true => f.start_new_folder(window, cx),
+            false => f.start_rename("/srv/a", window, cx),
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.simulate_input("b");
+        let typed = files.read_with(vcx, |f, cx| {
+            let editing = f.editing.as_ref().expect("the field is open");
+            editing.input.read(cx).value().to_string()
+        });
+        assert_eq!(typed, "b", "new folder: {new_folder}");
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        files.read_with(vcx, |f, _| {
+            assert!(f.editing.is_none(), "new folder: {new_folder}")
+        });
+    }
+    assert!(daemon.calls::<methods::TerminalFileAction>().is_empty());
+}

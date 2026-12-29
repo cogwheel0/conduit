@@ -1003,6 +1003,13 @@ impl TerminalPane {
                     cx.stop_propagation();
                 },
             ))
+            // Bound to Esc app-wide, it would take the key before the field.
+            .capture_action(
+                cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
+                    this.close_find(window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .flex_none()
             .w_full()
             .h(px(40.))
