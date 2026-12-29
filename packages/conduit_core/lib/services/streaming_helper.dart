@@ -2052,7 +2052,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return null;
     }
     final errorRevisionAtRead = errorRevision;
-    final since = pieces.now;
+    final since = pieces.begin();
     try {
       final chatId = activeConversationId;
       if (chatId == null || chatId.isEmpty || isTemporaryChat(chatId)) {
@@ -2193,7 +2193,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
       return null;
     }
     final errorRevisionAtRead = errorRevision;
-    final since = pieces.now;
+    final since = pieces.begin();
     final TemporaryChatResume? resumed;
     try {
       resumed = await api.resumeTemporaryChat(chatId, sessionId: sessionId);

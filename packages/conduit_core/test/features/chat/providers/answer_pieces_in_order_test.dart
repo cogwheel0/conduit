@@ -79,7 +79,8 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final resumed = options.path.endsWith('/resume');
-    if (resumed || options.path.endsWith(chatId)) reads++;
+    final isRead = resumed || options.path.endsWith(chatId);
+    if (isRead) reads++;
     String body() => jsonEncode({
       'id': chatId,
       if (resumed) ...{
@@ -108,7 +109,7 @@ final class _Server implements HttpClientAdapter {
     final asked = body();
     final status = failing > 0 ? 502 : 200;
     if (failing > 0) failing--;
-    await slow?.future;
+    if (isRead) await slow?.future;
     return ResponseBody.fromString(
       madeAsItGoes ? body() : asked,
       status,
@@ -225,6 +226,29 @@ void main() {
     }
     check(shown(log)).equals(server.at - 1);
   });
+
+  // Which of the two it is can't be known: a word twice is better than one lost.
+  for (final (what, paused) in [
+    ('come twice', false),
+    ('are of an unheard new run', true),
+  ]) {
+    onTime('where the chat can\'t be read, words that $what are shown', () async {
+      final server = _Server();
+      final log = follow(server, sent: true);
+      for (var i = 0; i < 3; i++) {
+        server.write();
+      }
+      await pumpEventQueue();
+      server.failing = 100;
+      if (paused) server.earlier = server.at;
+      for (var number = 1; number <= 3; number++) {
+        paused ? server.write() : server.send(number);
+        await pumpEventQueue();
+      }
+      check(shown(log)).equals(6);
+      check(server.reads).equals(3);
+    });
+  }
 
   onTime('an answer that goes on after a pause counts from one', () async {
     final server = _Server();
@@ -364,6 +388,77 @@ void main() {
     await pumpEventQueue();
     check(shown(log)).equals(server.at);
     check(server.reads).equals(1);
+  });
+
+  onTime('a read that began before the one last taken changes nothing, in a '
+      'temporary chat', () async {
+    final server = _Server(chatId: 'local:sess-1:tides');
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    final older = server.slow = Completer();
+    server.socket.reconnects.add(null);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    check(server.reads).equals(1);
+    server.slow = null;
+    pauseUnheard(server, 0);
+    server.write();
+    await pumpEventQueue();
+    check(shown(log)).equals(41);
+    older.complete();
+    await pumpEventQueue();
+    check(shown(log)).equals(41);
+    server.write();
+    await pumpEventQueue();
+    check(shown(log)).equals(42);
+    check(server.reads).equals(2);
+  });
+
+  onTime('a read is taken also where an older one was while it was out, in a '
+      'temporary chat', () async {
+    final server = _Server(chatId: 'local:sess-1:tides');
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    for (var i = 0; i < 10; i++) {
+      server.write(lost: true);
+    }
+    final older = server.slow = Completer();
+    server.socket.reconnects.add(null);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    pauseUnheard(server, 4);
+    final newer = server.slow = Completer();
+    server.write();
+    await pumpEventQueue();
+    server.slow = null;
+    older.complete();
+    await pumpEventQueue();
+    check(shown(log)).equals(50);
+    newer.complete();
+    await pumpEventQueue();
+    check(shown(log)).equals(55);
+    check(server.reads).equals(2);
+  });
+
+  onTime('an unheard pause is found out also where a word that came twice waits, '
+      'and the next has a gap before it', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    final read = server.slow = Completer();
+    server.send(1);
+    await pumpEventQueue();
+    server.slow = null;
+    pauseUnheard(server, 2);
+    server.write();
+    read.complete();
+    await pumpEventQueue();
+    check(shown(log)).equals(43);
+    check(server.reads).equals(2);
   });
 
   onTime('two unheard pauses in a row are both found out', () async {

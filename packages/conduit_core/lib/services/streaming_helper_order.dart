@@ -5,7 +5,7 @@ part of 'streaming_helper.dart';
 int? _pieceNumber(Object? number) => number is int ? number : null;
 
 /// Where the pieces stood as a read of the answer began.
-typedef _ReadSince = ({int reset, int last, int came, int heard});
+typedef _ReadSince = ({int begun, int reset, int came, int heard});
 
 /// The order of an answer's live pieces.
 ///
@@ -14,7 +14,7 @@ typedef _ReadSince = ({int reset, int last, int came, int heard});
 /// gives the answer with all its runs, so a read has all that came before it began.
 /// A piece that came later is left out only where its place in the row shows that
 /// the answer has it. Any that doesn't follow waits, as those behind it do, for a
-/// read that begins after it.
+/// read that begins after it. Reads can overlap, and an older one tells nothing.
 final class _PieceOrder {
   _PieceOrder({required this.read});
 
@@ -24,8 +24,9 @@ final class _PieceOrder {
   /// Reads that didn't help before what waits is shown as it came.
   static const _reads = 3;
 
-  /// The piece the answer goes up to.
+  /// The piece the answer goes up to, and when it came: 0 if it was read.
   int _last = 0;
+  int _lastAt = 0;
 
   /// The number of the last piece that came, and how many did.
   int _came = 0;
@@ -36,21 +37,34 @@ final class _PieceOrder {
   int _missed = 0;
   bool _reading = false;
 
-  /// [again]: not above the one before it, so it came twice or is in a new run.
+  /// How many reads began, and which of them was taken last.
+  int _begun = 0;
+  int _taken = 0;
+
+  /// [again]: not above the one before it, so it came twice or is in a new run;
+  /// or behind such a one with a gap between, so it may be of that run.
   final _waiting =
       <({int at, int number, bool again, void Function() apply})>[];
 
-  _ReadSince get now =>
-      (reset: _reset, last: _last, came: _came, heard: _heard);
+  /// A read begins.
+  _ReadSince begin() => (
+    begun: ++_begun,
+    reset: _reset,
+    came: _came,
+    heard: _heard,
+  );
 
   /// The piece [number], which [apply] adds to the answer. Without a number there
   /// is nothing to go by.
   void piece(int? number, void Function() apply) {
     if (number == null) return apply();
+    final before = _waiting.lastOrNull;
     _waiting.add((
       at: ++_heard,
       number: number,
-      again: number <= _came,
+      again:
+          number <= _came ||
+          before != null && before.again && number != before.number + 1,
       apply: apply,
     ));
     _came = number;
@@ -74,9 +88,11 @@ final class _PieceOrder {
       }
       _waiting.clear();
       _last = _came = number;
+      _lastAt = ++_heard;
       return true;
     }
-    if (since.reset != _reset) return false;
+    if (since.reset != _reset || since.begun < _taken) return false;
+    _taken = since.begun;
     scheduleMicrotask(_go);
     _waiting.removeWhere((piece) => piece.at <= since.heard);
     if (number < since.came) {
@@ -85,11 +101,12 @@ final class _PieceOrder {
       final begins = _waiting.indexWhere((piece) => piece.again);
       if (begins > 0) _waiting.removeRange(0, begins);
       if (_waiting.isEmpty) _came = number;
-    } else if (_last != since.last && number < _last) {
+    } else if (_lastAt > since.heard && number < _last) {
       // The answer has gone on since.
       return false;
     }
     _last = number;
+    _lastAt = 0;
     // What waits came before this answer to the read, which has it. A number up to
     // here that comes only now is late or in a new run.
     if (number > _came && !_waiting.any((piece) => piece.again)) _came = number;
@@ -105,7 +122,7 @@ final class _PieceOrder {
 
   void _go() {
     while (_waiting.isNotEmpty) {
-      final (at: _, :number, :again, :apply) = _waiting.first;
+      final (:at, :number, :again, :apply) = _waiting.first;
       final isIn = number <= _last && !again;
       if (!isIn && number != _last + 1 && _missed < _reads) {
         unawaited(_catchUp());
@@ -114,6 +131,7 @@ final class _PieceOrder {
       _waiting.removeAt(0);
       if (isIn) continue;
       _last = number;
+      _lastAt = at;
       apply();
     }
     _missed = 0;
