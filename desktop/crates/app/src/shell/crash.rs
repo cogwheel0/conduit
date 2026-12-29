@@ -15,6 +15,11 @@ use conduit_daemon::paths::format_utc;
 pub fn install(logs: PathBuf, version: &'static str) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // The Markdown parser catches its own (vendor/markdown): the text is
+        // shown as it is written, and nothing ended.
+        if markdown::is_reading() {
+            return;
+        }
         let message = info
             .payload()
             .downcast_ref::<&str>()
@@ -136,6 +141,30 @@ mod tests {
                 .to_string_lossy()
                 .starts_with("crash-2026-11-08")
         );
+    }
+
+    #[test]
+    fn a_text_the_parser_stumbles_over_is_no_crash() {
+        let temp = crate::temp_dir_for_test();
+        let reports = || std::fs::read_dir(temp.path()).unwrap().count();
+        let before = std::panic::take_hook();
+        install(temp.path().to_path_buf(), "0.0.0");
+        // The one thing of ours that the parser calls stands in for a fault.
+        let options = markdown::ParseOptions {
+            constructs: markdown::Constructs {
+                mdx_esm: true,
+                ..markdown::Constructs::default()
+            },
+            mdx_esm_parse: Some(Box::new(|_| panic!("low tide"))),
+            ..markdown::ParseOptions::default()
+        };
+        let tree = markdown::to_mdast("import tide\n*a*", &options);
+        let caught = reports();
+        let ends = std::thread::spawn(|| panic!("high tide")).join();
+        let ended = reports();
+        std::panic::set_hook(before);
+        assert_eq!(tree.unwrap().to_string(), "import tide*a*");
+        assert_eq!((caught, ends.is_err(), ended), (0, true, 1));
     }
 
     #[test]

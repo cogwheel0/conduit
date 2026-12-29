@@ -192,6 +192,8 @@ used through `[patch.crates-io]`.
 `vendor/gpui-pre/PATCHES.md` describes each and how to update it.
 `vendor/accesskit_macos` is accesskit_macos 0.26.3 with one fix of a later
 release: its `PATCHES.md` says which, and when it can go.
+`vendor/markdown` is markdown 1.0.0, the parser of every text the app draws, with
+fixes for texts it can't read: its `PATCHES.md` lists them.
 
 ## Checks
 

@@ -75,6 +75,17 @@ def bundled(repo: Path, args) -> list[str]:
             ],
         )
     )
+    out.append(
+        section(
+            "markdown 1.0.0 (markdown-rs), vendored and modified",
+            [
+                "Titus Wormer's Markdown parser (MIT). Conduit vendors a copy in",
+                "`desktop/vendor/markdown`; its `PATCHES.md` describes every modification.",
+                "",
+                fence(read(desktop / "vendor/markdown/license")),
+            ],
+        )
+    )
     # Sparkle, AccessKit's Mac adapter and the whisper library ship in the Mac's
     # bundle only.
     if args.platform == "macos":

@@ -35,7 +35,7 @@ licence file, and every directly bundled component's licence is found.
 - `about.toml`, `about.hbs`: cargo-about's configuration and template for
   the Rust crates.
 - `notices.py`: puts the file together, with the components bundled
-  directly (vendored gpui-pre, Sparkle, WinSparkle, whisper.cpp, the Go
+  directly (vendored gpui-pre and markdown, Sparkle, WinSparkle, whisper.cpp, the Go
   modules in the inbuilt Tailscale library, SQLite, the Dart runtime,
   Chart.js, Lucide, Material Symbols' hub mark, the KaTeX fonts)
   and the Dart packages.

@@ -44,3 +44,5 @@ gpui-pre = { path = "vendor/gpui-pre" }
 # Touch Bar, no longer ends the app (vendor/accesskit_macos/PATCHES.md). Drop
 # this when GPUI takes accesskit_macos 0.27.2 or later.
 accesskit_macos = { path = "vendor/accesskit_macos" }
+# No text the parser stumbles over ends the app (vendor/markdown/PATCHES.md).
+markdown = { path = "vendor/markdown" }
