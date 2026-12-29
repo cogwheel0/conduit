@@ -2,6 +2,7 @@ import 'package:conduit/shared/utils/server_said_text.dart';
 import 'dart:io' show Platform;
 
 import 'package:collection/collection.dart';
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +38,7 @@ Future<void> showPersonalToolSettings(BuildContext context, WidgetRef ref) {
   if (owner == null || targets.isEmpty) return Future<void>.value();
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (_) => PersonalValvesSheet(owner: owner, targets: targets),
   );
 }

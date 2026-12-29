@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
@@ -28,6 +29,7 @@ Future<void> showTerminalShellsSheet(
   if (page == null) return;
   await ThemedSheets.showSurface<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     useSafeArea: true,
     builder: (_) => TerminalShellsSheet(coordinator: coordinator, page: page),
   );
@@ -47,7 +49,8 @@ class TerminalShellsSheet extends StatefulWidget {
   State<TerminalShellsSheet> createState() => _TerminalShellsSheetState();
 }
 
-class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
+class _TerminalShellsSheetState extends State<TerminalShellsSheet>
+    with HoldsOpen {
   List<TerminalListedShell>? _shells;
   bool _failed = false;
 
@@ -55,6 +58,10 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
   String? _opening;
   bool _notOpened = false;
   bool _left = false;
+  bool _ending = false;
+
+  @override
+  bool get holdsOpen => _opening != null || _ending;
 
   bool get _current => widget.coordinator.shellsPage == widget.page;
 
@@ -137,6 +144,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
     );
     if (!confirmed || !mounted) return;
     if (!_current) return _close();
+    _ending = true;
     try {
       await widget.coordinator.endShell(widget.page, id);
     } on Object catch (error) {
@@ -152,6 +160,8 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet> {
           type: AdaptiveSnackBarType.error,
         );
       }
+    } finally {
+      _ending = false;
     }
     if (mounted) await _load();
   }

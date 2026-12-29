@@ -66,7 +66,8 @@ class HermesContextUsageSheet extends ConsumerStatefulWidget {
 }
 
 class _HermesContextUsageSheetState
-    extends ConsumerState<HermesContextUsageSheet> {
+    extends ConsumerState<HermesContextUsageSheet>
+    with HoldsOpen {
   final _focus = TextEditingController();
   bool _compacting = false;
   HermesCompactResult? _result;
@@ -85,10 +86,10 @@ class _HermesContextUsageSheetState
   void initState() {
     super.initState();
     _service = ref.read(hermesApiServiceProvider);
-    NavigationService.unsavedHolders.add(_holdsText);
   }
 
-  bool _holdsText() => _focus.text.trim().isNotEmpty;
+  @override
+  bool get holdsOpen => _focus.text.trim().isNotEmpty;
 
   HermesContextReportKey get _reportKey =>
       (service: _service, sessionId: widget.sessionId);
@@ -105,7 +106,6 @@ class _HermesContextUsageSheetState
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsText);
     _focus.dispose();
     super.dispose();
   }
@@ -145,8 +145,11 @@ class _HermesContextUsageSheetState
       );
       if (!mounted) return;
       setState(() => _result = result);
-      if (result.changed) {
+      // Hermes has the words, also while it goes on in the background.
+      if (result.changed || result.outcome == HermesCompactOutcome.pending) {
         _focus.clear();
+      }
+      if (result.changed) {
         ref.invalidate(hermesContextReportProvider(_reportKey));
       }
     } on HermesDesktopRpcException catch (error) {

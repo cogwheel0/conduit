@@ -431,7 +431,8 @@ class _SubagentDetail extends ConsumerStatefulWidget {
   ConsumerState<_SubagentDetail> createState() => _SubagentDetailState();
 }
 
-class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
+class _SubagentDetailState extends ConsumerState<_SubagentDetail>
+    with HoldsOpen {
   final _steer = TextEditingController();
 
   /// What the list said of it last, kept once it finishes.
@@ -444,10 +445,10 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
     super.initState();
     _known = widget.listed;
     _steer.addListener(_changed);
-    NavigationService.unsavedHolders.add(_holdsText);
   }
 
-  bool _holdsText() => _steer.text.trim().isNotEmpty;
+  @override
+  bool get holdsOpen => _steer.text.trim().isNotEmpty;
 
   @override
   void didUpdateWidget(_SubagentDetail old) {
@@ -457,7 +458,6 @@ class _SubagentDetailState extends ConsumerState<_SubagentDetail> {
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsText);
     _steer.dispose();
     super.dispose();
   }

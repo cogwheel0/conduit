@@ -375,6 +375,7 @@ Future<List<ChatComparisonAnswer>?> showMergeSourcesSheet(
 }) {
   return ThemedSheets.showCustom<List<ChatComparisonAnswer>>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (_) => ChatMergeSourcesSheet(group: group, candidates: candidates),
   );
@@ -552,6 +553,7 @@ Future<List<Model>?> showComparisonSetupSheet(
   final images = ref.read(imageGenerationEnabledProvider);
   return ThemedSheets.showCustom<List<Model>>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (_) => ComparisonSetupSheet(
       models: candidates,

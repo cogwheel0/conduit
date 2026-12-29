@@ -16,6 +16,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
@@ -40,6 +41,7 @@ Future<void> showOpenWebUiChatSettings(BuildContext context, WidgetRef ref) {
     case OpenWebUiChatSettingsMenuEntry.applied:
       return ThemedSheets.showCustom<void>(
         context: context,
+        routeSettings: const ClosesForChat(),
         builder: (_) => const _AppliedThenEditor(),
       );
   }
@@ -86,7 +88,8 @@ class OpenWebUiChatSettingsSheet extends ConsumerStatefulWidget {
 }
 
 class _OpenWebUiChatSettingsSheetState
-    extends ConsumerState<OpenWebUiChatSettingsSheet> {
+    extends ConsumerState<OpenWebUiChatSettingsSheet>
+    with HoldsOpen {
   // Captured once: a save targets the chat the sheet was opened for, however
   // the user navigates meanwhile. Core re-checks the account before writing.
   late final Conversation? _conversation;
@@ -104,6 +107,9 @@ class _OpenWebUiChatSettingsSheetState
   String? _failure;
 
   static const double _initialSheetSize = 0.8;
+
+  @override
+  bool get holdsOpen => _form.isDirty || _saving;
 
   @override
   void initState() {

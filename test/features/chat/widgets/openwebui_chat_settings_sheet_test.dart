@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/chat/widgets/openwebui_chat_settings_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -297,6 +299,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -1170,6 +1173,24 @@ void main() {
   });
 
   group('unsaved edits', () {
+    testWidgets('hold the editor that the summary turned into open for a '
+        'tapped notification', (tester) async {
+      await openSheet(tester, active: null);
+      await tester.tap(closeButton());
+      await tester.pumpAndSettle();
+      // As the summary's own sheet, which closes.
+      ThemedSheets.showCustom<void>(
+        context: NavigationService.context!,
+        routeSettings: const ClosesForChat(),
+        builder: (_) => const OpenWebUiChatSettingsSheet(),
+      ).ignore();
+      await tester.pumpAndSettle();
+      await typeInto(tester, field('seed'), '3');
+      expect(NavigationService.closeOverChat(), isFalse);
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'seed'), '3');
+    });
+
     testWidgets('Save stays off until something changes', (tester) async {
       final params = {'temperature': 0.2};
       await tester.runAsync(() => seed('c1', params));

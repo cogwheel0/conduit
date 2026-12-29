@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,6 +50,7 @@ class ChannelMembersSheet extends ConsumerStatefulWidget {
   }) {
     return ThemedSheets.showCustom<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       builder: (_) =>
           ChannelMembersSheet(owner: owner, onMembersChanged: onMembersChanged),
     );
@@ -59,13 +61,18 @@ class ChannelMembersSheet extends ConsumerStatefulWidget {
       _ChannelMembersSheetState();
 }
 
-class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet> {
+class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
+    with HoldsOpen {
   static const _searchDebounce = Duration(milliseconds: 300);
 
   final _searchController = TextEditingController();
   Timer? _debounce;
   bool _closing = false;
   String? _actionError;
+
+  @override
+  bool get holdsOpen =>
+      ref.read(channelMembersControllerProvider(_owner)).mutating;
 
   ChannelMembersOwner get _owner => widget.owner;
 

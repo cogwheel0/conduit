@@ -14,6 +14,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -73,6 +74,9 @@ class _RecordingShareApiService extends ApiService {
   /// While set, reads of the chat wait for it.
   Completer<void>? heldReads;
 
+  /// While set, making and deleting a link wait for it.
+  Completer<void>? heldChange;
+
   @override
   Future<Map<String, dynamic>?> getChatRaw(
     String id, {
@@ -90,6 +94,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<String?> shareConversation(String id) async {
     shareCalls += 1;
+    await heldChange?.future;
     if (changeError case final error?) throw error;
     sharedConversationIds.add(id);
     return 'share-$shareCalls';
@@ -98,6 +103,7 @@ class _RecordingShareApiService extends ApiService {
   @override
   Future<void> deleteSharedConversation(String id) async {
     deleteCalls += 1;
+    await heldChange?.future;
     if (changeError case final error?) throw error;
     deletedConversationIds.add(id);
   }
@@ -961,6 +967,69 @@ void main() {
     expect(api.shareCalls, 0);
     await _settleToasts(tester);
   });
+
+  for (final (key, said) in [
+    ('chat-share-copy', l10n.sharedChatCopied),
+    ('chat-share-delete', l10n.sharedLinkDeleted),
+  ]) {
+    testWidgets('$key: the sheet stays for a tapped notification while the '
+        'link changes, and its end is said also once it was closed by hand', (
+      tester,
+    ) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final api = _RecordingShareApiService(serverShareId: 'existing-share');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _signedInOverrides(api),
+          child: MaterialApp(
+            navigatorKey: NavigationService.navigatorKey,
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(),
+          ),
+        ),
+      );
+      final sheet = find.byType(ChatShareSheet);
+      Future<void> press() async {
+        api.heldChange = Completer<void>();
+        showChatShareSheet(
+          context: NavigationService.context!,
+          conversation: _chat().copyWith(shareId: 'existing-share'),
+        ).ignore();
+        for (var frame = 0; frame < 3; frame++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+      }
+
+      await press();
+      expect(NavigationService.closeOverChat(), isFalse);
+      expect(sheet, findsOneWidget);
+      api.heldChange!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(said), findsOneWidget);
+      expect(NavigationService.closeOverChat(), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sheet, findsNothing);
+      await _settleToasts(tester);
+
+      await press();
+      NavigationService.navigator!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(sheet, findsNothing);
+      api.heldChange!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(said), findsOneWidget);
+      await _settleToasts(tester);
+    });
+  }
 
   testWidgets('platform share uses the latest re-snapshotted URL', (
     tester,

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/calendar/providers/calendar_providers.dart
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
@@ -29,6 +30,7 @@ Future<void> showCalendarEventSheet(
 }) {
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     builder: (_) => CalendarEventSheet(event: event, owner: owner),
   );
 }
@@ -47,7 +49,8 @@ class CalendarEventSheet extends ConsumerStatefulWidget {
   ConsumerState<CalendarEventSheet> createState() => _CalendarEventSheetState();
 }
 
-class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet> {
+class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
+    with HoldsOpen {
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
   CalendarReply _reply = const CalendarReply();
@@ -57,6 +60,9 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet> {
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
   CalendarEventModel get _event => _fresh ?? widget.event;
+
+  @override
+  bool get holdsOpen => _state.busy;
 
   CalendarEventState get _state => CalendarEventState(
     event: widget.event,

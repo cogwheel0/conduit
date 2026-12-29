@@ -36,7 +36,8 @@ class HermesQueueSheet extends ConsumerStatefulWidget {
   ConsumerState<HermesQueueSheet> createState() => _HermesQueueSheetState();
 }
 
-class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
+class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
+    with HoldsOpen {
   final TextEditingController _editController = TextEditingController();
 
   /// The message being edited, as it was listed when Edit was tapped: kept
@@ -75,15 +76,14 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     _connection = ref.read(hermesApiServiceProvider);
     _insertion = ref.read(composerTextInsertionProvider.notifier);
     _scope = ProviderScope.containerOf(context, listen: false);
-    NavigationService.unsavedHolders.add(_holdsEdit);
   }
 
-  bool _holdsEdit() =>
+  @override
+  bool get holdsOpen =>
       _editing != null && _editController.text.trim().isNotEmpty;
 
   @override
   void dispose() {
-    NavigationService.unsavedHolders.remove(_holdsEdit);
     _editController.dispose();
     super.dispose();
   }

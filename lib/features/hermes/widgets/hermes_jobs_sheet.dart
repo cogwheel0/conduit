@@ -57,6 +57,7 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
   if (!context.mounted) return;
   final action = await ThemedSheets.showSurface<_HermesJobsSheetAction>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     useSafeArea: true,
     constraints: BoxConstraints(

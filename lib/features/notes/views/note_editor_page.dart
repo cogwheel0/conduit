@@ -1473,6 +1473,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
 
     ThemedSheets.showSurface<void>(
       context: context,
+      routeSettings: const ClosesForChat(),
       padding: const EdgeInsets.symmetric(vertical: Spacing.md),
       builder: (context) => Column(
         mainAxisSize: MainAxisSize.min,
