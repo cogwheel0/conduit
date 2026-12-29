@@ -454,9 +454,16 @@ fn a_file_over_the_limits_goes_once_another_is_removed(cx: &mut TestAppContext) 
 
 /// Review (4877531633): a file held on this computer that is gone when
 /// the message is sent (a cleaner, a sweep) comes back failed with Try
-/// Again, which holds it anew from the composer's own copy.
+/// Again, which holds it anew from the composer's own copy. So it does when it
+/// is the queue that finds it gone.
 #[gpui_kit::test]
 fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
+    for queued in [false, true] {
+        gone_is_back(queued, cx);
+    }
+}
+
+fn gone_is_back(queued: bool, cx: &mut TestAppContext) {
     const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
     let (_daemon, store, asked) = routed_store(LISTS, true, cx);
     let seen = events(&store, cx);
@@ -464,7 +471,7 @@ fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
     let notes = a_file("Tide table.txt");
     store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
     cx.run_until_parked();
-    let used = store.update(cx, |s, cx| {
+    let mut used = store.update(cx, |s, cx| {
         let used = s.one_shot();
         assert!(s.take_turn(vec![], cx).is_some(), "not sent");
         used
@@ -474,8 +481,12 @@ fn a_held_file_gone_at_send_comes_back_for_try_again(cx: &mut TestAppContext) {
     gone.args
         .insert("fileId".into(), "direct-local:held-Tide table.txt".into());
     store.update(cx, |s, cx| {
+        let marked = queued.then(|| used.refused_by_queue(&gone).expect("not marked"));
         assert!(s.give_back(used, cx));
-        assert!(s.refused_at_send(&gone, cx), "not marked");
+        match marked {
+            Some(file) => s.file_refused(file, cx),
+            None => assert!(s.refused_at_send(&gone, cx), "not marked"),
+        }
     });
     let id = store.read_with(cx, |s, _| {
         let a = &s.attachments[0];
@@ -554,4 +565,107 @@ fn a_file_over_a_direct_models_limits_never_goes_up_on_its_own(cx: &mut TestAppC
     store.update(cx, |s, cx| s.retry_attachment(y, cx));
     cx.run_until_parked();
     assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), vec!["Y.txt"]);
+}
+
+/// What the queue refuses is judged as what a send refuses is, once it is in a
+/// box: a large picture is fitted, and a file over the limit goes in where another
+/// is gone by then. In the chat shown, and after having been elsewhere.
+#[gpui_kit::test]
+fn a_file_the_queue_refuses_is_judged_again_in_its_box(cx: &mut TestAppContext) {
+    const MIB: usize = 1024 * 1024;
+    for elsewhere in [false, true] {
+        for picture in [true, false] {
+            let what = format!("picture: {picture}, elsewhere: {elsewhere}");
+            let small: Converter = Arc::new(|_: &Path| Ok(vec![0; MIB]));
+            let (daemon, store, gates) = budget_store_with(Some(small), cx);
+            let seen = events(&store, cx);
+            let (name, reason, limit) = match picture {
+                true => ("Egret.png", "imagesTooLarge", PICTURES_BUDGET),
+                false => ("Tide table.txt", "tooManyDocuments", 4),
+            };
+            let files = match picture {
+                true => vec![a_picture(name, 12 * MIB)],
+                false => vec![a_file("Moon phases.txt"), a_file(name)],
+            };
+            store.update(cx, |s, cx| s.add_paths(&files, cx));
+            cx.run_until_parked();
+            open_all_gates(&gates, cx);
+            if !picture {
+                store.update(cx, |s, cx| {
+                    s.remove_attachment(s.attachments[0].local_id, cx)
+                });
+            }
+            let mut used = store.update(cx, |s, cx| {
+                let used = s.one_shot();
+                assert!(s.take_turn(vec![], cx).is_some(), "not sent ({what})");
+                used
+            });
+            let mut full =
+                conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::InvalidParams);
+            for (key, value) in [
+                ("reason", reason.to_string()),
+                ("limit", limit.to_string()),
+                ("fileId", format!("direct-local:held-{name}")),
+            ] {
+                full.args.insert(key.into(), value);
+            }
+            if elsewhere {
+                open_chat(&store, "c-other", cx);
+            }
+            store.update(cx, |s, cx| {
+                let refused = used.refused_by_queue(&full).expect("not marked");
+                match elsewhere {
+                    true => s.keep_unsent(
+                        DraftKey {
+                            chat_id: Some("c-direct".into()),
+                            folder_id: None,
+                        },
+                        "Look",
+                        used,
+                        cx,
+                    ),
+                    false => assert!(s.give_back(used, cx)),
+                }
+                s.file_refused(refused, cx);
+            });
+            cx.run_until_parked();
+            let said = || {
+                let seen = seen.lock().unwrap();
+                let refused =
+                    |e: &&ComposerEvent| matches!(e, ComposerEvent::DirectFileRefused { .. });
+                seen.iter().filter(refused).count()
+            };
+            assert_eq!(said(), usize::from(elsewhere), "{what}");
+            if elsewhere {
+                open_chat(&store, "c-direct", cx);
+            }
+            open_all_gates(&gates, cx);
+            let fitted = if picture { "Egret.jpg" } else { name };
+            assert!(done(&store, fitted, cx), "not ready again ({what})");
+            assert_eq!(said(), usize::from(elsewhere), "{what}");
+            let held = format!("direct-local:held-{name}");
+            assert!(released(&daemon).contains(&held), "{what}");
+        }
+    }
+}
+
+/// Tried again before it was judged, a file is what comes of that.
+#[gpui_kit::test]
+fn try_again_drops_a_refusal_not_judged_yet(cx: &mut TestAppContext) {
+    let (_daemon, store, gates) = budget_store(cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    open_all_gates(&gates, cx);
+    store.update(cx, |s, cx| {
+        let a = &mut s.attachments[0];
+        a.refuse_away(UploadError {
+            reason: Some("tooManyDocuments".into()),
+            ..UploadError::manual("refused")
+        });
+        s.retry_attachment(s.attachments[0].local_id, cx);
+        s.release_held(cx);
+    });
+    open_all_gates(&gates, cx);
+    assert!(done(&store, "Tide table.txt", cx));
 }
