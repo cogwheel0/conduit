@@ -4,6 +4,8 @@ use super::*;
 
 #[gpui_kit::test]
 fn a_chat_says_that_it_is_being_read_until_it_is_there(cx: &mut TestAppContext) {
+    // Without motion the mark must wait just as long.
+    cx.update(|cx| cx.set_reduce_motion(true));
     let messages = vec![message("u1", "user", "How far is the moon?")];
     let (_, _, cx, daemon) = open_with(messages, cx);
     let read = daemon.hold::<methods::ChatsGet>();
@@ -17,6 +19,10 @@ fn a_chat_says_that_it_is_being_read_until_it_is_there(cx: &mut TestAppContext) 
         composer: None,
     };
     let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+    cx.run_until_parked();
+    draw(&transcript, cx);
+    assert!(cx.debug_bounds("chat-opening").is_none(), "it flashes");
+    cx.background_executor.advance_clock(OPENING_WAIT);
     cx.run_until_parked();
     draw(&transcript, cx);
     let mark = cx.debug_bounds("chat-opening").expect("an empty page");
