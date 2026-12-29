@@ -32,6 +32,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_sync_provide
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kMessageNotSentMessage;
@@ -39,7 +40,9 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show forgetWaitingMessages, waitingMessagesProvider;
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/services/media_upload.dart'
     show kDirectChatOtherModelMessage;
 import 'package:conduit_core/sync/id_remapper.dart' show RemapEvent;
@@ -632,29 +635,47 @@ void main() {
       });
     }
 
-    test('what waits in another person\'s chat is lost with the account, which '
-        'can be left all the same', () async {
-      final q = _Queue.start(
-        routes['a temporary Open WebUI chat']!.chat.copyWith(
-          id: 'chat-of-wren',
-          userId: 'wren',
-        ),
-        overrides: [
-          currentUserProvider2.overrideWithValue(
-            const User(
-              id: 'ada',
-              username: 'Ada',
-              email: 'ada@example.com',
-              role: 'user',
-            ),
+    for (final onItsWay in [false, true]) {
+      test('what waits in another person\'s chat is there until another account '
+          'is in${onItsWay ? ', and goes though it was on its way then' : ''}',
+          () async {
+        final q = _Queue.start(
+          routes['a temporary Open WebUI chat']!.chat.copyWith(
+            id: 'chat-of-wren',
+            userId: 'wren',
           ),
-        ],
-      );
-      q.queue.enqueue('Mine');
-      check(q.read(waitingMessagesProvider)()).equals((kept: false, lost: true));
-      await q.queue.keepAll((_, _) async => throw StateError('No draft here'));
-      check(q.active).isNull();
-    });
+          owui: true,
+        );
+        q.queue.enqueue('Mine');
+        check(q.read(waitingMessagesProvider)())
+            .equals((kept: false, lost: true));
+        final wait = Completer<void>();
+        if (onItsWay) {
+          q.admissionWait = wait;
+          q.finishAnswer();
+          await pumpEventQueue();
+          check(q.active!.phase).equals(ChatDraftQueuePhase.admitting);
+        } else {
+          await q.queue.keepAll(
+            (_, _) async => throw StateError('No draft here'),
+          );
+          q.finishAnswer();
+          await pumpEventQueue();
+          // The change was given up, or is still under way.
+          check(q.active!.drafts).length.equals(1);
+          check(q.sent).isEmpty();
+          q.user.use(null);
+          await pumpEventQueue();
+          check(q.read(chatDraftQueueProvider)).length.equals(1);
+        }
+        q.user.use(_user('ida'));
+        await pumpEventQueue();
+        if (onItsWay) wait.completeError(StateError('Synthetic'));
+        await pumpEventQueue();
+        check(q.read(chatDraftQueueProvider)).isEmpty();
+        check(q.sent).isEmpty();
+      });
+    }
 
     for (final (what, sent) in [
       ('that still waits for the server goes to its draft', false),
@@ -988,6 +1009,9 @@ LibreChatAccount _account(String id) => LibreChatAccount(
 
 /// One chat on screen with an answer running, and a queue whose send is
 /// the test's.
+User _user(String id) =>
+    User(id: id, username: id, email: '$id@example.com', role: 'user');
+
 final class _Queue {
   _Queue._(this.container);
 
@@ -1027,6 +1051,7 @@ final class _Queue {
 
   late final _Holder<LibreChatAccount?> libreChatAccount;
   late final _Holder<String?> hermesConnection;
+  late final _Holder<User?> user;
 
   static _Queue start(
     Conversation chat, {
@@ -1035,8 +1060,14 @@ final class _Queue {
     bool desktop = false,
     AppDatabase? Function(Ref ref)? storage,
     List<Override> overrides = const <Override>[],
+
+    /// Ada is signed in to an Open WebUI server, which has the chats.
+    bool owui = false,
   }) {
     late _Queue q;
+    final user = NotifierProvider<_Holder<User?>, User?>(
+      () => _Holder(owui ? _user('ada') : null),
+    );
     final libreChat =
         NotifierProvider<_Holder<LibreChatAccount?>, LibreChatAccount?>(
           () => _Holder(_account('lc-acct')),
@@ -1047,11 +1078,26 @@ final class _Queue {
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith(storage ?? (_) => null),
-        apiServiceProvider.overrideWithValue(null),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        apiServiceProvider.overrideWithValue(
+          owui
+              ? ApiService(
+                  serverConfig: const ServerConfig(
+                    id: 'heron',
+                    name: 'Heron',
+                    url: 'https://heron.example.test',
+                  ),
+                  workerManager: WorkerManager(),
+                )
+              : null,
+        ),
+        if (owui) currentUserProvider2.overrideWith((ref) => ref.watch(user)),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+          ref.watch(user);
+          return Object();
+        }),
         reviewerModeProvider.overrideWithValue(reviewer),
         primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.libreChat,
+          owui ? PrimaryAccountKind.openWebUi : PrimaryAccountKind.libreChat,
         ),
         activeLibreChatAccountProvider.overrideWith(
           (ref) => ref.watch(libreChat),
@@ -1123,6 +1169,7 @@ final class _Queue {
     );
     addTearDown(container.dispose);
     q = _Queue._(container)
+      ..user = container.read(user.notifier)
       ..libreChatAccount = container.read(libreChat.notifier)
       ..hermesConnection = container.read(hermes.notifier);
     container.listen(chatDraftQueueProvider, (_, _) {});

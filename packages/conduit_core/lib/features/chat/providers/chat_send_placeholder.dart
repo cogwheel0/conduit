@@ -578,6 +578,8 @@ Future<void> durableSend(
         model: model,
         send: (shown) => inlineSend(inSharedChat: shown),
         onTaken: committed,
+        attachments: attachments ?? const [],
+        sentStates: sentStates,
       );
     } finally {
       // Behind this one's, should they come back, too.

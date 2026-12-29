@@ -28,7 +28,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/models/shared_chat.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
-    show UndecidedReplies, undecidedRepliesProvider;
+    show UndecidedReplies, undecidedRepliesProvider, uploadedFilesOf;
 import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
 import 'package:conduit_core/network/unanswered.dart'
     show UnansweredRequest, unansweredRequestOf;

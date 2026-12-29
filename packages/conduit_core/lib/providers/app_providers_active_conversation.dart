@@ -603,8 +603,13 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         rawConversationId,
         authSnapshot: api.captureAuthSnapshot(),
       );
-    } on DioException {
+    } catch (_) {
       // Not known, then: the reply goes on waiting.
+    }
+    if (!openWebUiConversationReadIsCurrent(ref, openWebUiOwnership)) {
+      throw OpenWebUiConversationOwnershipException(
+        OpenWebUiConversationOwnershipFailureReason.changedWhileFetching,
+      );
     }
   }
   scheduleMicrotask(undecided.tellReturned);

@@ -496,11 +496,26 @@ class ComposerDraftBinding {
     saveLeft();
   }
 
+  int _sends = 0;
+
+  /// Runs [send], which takes what it sent out of the input ([markSent]). Words
+  /// that come back meanwhile wait until then: behind those on their way, they
+  /// would keep them there.
+  Future<void> whileSending(Future<void> Function() send) async {
+    _sends++;
+    try {
+      await send();
+    } finally {
+      _sends--;
+      _takeReturned();
+    }
+  }
+
   /// The words of replies in another person's chat that did not arrive go behind
   /// what the input holds.
   void _takeReturned() {
     final (context, draft) = (_context, _draft);
-    if (_disposed || context == null || draft == null) return;
+    if (_disposed || _sends > 0 || context == null || draft == null) return;
     if (context.scope != 'readonly' || _requested != context) return;
     final words = boxes?._replies?.takeReturned(context.chatId) ?? const [];
     if (words.isEmpty) return;

@@ -8,6 +8,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
@@ -17,6 +18,7 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/shared_chat.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullSync;
@@ -64,6 +66,10 @@ class _Web implements HttpClientAdapter {
 
   /// Runs once the message is stored, before anything reads the chat again.
   void Function()? onStored;
+
+  /// Answers a read of the chat in the server's place, by its number.
+  ResponseBody? Function(int read)? onRead;
+  int reads = 0;
 
   /// Runs as a read of the chat fails, from the message on.
   void Function()? onUnread;
@@ -127,6 +133,7 @@ class _Web implements HttpClientAdapter {
         saves.add(options.method);
         return json({'detail': 'Prohibited'}, 401);
       }
+      if (onRead?.call(++reads) case final answer?) return answer;
       if (_sent && !readable) {
         onUnread?.call();
         throw DioException.connectionError(
@@ -473,10 +480,13 @@ void main() {
     then,
   );
 
+  late _Input input;
+  late ComposerDraftBinding binding;
+
   /// What the message box holds, once it is the chat's on show.
   Future<Future<String> Function()> openBox() async {
-    final input = _Input();
-    final binding = ComposerDraftBinding(
+    input = _Input();
+    binding = ComposerDraftBinding(
       input,
       boxes: app.container.read(messageBoxesProvider),
       onFailure: (_, _) => fail('Nothing is read or stored.'),
@@ -577,6 +587,114 @@ void main() {
       check(shown()).deepEquals(after);
       check(await box()).equals('And storks?');
       await nothingKept();
+    });
+  }
+
+  test('words that come back while another reply goes out wait until the box is '
+      'rid of that', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    web
+      ..readable = true
+      ..send = _Send.answered;
+    check(await box()).isEmpty();
+    input.replacePlainText('Or egrets?');
+    // As the phones' message box sends what it holds.
+    await later(
+      () => binding.whileSending(() async {
+        final (origin, sent, edits) = (
+          app.container.read(composerDraftContextProvider),
+          input.snapshotDraft(),
+          binding.draftEdits,
+        );
+        check((await send('Or egrets?')).taken).isTrue();
+        await binding.markSent(origin, sent, edits: edits);
+        if (input.snapshotDraft() == sent) input.replacePlainText('');
+      }),
+    );
+    check(await box()).equals('And storks?');
+  });
+
+  test('what went with one that did not arrive comes back with its words',
+      () async {
+    final box = await openBox();
+    app.container
+        .read(contextAttachmentsProvider.notifier)
+        .addWeb(
+          displayName: 'Tides',
+          content: 'High at six.',
+          url: 'https://tides.example',
+        );
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(app.container, 'And storks?', ['tides']);
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
+    await later(openAgain);
+    check(await box()).equals('And storks?');
+    check(app.container.read(attachedFilesProvider)).single
+      ..has((it) => it.fileId, 'id').equals('tides')
+      ..has((it) => it.fileName, 'name').equals('Tides.pdf')
+      ..has(isSendableTrayFile, 'can be sent').isTrue();
+    check(
+      app.container.read(contextAttachmentsProvider),
+    ).single.has((it) => it.displayName, 'name').equals('Tides');
+  });
+
+  test('a broken answer to the look for one costs nothing of the chat',
+      () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    await app.engine.close();
+    web
+      ..reads = 0
+      ..onRead = (read) => read == 1
+          ? null
+          : ResponseBody.fromString(
+              '[]',
+              200,
+              headers: {
+                'content-type': ['application/json'],
+              },
+            );
+    await openAgain();
+    check(web.reads).equals(2);
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+  });
+
+  for (final fails in [false, true]) {
+    test('an account that changes during that look gets nothing of the chat'
+        '${fails ? ', though it fails' : ''}', () async {
+      web
+        ..send = _Send.lost
+        ..readable = false;
+      await send('And storks?');
+      await app.engine.close();
+      web
+        ..readable = true
+        ..reads = 0
+        ..onRead = (read) {
+          if (read == 1) return null;
+          app.switchTo(
+            const User(
+              id: 'ida',
+              username: 'ida',
+              email: 'ida@example.test',
+              role: 'user',
+            ),
+          );
+          return fails ? ResponseBody.fromString('', 500) : null;
+        };
+      app.container.invalidate(loadConversationProvider(_chat));
+      await check(
+        app.container.read(loadConversationProvider(_chat).future),
+      ).throws<OpenWebUiConversationOwnershipException>();
+      check(web.reads).equals(2);
     });
   }
 

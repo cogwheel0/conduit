@@ -76,9 +76,10 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
 
   /// The account is about to be left ([leaveAccount]): [keep] stores what waits
   /// in each of its chats, which then waits no more if that says yes. A temporary
-  /// chat's can't be stored, nor another person's, whose goes here. A batch that can't be taken back any more, as it is
-  /// being written, is waited for, [atMost] that long. When [keep] throws, the
-  /// account stays, and what is left waits as it did before.
+  /// chat's can't be stored, nor another person's, whose goes once the account
+  /// is left ([_dropLeftShared]). A batch that can't be taken back any more, as
+  /// it is being written, is waited for, [atMost] that long. When [keep] throws,
+  /// the account stays, and what is left waits as it did before.
   Future<void> keepAll(
     Future<bool> Function(ChatDraftQueue queue, List<FileUploadState> files)
     keep, {
@@ -92,7 +93,6 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
     leaveAccount();
     try {
       await _keepLeft(keep, atMost);
-      _drop((queue) => queue.othersChat && _left.contains(queue.id));
     } catch (_) {
       if (ref.mounted) {
         for (final id in _left.difference(left)) {
@@ -228,6 +228,26 @@ mixin _QueuesLeft on Notifier<List<ChatDraftQueue>> {
         ),
       );
     }
+  }
+
+  /// Another account has the chats now, so what waits in other people's goes.
+  /// One not known yet is no other: a session that ended can come back.
+  void _dropLeftShared() {
+    final elsewhere =
+        ref.read(primaryAccountKindProvider) != PrimaryAccountKind.openWebUi;
+    final server = ref.read(apiServiceProvider)?.serverConfig.id;
+    final user = ref.read(currentUserProvider2)?.id;
+    _drop(
+      (queue) =>
+          queue.othersChat &&
+          switch (queue.person) {
+            (final String itsServer, final String itsUser) =>
+              elsewhere ||
+                  server != null && server != itsServer ||
+                  user != null && user != itsUser,
+            _ => false,
+          },
+    );
   }
 
   /// Another account has the chats now. One not known yet is no other.

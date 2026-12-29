@@ -286,6 +286,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
   @override
   List<ChatDraftQueue> build() {
     void reevaluate(dynamic previous, dynamic next) {
+      _dropLeftShared();
       _wakeAnswerWaits();
       _scheduleDrain();
     }
@@ -1099,6 +1100,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
       if (ref.mounted) {
         final queue = state.where((queue) => queue.id == queueId).firstOrNull;
         if (queue != null) _dropTemporary(queue.chatId);
+        _dropLeftShared();
         // A drain refused while this one ran is asked again: drafts queued
         // meanwhile go once this batch's answer is done.
         _scheduleDrain();

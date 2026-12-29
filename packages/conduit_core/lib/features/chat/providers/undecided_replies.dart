@@ -1,4 +1,9 @@
+import 'dart:io';
+
 import 'package:clock/clock.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/shared_chat.dart'
@@ -6,6 +11,7 @@ import 'package:conduit_core/models/shared_chat.dart'
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider;
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 /// How long Open WebUI may still be at a request whose connection broke, before
 /// it stores the question: it asks its providers for their models first, for up
@@ -15,21 +21,69 @@ const requestMayBeUnderWay = Duration(seconds: 15);
 /// The sign-in's own [UndecidedReplies].
 final undecidedRepliesProvider = Provider<UndecidedReplies>((ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
-  return UndecidedReplies();
+  final container = ref.container;
+  return UndecidedReplies((along) {
+    if (along.files.isNotEmpty) {
+      container.read(attachedFilesProvider.notifier).addUploaded(along.files);
+    }
+    along.context.forEach(
+      container.read(contextAttachmentsProvider.notifier).add,
+    );
+  });
 });
+
+/// What went with a message out of its message box.
+typedef SentAlong = ({
+  List<FileUploadState> files,
+  List<ChatContextAttachment> context,
+});
+
+/// The files [ids] of the message [question], as the server has them: a file of
+/// this device is gone once it was sent. [states] are those the send took.
+List<FileUploadState> uploadedFilesOf(
+  ChatMessage question,
+  List<String> ids,
+  Iterable<FileUploadState> states,
+) => [
+  for (final id in ids)
+    () {
+      final sent = states.where((file) => file.fileId == id).firstOrNull;
+      final named = question.files
+          ?.where((file) => file['id'] == id || file['url'] == id)
+          .firstOrNull;
+      final inline = id.startsWith('data:');
+      return FileUploadState(
+        file: File('remote://${inline ? const Uuid().v4() : id}'),
+        fileName: sent?.fileName ?? named?['name']?.toString() ?? '',
+        fileSize: sent?.fileSize ?? 0,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: id,
+        isImage: sent?.isImage ?? named?['type'] == 'image',
+        base64DataUrl: sent?.base64DataUrl ?? (inline ? id : null),
+        attachedFor: sent?.attachedFor,
+      );
+    }(),
+];
 
 /// Replies in other people's shared chats that may have arrived. Nothing of such
 /// a chat is stored, so they are kept here while the app runs.
 ///
 /// Only a copy of the chat, read from the server once the request can't be under
 /// way any more, says what became of one: in it, the reply arrived; not in it, its
-/// words go back to the chat's message box. What becomes of another reply says
+/// words go back to the chat's message box, and what went with them. What becomes of another reply says
 /// nothing of it.
 class UndecidedReplies {
+  UndecidedReplies([this._putBack]);
+
+  /// Puts what went with a reply into the message box of the chat on show.
+  final void Function(SentAlong along)? _putBack;
+
   /// By the chat's id, each its question and the answer that says so.
   final _waiting = <String, List<List<ChatMessage>>>{};
   final _since = Expando<DateTime>();
-  final _returned = <String, List<String>>{};
+  final _along = Expando<SentAlong>();
+  final _returned = <String, List<List<ChatMessage>>>{};
   final _listeners = <void Function()>{};
 
   /// Those of chat [chatId] that a copy asked for now misses only if they did not
@@ -41,8 +95,9 @@ class UndecidedReplies {
 
   bool hasAny(String chatId) => _waiting.containsKey(chatId);
 
-  void add(String chatId, List<ChatMessage> reply) {
+  void add(String chatId, List<ChatMessage> reply, {SentAlong? along}) {
     _since[reply] = clock.now();
+    if (along != null) _along[reply] = along;
     (_waiting[chatId] ??= []).add(reply);
   }
 
@@ -69,7 +124,7 @@ class UndecidedReplies {
         return true;
       }
       if (stored == null || !mayWrite || !asked.contains(reply)) return false;
-      (_returned[copy.id] ??= []).add(reply.first.content);
+      (_returned[copy.id] ??= []).add(reply);
       return true;
     });
     if (waiting.isEmpty) _waiting.remove(copy.id);
@@ -86,8 +141,17 @@ class UndecidedReplies {
   }
 
   /// The words that go back to chat [chatId]'s message box, for who shows it.
-  List<String> takeReturned(String chatId) =>
-      _returned.remove(chatId) ?? const [];
+  /// What went with them is put there.
+  List<String> takeReturned(String chatId) {
+    final replies = _returned.remove(chatId) ?? const [];
+    for (final reply in replies) {
+      if (_along[reply] case final along?) _putBack?.call(along);
+    }
+    return [
+      for (final reply in replies)
+        if (reply.first.content.isNotEmpty) reply.first.content,
+    ];
+  }
 
   /// Runs [take] whenever words may be there ([takeReturned]); the answer ends
   /// that.

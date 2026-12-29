@@ -115,6 +115,8 @@ Future<void> _replyInSharedChat(
   )
   send,
   required void Function() onTaken,
+  required List<String> attachments,
+  required Iterable<FileUploadState> sentStates,
 }) async {
   final userId = (ref.read(currentUserProvider2) as User?)?.id;
   if (!takesRepliesOf(chat, userId)) {
@@ -164,8 +166,23 @@ Future<void> _replyInSharedChat(
     turn: turn,
     undecided: undecided,
   );
+  final box = ref.read(contextAttachmentsProvider.notifier)
+      as ContextAttachmentsNotifier;
+  final held = [...box.everywhere];
   sent._emptyTray?.call();
-  if (waits != null) undecided.add(chat.id, waits);
+  if (waits == null) return;
+  final left = box.everywhere.toList();
+  undecided.add(
+    chat.id,
+    waits,
+    along: (
+      files: uploadedFilesOf(waits.first, attachments, sentStates),
+      context: [
+        for (final item in held)
+          if (!left.any((other) => identical(other, item))) item,
+      ],
+    ),
+  );
 }
 
 /// Finds out what became of a reply whose send failed before the server said

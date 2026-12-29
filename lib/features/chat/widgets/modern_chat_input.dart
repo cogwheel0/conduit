@@ -1609,10 +1609,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Once the host has the files, it is the host that lets them go.
     var handedOver = false;
     try {
-      await _admitOwnedDraft(owner, files, (text, files, onPrepared) {
-        handedOver = true;
-        return send(text, files, onPrepared);
-      });
+      Future<void> admit() =>
+          _admitOwnedDraft(owner, files, (text, files, onPrepared) {
+            handedOver = true;
+            return send(text, files, onPrepared);
+          });
+      await (_draftBinding?.whileSending(admit) ?? admit());
     } catch (_) {
       if (mounted) {
         AdaptiveSnackBar.show(
