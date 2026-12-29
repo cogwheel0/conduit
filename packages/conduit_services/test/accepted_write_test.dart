@@ -69,7 +69,7 @@ final class _Server implements HttpClientAdapter {
     final path = options.uri.path;
     if (away) {
       onAway();
-      return _answer('{}', 503);
+      if (away) return _answer('{}', 503);
     }
     if (options.method == 'GET') {
       return _answer(
@@ -331,19 +331,42 @@ void main() {
     });
   }
 
-  test('a change is not answered to the account signed in since', () async {
-    var session = 'one sign-in';
-    final container = await signedIn(session: () => session);
-    server.onAway = () {
-      session = 'another';
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-    };
+  changes['workspace prompts: access'] = (c) => WorkspaceService(c).setAccess(
+    const WorkspaceAccessEdit(
+      kind: WorkspaceKind.prompts,
+      id: 'tides',
+      grants: [],
+    ),
+  );
+  for (final name in [
+    'workspace prompts: save',
+    'workspace prompts: another version',
+    'workspace prompts: access',
+    'workspace tools: settings',
+    'knowledge: reset',
+  ]) {
+    for (final reads in [false, true]) {
+      test(
+        '$name is not answered to the account signed in since, '
+        '${reads ? 'which has an item of that id' : 'whose server is away'}',
+        () async {
+          var session = 'one sign-in';
+          final container = await signedIn(session: () => session);
+          server.onAway = () {
+            session = 'another';
+            container.invalidate(openWebUiAuthSessionEpochProvider);
+            server.away = !reads;
+          };
 
-    await check(
-      WorkspaceService(container)
-          .save(WorkspaceSave(detail: of(WorkspaceKind.prompts), create: true)),
-    ).throws<Object>();
-  });
+          await check(changes[name]!(container)).throws<RpcError>(
+            (it) => it
+                .has((error) => error.code, 'code')
+                .equals(ConduitErrorCodes.sessionExpired),
+          );
+        },
+      );
+    }
+  }
 }
 
 final class _SettledAccount extends SettledActiveAccountId {

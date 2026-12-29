@@ -277,22 +277,21 @@ final class WorkspaceService {
 
   /// What [read] gives after a change the server took. When that fails, it is
   /// [written]: told as failed, the change would be made a second time.
-  /// Neither is answered once the [session] it was made in is over.
+  /// Neither is answered once the [session] it was made in is over: what was
+  /// read by then can be another account's, whose item has the same id.
   Future<T> _orWritten<T>(
     Object session,
     String what,
     Future<T> Function() read,
     T Function() written,
   ) async {
+    void sameSession() => requireWorkspaceSession(_container, session);
     try {
-      return await read();
+      final answer = await read();
+      sameSession();
+      return answer;
     } catch (error) {
-      if (!identical(
-        session,
-        _container.read(openWebUiAuthSessionEpochProvider),
-      )) {
-        rethrow;
-      }
+      sameSession();
       DebugLogger.warning(
         'post-write read failed',
         scope: 'workspace/$what',
