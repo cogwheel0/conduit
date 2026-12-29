@@ -90,29 +90,59 @@ class HermesListRetry extends ConsumerWidget {
       size: AdaptiveButtonSize.small,
     );
   }
+}
 
-  Future<void> _signIn(
-    BuildContext context,
-    HermesDesktopApiService gateway,
-  ) async {
-    try {
-      await signInToHermesAgain(
-        ProviderScope.containerOf(context, listen: false),
-        gateway,
-      );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'sign-in-again-failed',
-        scope: 'hermes/sessions',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (!context.mounted) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.hermesErrorActionFailed,
-        type: AdaptiveSnackBarType.error,
-      );
-    }
+Future<void> _signIn(
+  BuildContext context,
+  HermesDesktopApiService gateway,
+) async {
+  try {
+    await signInToHermesAgain(
+      ProviderScope.containerOf(context, listen: false),
+      gateway,
+    );
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'sign-in-again-failed',
+      scope: 'hermes/sessions',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    if (!context.mounted) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.hermesErrorActionFailed,
+      type: AdaptiveSnackBarType.error,
+    );
   }
+}
+
+/// Says that a Hermes chat or a bot could not be opened: that the sign-in has
+/// ended, with Sign In Again where that can be done here, else [other].
+void sayHermesNotOpened(
+  BuildContext context,
+  Object error, {
+  required String other,
+}) {
+  final l10n = AppLocalizations.of(context)!;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final gateway = hermesSignedOut(error)
+      ? hermesToSignInTo(container.read(hermesApiServiceProvider))
+      : null;
+  AdaptiveSnackBar.show(
+    context,
+    message: hermesListErrorText(
+      l10n,
+      error,
+      name: container.read(hermesActiveConnectionNameProvider),
+      other: other,
+    ),
+    type: AdaptiveSnackBarType.error,
+    action: gateway == null ? null : l10n.hermesGatewaySignInAgain,
+    onActionPressed: gateway == null
+        ? null
+        : () {
+            if (context.mounted) unawaited(_signIn(context, gateway));
+          },
+  );
 }

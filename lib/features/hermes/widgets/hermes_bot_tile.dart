@@ -6,7 +6,6 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/ui_utils.dart';
 import '../../navigation/widgets/conversation_tile.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
@@ -19,6 +18,7 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
+import 'hermes_list_load_error.dart' show sayHermesNotOpened;
 import 'hermes_session_tile.dart';
 import 'hermes_bot_avatar.dart';
 
@@ -152,10 +152,13 @@ Future<HermesSessionOpenOutcome> openHermesBotChat(
       },
     );
     if (context.mounted) {
-      UiUtils.showMessage(
+      sayHermesNotOpened(
         context,
-        hermesSessionLoadFailureMessage(AppLocalizations.of(context)!, error),
-        isError: true,
+        error,
+        other: hermesSessionLoadFailureMessage(
+          AppLocalizations.of(context)!,
+          error,
+        ),
       );
     }
     return HermesSessionOpenOutcome.failed;
