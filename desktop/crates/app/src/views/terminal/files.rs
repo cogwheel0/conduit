@@ -543,7 +543,7 @@ impl FilesView {
                     return;
                 };
                 let destination = format!("{}{}", self.path, name);
-                if !renames(&entry, &name, &destination, submitted) {
+                if !renames(&entry, &name, submitted) {
                     return;
                 }
                 self.selected = Some(if entry.directory {
@@ -1258,11 +1258,13 @@ fn last_of(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-/// Whether an edit that ends with `name` moves `entry` to `destination`. The
-/// name offered is the one shown, without the characters that disguise it:
-/// submitting it takes them out, a click elsewhere leaves the file alone.
-fn renames(entry: &TerminalEntry, name: &str, destination: &str, submitted: bool) -> bool {
-    destination != entry.path.trim_end_matches('/') && (submitted || name != entry.name)
+/// Whether an edit that ends with `name`, without the spaces round it, renames
+/// `entry`. The name offered is the one shown, without the characters that
+/// disguise it: submitting it takes them out, a click elsewhere leaves the file
+/// alone. A name that only lost its own spaces was not edited, and may be
+/// another file's.
+fn renames(entry: &TerminalEntry, name: &str, submitted: bool) -> bool {
+    name != last_of(&entry.path).trim() && (submitted || name != entry.name.trim())
 }
 
 #[cfg(test)]
