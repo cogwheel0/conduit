@@ -8,6 +8,7 @@ import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -345,6 +346,7 @@ Future<_Rig> _pump(
         ...overrides,
       ],
       child: MaterialApp(
+        navigatorKey: NavigationService.navigatorKey,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -440,6 +442,39 @@ void main() {
     expect(find.text(queueLabel), findsNothing);
     // Nothing was sent to the server: the response is still running.
     expect(await pumpDatabaseOperation(tester, rig.userTurns), isEmpty);
+  });
+
+  testQueue('the queue sheet closes for a tapped notification, but not while '
+      'a message is edited', (tester) async {
+    final rig = await _pump(tester, advanced: false);
+    await rig.type('next question');
+    await tester.tap(find.text(queueLabel));
+    await tester.pump();
+    await openQueue(tester);
+    await tester.pumpAndSettle();
+    final sheet = find.text(en.queuedDraftsTitle);
+    expect(sheet, findsOneWidget);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is ConduitIconButton && widget.tooltip == en.edit,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final id = rig.drafts.single.id;
+    await tester.enterText(
+      find.byKey(Key('chat-draft-edit-$id')),
+      'another question',
+    );
+    expect(NavigationService.closeOverChat(), isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('another question'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('chat-draft-save-$id')));
+    await tester.pumpAndSettle();
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(rig.drafts.map((draft) => draft.text), ['another question']);
   });
 
   testQueue('another person\'s reply running in a shared chat offers Queue '

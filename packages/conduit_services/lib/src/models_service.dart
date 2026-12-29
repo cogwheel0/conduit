@@ -233,19 +233,7 @@ final class ModelsService {
     final pick = _picksOf(account)[slot];
     final agent = pick?.model;
     if (pick == null || terminalAgentTerminalId(agent) == null) return;
-    final gone =
-        await agentTerminalGone(
-          agent,
-          selected: (id: _container.read(selectedTerminalIdProvider)),
-          listed: _container.read(terminalAvailableServersProvider),
-          service: _container.read(terminalServiceProvider),
-          scope: _container.read(terminalSessionScopeIdProvider),
-        ) ||
-        // Another terminal, or none, chosen while the server was read.
-        await agentTerminalGone(
-          agent,
-          selected: (id: _container.read(selectedTerminalIdProvider)),
-        );
+    final gone = await _agentGone(agent);
     account.require("New Chat's coding agent is checked");
     if (!gone) return;
     // Gone for every send that took this pick, though a newer one may have
@@ -256,6 +244,21 @@ final class ModelsService {
     picks[slot] = _Pick(null, ++_revision);
     _announce();
   }
+
+  /// Whether a new chat can't run on [agent] now ([agentTerminalGone]).
+  Future<bool> _agentGone(core.Model? agent) async =>
+      await agentTerminalGone(
+        agent,
+        selected: (id: _container.read(selectedTerminalIdProvider)),
+        listed: _container.read(terminalAvailableServersProvider),
+        service: _container.read(terminalServiceProvider),
+        scope: _container.read(terminalSessionScopeIdProvider),
+      ) ||
+      // Another terminal, or none, chosen while the server was read.
+      await agentTerminalGone(
+        agent,
+        selected: (id: _container.read(selectedTerminalIdProvider)),
+      );
 
   /// A chat's id moved (`route.remap`): its pick moves with it, unless a
   /// newer one was already made under the new id.
@@ -301,21 +304,29 @@ final class ModelsService {
       _revision,
     );
     if (fromChat != null) return send;
+    send._saidPicked = picked;
     await _checkNewChat(account, temporary: temporary);
+    if (send._slot case _Pick(gone: true, :final model?)) send._gone = model.id;
     if (picked == null || send._slot?.model?.id == picked) return send;
     // What waits in the slot is another box's, and stays there.
     send._slot = null;
     if (picked.isEmpty) return send;
     // Another box's pick took the place of this one's.
-    send._picked = isTerminalAgentModelId(picked)
-        ? _agentById(picked)
-        : await _model(picked);
+    if (!isTerminalAgentModelId(picked)) {
+      send._picked = await _model(picked);
+    } else if (await _agentGone(_agentById(picked))) {
+      send._gone = picked;
+    } else {
+      send._picked = _agentById(picked);
+    }
+    account.require("the box's pick is read");
     return send;
   }
 
   /// A coding agent known by its id alone.
   static core.Model _agentById(String id) =>
       core.Model(id: id, name: terminalAgentDisplayName(id) ?? id);
+  static core.Model? _named(String? id) => id == null ? null : _agentById(id);
 
   /// [send] was admitted and went to [toChat], with [model].
   ///
@@ -343,6 +354,9 @@ final class ModelsService {
       _announce();
     }
     final taken = slot == null || slot.gone ? send._picked : slot.model;
+    if (send._isTemporary && isTerminalAgentModel(taken ?? _named(model))) {
+      return;
+    }
     final made = taken != null
         // A coding agent New Chat picked, as New Chat's terminal offered it:
         // the chat knows it by its id alone, its controls asked of its own.
@@ -351,8 +365,8 @@ final class ModelsService {
             slot?.revision ?? send._revision,
             idOnly: isTerminalAgentModelId(taken.id),
           )
-        : model != null && isTerminalAgentModelId(model)
-        ? _Pick(_agentById(model), send._revision, idOnly: true)
+        : model != send._gone && isTerminalAgentModel(_named(model))
+        ? _Pick(_named(model)!, send._revision, idOnly: true)
         : null;
     if (made != null) _land(picks, toChat, made);
   }
@@ -398,6 +412,13 @@ final class ModelsService {
   void _announceChanges(EventBus events) {
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<void>(defaultModelSettingSelectionProvider, (_, _) {}),
+      // As mobile keeps it, so that it is worked out anew with each list: a
+      // model that stood in goes once the server has some.
+      _container.listen<AsyncValue<core.Model?>>(
+        defaultModelProvider,
+        (_, _) {},
+        onError: (_, _) {},
+      ),
       // As mobile keeps them: a coding agent goes when its terminal is
       // turned off, and a control's pick the model no longer offers is
       // cleared.
@@ -1456,27 +1477,4 @@ final class _Pick {
   /// ([ModelsService._checkNewChat]): a send that took this pick before then
   /// ran without it, and leaves it to no chat.
   bool gone = false;
-}
-
-/// A turn on its way ([ModelsService.sending]): the account and chat it
-/// was sent from, New Chat's pick then, and the newest revision then.
-final class ModelSend {
-  ModelSend._(
-    this._account,
-    this._fromChat,
-    this._slotKey,
-    this._slot,
-    this._revision,
-  );
-
-  final AccountScope _account;
-  final String? _fromChat;
-
-  /// Where the pick it may take is kept ([ModelsService._slotOf]).
-  final String? _slotKey;
-  _Pick? _slot;
-
-  /// Its own box's pick, where that is not the one kept there.
-  core.Model? _picked;
-  final int _revision;
 }

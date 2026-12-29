@@ -544,23 +544,87 @@ fn settings_text_reads_on_its_dark_groups_and_fields() {
     }
 }
 
-/// A user's message reads as a bubble on the transcript in every palette,
-/// light and dark, including one whose cards are the page's own colour.
+/// Every colour of highlighted code reads on its panel, on the page and in a
+/// bubble. In the dark the highlighter's own do.
 #[test]
-fn a_user_bubble_stands_apart_from_the_transcript() {
+fn every_colour_of_code_reads_on_its_panel() {
+    use gpui_kit::component::highlighter::HighlightTheme;
+    let names = [
+        "attribute",
+        "boolean",
+        "comment",
+        "constant",
+        "constructor",
+        "embedded",
+        "function",
+        "keyword",
+        "link_text",
+        "link_uri",
+        "number",
+        "property",
+        "string",
+        "string.escape",
+        "string.special",
+        "tag",
+        "text.literal",
+        "title",
+        "type",
+        "variable",
+        "variable.special",
+    ];
+    let mut dim = vec![];
+    for p in &palettes().palettes {
+        for dark in [false, true] {
+            let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
+            let kit = if dark {
+                HighlightTheme::default_dark()
+            } else {
+                HighlightTheme::default_light()
+            };
+            for name in names {
+                let Some(own) = kit.style.syntax.style(name).and_then(|s| s.color) else {
+                    assert!(dark, "{name} has no colour in the light");
+                    continue;
+                };
+                let color = t.code_color(own);
+                assert!(!dark || color == own, "{} dark: {name} moved", p.id);
+                for in_bubble in [false, true] {
+                    let ratio = contrast_ratio(color, t.code_fill(in_bubble));
+                    if ratio < 4.49 {
+                        dim.push(format!("{} {dark} {in_bubble}: {name} {ratio:.2}", p.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(dim.is_empty(), "{dim:#?}");
+}
+
+/// A user's message reads as a bubble on the transcript in every palette,
+/// light and dark, including one whose cards are the page's own colour, and so
+/// does the panel of code, on the page and in the bubble.
+#[test]
+fn a_bubble_and_the_code_panel_stand_apart_from_their_ground() {
     let mut flat = vec![];
     for p in &palettes().palettes {
         for dark in [false, true] {
             let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
-            let ratio = contrast_ratio(t.roles.bubble, t.roles.content);
-            if ratio < 1.05 {
-                flat.push(format!(
-                    "{} {}: {} on {} is {ratio:.3}:1",
-                    p.id,
-                    if dark { "dark" } else { "light" },
-                    palette::to_hex(t.roles.bubble),
-                    palette::to_hex(t.roles.content),
-                ));
+            let (page, bubble) = (t.roles.content, t.roles.bubble);
+            for (what, fill, ground) in [
+                ("bubble", bubble, page),
+                ("code", t.code_fill(false), page),
+                ("code in a bubble", t.code_fill(true), bubble),
+            ] {
+                let ratio = contrast_ratio(fill, ground);
+                if ratio < 1.05 {
+                    flat.push(format!(
+                        "{} {}: {what} {} on {} is {ratio:.3}:1",
+                        p.id,
+                        if dark { "dark" } else { "light" },
+                        palette::to_hex(fill),
+                        palette::to_hex(ground),
+                    ));
+                }
             }
         }
     }

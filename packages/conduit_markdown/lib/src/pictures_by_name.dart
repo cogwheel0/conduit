@@ -1,4 +1,7 @@
+import 'dart:math' show Random;
+
 import 'package:markdown/markdown.dart' as md;
+import 'package:meta/meta.dart';
 
 import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
 import 'markdown_code_regions.dart' show offsetsInCode;
@@ -32,18 +35,30 @@ String picturesByName(
   String? section,
 }) {
   final used = <String>{};
-  // Without one of them, what follows may be code no longer.
+  // Without one of them, or without a reference, what follows may be code no
+  // longer.
   var text = markdown.replaceAll('\r\n', '\n');
   final cut = section == null ? null : RegExp('\\s*${RegExp.escape(section)}');
+  var settled = false;
   while (true) {
     final named = _named(text, used, cut);
-    if (named == text) break;
-    text = named;
+    if (named != text) {
+      text = named;
+      settled = false;
+      continue;
+    }
+    if (settled || used.isEmpty && !hidesUnused) return text;
+    final (rest, :again) = _withoutReferences(text, used, all: hidesUnused);
+    if (rest == text) return text;
+    text = rest;
+    settled = !again;
   }
-  return used.isEmpty && !hidesUnused
-      ? text
-      : _withoutReferences(text, used, all: hidesUnused);
 }
+
+/// How many characters the parser was given, and were looked at before the
+/// definitions.
+@visibleForTesting
+int charactersRead = 0;
 
 /// A line that says where a reference leads, with its title, which may be on
 /// the next one.
@@ -55,81 +70,202 @@ final _definition = RegExp(
 );
 
 /// [text] without the definitions that a picture [used], or without [all], but
-/// for those a link uses.
-String _withoutReferences(String text, Set<String> used, {required bool all}) {
-  if (!text.contains(']:')) return text;
+/// for those a link uses. `again` where more may go once these are gone.
+(String, {bool again}) _withoutReferences(
+  String text,
+  Set<String> used, {
+  required bool all,
+}) {
+  if (!text.contains(']:')) return (text, again: false);
   final lines = [
-    for (final match in definitionsToHide(text, _definition.allMatches(text)))
-      if (all || used.contains(_label(match[2]!))) match,
+    for (final found in definitionsToHide(text, _definition.allMatches(text)))
+      if (all || used.contains(_label(found.line[2]!))) found,
   ];
-  final inCode = offsetsInCode(text, [
-    for (final line in lines) line.start + line[0]!.indexOf('['),
-  ]);
-  lines.removeWhere(
-    (line) => inCode.contains(line.start + line[0]!.indexOf('[')),
-  );
-  if (lines.isEmpty) return text;
-  final linked = _linked(text, lines);
+  if (lines.isEmpty) return (text, again: false);
+  final place = _placeFor(text);
+  final read = _read(_written(text, lines, place: place), place, lines.length);
+  if (read == null) return (text, again: false);
+  final linked = {
+    for (final index in read.linked) _label(lines[index].line[2]!),
+  };
+  // What is shown is no definition to the parser. A pipe's marker goes there, too.
+  final markers = <int>{};
+  final goes = <int>{};
+  for (final (index, (:line, end: _)) in lines.indexed) {
+    if (read.inCode.contains(index) || linked.contains(_label(line[2]!))) {
+      continue;
+    }
+    if (isPipeMarker(line[0]!)) {
+      markers.add(index);
+    } else if (!read.shown.contains(index)) {
+      goes.add(index);
+    }
+  }
+  if (markers.isNotEmpty) {
+    return (_written(text, lines, without: markers), again: true);
+  }
+  if (goes.isEmpty) return (text, again: false);
+  // Without its line, what is around it can be read as another thing: two lists
+  // as one, or the next line as a definition.
+  final alone = text.contains('<') ? const <int>{} : _alone(text, lines, goes);
+  final apart =
+      alone.length == goes.length ||
+      _read(
+            _written(text, lines, without: goes, place: place),
+            place,
+            lines.length,
+          )?.drawn ==
+          read.drawn;
+  return (_written(text, lines, without: apart ? goes : alone), again: false);
+}
+
+/// Those of the [lines] that [goes] whose place nothing can go on over: at the
+/// margin, below an empty line or another there, and above the end, an empty line
+/// and words at the margin, or another that [goes]. That one stands there still if
+/// it isn't one of these.
+Set<int> _alone(String text, List<_Definition> lines, Set<int> goes) {
+  final alone = <int>{};
+  var begins = -1;
+  for (final (index, (:line, :end)) in lines.indexed) {
+    if (!line[0]!.startsWith(_atMargin) ||
+        line.start != begins && !_isBlankAbove(text, line.start)) {
+      continue;
+    }
+    begins = end + 1;
+    if (goes.contains(index) &&
+        (goes.contains(index + 1) && lines[index + 1].line.start == begins ||
+            _wordsBehind.matchAsPrefix(text, end) != null)) {
+      alone.add(index);
+    }
+  }
+  return alone;
+}
+
+final _atMargin = RegExp(r' {0,3}\[');
+final _wordsBehind = RegExp(
+  r'[ \t]*\n(?:[ \t]*\n)+(?=[^ \t\n])(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t\n]|$))|'
+  r'[ \t\n]*$',
+);
+
+/// [text], of whose definitions [lines] those of [without] go. With a [place], the
+/// others lead each to one of its own there, by its number.
+String _written(
+  String text,
+  List<_Definition> lines, {
+  Set<int> without = const {},
+  String? place,
+}) {
   final out = StringBuffer();
   var cursor = 0;
-  for (final line in lines) {
-    if (linked.contains(_label(line[2]!)) || line.start < cursor) continue;
-    final before = text.substring(cursor, line.start);
-    out.write(before);
-    final after = _blankAfter.matchAsPrefix(text, line.end)![0]!;
-    final onItsOwn = _blankBefore.hasMatch(text.substring(0, line.start));
-    // With its line goes the space after it, where there is space before it.
-    cursor = line.end + (onItsOwn || after.isEmpty ? after.length : 1);
+  for (final (index, (:line, :end)) in lines.indexed) {
+    if (line.start < cursor) continue;
+    if (without.contains(index)) {
+      out.write(text.substring(cursor, line.start));
+      final after = _blankAfter.matchAsPrefix(text, end)![0]!;
+      // With its line goes the space after it, where there is space before it.
+      cursor =
+          end +
+          (_isBlankAbove(text, line.start) || after.isEmpty ? after.length : 1);
+    } else if (place != null) {
+      // Its address alone, as the rest may be no part of a definition.
+      final written = line[0]!;
+      final name = written.indexOf('[') + 1 + line[2]!.length + 2;
+      final address = written.indexOf(line[3]!, name);
+      out
+        ..write(text.substring(cursor, line.start + address))
+        ..write('$place$index;');
+      cursor = line.start + address + line[3]!.length;
+    }
   }
   out.write(text.substring(cursor));
   return out.toString();
 }
 
-final _blankBefore = RegExp(r'(?:^|\n)[ \t]*\n$|^$');
-final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
-
-/// The labels of [lines], definitions in [text], that a link there uses: each
-/// is made to lead to a place of its own, and looked for in what the parser
-/// made of it.
-Set<String> _linked(String text, List<RegExpMatch> lines) {
-  final labels = {for (final line in lines) _label(line[2]!)}.toList();
-  final marked = StringBuffer();
-  var cursor = 0;
-  for (final line in lines) {
-    final label = line[0]!.indexOf(']:') + 2;
-    marked
-      ..write(text.substring(cursor, line.start + label))
-      ..write(' $_place${labels.indexOf(_label(line[2]!))}');
-    cursor = line.end;
+/// Whether the line above the one that begins at [start] is empty, or there is
+/// none.
+bool _isBlankAbove(String text, int start) {
+  var at = start - 2;
+  while (at >= 0 && (text[at] == ' ' || text[at] == '\t')) {
+    at--;
+    charactersRead++;
   }
-  marked.write(text.substring(cursor));
-  final found = <String>{};
-  void visit(md.Node node) {
-    if (node is! md.Element) return;
-    final address = node.attributes['href'] ?? node.attributes['src'];
-    if (address != null && address.startsWith(_place)) {
-      final index = int.tryParse(address.substring(_place.length));
-      if (index != null && index < labels.length) found.add(labels[index]);
-    }
-    node.children?.forEach(visit);
-  }
-
-  try {
-    md.Document(extensionSet: conduitGitHubWebExtensionSet)
-        .parse(marked.toString())
-        .forEach(visit);
-  } catch (_) {
-    // The parser fails on some broken links: whatever is named stays.
-    final rest = text.replaceAll(_definition, '');
-    return {
-      for (final match in RegExp(r'\[([^\[\]]+)\]').allMatches(rest))
-        _label(match[1]!),
-    };
-  }
-  return found;
+  return at < 0 || text[at] == '\n';
 }
 
-const _place = 'conduit-reference:';
+typedef _Definition = ({RegExpMatch line, int end});
+
+final _blankAfter = RegExp(r'(?:[ \t]*\n)*');
+
+/// What the parser makes of [text], of whose [many] definitions each leads to its
+/// [place] ([_written]): what is drawn, and by their numbers those that a link leads
+/// to, that are shown and that are so in code. Null where it fails.
+({String drawn, Set<int> linked, Set<int> shown, Set<int> inCode})? _read(
+  String text,
+  String place,
+  int many,
+) {
+  charactersRead += text.length;
+  final List<md.Node> nodes;
+  try {
+    nodes = md.Document(extensionSet: conduitGitHubWebExtensionSet).parse(text);
+  } catch (_) {
+    return null;
+  }
+  final placed = RegExp('${RegExp.escape(place)}(\\d+);');
+  int? number(Match? found) {
+    final index = int.tryParse(found?[1] ?? '');
+    return index != null && index < many ? index : null;
+  }
+
+  final drawn = StringBuffer();
+  final linked = <int>{};
+  final shown = <int>{};
+  final inCode = <int>{};
+  void visit(md.Node node, {required bool code}) {
+    if (node is md.Element) {
+      final address = node.attributes['href'] ?? node.attributes['src'] ?? '';
+      if (number(placed.matchAsPrefix(address)) case final index?) {
+        linked.add(index);
+      }
+      // A quote of definitions alone is nothing to keep.
+      if (node.tag == 'blockquote' && (node.children?.isEmpty ?? true)) return;
+      drawn.write('<${node.tag} ${node.attributes['start'] ?? ''}>');
+      for (final child in node.children ?? const <md.Node>[]) {
+        visit(child, code: code || node.tag == 'code' || node.tag == 'pre');
+      }
+      drawn.write('</>');
+    } else {
+      drawn.write(node.textContent);
+      for (final found in placed.allMatches(node.textContent)) {
+        if (number(found) case final index?) (code ? inCode : shown).add(index);
+      }
+    }
+  }
+
+  for (final node in nodes) {
+    visit(node, code: false);
+  }
+  return (
+    drawn: '$drawn'.replaceAll(_space, ' '),
+    linked: linked,
+    shown: shown,
+    inCode: inCode,
+  );
+}
+
+final _space = RegExp(r'\s+');
+
+/// Where the definitions of [text] lead while it is read. The number is drawn, so
+/// that no text can have the same, however it writes it.
+String _placeFor(String text) {
+  while (true) {
+    final number = '${placeNumbers.nextInt(0x7fffffff)}';
+    if (!text.contains(number)) return 'place-$number:';
+  }
+}
+
+@visibleForTesting
+Random placeNumbers = Random();
 
 /// One pass of [picturesByName]; the references that pictures use join [used].
 /// Where [cut] follows, a paragraph may have been cut off.
@@ -140,12 +276,16 @@ String _named(String markdown, Set<String> used, Pattern? cut) {
   final references = _references(markdown);
   final out = StringBuffer();
   var cursor = 0;
+  int? end = -1;
+  var paragraph = '';
   for (final start in starts) {
     if (start < cursor || inCode.contains(start)) continue;
     // No picture reaches past its paragraph; one at the very end may have been
     // cut off.
-    final end = _blankLine.allMatches(markdown, start).firstOrNull?.start;
-    final paragraph = markdown.substring(0, end);
+    if (end != null && end < start) {
+      end = _blankLine.allMatches(markdown, start).firstOrNull?.start;
+      paragraph = markdown.substring(0, end);
+    }
     final cutOff = end == null || cut != null && markdown.startsWith(cut, end);
     final picture = markdown.startsWith('!', start)
         ? _escaped(markdown, start)
@@ -177,8 +317,7 @@ Map<String, String> _references(String markdown) {
   };
 }
 
-String _label(String text) =>
-    text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+String _label(String text) => text.trim().replaceAll(_space, ' ').toLowerCase();
 
 bool _escaped(String text, int index) {
   var slashes = 0;

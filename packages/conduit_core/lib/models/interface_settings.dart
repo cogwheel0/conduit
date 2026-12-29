@@ -191,7 +191,11 @@ final class ServerInterfaceDefaults {
   const ServerInterfaceDefaults({
     this.ui = const <String, dynamic>{},
     this.imageCompressionLimit = (width: null, height: null),
+    this.known = true,
   });
+
+  /// False where the server couldn't be asked.
+  final bool known;
 
   final Map<String, dynamic> ui;
   final ImageCompressionSize imageCompressionLimit;
@@ -212,12 +216,14 @@ final class ServerInterfaceDefaults {
               height: _dimension(limit['height']),
             )
           : (width: null, height: null),
+      known: config != null,
     );
   }
 
   @override
   bool operator ==(Object other) =>
       other is ServerInterfaceDefaults &&
+      other.known == known &&
       const DeepCollectionEquality().equals(other.ui, ui) &&
       other.imageCompressionLimit == imageCompressionLimit;
 
@@ -225,6 +231,7 @@ final class ServerInterfaceDefaults {
   int get hashCode => Object.hash(
     const DeepCollectionEquality().hash(ui),
     imageCompressionLimit,
+    known,
   );
 }
 

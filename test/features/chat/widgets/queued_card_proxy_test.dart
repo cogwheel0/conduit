@@ -7,6 +7,8 @@ import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,16 @@ final class _Asks extends Notifier<bool> {
 
   void letThrough() => state = false;
 }
+
+/// The account's proxy was there from the start, or put there later.
+final class _Later extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void put() => state = true;
+}
+
+final _later = NotifierProvider<_Later, bool>(_Later.new);
 
 class _Silent extends TextToSpeechController {
   @override
@@ -37,6 +49,16 @@ void main() {
           textToSpeechControllerProvider.overrideWith(_Silent.new),
           proxySignInNeededProvider.overrideWithBuild(
             (ref, _) => ref.watch(_asks) ? 'server' : null,
+          ),
+          activeServerProvider.overrideWith(
+            (ref) async => ServerConfig(
+              id: 'server',
+              name: 'Harbour',
+              url: 'https://harbour.example',
+              customHeaders: {
+                if (!ref.watch(_later)) 'Cookie': 'proxy_session=expired',
+              },
+            ),
           ),
           queuedCompletionInfoForMessageProvider('a1').overrideWith(
             (ref) => Stream<QueuedCompletionInfo?>.value(
@@ -85,12 +107,22 @@ void main() {
     check(shown('Cancel')).equals(1);
     check(shown('Retry')).equals(0);
 
-    ProviderScope.containerOf(
+    final container = ProviderScope.containerOf(
       tester.element(find.byType(AssistantMessageWidget)),
-    ).read(_asks.notifier).letThrough();
+    );
+    container.read(_later.notifier).put();
+    await tester.pump();
+    await tester.pump();
+    check(shown('This server requires proxy authentication')).equals(1);
+    check(shown('Authenticate')).equals(1);
+    check(shown('Your proxy sign-in has ended.')).equals(0);
+    check(shown('Sign In to Proxy Again')).equals(0);
+    check(shown('Retry')).equals(0);
+
+    container.read(_asks.notifier).letThrough();
     await tester.pump();
     check(shown('Queued Offline')).equals(1);
-    check(shown('Sign In to Proxy Again')).equals(0);
+    check(shown('Authenticate')).equals(0);
     check(shown('Retry')).equals(1);
   });
 }

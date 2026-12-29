@@ -24,8 +24,8 @@ const double _nativeHeadroom = 16;
 /// [collapsedPadding] or [expandedPadding], which keeps it on the glass. A
 /// new [expandedSize] resizes the native view as well, and SwiftUI draws the
 /// glass out of place for a frame or two while it does, so derive the sizes
-/// from the available width and the text size, not from content that changes
-/// while the island is shown.
+/// from the available width and the text size, not from content that comes and
+/// goes all the time the island is shown.
 ///
 /// A change of [isExpanded] morphs the glass with a spring and crossfades the
 /// content; a change of either size reshapes the glass with the same spring.

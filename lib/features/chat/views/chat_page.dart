@@ -5300,8 +5300,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ),
                 ),
               ChatVoiceModeOverlay(
-                key: _voiceOverlayKey,
                 bottomOffset: _inputHeight,
+                panelKey: _voiceOverlayKey,
               ),
             ],
           ),

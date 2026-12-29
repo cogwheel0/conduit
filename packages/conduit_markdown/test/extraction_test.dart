@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 /// Guards the extraction itself.
@@ -24,6 +27,195 @@ void main() {
       );
       expect(stripped, isNot(contains('https://example.com')));
       expect(stripped, contains('text'));
+    });
+
+    test('a definition is hidden only where the parser reads one', () {
+      for (final (definition, read) in [
+        ('[m]: https://a.example/x', true),
+        ('[m]: https://a.example/a(b)c (tide)', true),
+        ('[m]: <https://a.example/x> "tide"', true),
+        ('[m]: #', true),
+        ('[m]: https://a.example/a(b', false),
+        ('[m]: https://a.example/a)b', false),
+        ('[m]: https://a.example/x (a (b)', false),
+        ('[m]: <https://a.example/x>"tide"', false),
+        ('[${'l' * 999}]: https://a.example/x', true),
+        ('[${'l' * 1000}]: https://a.example/x', false),
+      ]) {
+        final text = 'Tide.\n\n$definition';
+        final document = md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
+          ..parse(text);
+        expect(document.linkReferences.isNotEmpty, read, reason: definition);
+        for (final (name, shown) in [
+          (
+            'the text',
+            ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          ),
+          ('its pictures', picturesByName(text, hidesUnused: true).trimRight()),
+        ]) {
+          expect(shown, read ? 'Tide.' : text, reason: '$name, $definition');
+        }
+      }
+      // A name with code is as long as it was written.
+      final code = 'Tide.\n\n[${List.filled(60, '`x`').join(' ')}]: /x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(code),
+        'Tide.',
+      );
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(code, growing: false).trim(),
+        'Tide.',
+      );
+      // The line under it is a title or else text.
+      for (final (under, left) in [
+        ('"tide"', 'Tide.'),
+        ('(a (b)', 'Tide.\n\n(a (b)'),
+        ('"tide" b', 'Tide.\n\n"tide" b'),
+      ]) {
+        final text = 'Tide.\n\n[a]: /x\n$under';
+        expect(
+          picturesByName(text, hidesUnused: true).trimRight(),
+          left,
+          reason: under,
+        );
+      }
+      // What isn't one is text, and what is right under it, too.
+      const log =
+          'Tide.\n\n[a]: https://a.example/a(b\n[c]: https://a.example/x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(log),
+        log,
+      );
+    });
+
+    test('a definition ends where the parser stops, also in code', () {
+      const written = 'See it.\n\n[a]: /x "`b\nc`"\n\n[b]: /y\n\nBye.';
+      for (final (text, shown) in [
+        // It reads an address and no code here: the second line is text.
+        ('[a]: /x`code\nmore`', null),
+        ('Hi.\n\n[a]: /x`b\nc\nd`', null),
+        // A title and a name can go on, but not over an empty line.
+        (written, 'See it.\n\nBye.'),
+        ('See it.\n\n[a `b\nc`]: /x\n\n[b]: /y\n\nBye.', 'See it.\n\nBye.'),
+        ('[a]: /x "```\n\n```"\n\n[b]: /y', '[a]: /x "```\n\n```"'),
+      ]) {
+        expect(
+          ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          shown ?? text,
+          reason: text,
+        );
+      }
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(
+          '[a]: /x`code\nmore`',
+          growing: false,
+        ),
+        contains('more`'),
+      );
+      // A pipe's marker goes, though it stands under a paragraph.
+      expect(
+        picturesByName(
+          'Hi.\n[x:v2:reasoning:AB]: #\n\nBye.\n\n[a]: /x\n',
+          hidesUnused: true,
+        ).trim(),
+        'Hi.\n\nBye.',
+      );
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
+        isNot(contains('/x')),
+      );
+      // Without its first line, this quote would hide its last one.
+      const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
+      expect(picturesByName(quoted, hidesUnused: true), quoted);
+    });
+
+    test('a definition stays between blocks that would be one without it', () {
+      for (final (above, below, stays) in [
+        ('1. a', '3. b', true),
+        ('- a', '- b', true),
+        ('- a', '* b', false),
+        ('- a', '  b', true),
+        ('- a', '  c\n\n    [d]: /y', true),
+        ('    a', '    b', true),
+        ('- a', 'b', false),
+        ('a', '- b', false),
+        ('> a', '> b', false),
+        ('> - a', '> - b', false),
+        ('| a |\n|---|\n| b |', '| c |', false),
+        ('<details>\nx\n</details>', '<details>\ny\n</details>', false),
+      ]) {
+        for (final definition in ['[m]: /m', '[m]: /m\n[n]: /n "t"']) {
+          final text = '$above\n\n$definition\n\n$below';
+          final named = picturesByName(
+            '$text\n\nz\n\n[o]: /o',
+            hidesUnused: true,
+          );
+          expect(
+            named.contains(']: /m') || named.contains(']: /n'),
+            stays,
+            reason: text,
+          );
+          // What is around it draws the same, and another elsewhere goes.
+          expect(_drawn(named), _drawn('$text\n\nz'), reason: text);
+          expect(named, isNot(contains('[o]:')), reason: text);
+        }
+      }
+      const parted = '- a\n\n> [b]: /x\n\n  c\n\n    [d]: /y';
+      expect(picturesByName(parted, hidesUnused: true), parted);
+    });
+
+    test('no words of a text pass for a place it is read with', () {
+      final before = placeNumbers;
+      addTearDown(() => placeNumbers = before);
+      for (final number in ['0', '999', '99999999999999999999']) {
+        for (final (words, kept) in [
+          ('[x](place-7:$number;)', null),
+          ('![x](place-7:$number;)', '*x*'),
+          ('place-7:$number; and place-7:$number', null),
+          ('place&#45;7:$number;', null),
+          ('`place-7:$number;`', null),
+          ('    place-7:$number;', null),
+        ]) {
+          // The text has the first number that is drawn; a picture is gone then.
+          final drawn = _Drawn([7, 8, 7, 8]);
+          placeNumbers = drawn;
+          expect(
+            picturesByName(
+              '$words\n\n[m]: /m\n',
+              hidesUnused: true,
+            ).trimRight(),
+            kept ?? words,
+            reason: words,
+          );
+          expect(drawn.left, kept == null ? 2 : 3, reason: words);
+        }
+      }
+    });
+
+    test('pictures by name read a text twice at most, however many definitions '
+        'it has', () {
+      for (final (name, written) in <(String, String Function(int))>[
+        ('none used', (i) => '[n$i]: /x$i "t"\n'),
+        ('between words', (i) => 'Word $i.\n\n[n$i]: /x$i\n\n'),
+        ('used by a link', (i) => 'See [n$i].\n\n[n$i]: /x$i\n\n'),
+        (
+          'in code, and one beside it',
+          (i) => '`a`\n\n    [n$i]: /x$i\n\n[m$i]: /y\n\n',
+        ),
+        ('in a quote', (i) => '> [n$i]: /x$i\n\n'),
+      ]) {
+        for (final many in [20, 400]) {
+          final text = [for (var i = 0; i < many; i++) written(i)].join();
+          charactersRead = 0;
+          picturesByName(text, hidesUnused: true);
+          // The places it is read with are a little longer than the addresses.
+          expect(
+            charactersRead,
+            lessThan(3 * text.length),
+            reason: '$name, $many',
+          );
+        }
+      }
     });
 
     test('leaves a footnote where it is, also one shaped like a link reference '
@@ -95,3 +287,22 @@ void main() {
     });
   });
 }
+
+/// Gives [numbers] in their order.
+class _Drawn implements Random {
+  _Drawn(this.numbers);
+
+  final List<int> numbers;
+  int get left => numbers.length;
+
+  @override
+  int nextInt(int max) => numbers.removeAt(0);
+  @override
+  bool nextBool() => throw UnimplementedError();
+  @override
+  double nextDouble() => throw UnimplementedError();
+}
+
+String _drawn(String text) => md.HtmlRenderer().render(
+  md.Document(extensionSet: conduitGitHubWebExtensionSet).parse(text),
+);

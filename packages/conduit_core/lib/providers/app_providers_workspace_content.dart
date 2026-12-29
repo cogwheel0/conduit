@@ -1015,9 +1015,11 @@ Future<String> fileContent(Ref ref, String fileId) async {
 
 // Knowledge Base providers
 @Riverpod(keepAlive: true)
-class KnowledgeBases extends _$KnowledgeBases {
+class KnowledgeBases extends _$KnowledgeBases
+    with HeldForAccount<List<KnowledgeBase>> {
   @override
   Future<List<KnowledgeBase>> build() async {
+    startForAccount();
     if (!ref.watch(isAuthenticatedProvider2)) {
       DebugLogger.log('skip-unauthed', scope: 'knowledge');
       return const [];
@@ -1037,9 +1039,9 @@ class KnowledgeBases extends _$KnowledgeBases {
       state = const AsyncData<List<KnowledgeBase>>([]);
       return;
     }
+    final isTheirs = stillHeldForNow();
     final result = await AsyncValue.guard(() => _load(api));
-    if (!ref.mounted) return;
-    state = result;
+    if (isTheirs()) state = result;
   }
 
   void upsert(KnowledgeBase knowledgeBase) {

@@ -8,12 +8,12 @@ use conduit_protocol::{DirectConnectionSummary, ErrorCode, HermesConnections, me
 use gpui_kit::TestAppContext;
 use serde_json::json;
 
-use crate::keymap::KeyOs;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::direct::form::DirectView;
 use crate::views::hermes_connection::{self, HermesConnectionSheet};
+use crate::views::proxy_sign_in_again::Way;
 use crate::views::sheet;
 
 fn refused() -> RpcError {
@@ -104,20 +104,20 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
         always_refused: Some(reason.into()),
         ..Default::default()
     };
-    let (title, message) = queued_words(Q::of(&waiting(true, "off")), &l10n, KeyOs::Mac);
+    let (title, message) = queued_words(Q::of(&waiting(true, "off")), &l10n, Way::Again);
     assert_eq!(title, l10n.chat_queued_offline_title());
     assert_eq!(message, l10n.tailscale_always_not_connected());
-    let (title, message) = queued_words(Q::of(&waiting(false, "notInBuild")), &l10n, KeyOs::Mac);
+    let (title, message) = queued_words(Q::of(&waiting(false, "notInBuild")), &l10n, Way::Again);
     assert_eq!(title, l10n.chat_queued_pending_title());
     assert_eq!(message, l10n.tailscale_always_not_in_build());
-    let (_, message) = queued_words(Q::of(&waiting(false, "noRoute")), &l10n, KeyOs::Mac);
+    let (_, message) = queued_words(Q::of(&waiting(false, "noRoute")), &l10n, Way::Again);
     assert_eq!(message, l10n.tailscale_always_no_route());
     let failed = conduit_protocol::QueuedCompletionDto {
         failed: true,
         ..waiting(false, "off")
     };
     assert_eq!(
-        queued_words(Q::of(&failed), &l10n, KeyOs::Mac).1,
+        queued_words(Q::of(&failed), &l10n, Way::Again).1,
         l10n.desktop_queued_failed_message()
     );
 }
@@ -235,8 +235,8 @@ fn the_core_shared_queued_card_cases() {
                 "signInToProxy" => QueuedAction::SignInToProxy,
                 other => panic!("{other} is new: say what the Mac shows for it"),
             };
-            let (title_said, line_said) = queued_words(Q::of(&queued), &l10n, KeyOs::Mac);
-            let offered = queued_actions(Q::of(&queued), false, KeyOs::Mac)[0];
+            let (title_said, line_said) = queued_words(Q::of(&queued), &l10n, Way::Again);
+            let offered = queued_actions(Q::of(&queued), false, Way::Again)[0];
             (
                 case.name.clone(),
                 same((title_said, line_said, offered), (title, line, button)),

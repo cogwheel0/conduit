@@ -21727,30 +21727,40 @@ public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
   /// at that height: it posts `{"type":"height","height":N}`, in points, to
   /// the web view's message handler `conduitHost`, from its main frame.
   public var reportsHeight: Bool
+  /// Whether an HTML page is under the rule of the account's server
+  /// (`Capabilities.embedRule`), and waits while that isn't known. False only
+  /// for one in a chat that isn't that server's: a Direct connection's, an
+  /// Apple model's, Hermes's or LibreChat's.
+  public var underServerRule: Bool
 
   public init(
     embed: EmbedDto,
-    reportsHeight: Bool = false
+    reportsHeight: Bool = false,
+    underServerRule: Bool = true
   ) {
     self.embed = embed
     self.reportsHeight = reportsHeight
+    self.underServerRule = underServerRule
   }
 
   private enum CodingKeys: String, CodingKey {
     case embed
     case reportsHeight
+    case underServerRule
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.embed = try container.decode(EmbedDto.self, forKey: .embed)
     self.reportsHeight = try container.decodeIfPresent(Bool.self, forKey: .reportsHeight) ?? false
+    self.underServerRule = try container.decodeIfPresent(Bool.self, forKey: .underServerRule) ?? true
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.embed, forKey: .embed)
     try container.encode(self.reportsHeight, forKey: .reportsHeight)
+    try container.encode(self.underServerRule, forKey: .underServerRule)
   }
 }
 
@@ -21766,8 +21776,9 @@ public struct EmbedDocument: Codable, Equatable, Sendable {
   /// Runs in every frame before the page's own scripts
   /// (`TailscaleWebViewProxyDto.pageScript`); empty when there is none.
   public var pageScript: String
-  /// Run this too in every frame, before the page's own scripts; empty where
-  /// the host's network setting lets a page load.
+  /// Run this too in every frame, before the page's own scripts: what keeps a
+  /// page that may load nothing from loading, and what tells the height when
+  /// it was asked for. Empty when there is neither.
   public var frameScripts: String
   /// WebKit content rules (a rule list's JSON) that let the page load
   /// nothing: set them before it loads, and load none where they can't be
@@ -61772,7 +61783,7 @@ let wireEntries: [UInt64] = [
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument
-  0x9d6b3293cfef, // dto EmbedDocumentQuery
+  0xd8d08bed1850, // dto EmbedDocumentQuery
   0x3dd687c2c911, // dto EmbedDto
   0x40d5acceca78, // dto EventEnvelope
   0xe40540ba1423, // dto EventSubscription

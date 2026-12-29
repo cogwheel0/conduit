@@ -7,6 +7,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/held_for_account.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatActiveAccountIdProvider;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -32,6 +34,9 @@ final class _Flag extends Notifier<bool> {
 
   set now(bool on) => state = on;
 }
+
+/// Whether a LibreChat account is the one in use.
+final _libreChat = NotifierProvider<_Flag, bool>(_Flag.new);
 
 final _list = AsyncNotifierProvider<_List, List<String>>(
   _List.new,
@@ -74,9 +79,12 @@ void main() {
   setUp(() {
     container = ProviderContainer(
       overrides: [
-        primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.openWebUi,
+        primaryAccountKindProvider.overrideWith(
+          (ref) => ref.watch(_libreChat)
+              ? PrimaryAccountKind.libreChat
+              : PrimaryAccountKind.openWebUi,
         ),
+        libreChatActiveAccountIdProvider.overrideWithValue('reader'),
         currentUserProvider2.overrideWith((ref) {
           final user = ref.watch(_who).user;
           return user == null
@@ -261,6 +269,47 @@ void main() {
     }
     check(list().asked).length.equals(1);
   });
+
+  test('an account whose session the client has before it is known who it is '
+      'reads the list once, and signed out it is gone', () async {
+    const nobody = (server: null, user: null, session: null);
+    final client = container.read(apiAuthTokenMirrorProvider.notifier);
+    use(nobody);
+    client.set('one', account: 'harbour');
+    container.listen(_list, (_, _) {});
+    use(_wren);
+    now();
+    check(list().asked).length.equals(1);
+    list().asked.last.complete(['Tide table']);
+    await container.read(_list.future);
+
+    client.set(null, account: null);
+    use(nobody);
+    check(now().hasValue).isFalse();
+  });
+
+  for (final (what, known, libreChat) in [
+    ('before it is known whose it is goes', false, false),
+    ('after that stays', true, false),
+    (
+      'for a LibreChat account stays, whoever signs in at Open WebUI',
+      false,
+      true,
+    ),
+  ]) {
+    test('what is held $what as the list is read again', () async {
+      container.read(_libreChat.notifier).now = libreChat;
+      use((server: null, user: null, session: 'one'));
+      container.listen(_list, (_, _) {});
+      if (known) use(_wren);
+      now();
+      list().asked.last.complete([if (known || libreChat) 'Tide table']);
+      await container.read(_list.future);
+      use(_wren);
+      container.read(_tick.notifier).move();
+      check(now().hasValue).equals(known || libreChat);
+    });
+  }
 
   // Riverpod gives no such state by a constructor, so another version of it
   // may no longer take it as it is.

@@ -734,10 +734,11 @@ class DraftItems implements DraftBoxesWatcher {
     var fileId = file.fileId;
     var failed = file.failed;
     var error = file.error;
-    // No stored upload says how far one to LibreChat had come.
+    // LibreChat deletes what isn't sent within the hour: nothing is left twice
+    // where one goes up again. Only a try that failed waits for Try Again.
     var unsure =
-        file.unsure ||
-        !failed && file.destination == AttachmentDestination.libreChat;
+        file.unsure &&
+        (failed || file.destination != AttachmentDestination.libreChat);
     final rows = <String>[];
     if (fileId == null) {
       final names = {

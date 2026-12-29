@@ -17,6 +17,7 @@ import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/held_for_account.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -430,13 +431,21 @@ LibreChatToolSelection libreChatToolSelectionFor(Iterable<String> toolIds) {
 
 /// The user's LibreChat prompt groups, as `/` commands; none when the server
 /// does not let them use prompts.
-final libreChatPromptsProvider = FutureProvider<List<Prompt>>((ref) async {
-  final api = ref.watch(libreChatApiServiceProvider);
-  if (api == null) return const <Prompt>[];
-  final options = await ref.watch(libreChatComposerOptionsProvider.future);
-  if (!options.prompts) return const <Prompt>[];
-  return readLibreChatPrompts(api);
-});
+final libreChatPromptsProvider =
+    AsyncNotifierProvider<LibreChatPrompts, List<Prompt>>(LibreChatPrompts.new);
+
+class LibreChatPrompts extends AsyncNotifier<List<Prompt>>
+    with HeldForAccount<List<Prompt>> {
+  @override
+  Future<List<Prompt>> build() async {
+    startForAccount();
+    final api = ref.watch(libreChatApiServiceProvider);
+    if (api == null) return const <Prompt>[];
+    final options = await ref.watch(libreChatComposerOptionsProvider.future);
+    if (!options.prompts) return const <Prompt>[];
+    return readLibreChatPrompts(api);
+  }
+}
 
 /// The prompt groups of [api]'s user, as `/` commands.
 Future<List<Prompt>> readLibreChatPrompts(LibreChatApiService api) async =>

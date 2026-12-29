@@ -58,6 +58,19 @@ final _newestQueuedAnswerProvider = StreamProvider.autoDispose<int>((ref) {
   );
 });
 
+/// What says that the proxy asks, and its button: one put in front of the
+/// server since the account was added has no sign-in to have ended.
+({String message, String action}) proxySignInWords(
+  AppLocalizations l10n,
+  ServerConfig? server,
+) => server == null || serverConfigHasProxyCookie(server)
+    ? (message: l10n.proxySignInEnded, action: l10n.proxyAuthSignInAgain)
+    : (message: l10n.proxyAuthRequired, action: l10n.authenticateThroughProxy);
+
+/// That the proxy of the account in use asks, for a card in a chat.
+String proxySignInMessage(WidgetRef ref, AppLocalizations l10n) =>
+    proxySignInWords(l10n, ref.watch(activeServerProvider).value).message;
+
 /// Says that the proxy in front of the account in use asks for its sign-in:
 /// once each time it begins to, and again when a message is sent meanwhile
 /// that only waits, or whose answer fails in the open chat. The notice goes
@@ -88,12 +101,15 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
     if (NavigationService.isUnderPopup) return;
     due = false;
     close();
-    final l10n = AppLocalizations.of(context)!;
+    final words = proxySignInWords(
+      AppLocalizations.of(context)!,
+      ref.read(activeServerProvider).value,
+    );
     shown = AdaptiveSnackBar.show(
       context,
-      message: l10n.proxySignInEnded,
+      message: words.message,
       type: AdaptiveSnackBarType.warning,
-      action: l10n.proxyAuthSignInAgain,
+      action: words.action,
       onActionPressed: () => signInToProxyAgain(context),
     );
   }
@@ -155,12 +171,15 @@ final proxySignInNoticeProvider = Provider<void>((ref) {
 });
 
 /// [signInToProxyAgain] from a card in a chat.
-class ProxySignInAgainButton extends StatelessWidget {
+class ProxySignInAgainButton extends ConsumerWidget {
   const ProxySignInAgainButton({super.key});
 
   @override
-  Widget build(BuildContext context) => ConduitButton(
-    text: AppLocalizations.of(context)!.proxyAuthSignInAgain,
+  Widget build(BuildContext context, WidgetRef ref) => ConduitButton(
+    text: proxySignInWords(
+      AppLocalizations.of(context)!,
+      ref.watch(activeServerProvider).value,
+    ).action,
     onPressed: () => signInToProxyAgain(NavigationService.context ?? context),
     isCompact: true,
   );

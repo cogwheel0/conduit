@@ -172,7 +172,10 @@ void main() {
             container
                 .read(activeConversationProvider.notifier)
                 .set(
-                  await container.read(loadConversationProvider(chat).future),
+                  await readSettled(
+                    container,
+                    loadConversationProvider(chat).future,
+                  ),
                 );
             container.read(isManualModelSelectionProvider.notifier).set(true);
             container

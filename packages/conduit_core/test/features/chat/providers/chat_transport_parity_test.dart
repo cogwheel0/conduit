@@ -16,6 +16,7 @@ import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
 import 'support/chat_transport_harness.dart';
 
 // ---------------------------------------------------------------------------
@@ -1085,9 +1086,9 @@ void main() {
       return (log: log, server: server);
     }
 
-    test('resumes it in the new session and keeps the running reply', () async {
+    fakeTimeTest('resumes it in the new session and keeps the running '
+        'reply', () async {
       final result = await reconnect(
-        status: 200,
         body: {
           'task_ids': ['task-1'],
           'streams': [
@@ -1117,9 +1118,9 @@ void main() {
       check(reply.error).isNull();
     });
 
-    test('ends a reply the lost connection took with the server', () async {
+    fakeTimeTest('ends a reply the lost connection took with the '
+        'server', () async {
       final result = await reconnect(
-        status: 200,
         body: {'task_ids': <String>[], 'streams': <Object>[]},
       );
 
@@ -1129,7 +1130,8 @@ void main() {
       check(reply.content).equals('Hel');
     });
 
-    test('ends the reply when the server no longer has the chat', () async {
+    fakeTimeTest('ends the reply when the server no longer has the '
+        'chat', () async {
       final result = await reconnect(
         status: 404,
         body: {'detail': TemporaryChatUnavailable.serverDetail},
@@ -1140,7 +1142,7 @@ void main() {
       check(reply.error?.content).equals(TemporaryChatUnavailable.userMessage);
     });
 
-    test('leaves the reply running when the session dropped before the '
+    fakeTimeTest('leaves the reply running when the session dropped before the '
         'server answered', () async {
       // The server refuses a session that is no longer connected; the chat
       // itself is fine, and the next reconnect asks again.
@@ -1155,16 +1157,13 @@ void main() {
       check(reply.error).isNull();
     });
 
-    test('asks again after a failed request', () async {
+    fakeTimeTest('asks again after a failed request', () async {
       final result = await reconnect(
         answers: [
           (status: 502, body: {'detail': 'Bad Gateway'}),
           (
             status: 200,
-            body: {
-              'task_ids': <String>[],
-              'streams': <Object>[],
-            },
+            body: {'task_ids': <String>[], 'streams': <Object>[]},
           ),
         ],
         // The second request follows a one second wait.
@@ -1177,7 +1176,7 @@ void main() {
       ).equals(TemporaryChatResume.connectionLostMessage);
     });
 
-    test('leaves the reply running on a server before 0.13', () async {
+    fakeTimeTest('leaves the reply running on a server before 0.13', () async {
       // The path matches only the GET route that lists a chat's tasks.
       final result = await reconnect(
         status: 405,
@@ -1190,9 +1189,8 @@ void main() {
       check(reply.error).isNull();
     });
 
-    test('a saved chat is polled, not resumed', () async {
+    fakeTimeTest('a saved chat is polled, not resumed', () async {
       final result = await reconnect(
-        status: 200,
         conversationId: 'conv-1',
         body: {'task_ids': <String>[], 'streams': <Object>[]},
       );
@@ -1201,7 +1199,8 @@ void main() {
       check(result.server.reads).contains('/api/v1/chats/conv-1');
     });
 
-    test('an answer for a session that changed meanwhile is not applied', () async {
+    fakeTimeTest('an answer for a session that changed meanwhile is not '
+        'applied', () async {
       final result = await reconnect(
         body: {'task_ids': <String>[], 'streams': <Object>[]},
         duringResume: (registrar) => registrar.sessionId = 'newer-session',

@@ -3,13 +3,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/prompts/providers/prompts_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/knowledge_base.dart';
+import 'package:conduit_core/models/note.dart';
+import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -90,6 +97,8 @@ final class _Server {
     Map<String, Object?> row(String id) => {
       'id': id,
       'name': '$who $id',
+      'title': '$who $id',
+      'command': '$who-$id',
       'content': '$who $id',
       'filename': '$who $id',
       'user_id': who,
@@ -143,6 +152,8 @@ void main() {
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
         reviewerModeProvider.overrideWithValue(false),
+        appDatabaseProvider.overrideWithValue(null),
+        memoriesPermittedProvider.overrideWith((ref) async => true),
         authTokenProvider3.overrideWith((ref) => 'token-${ref.watch(_who)}'),
         currentUserProvider2.overrideWith((ref) {
           final who = ref.watch(_who).split('+').first;
@@ -190,6 +201,10 @@ void main() {
         ChannelMessage(:final content) => content,
         Tool(:final name) => name,
         FileInfo(:final filename) => filename,
+        Prompt(:final title) => title,
+        ServerMemory(:final content) => content,
+        KnowledgeBase(:final name) => name,
+        Note(:final title) => title,
         _ => '$row',
       },
   ];
@@ -225,6 +240,30 @@ void main() {
           userFilesProvider.future,
           (c) => c.invalidate(userFilesProvider),
         ),
+        (
+          'prompts',
+          promptsListProvider,
+          promptsListProvider.future,
+          (c) => c.invalidate(promptsListProvider),
+        ),
+        (
+          'memories',
+          userMemoriesProvider,
+          userMemoriesProvider.future,
+          (c) => c.invalidate(userMemoriesProvider),
+        ),
+        (
+          'knowledge',
+          knowledgeBasesProvider,
+          knowledgeBasesProvider.future,
+          (c) => c.invalidate(knowledgeBasesProvider),
+        ),
+        (
+          'notes that are not on the device',
+          notesListProvider,
+          notesListProvider.future,
+          (c) => c.invalidate(notesListProvider),
+        ),
       ]) {
     test('$what: kept for the same account, and nothing of it for the next '
         'one', () async {
@@ -237,13 +276,20 @@ void main() {
       again(container);
       check(names(container.read(list).value)).deepEquals(own);
       await settled(container.read(read));
-      check(names(container.read(list).value)).deepEquals(own);
+      // Knowledge that can't be read is none.
+      final kept = what == 'knowledge' ? <String>[] : own;
+      check(names(container.read(list).value)).deepEquals(kept);
+      if (kept.isEmpty) {
+        server.refuses.clear();
+        again(container);
+        await container.read(read);
+      }
 
       server.refuses.add('robin');
       container.read(_who.notifier).now = 'robin';
       check(container.read(list).hasValue).isFalse();
       await settled(container.read(read));
-      check(container.read(list).hasValue).isFalse();
+      check(names(container.read(list).value ?? const <Object?>[])).isEmpty();
 
       server.refuses.clear();
       again(container);
@@ -253,6 +299,8 @@ void main() {
       ).isTrue();
     });
 
+    // Knowledge that can't be read is none, and no failure.
+    if (what == 'knowledge') continue;
     test('$what: the last account\'s read had failed: no error for the next '
         'one while it loads, and one request', () async {
       container.listen(list, (_, _) {});
@@ -363,6 +411,56 @@ void main() {
       check(names(container.read(userFilesProvider).value)).deepEquals(own);
     });
   }
+
+  for (final (what, list, read, refresh)
+      in <
+        (
+          String,
+          ProviderListenable<AsyncValue<Object?>>,
+          ProviderListenable<Future<Object?>>,
+          Future<void> Function(ProviderContainer),
+        )
+      >[
+        (
+          'knowledge',
+          knowledgeBasesProvider,
+          knowledgeBasesProvider.future,
+          (c) => c.read(knowledgeBasesProvider.notifier).refresh(),
+        ),
+        (
+          'notes',
+          notesListProvider,
+          notesListProvider.future,
+          (c) => c.read(notesListProvider.notifier).refresh(),
+        ),
+      ]) {
+    test('$what: the list read again comes for the last account, and is '
+        'dropped', () async {
+      container.listen(list, (_, _) {});
+      await container.read(read);
+      final hold = server.held['wren'] = Completer<void>();
+      final again = refresh(container);
+      container.read(_who.notifier).now = 'robin';
+      final own = names(await container.read(read));
+      check(own.every((name) => name.startsWith('robin'))).isTrue();
+      hold.complete();
+      await again;
+      check(names(container.read(list).value)).deepEquals(own);
+    });
+  }
+
+  test('a note made while the list can\'t be read adds only itself', () async {
+    container.listen(notesListProvider, (_, _) {});
+    final note = (await container.read(notesListProvider.future)).first;
+    server.refuses.add('robin');
+    container.read(_who.notifier).now = 'robin';
+    await settled(container.read(notesListProvider.future));
+    container
+        .read(notesListProvider.notifier)
+        .addNote(note.copyWith(id: 'new', title: 'robin new'));
+    check(names(container.read(notesListProvider).value))
+        .deepEquals(['robin new']);
+  });
 
   test('a list opened after the switch is asked for once', () async {
     await container.read(userFilesProvider.future);

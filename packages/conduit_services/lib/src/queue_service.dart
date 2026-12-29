@@ -48,11 +48,18 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
-  /// `queue.add`: [queueAdd], its context judged for the model the message
-  /// will go to ([_shownModel]), whichever wrote the running answer. Only
+  /// `queue.add`: [queueAdd], its context and held files judged for the model the
+  /// message will go to ([_shownModel]), whichever wrote the running answer. Only
   /// judged: the scope keeps the running answer's model until the batch goes.
   Future<QueueState> queueAddToShown(QueueAdd request) async {
-    if (request.openChat || request.context.isEmpty) return queueAdd(request);
+    if (request.openChat ||
+        request.context.isEmpty &&
+            !request.fileIds.any(
+              (id) =>
+                  DirectFilesService.holds(id) || id.startsWith('data:image/'),
+            )) {
+      return queueAdd(request);
+    }
     final account = AccountScope.capture(_container);
     Model? shown;
     try {
@@ -89,27 +96,29 @@ extension TurnsQueue on TurnsService {
       );
     }
     if (request.openChat) return _queueInOpenChat(request);
-    // Files held on this computer, for Hermes or a Direct model, are not
-    // queued yet: a queued message would have to hold them, judged for its
-    // model, until its batch goes (docs/parity/desktop.md).
+    // A Desktop Gateway's chat has a queue of its own, on the gateway.
     if (request.fileIds.any(HermesFilesService.holds)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'files held for Hermes go only to a Hermes agent',
       );
     }
-    if (request.fileIds.any(DirectFilesService.holds)) {
-      throw TurnsService._directFilesElsewhere;
-    }
     final session = _queueSession(request.chatId);
     final scope = session.scope.container;
     _refuseUnqueueable(scope);
     // The app composer's tray is the app's own: only what it shows goes.
     if (session.root) _refuseWhileAppComposerHolds(scope);
+    final held = _heldForQueue(
+      request,
+      scope,
+      model ?? scope.read(selectedModelProvider),
+    );
     // The scope's tray is the draft's: the core captures it for the queue.
     final tray = scope.read(attachedFilesProvider.notifier)..clearAll();
     for (final id in request.fileIds) {
-      if (_files?.states([id]) case final file?) {
+      if (held[id] case final file?) {
+        tray.addUploaded([file]);
+      } else if (_files?.states([id]) case final file?) {
         tray.addUploaded(file);
       } else {
         tray.addRemoteFile(_uploaded(id));
@@ -120,7 +129,10 @@ extension TurnsQueue on TurnsService {
       context.add(contextFromDto(attachment));
     }
     try {
-      return _enqueue(session, request, model: model);
+      final state = _enqueue(session, request, model: model);
+      _queuedFiles.addAll(held.keys);
+      _directFiles?.queuedIn(request.chatId, held.keys);
+      return state;
     } on RpcError {
       tray.clearAll();
       context.clear();
@@ -250,6 +262,7 @@ extension TurnsQueue on TurnsService {
         seenOrder: <String>[for (final other in queue.drafts) other.id],
         at: at,
       );
+      _settleAfterRestoreWindow();
     }
     return _publishQueue(session, force: true);
   }
@@ -297,6 +310,8 @@ extension TurnsQueue on TurnsService {
   /// Stops the running answer and sends one queued message now; the others
   /// wait for that turn, as on mobile.
   Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
+    await _refuseSendNowFiles(_queueSession(request.chatId), request.draftId);
+    // The chat can have been closed meanwhile, and opened again.
     final session = _queueSession(request.chatId);
     final before = session.stoppedToSend;
     session.noteStopToSend();
@@ -492,6 +507,7 @@ extension TurnsQueue on TurnsService {
   /// (`queue.changed`), once per change, and keeps the scope while anything
   /// is queued.
   QueueState _publishQueue(_ChatSession session, {bool force = false}) {
+    _settleQueuedFiles();
     if (session.scope.isDisposed) {
       return QueueState(chatId: session.chatId ?? '');
     }
@@ -568,6 +584,13 @@ extension TurnsQueue on TurnsService {
           // meanwhile can still talk over that answer.
           await _untilQuiet(session, waitedOut: waitedOut);
           final shown = await _shownModel(session);
+          final files = await _batchFiles(
+            session,
+            fileIds ?? const <String>[],
+            attachmentStates,
+            model: shown ?? model,
+          );
+          account.require('the queued files were read');
           try {
             await _run(
               session,
@@ -599,8 +622,9 @@ extension TurnsQueue on TurnsService {
                 session,
                 scope,
                 text,
-                fileIds,
-                attachmentStates: attachmentStates,
+                files?.attachmentIds ?? fileIds,
+                attachmentStates: files?.states ?? attachmentStates,
+                filesModelId: files == null ? null : (shown ?? model).id,
                 toolIds: toolIds,
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
@@ -657,6 +681,7 @@ extension TurnsQueue on TurnsService {
     String text,
     List<String>? fileIds, {
     required List<FileUploadState> attachmentStates,
+    String? filesModelId,
     List<String>? toolIds,
     List<ChatContextAttachment>? contextAttachments,
     required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -687,6 +712,7 @@ extension TurnsQueue on TurnsService {
               ),
             ),
       attachmentStates: attachmentStates,
+      filesModelId: filesModelId,
       toolIds: toolIds,
       contextAttachments: contextAttachments,
       onAssistantPlaceholderCreated: (handle) {

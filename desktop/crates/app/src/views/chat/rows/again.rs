@@ -425,7 +425,7 @@ mod tests {
     fn a_failed_answer_follows_the_address(cx: &mut TestAppContext) {
         let l10n = crate::l10n::L10n::new("en");
         for chat in ["own", "temporary"] {
-            let (daemon, _stores, store, _temp) =
+            let (daemon, stores, store, _temp) =
                 failed(cx, "http://chat.example", "failure.httpsOnly", chat);
             let host = RowHost {
                 store: store.downgrade(),
@@ -466,6 +466,24 @@ mod tests {
             held.release();
             vcx.run_until_parked();
             assert!(!vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+
+            // Another account in use ends the wait, too, at an `http` address of its
+            // own as well.
+            let held = daemon.hold::<methods::AccountsList>();
+            vcx.update(|window, cx| queued::start(&weak, window, cx));
+            vcx.run_until_parked();
+            assert!(vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+            let use_account = |id: &str, name: &str, vcx: &mut VisualTestContext| {
+                let mut on = account(id, name, true, true);
+                on.connection.url = "http://chat.example".into();
+                (stores.accounts).update(vcx, |a, cx| a.adopt(list(vec![on]), cx));
+                vcx.run_until_parked();
+            };
+            use_account("b", "Blake", vcx);
+            assert!(!vcx.update(|_, cx| queued::moving(&weak, cx)), "{chat}");
+            held.release();
+            vcx.run_until_parked();
+            use_account("a", "Avery", vcx);
 
             let held = daemon.hold::<methods::AccountsList>();
             vcx.update(|window, cx| queued::start(&weak, window, cx));

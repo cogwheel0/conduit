@@ -9,17 +9,12 @@ import 'package:riverpod/riverpod.dart';
 import 'hermes_admin_service.dart' show hermesCapabilitiesFallback;
 import 'settled.dart';
 
-/// What a catalog was last read as, for the answer to a change.
-typedef HermesCatalogKnown = ({
-  List<HermesToolset> toolsets,
-  List<HermesSlashCommand> commands,
-});
+/// Each part as a gateway's client last read it: never another connection's.
+final _lastRead = Expando<HermesCatalog>();
 
-/// The toolsets and commands read by now.
-HermesCatalogKnown hermesCatalogKnown(ProviderContainer container) => (
-  toolsets: container.read(hermesToolsetsProvider).value ?? const [],
-  commands: container.read(hermesSlashCommandsProvider).value ?? const [],
-);
+/// What a change to [service]'s catalog starts from, for its answer.
+HermesCatalog hermesCatalogKnown(HermesBackendService service) =>
+    _lastRead[service] ?? const HermesCatalog();
 
 /// The agent's skills and toolsets, and the `/` commands a Hermes chat offers
 /// (the phone's skill prompts: none when the server says it has no skills).
@@ -30,78 +25,78 @@ HermesCatalogKnown hermesCatalogKnown(ProviderContainer container) => (
 Future<HermesCatalog> readHermesCatalog(
   ProviderContainer container,
   HermesBackendService service, {
-  HermesCatalogKnown? known,
+  HermesCatalog? known,
 }) async {
   var answered = false;
   (Object, StackTrace)? failure;
-  Future<T> part<T>(Future<T> read, T otherwise) async {
+  Future<List<T>?> part<T>(Future<List<T>> read) async {
     try {
-      final value = await read;
+      final rows = await read;
       answered = true;
-      return value;
+      return rows;
     } catch (error, stackTrace) {
       if (refusedByServer(error)) answered = true;
       failure ??= (error, stackTrace);
-      return otherwise;
+      return null;
     }
   }
 
-  final skills = await part(
-    service.listSkills(),
-    const <Map<String, dynamic>>[],
-  );
+  final skills = (await part(service.listSkills()))
+      ?.map(_skill)
+      .nonNulls
+      .toList(growable: false);
   container.invalidate(hermesToolsetsProvider);
-  final toolsets = await part(
+  final toolsets = (await part(
     readFirstAnswer(container, hermesToolsetsProvider),
-    known?.toolsets ?? const <HermesToolset>[],
-  );
+  ))?.map(_toolset).toList(growable: false);
   final capabilities = await readSettled(
     container,
     hermesCapabilitiesProvider.future,
   ).catchError((Object _) => hermesCapabilitiesFallback(service));
-  var commands = const <HermesSlashCommand>[];
+  List<HermesCommandDto>? commands = const [];
   // A Desktop Gateway lists its commands whatever it says of its skills.
   if (capabilities.skills || service is HermesDesktopApiService) {
     container.invalidate(hermesSlashCommandsProvider);
-    commands = await part(
+    commands = (await part(
       readFirstAnswer(container, hermesSlashCommandsProvider),
-      known?.commands ?? const <HermesSlashCommand>[],
-    );
+    ))?.map(_command).toList(growable: false);
   }
   if (failure case (final error, final stackTrace)?
       when !answered && known == null) {
     Error.throwWithStackTrace(error, stackTrace);
   }
-  return HermesCatalog(
-    skills: <HermesSkillDto>[
-      for (final skill in skills)
-        if ((skill['name'] ?? skill['id'])?.toString() case final name?
-            when name.trim().isNotEmpty)
-          HermesSkillDto(
-            name: name,
-            description: skill['description']?.toString(),
-          ),
-    ],
-    toolsets: <HermesToolsetDto>[
-      for (final toolset in toolsets)
-        HermesToolsetDto(
-          name: toolset.name,
-          label: toolset.label,
-          description: toolset.description,
-          enabled: toolset.enabled,
-          tools: toolset.tools,
-        ),
-    ],
-    commands: <HermesCommandDto>[
-      for (final row in commands)
-        HermesCommandDto(
-          name: row.name,
-          description: row.description,
-          skill: row.skill,
-          action: row.action?.name,
-          argumentMode: row.argumentMode,
-          aliases: row.aliases,
-        ),
-    ],
+  HermesCatalog over(HermesCatalog before) => HermesCatalog(
+    skills: skills ?? before.skills,
+    toolsets: toolsets ?? before.toolsets,
+    commands: commands ?? before.commands,
   );
+  _lastRead[service] = over(known ?? hermesCatalogKnown(service));
+  return over(known ?? const HermesCatalog());
 }
+
+HermesSkillDto? _skill(Map<String, dynamic> skill) {
+  final name = (skill['name'] ?? skill['id'])?.toString();
+  return name == null || name.trim().isEmpty
+      ? null
+      : HermesSkillDto(
+          name: name,
+          description: skill['description']?.toString(),
+        );
+}
+
+HermesToolsetDto _toolset(HermesToolset toolset) => HermesToolsetDto(
+  name: toolset.name,
+  label: toolset.label,
+  description: toolset.description,
+  enabled: toolset.enabled,
+  tools: toolset.tools,
+);
+
+HermesCommandDto _command(HermesSlashCommand row) => HermesCommandDto(
+  name: row.name,
+  description: row.description,
+  skill: row.skill,
+  action: row.action?.name,
+  argumentMode: row.argumentMode,
+  aliases: row.aliases,
+);

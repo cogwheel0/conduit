@@ -2089,7 +2089,7 @@ impl ChatPane {
                             let (text, priority) = crate::views::chat::rows::queued_announcement(
                                 *state,
                                 &l10n,
-                                crate::shell::sso::proxy_sign_in::os(cx),
+                                crate::views::proxy_sign_in_again::Way::now(cx),
                             );
                             conduit_components::announce::announce(text, priority, cx);
                         }
@@ -2762,7 +2762,10 @@ impl ChatPane {
     ) {
         if self.chat.is_none() {
             // Hermes has no turn to hand it to before the chat is made.
-            return self.keep_words(&text, &mentions, window, cx);
+            self.keep_words(&text, &mentions, window, cx);
+            self.composer_store
+                .update(cx, |c, cx| c.say_kept(false, cx));
+            return;
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.
