@@ -19,14 +19,20 @@ import '../../auth/services/server_address_wording.dart';
 bool httpsCanHelp(ServerConfig? server) =>
     server != null && Uri.parse(server.url).isScheme('http');
 
-/// Moves the address in use to its https one, and says why where that fails.
-Future<void> useHttps(BuildContext context, ProviderContainer container) async {
+/// Moves the address in use to its https one, and says why where that fails:
+/// through [tell], where that does.
+Future<void> useHttps(
+  BuildContext context,
+  ProviderContainer container, {
+  bool Function(String message)? tell,
+}) async {
   // The navigator's: what it was pressed on may be gone meanwhile, and its chat
   // is read again from the new address.
   final page = Navigator.of(context, rootNavigator: true).context;
   final l10n = AppLocalizations.of(context)!;
   final problem = await _problemOf(page, container, l10n);
   if (problem == null || !page.mounted) return;
+  if (tell?.call(problem) ?? false) return;
   AdaptiveSnackBar.show(
     page,
     message: problem,
@@ -109,7 +115,10 @@ class UseHttpsOffer extends ConsumerWidget {
 /// Moves the address in use to its https one, for an answer that waits because
 /// the server takes messages only there. The outbox sends it once it has moved.
 class UseHttpsButton extends ConsumerStatefulWidget {
-  const UseHttpsButton({super.key});
+  const UseHttpsButton({super.key, this.tell});
+
+  /// Says why the address stayed, where a notice of the page's would be hidden.
+  final bool Function(String message)? tell;
 
   @override
   ConsumerState<UseHttpsButton> createState() => _UseHttpsButtonState();
@@ -123,6 +132,7 @@ class _UseHttpsButtonState extends ConsumerState<UseHttpsButton> {
     await useHttps(
       context,
       ProviderScope.containerOf(context, listen: false),
+      tell: widget.tell,
     );
     if (mounted) setState(() => _moving = false);
   }
