@@ -22,6 +22,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/last_interface_settings.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -247,6 +248,7 @@ void main() {
       bool configured = true,
       HttpClientAdapter? adapter,
       Duration? Function(int retryCount, Object error)? retry,
+      ApiService Function(Ref ref, ApiService api)? client,
     }) {
       final workers = WorkerManager();
       addTearDown(workers.dispose);
@@ -274,7 +276,9 @@ void main() {
             ref.watch(_serverReads);
             return configured ? config : null;
           }),
-          apiServiceProvider.overrideWithValue(configured ? api : null),
+          apiServiceProvider.overrideWith(
+            (ref) => !configured ? null : client?.call(ref, api) ?? api,
+          ),
           isAuthenticatedProvider2.overrideWith((ref) => signedIn),
           primaryAccountKindProvider.overrideWith((ref) => kind),
         ],
@@ -386,6 +390,48 @@ void main() {
       server.settings = {'ui': <String, dynamic>{}};
       check(await direction()).equals(ChatTextDirection.auto);
       check(await direction(away: true)).equals(ChatTextDirection.auto);
+    });
+
+    test('the reading direction is never the last account\'s, also where the '
+        'next one\'s settings can\'t be read', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      server.settings = {
+        'ui': {'chatDirection': 'RTL'},
+      };
+      final workers = WorkerManager();
+      addTearDown(workers.dispose);
+      final next = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'b',
+          name: 'B',
+          url: 'https://chat.example',
+        ),
+        workerManager: workers,
+        authToken: 'token',
+      )..dio.httpClientAdapter = (_Flaky(server, Future.value())..fails = true);
+      final container = open(
+        client: (ref, api) => ref.watch(_serverReads) == 0 ? api : next,
+      );
+      final seen = <ChatTextDirection>[];
+      container.listen(
+        chatReadingDirectionProvider,
+        (_, now) => seen.add(now),
+      );
+      await pumpEventQueue();
+      check(seen).deepEquals([ChatTextDirection.rightToLeft]);
+      container.read(_serverReads.notifier).again();
+      check(
+        container.read(chatReadingDirectionProvider),
+      ).equals(ChatTextDirection.auto);
+      await pumpEventQueue();
+      check(
+        container.read(chatReadingDirectionProvider),
+      ).equals(ChatTextDirection.auto);
+      check(lastInterfaceSettings('b')).isNull();
+      check(
+        lastInterfaceSettings('a')?.chatDirection,
+      ).equals(ChatTextDirection.rightToLeft);
     });
 
     test('reading finished answers is the account\'s in its chats, this '

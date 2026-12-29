@@ -38,6 +38,9 @@ final class _MayBeAway implements HttpClientAdapter {
   void Function(bool now)? reachable;
   bool _away = false;
 
+  /// While set, it takes a request and doesn't answer.
+  Completer<void>? silent;
+
   set away(bool value) {
     _away = value;
     reachable?.call(!value);
@@ -54,6 +57,7 @@ final class _MayBeAway implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    await silent?.future;
     final config = options.path.endsWith('/api/config');
     if (_away || config && configAway) {
       throw DioException.connectionError(
@@ -345,9 +349,26 @@ void main() {
     await ask();
     await pumpEventQueue();
     check(shown.length, because: 'nothing new').equals(asked + 1);
-    server.away = true;
+    // Away once more: what it said in this run is there at once, however long it
+    // takes, and a change comes when it is back.
+    server.silent = Completer<void>();
     await ask();
     check(shown).last.isTrue();
+    server.away = true;
+    server.silent!.complete();
+    server.silent = null;
+    await pumpEventQueue();
+    server.settings = <String, dynamic>{
+      'ui': <String, dynamic>{'chatBubble': false},
+    };
+    final off = Completer<void>();
+    onTold = () => unawaited(
+      ask().then((_) {
+        if (!shown.last && !off.isCompleted) off.complete();
+      }),
+    );
+    server.away = false;
+    await off.future;
   });
 
   test('without an Open WebUI account they do not apply, and a change is '

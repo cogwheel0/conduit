@@ -23,24 +23,28 @@ final chatReadingDirectionProvider = Provider.autoDispose<ChatTextDirection>((
 ) {
   if (!goesToOpenWebUi(ref.watch)) return ChatTextDirection.auto;
   final account = ref.watch(apiServiceProvider)?.serverConfig.id;
-  final own = ref.watch(rawUserSettingsProvider);
-  final server = ref.watch(_serverInterfaceDefaultsProvider);
+  final own = _said(ref.watch(rawUserSettingsProvider));
+  final server = _said(ref.watch(_serverInterfaceDefaultsProvider));
   if (account == null) return ChatTextDirection.auto;
-  if (own.value == null) {
+  if (own == null) {
     return lastInterfaceSettings(account)?.chatDirection ??
         ChatTextDirection.auto;
   }
   final defaults = interfaceDefaultsOf(
     account,
-    server.value ?? const ServerInterfaceDefaults(known: false),
+    server ?? const ServerInterfaceDefaults(known: false),
   );
   final settings = InterfaceSettings.fromUserSettings(
-    own.value,
+    own,
     serverDefaults: defaults,
   );
-  // While one is read again, its value can be another account's.
-  if (defaults != null && !own.isLoading && !server.isLoading) {
+  if (server != null && defaults != null) {
     unawaited(keepInterfaceSettings(account, settings));
   }
   return settings.chatDirection;
 });
+
+/// What [answer] says of the account in use. While it is read again, or that has
+/// failed, its value can be the last account's.
+T? _said<T>(AsyncValue<T> answer) =>
+    answer.isLoading || answer.hasError ? null : answer.value;

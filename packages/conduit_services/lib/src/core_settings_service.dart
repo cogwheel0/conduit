@@ -50,7 +50,7 @@ final class CoreSettingsService {
       );
       // Weak: no check of the connection starts for it.
       _watchOnline = _container.listen<bool>(isOnlineProvider, (was, online) {
-        if (was == false && online) _onlineAgain();
+        if (was == false && online) _tellInterfaceChanged();
       }, weak: true);
     }
   }
@@ -453,20 +453,16 @@ final class CoreSettingsService {
     final api = _container.read(apiServiceProvider);
     if (api == null) return const InterfaceSettingsDto();
     final account = api.serverConfig.id;
-    final said = _said[account];
+    final known = _said[account] ?? lastInterfaceSettings(account);
     final read = _readInterface(api);
-    if (said != null) {
-      return interfaceDto(await read.catchError((Object _) => said));
-    }
-    final kept = lastInterfaceSettings(account);
-    if (kept == null) return interfaceDto(await read);
+    if (known == null) return interfaceDto(await read);
     // A server that is away can take its time to say so.
     unawaited(
       read.then<void>((now) {
-        if (now != kept) _tellInterfaceChanged();
+        if (now != known) _tellInterfaceChanged();
       }, onError: (Object _) {}),
     );
-    return interfaceDto(kept);
+    return interfaceDto(known);
   }
 
   Future<InterfaceSettings> _readInterface(ApiService api) async {
@@ -492,14 +488,6 @@ final class CoreSettingsService {
   void _tellInterfaceChanged() {
     if (_disposed) return;
     _events?.emit(ConduitEventSpecs.settingsInterfaceChanged, null);
-  }
-
-  /// The server can be reached again: the windows ask for what it hasn't said.
-  void _onlineAgain() {
-    final account = _container.read(apiServiceProvider)?.serverConfig.id;
-    if (account != null && !_said.containsKey(account)) {
-      _tellInterfaceChanged();
-    }
   }
 
   /// `settings.setInterface`: writes what [patch] names into the account's
