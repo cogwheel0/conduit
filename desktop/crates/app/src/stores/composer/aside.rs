@@ -26,7 +26,7 @@ pub(super) struct Aside {
     /// Its words; None while the stored draft is read.
     text: Option<String>,
     pub(super) used: OneShot,
-    model: OwnModel,
+    model: Option<OwnModel>,
     /// Its own settings.
     settings: new_chat::NewChatSettings,
     /// The model shown with it, named or not.
@@ -70,7 +70,7 @@ pub(super) struct Outside {
     last: (String, String),
     /// Its words, their mentions and its model while another chat is shown.
     left: (String, Vec<ComposerMentionDto>),
-    model: OwnModel,
+    model: Option<OwnModel>,
     /// Its own settings, while another chat is shown, and the model shown with
     /// it.
     settings: Option<new_chat::NewChatSettings>,
@@ -135,13 +135,9 @@ impl ComposerStore {
             self.start_over(cx);
             self.no_settings();
             // A handoff's model went with its message.
-            if let OwnModel::Kept {
-                from: ModelFrom::Handoff,
-                ..
-            } = self.new_chat_model.own
-            {
-                let aside = self.aside.as_ref();
-                self.new_chat_model.own = aside.map_or(OwnModel::None, |a| a.model.clone());
+            let own = self.new_chat_model.own.as_ref();
+            if own.is_some_and(|own| own.from == ModelFrom::Handoff) {
+                self.new_chat_model.own = self.aside.as_ref().and_then(|a| a.model.clone());
                 self.ask_shown_models_options(cx);
             }
         } else {
@@ -155,14 +151,9 @@ impl ComposerStore {
                 self.save_now(&key, text, cx);
                 self.draft_saved = text.to_string();
             }
-            // As it is: the same new chat is shown, until another one is.
-            let model = match &self.new_chat_model.own {
-                OwnModel::Picked => self.chosen_model(),
-                own => own.clone(),
-            };
             self.aside = Some(Aside {
                 text: read.then(|| text.to_string()),
-                model,
+                model: self.new_chat_model.own.clone(),
                 settings: self.no_settings(),
                 shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
@@ -309,22 +300,6 @@ impl ComposerStore {
         }
     }
 
-    /// The draft put aside is worked out anew but for what somebody chose for it.
-    pub(super) fn aside_keeps_what_was_chosen(&mut self) {
-        if let Some(aside) = &mut self.aside {
-            aside.model = std::mem::take(&mut aside.model).if_chosen();
-        }
-    }
-
-    /// The draft put aside goes on with `model`, unless it has one of its own.
-    pub(super) fn aside_keeps(&mut self, model: &OwnModel) {
-        if let Some(aside) = &mut self.aside
-            && aside.model == OwnModel::None
-        {
-            aside.model = model.clone();
-        }
-    }
-
     /// Whether the words from outside are stored ([`Self::store_with_aside`]).
     pub(super) fn outside_is_stored(&self) -> bool {
         self.outside.is_some() && self.aside.as_ref().is_some_and(|aside| aside.in_front)
@@ -362,10 +337,10 @@ impl ComposerStore {
     /// The model a handoff suggests, for its composition alone: New Chat's
     /// pick stays.
     pub fn suggest_model(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.new_chat_model.own = OwnModel::Kept {
+        self.new_chat_model.own = Some(OwnModel {
             id: id.to_string(),
             from: ModelFrom::Handoff,
-        };
+        });
         self.refresh_options(cx);
         self.follow_model_options(cx);
         self.model_may_have_come(cx);
@@ -421,7 +396,6 @@ impl ComposerStore {
 
     /// Another chat is shown instead: what is left of it stays, for New Chat.
     pub(super) fn leave_outside(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.aside_keeps_what_was_chosen();
         if !self.from_outside() {
             return;
         }
@@ -431,7 +405,7 @@ impl ComposerStore {
         } else {
             let settings = self.no_settings();
             let shown = self.selected_model().map(|m| m.id.clone());
-            let model = self.chosen_model();
+            let model = self.new_chat_model.own.clone();
             let temporary = self.temporary;
             if let Some(outside) = &mut self.outside {
                 outside.temporary = temporary;

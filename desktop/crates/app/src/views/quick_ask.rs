@@ -37,6 +37,7 @@ use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage
 use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::navigation::NewChatPlace;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
@@ -437,11 +438,16 @@ impl QuickAskView {
         if self.chat.is_some() || self.first.is_some() {
             return;
         }
-        let folder = self.stores.navigation.read(cx).usual_folder();
-        let folder = folder.map(str::to_string);
-        self.composer_store.update(cx, |c, cx| {
-            c.file_new_chat_in(folder.clone(), folder, true, cx)
-        });
+        let usual = self.stores.navigation.read(cx).usual_folder();
+        let usual = usual.map(str::to_string);
+        let place = NewChatPlace {
+            id: self.generation,
+            folder: usual.clone(),
+            usual,
+            usually: true,
+        };
+        self.composer_store
+            .update(cx, |c, cx| c.file_new_chat(place, cx));
     }
 
     /// Another account: drops everything of the last one's, the composer's

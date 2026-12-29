@@ -216,8 +216,9 @@ pub struct ChatPane {
     temporary_by_setting: bool,
     /// The new chat shown, as it was last selected ([`Self::new_chat_selected`]).
     new_chat_shown: Option<(bool, Option<String>)>,
-    /// A call was asked for in it before its folder's model was known.
-    call_waits: bool,
+    /// The new chat a call was asked for in before its folder's model was known
+    /// ([`NewChatPlace::id`]).
+    call_waits: Option<u64>,
     /// [`Self::offers_temporary`], as the menus last heard it.
     temporary_offered: bool,
     /// What the Chat and More menus offer for this chat: Chat Settings
@@ -755,7 +756,7 @@ impl ChatPane {
             temporary_hand_chosen: false,
             temporary_by_setting: false,
             new_chat_shown: None,
-            call_waits: false,
+            call_waits: None,
             temporary_offered: true,
             settings_offer: SettingsOffer::default(),
             dictation_offered: true,
@@ -1415,12 +1416,9 @@ impl ChatPane {
 
     /// The new chat shown is made in the folder the navigation says.
     fn file_new_chat(&mut self, cx: &mut Context<Self>) {
-        let navigation = self.stores.navigation.read(cx);
-        let (folder, usually) = navigation.filing_folder();
-        let folder = folder.map(str::to_string);
-        let usual = navigation.usual_folder().map(str::to_string);
+        let place = self.stores.navigation.read(cx).new_chat_place();
         self.composer_store
-            .update(cx, |c, cx| c.file_new_chat_in(folder, usual, usually, cx));
+            .update(cx, |c, cx| c.file_new_chat(place, cx));
     }
 
     /// Follows the navigation store's selection.
@@ -1441,18 +1439,7 @@ impl ChatPane {
     }
 
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
-        let selected = self.new_chat_selected(cx);
-        let before = std::mem::replace(&mut self.new_chat_shown, selected);
-        // Its switch was moved: the same new chat, where a call may wait.
-        let switched = match (&before, &self.new_chat_shown) {
-            (Some((_, before)), Some((temporary, folder))) => {
-                before == folder
-                    && self.chat.is_none()
-                    && self.composer_store.read(cx).asked_temporary() == *temporary
-            }
-            _ => false,
-        };
-        self.call_waits &= switched;
+        self.new_chat_shown = self.new_chat_selected(cx);
         let selection = self.stores.navigation.read(cx).selection().clone();
         // A Hermes session's chat opens in this pane as any chat does.
         let selection = match selection.chat_id() {
@@ -3070,7 +3057,8 @@ impl ChatPane {
     /// as a message does, and starts if that chat is shown still.
     fn begin_call(&mut self, cx: &mut Context<Self>) {
         let goes_to = self.composer_store.read(cx).call_goes_to();
-        self.call_waits = goes_to.is_none();
+        let new_chat = self.stores.navigation.read(cx).new_chat_place().id;
+        self.call_waits = goes_to.is_none().then_some(new_chat);
         let Some(CallGoesTo { folder_id, model }) = goes_to else {
             return;
         };
@@ -3095,8 +3083,13 @@ impl ChatPane {
 
     /// The call that waited for the folder's model ([`Self::begin_call`]).
     fn begin_waiting_call(&mut self, cx: &mut Context<Self>) {
-        if self.call_waits && self.composer_store.read(cx).call_goes_to().is_some() {
-            self.call_waits = false;
+        let Some(asked_in) = self.call_waits else {
+            return;
+        };
+        if asked_in != self.stores.navigation.read(cx).new_chat_place().id {
+            self.call_waits = None;
+        } else if self.composer_store.read(cx).call_goes_to().is_some() {
+            self.call_waits = None;
             self.call_in_new_chat(cx);
         }
     }

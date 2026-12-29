@@ -3,13 +3,12 @@
 //! none is taken for another.
 //!
 //! Only what somebody chose is remembered: by hand, or a handoff. The rest is
-//! worked out anew once new chats go to another folder, or another chat was
-//! shown in between. Until then the model shown goes along when the chat turns
-//! temporary or back, or is taken out of its folder.
+//! worked out from where the chat is made ([`NewChatPlace`]).
 
 use conduit_protocol::methods;
 
 use super::*;
+use crate::stores::navigation::NewChatPlace;
 
 /// Where the model of a new chat comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,22 +30,17 @@ impl ModelFrom {
     }
 }
 
-/// What the new chat shown has of its own.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) enum OwnModel {
-    /// Nothing: its folder says, else the account.
-    #[default]
-    None,
-    /// The one picked by hand. The daemon keeps that, so its list names it.
-    Picked,
-    /// This one, whatever its folder and the list say by now.
-    Kept { id: String, from: ModelFrom },
+/// A model somebody chose for the new chat: by hand, or a handoff.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct OwnModel {
+    pub(super) id: String,
+    pub(super) from: ModelFrom,
 }
 
-/// The default model of the folder the new chat goes in.
+/// The default model of the folder that says the new chat's.
 #[derive(Default)]
 enum FolderModel {
-    /// It goes in none, or in one that names none.
+    /// None does, or that one names none.
     #[default]
     None,
     /// Not known yet.
@@ -56,25 +50,17 @@ enum FolderModel {
     Is(String),
 }
 
-impl OwnModel {
-    /// It, if somebody chose it.
-    pub(super) fn if_chosen(self) -> Self {
-        match self {
-            Self::Kept {
-                from: ModelFrom::Account | ModelFrom::Folder,
-                ..
-            } => Self::None,
-            chosen => chosen,
-        }
-    }
-}
-
 #[derive(Default)]
 pub(super) struct NewChatModel {
-    pub(super) own: OwnModel,
+    pub(super) own: Option<OwnModel>,
+    /// The folder whose model it is on without one of its own. A chat put
+    /// elsewhere by hand stays on the last one's.
+    by: Option<String>,
     folder: FolderModel,
-    /// Where new chats went as this one was filed.
-    usual: Option<String>,
+    /// The account's model went along as the chat turned temporary or back: each
+    /// kind has one.
+    along: Option<String>,
+    place: NewChatPlace,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -84,48 +70,33 @@ pub struct CallGoesTo {
     pub model: Option<String>,
 }
 
-impl NewChatModel {
-    /// The model named here; none: the account's.
-    fn named(&self) -> Option<(&str, ModelFrom)> {
-        match (&self.own, &self.folder) {
-            (OwnModel::Kept { id, from }, _) => Some((id, *from)),
-            (OwnModel::None, FolderModel::Is(id)) => Some((id, ModelFrom::Folder)),
-            _ => None,
-        }
-    }
-
-    fn is_by_hand(&self) -> bool {
-        matches!(
-            self.own,
-            OwnModel::Picked
-                | OwnModel::Kept {
-                    from: ModelFrom::Hand,
-                    ..
-                }
-        )
-    }
-}
-
 impl ComposerStore {
-    /// The model the new chat names, while this account is offered it.
+    /// The model the new chat names, while this account is offered it. None: the
+    /// account's.
     pub(super) fn new_chats_model(&self) -> Option<(&ModelSummary, ModelFrom)> {
-        let (id, from) = self.new_chat_model.named()?;
-        Some((find_model(self.models.as_ref()?, id)?, from))
+        let list = self.models.as_ref()?;
+        let chat = &self.new_chat_model;
+        let offered = |id: &str, from| Some((find_model(list, id)?, from));
+        if let Some(own) = &chat.own {
+            return offered(&own.id, own.from);
+        }
+        let folders = match &chat.folder {
+            FolderModel::Is(id) => offered(id, ModelFrom::Folder),
+            _ => None,
+        };
+        folders.or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
     }
 
     /// Where the model shown comes from.
     pub(super) fn model_from(&self) -> ModelFrom {
-        match self.new_chats_model() {
-            Some((_, from)) => from,
-            None if self.new_chat_model.is_by_hand() => ModelFrom::Hand,
-            None => ModelFrom::Account,
-        }
+        self.new_chats_model()
+            .map_or(ModelFrom::Account, |(_, from)| from)
     }
 
     /// The model the new chat goes to waits for its folder's default: nothing is
     /// sent, and no file goes anywhere, before that is known.
     pub(super) fn folder_model_out(&self) -> bool {
-        self.new_chat_model.own == OwnModel::None
+        self.new_chat_model.own.is_none()
             && matches!(self.new_chat_model.folder, FolderModel::Asked { .. })
     }
 
@@ -145,7 +116,11 @@ impl ComposerStore {
         let model = if self.list_answered() {
             self.selected_model().map(|m| m.id.as_str())
         } else {
-            self.new_chat_model.named().map(|(id, _)| id)
+            match (&self.new_chat_model.own, &self.new_chat_model.folder) {
+                (Some(own), _) => Some(own.id.as_str()),
+                (None, FolderModel::Is(id)) => Some(id.as_str()),
+                _ => None,
+            }
         };
         Some(CallGoesTo {
             folder_id: self.new_chats_folder(),
@@ -153,76 +128,63 @@ impl ComposerStore {
         })
     }
 
-    /// What is remembered of the new chat's model wherever it goes: the one that
-    /// somebody chose, by its id, as the list may name a later pick by then.
-    pub(super) fn chosen_model(&self) -> OwnModel {
-        match (&self.new_chat_model.own, self.selected_model()) {
-            (OwnModel::Picked, Some(model)) => OwnModel::Kept {
-                id: model.id.clone(),
-                from: ModelFrom::Hand,
-            },
-            (own, _) => own.clone().if_chosen(),
+    /// `model` was picked by hand. The own model before is back when the daemon
+    /// refuses it ([`Self::pick_refused`]).
+    pub(super) fn picked_by_hand(&mut self, model: &str) -> Option<OwnModel> {
+        self.new_chat_model.own.replace(OwnModel {
+            id: model.to_string(),
+            from: ModelFrom::Hand,
+        })
+    }
+
+    pub(super) fn pick_refused(&mut self, model: &str, before: Option<OwnModel>) {
+        let own = self.new_chat_model.own.as_ref();
+        if own.is_some_and(|own| own.id == model && own.from == ModelFrom::Hand) {
+            self.new_chat_model.own = before;
         }
     }
 
-    /// The new chat keeps the model it shows, and where that came from.
-    pub(super) fn keep_model(&mut self) {
-        if let Some(model) = self.selected_model() {
-            let (id, from) = (model.id.clone(), self.model_from());
-            self.new_chat_model.own = OwnModel::Kept { id, from };
+    /// The new chat turns temporary or back, and the model shown goes along.
+    pub(super) fn take_model_along(&mut self) {
+        if self.model_from() == ModelFrom::Account {
+            self.new_chat_model.along = self.selected_model().map(|m| m.id.clone());
         }
     }
 
-    /// The new chat shown is to be made in `folder`: where new chats go,
-    /// `usually`, on that folder's model unless one was picked by hand, or where
-    /// this one was put, on the model it has: until new chats go elsewhere than
-    /// the `usual` folder.
-    pub fn file_new_chat_in(
-        &mut self,
-        folder: Option<String>,
-        usual: Option<String>,
-        usually: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let elsewhere = self.new_chat_model.usual != usual;
-        let same = self.filed_in == folder;
-        if same && !elsewhere {
+    /// Where the new chat shown is made. Another one, or one that goes where new
+    /// chats go, is on its folder's model, and so is one put elsewhere once they
+    /// go to another folder. Put elsewhere by hand, it stays on the model shown.
+    pub fn file_new_chat(&mut self, place: NewChatPlace, cx: &mut Context<Self>) {
+        let last = std::mem::replace(&mut self.new_chat_model.place, place.clone());
+        let another = last.id != place.id || last.usual != place.usual;
+        if !another && self.filed_in == place.folder {
             return;
         }
-        self.new_chat_model.usual = usual;
-        self.filed_in = folder.clone();
-        if usually || elsewhere {
-            let own = std::mem::take(&mut self.new_chat_model.own);
-            self.new_chat_model.own = own.if_chosen();
-            self.aside_keeps_what_was_chosen();
-        }
-        if !usually
-            && !same
-            && let FolderModel::Is(id) = &self.new_chat_model.folder
-            && (self.models.as_ref()).is_some_and(|list| find_model(list, id).is_some())
-        {
-            // One that isn't offered is not the model shown.
-            let kept = OwnModel::Kept {
-                id: id.clone(),
-                from: ModelFrom::Folder,
-            };
-            self.aside_keeps(&kept);
-            if self.new_chat_model.own == OwnModel::None {
-                self.new_chat_model.own = kept;
-            }
-        }
-        if usually || !same {
-            self.new_chat_model.folder = FolderModel::None;
-        }
-        if usually && let Some(folder) = folder {
-            self.resolve_folder_model(folder, cx);
+        self.filed_in = place.folder.clone();
+        if another || place.usually {
+            self.new_chat_model.along = None;
+            self.go_by_folder(place.folder, cx);
+        } else if self.model_from() != ModelFrom::Folder {
+            self.go_by_folder(None, cx);
         }
         self.refresh_options(cx);
         cx.notify();
     }
 
-    /// Asks for the default model of `folder_id`, which the new chat goes in.
-    pub(super) fn resolve_folder_model(&mut self, folder_id: String, cx: &mut Context<Self>) {
+    /// The new chat is on the default model of `folder` without one of its own.
+    pub(super) fn go_by_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+        let known = !matches!(self.new_chat_model.folder, FolderModel::None);
+        if self.new_chat_model.by == folder && (known || folder.is_none()) {
+            return;
+        }
+        self.new_chat_model.by = folder.clone();
+        self.new_chat_model.folder = FolderModel::None;
+        if let Some(folder) = folder {
+            self.ask_folder_model(folder, cx);
+        }
+    }
+
+    fn ask_folder_model(&mut self, folder_id: String, cx: &mut Context<Self>) {
         let folder = conduit_protocol::FolderRef {
             folder_id: folder_id.clone(),
         };
@@ -230,7 +192,8 @@ impl ComposerStore {
         let asked = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                let still = s.chat_id().is_none() && s.filed_in.as_deref() == Some(&folder_id);
+                let still =
+                    s.chat_id().is_none() && s.new_chat_model.by.as_deref() == Some(&folder_id);
                 let found = match result {
                     Ok(found) if still => found.model_ids.into_iter().next(),
                     Ok(_) => None,

@@ -518,3 +518,104 @@ fn a_chat_taken_out_ends_its_model_with_the_usual_folder(cx: &mut TestAppContext
         assert_eq!(next(&pane, vcx), goes("k", ""), "{elsewhere:?} {pressed}");
     }
 }
+
+/// A call waits in the new chat it was asked for in, and is gone with it:
+/// another account, what comes in from outside, and New Chat, temporary or not,
+/// each show another one.
+#[gpui_kit::test]
+fn a_call_that_waits_is_gone_with_its_new_chat(cx: &mut TestAppContext) {
+    let mut started = vec![];
+    for shown in ["account", "handoff", "temporary", "new chat"] {
+        let (daemon, stores, pane, vcx) = folders_bench(cx);
+        vcx.update(|_, cx| {
+            crate::stores::chat_list::wire(&stores, cx);
+            crate::stores::app_settings::wire(&stores, cx);
+        });
+        stores.accounts.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        if shown == "temporary" {
+            store_of(&pane, vcx).update(vcx, |c, _| c.prefs.temporary_by_default = true);
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        }
+        let lookup = daemon.hold::<methods::FoldersDraftModel>();
+        usually("boats", &stores, vcx);
+        pane.update(vcx, |p, cx| p.call_in_new_chat(cx));
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::CallsStart>().is_empty(), "{shown}");
+        match shown {
+            "account" => {
+                stores.accounts.update(vcx, |a, cx| {
+                    a.adopt(
+                        list(vec![
+                            account("a", "Avery", false, true),
+                            account("b", "Blake", true, true),
+                        ]),
+                        cx,
+                    );
+                });
+            }
+            "handoff" => {
+                pane.update_in(vcx, |p, window, cx| {
+                    p.open_handoff(None, Some("Go on".into()), window, cx);
+                });
+            }
+            _ => {
+                let temporary = shown == "temporary";
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat(temporary, cx));
+            }
+        }
+        vcx.run_until_parked();
+        lookup.release();
+        vcx.run_until_parked();
+        if !daemon.calls::<methods::CallsStart>().is_empty() {
+            started.push(shown);
+        }
+    }
+    assert!(started.is_empty(), "started for another one: {started:?}");
+}
+
+fn put_in(folder: Option<&str>, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    let folder = folder.map(str::to_string);
+    pane.update(vcx, |p, cx| p.file_new_chat_in(folder, cx));
+    vcx.run_until_parked();
+}
+
+fn own_page(folder: &str, stores: &Stores, vcx: &mut VisualTestContext) {
+    let folder = folder.to_string();
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder(folder, cx));
+    vcx.run_until_parked();
+}
+
+/// Put back into the folder whose page it is, a chat is on that one's model when
+/// new chats go elsewhere.
+#[gpui_kit::test]
+fn a_chat_put_back_goes_by_its_folder(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    own_page("boats", &stores, vcx);
+    put_in(None, &pane, vcx);
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+    usually("kites", &stores, vcx);
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}
+
+/// New Chat, pressed over a chat that was put into the usual folder on the model
+/// it had, is on the folder's.
+#[gpui_kit::test]
+fn new_chat_goes_by_the_usual_folder_it_was_in_already(cx: &mut TestAppContext) {
+    let (_daemon, stores, pane, vcx) = folders_bench(cx);
+    usually("boats", &stores, vcx);
+    own_page("kites", &stores, vcx);
+    put_in(Some("boats"), &pane, vcx);
+    assert_eq!(next(&pane, vcx), goes("k", "boats"), "on the model it had");
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    vcx.run_until_parked();
+    assert_eq!(next(&pane, vcx), goes("o", "boats"));
+}

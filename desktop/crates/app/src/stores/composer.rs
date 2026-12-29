@@ -2019,9 +2019,8 @@ impl ComposerStore {
     /// `models.select`: the daemon keeps it with the account.
     pub fn select_model(&mut self, id: &str, cx: &mut Context<Self>) {
         // It wins over a folder's default, also one still being looked up.
-        if self.chat_id().is_none() {
-            self.new_chat_model.own = new_chat_model::OwnModel::Picked;
-        }
+        let before = (self.chat_id().is_none()).then(|| self.picked_by_hand(id));
+        let picked = id.to_string();
         // A coding agent answers alone: a comparison prepared before goes.
         if self
             .models
@@ -2073,6 +2072,9 @@ impl ComposerStore {
                                 }
                             }
                             Err(e) => {
+                                if let Some(before) = before {
+                                    s.pick_refused(&picked, before);
+                                }
                                 cx.emit(ComposerEvent::ModelNotSelected(e.to_string()));
                                 // The list shown still names the refused
                                 // pick, so it is no longer this chat's
@@ -4983,7 +4985,7 @@ impl ComposerStore {
             self.no_settings();
         }
         if !opened && let Some(folder) = folder {
-            self.resolve_folder_model(folder, cx);
+            self.go_by_folder(Some(folder), cx);
         }
         cx.emit(ComposerEvent::DraftSwitched);
         self.looks_for_model = !opened;
@@ -8359,12 +8361,12 @@ mod tests {
             // The model shown, never the folder's, which came back later.
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
         });
-        // A folder model this account is not offered is not sent either.
+        // A model this account is not offered is not sent either.
         store.update(cx, |s, _| {
-            s.new_chat_model.own = new_chat_model::OwnModel::Kept {
+            s.new_chat_model.own = Some(new_chat_model::OwnModel {
                 id: "gone".into(),
-                from: new_chat_model::ModelFrom::Folder,
-            }
+                from: new_chat_model::ModelFrom::Handoff,
+            })
         });
         store.read_with(cx, |s, _| {
             assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("a"));
