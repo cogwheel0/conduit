@@ -461,23 +461,72 @@ mod parser_tests {
         }
     }
 
+    /// The kinds of `node` and of what is in it.
+    fn outline(node: &markdown::mdast::Node) -> String {
+        let written = format!("{node:?}");
+        let kind = written.split([' ', '(']).next().unwrap();
+        match node.children() {
+            Some(children) if !children.is_empty() => {
+                let children: Vec<_> = children.iter().map(outline).collect();
+                format!("{kind}({})", children.join(" "))
+            }
+            _ => kind.to_string(),
+        }
+    }
+
     /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
-    /// words that are shown.
+    /// words that are shown and the tree it is read as.
     #[gpui::test]
     fn a_text_view_reads_every_text(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        for (text, shown) in [
-            ("1. Run:\n   ```sh\n   ls\n\n- then", &["ls", "then"][..]),
-            ("- ```sh\n  ls\n1. then", &["ls", "then"]),
-            ("1. Depth:\n   $$\n   d\n- then", &["Depth", "then"]),
-            ("- | depth |\n  |---|\n- <3 m", &["depth", "<3 m"]),
-            ("[a]: b\n-\nTides\n-", &["Tides"]),
+        for (text, shown, tree) in [
+            (
+                "1. Run:\n   ```sh\n   ls\n\n- then",
+                &["ls", "then"][..],
+                "Root(List(ListItem(Paragraph(Text) Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- ```sh\n  ls\n1. then",
+                &["ls", "then"],
+                "Root(List(ListItem(Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "1. Depth:\n   $$\n   d\n- then",
+                &["Depth", "then"],
+                "Root(List(ListItem(Paragraph(Text) Math)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- | depth |\n  |---|\n- <b",
+                &["depth", "<b"],
+                "Root(List(ListItem(Table(TableRow(TableCell(Text)))) ListItem(Paragraph(Text))))",
+            ),
+            (
+                "> | depth |\n# Tides\n\n| high |\n|---|",
+                &["depth", "Tides", "high"],
+                "Root(Blockquote(Paragraph(Text)) Heading(Text) Table(TableRow(TableCell(Text))))",
+            ),
+            (
+                "[a]: b\n-\nTides\n-",
+                &["Tides"],
+                "Root(Definition Heading(Text))",
+            ),
             (
                 "See [the tides](https://a.example/ \"High  \nlow\") here",
                 &["the tides", "here"],
+                "Root(Paragraph(Text Link(Text) Text))",
             ),
-            ("![map](a.png \"harbour@a.example  \nlow\") here", &["here"]),
+            (
+                "![map](a.png \"harbour@a.example\nlow\") here",
+                &["here"],
+                "Root(Paragraph(Image Text))",
+            ),
         ] {
+            // A text the guard gives as it is written has these words, too.
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            options.constructs.math_flow = true;
+            let read = outline(&markdown::to_mdast(text, &options).unwrap());
+            assert_eq!(read, tree, "{text:?}");
             let state = cx.new(|cx| TextViewState::markdown(text, cx));
             cx.run_until_parked();
             let read = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
