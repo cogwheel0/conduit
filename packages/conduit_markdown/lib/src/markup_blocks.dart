@@ -117,9 +117,15 @@ final List<MarkupBlock> detailsBlocks = [
   ),
 ];
 
-/// Open WebUI's tool-call sections.
+/// Open WebUI's sections of tools, those of a provider's own among them.
 final List<MarkupBlock> toolCallBlocks = [
-  MarkupBlock(RegExp(r'<details\s+type="tool_calls"'), closing: '</details>'),
+  MarkupBlock(
+    '<details',
+    holding: RegExp(
+      r'''\stype\s*=\s*["'](?:tool_calls|openai_builtin_tool)["']''',
+    ),
+    closing: '</details>',
+  ),
 ];
 
 /// The sections around a streaming answer's own words.

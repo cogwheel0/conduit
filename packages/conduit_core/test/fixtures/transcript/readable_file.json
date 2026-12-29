@@ -1323,6 +1323,51 @@
         "",
         "That is all."
       ]
+    },
+    {
+      "name": "code stays as it was written, words lose their escapes",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "How do I write it?"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "If a &lt; b:\n\n```html\na &amp; b &lt; c\n```\n\n<details type=\"tool_calls\" done=\"true\" name=\"gauge\">\n<summary>Tool Executed</summary>\n</details>\n\n- In a list\n\n  ```sh\n  a &amp;&amp; b\n  ```\n\nor `&nbsp;` &amp;amp;"
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "How do I write it?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "If a < b:",
+        "",
+        "```html",
+        "a &amp; b &lt; c",
+        "```",
+        "",
+        "*Used a tool:* `gauge`",
+        "",
+        "- In a list",
+        "",
+        "  ```sh",
+        "  a &amp;&amp; b",
+        "  ```",
+        "",
+        "or `&nbsp;` &amp;"
+      ]
     }
   ]
 }
