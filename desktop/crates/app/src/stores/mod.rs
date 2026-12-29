@@ -100,6 +100,11 @@ pub fn answered_now() -> u64 {
     LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
+/// Whether a Hermes read failed as the sign-in there has ended.
+fn hermes_signed_out(error: &conduit_daemon::RpcError) -> bool {
+    error.args.get("reason").is_some_and(|r| r == "signedOut")
+}
+
 /// The session layer the sidebar and the chat view build on.
 #[derive(Clone)]
 pub struct Stores {
@@ -413,7 +418,7 @@ impl Stores {
     pub fn try_area_again(&self, area: Area, hint: AreaHint, cx: &mut App) {
         match (area, hint) {
             // The conversations' message speaks for the bots and rooms.
-            (Area::Hermes, AreaHint::Failed) => self.look_at_hermes(cx),
+            (Area::Hermes, AreaHint::Failed | AreaHint::SignedOut) => self.look_at_hermes(cx),
             (Area::Hermes, AreaHint::BotsFailed | AreaHint::RoomsFailed) => self
                 .hermes_rooms
                 .update(cx, |h, cx| h.read_failed_lists_again(true, cx)),

@@ -98,8 +98,7 @@ pub struct AreasStore {
     /// The account may make a channel (New Channel…).
     pub channels_can_create: bool,
     pub hermes: Option<HermesSessions>,
-    /// Hermes's Hidden Chats, read when its pane opens: `None` until read,
-    /// `Err` when the read failed.
+    /// Hermes's Hidden Chats: `None` until its pane opens and they are read.
     pub hermes_hidden: Option<Result<Vec<HermesSessionDto>, String>>,
     /// The Hidden Chats last listed, kept through a refresh that fails: an
     /// open hidden session is still found (its title, its More menu).
@@ -113,14 +112,14 @@ pub struct AreasStore {
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
     pub failed: BTreeSet<Area>,
-    /// When Hermes's conversations read last answered
-    /// ([`super::answered_now`]), and whether with the list (what says the
-    /// gateway answers now).
+    /// Hermes's failed as the sign-in there has ended.
+    pub hermes_signed_out: bool,
+    /// When Hermes's conversations read last answered ([`super::answered_now`]),
+    /// and whether with the list.
     pub hermes_answers: (u64, bool),
     /// The server chats send as `terminal_id` (`terminal.select`).
     pub terminal_selected: Option<String>,
-    /// The areas whose lists are kept: those shown, and the terminals the
-    /// composer offers.
+    /// The areas whose lists are kept: those shown, and the composer's terminals.
     wanted: BTreeSet<Area>,
     /// Bumped whenever a list changes (the sidebar's rows cache).
     revision: u64,
@@ -519,6 +518,7 @@ impl AreasStore {
                                 }
                                 Err(e) => {
                                     log::warn!("hermes.sessions: {e}");
+                                    s.hermes_signed_out = super::hermes_signed_out(&e);
                                     s.failed.insert(Area::Hermes);
                                 }
                             }

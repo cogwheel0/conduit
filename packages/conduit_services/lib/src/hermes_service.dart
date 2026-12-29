@@ -1867,6 +1867,12 @@ final class HermesService {
     } on RpcError {
       rethrow;
     } on StateError catch (error) {
+      if (hermesSignedOut(error)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.unauthorized,
+          args: <String, String>{'reason': 'signedOut'},
+        );
+      }
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         retryable: true,
