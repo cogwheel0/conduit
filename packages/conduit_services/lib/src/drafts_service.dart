@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
@@ -124,13 +125,19 @@ final class DraftsService {
     }, tells: true);
   }
 
-  /// The replies that did not arrive in another person's chat, once, with what
-  /// went along.
+  /// What was given back to the windows' chats of a sign-in, until one has said that
+  /// it has it.
+  final _given = Expando<Map<String, Draft>>();
+
+  /// The replies that did not arrive in another person's chat, with what went
+  /// along. Nothing else has them, and the answer can be lost: they are given until
+  /// a window's save names all of it ([_gotBack]).
   Draft _returnedTo(String chatId) {
-    final items = <DraftItemDto>[];
-    final words = _container
-        .read(undecidedRepliesProvider)
-        .takeReturned(
+    final replies = _container.read(undecidedRepliesProvider);
+    final given = _given[replies] ??= {};
+    final before = given[chatId];
+    final items = [...?before?.items];
+    final words = replies.takeReturned(
           chatId,
           into: (along) => items.addAll([
             for (final file in along.files)
@@ -147,11 +154,27 @@ final class DraftsService {
               DraftItemDto(context: contextToDto(item)),
           ]),
         );
-    return Draft(
-      text: words.join('\n\n'),
+    final now = Draft(
+      text: [
+        if (before != null && before.text.isNotEmpty) before.text,
+        ...words,
+      ].join('\n\n'),
       items: items.isEmpty ? null : items,
       stored: false,
     );
+    if (now.text.isNotEmpty || items.isNotEmpty) given[chatId] = now;
+    return now;
+  }
+
+  /// A window has what chat [chatId] was given back, if its save names just that.
+  void _gotBack(String chatId, String? text, List<DraftItemDto>? items) {
+    final given = _given[_container.read(undecidedRepliesProvider)];
+    final Draft(text: words, items: along) =
+        given?[chatId] ?? const Draft(stored: false);
+    if (text == words &&
+        const ListEquality<DraftItemDto>().equals(items ?? [], along ?? [])) {
+      given?.remove(chatId);
+    }
   }
 
   DraftModelDto _told(StoredComposerModel model) {
@@ -232,7 +255,10 @@ final class DraftsService {
     void sameAccount() => _checkAccount(its, settling: true);
     final context = await _context(request.chatId, request.folderId);
     final store = context.store;
-    if (store == null) return Draft(text: text ?? '', stored: false);
+    if (store == null) {
+      if (request.chatId case final chatId?) _gotBack(chatId, text, items);
+      return Draft(text: text ?? '', stored: false);
+    }
     try {
       Future<bool> inTurn() => _inDraft(context, (kept) async {
         sameAccount();

@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use conduit_protocol::DraftItemDto;
+
 use super::aside::NEW_CHAT;
 use super::lasting::Held;
 use super::*;
@@ -51,6 +53,9 @@ pub(super) struct Owed {
     /// The chats deleted in this run: nothing is stored or held for one any
     /// more, whatever was typed in it last or comes back unsent.
     gone: HashSet<String>,
+    /// What came back to chats that store none and is in their box, until the daemon
+    /// knows: it gives it until then.
+    returned: HashMap<DraftKey, (String, Vec<DraftItemDto>)>,
     /// The temporary chat Save Chat is on its way for, and the words of its box.
     pub(super) saving: Option<(String, String)>,
 }
@@ -82,6 +87,7 @@ impl Owed {
         self.below.clear();
         self.moved.clear();
         self.gone.clear();
+        self.returned.clear();
         self.saving = None;
     }
 
@@ -625,28 +631,78 @@ impl ComposerStore {
                 if s.scope != scope {
                     return;
                 }
-                s.items_back(&key, &draft.items.unwrap_or_default(), cx);
-                if draft.text.is_empty() {
-                    return;
-                }
+                let text = s.take_returned(&key, draft.text, draft.items.unwrap_or_default(), cx);
                 if s.draft.as_ref() == Some(&key) && s.draft_reading.is_none() {
-                    cx.emit(ComposerEvent::DraftLoaded {
-                        key,
-                        text: draft.text,
-                    });
-                } else {
+                    if !text.is_empty() {
+                        cx.emit(ComposerEvent::DraftLoaded { key, text });
+                    }
+                    s.put_unsent_back(cx);
+                } else if !text.is_empty() {
                     // Left, or just opened again: behind what is kept for it.
                     let kept = s
                         .owed
                         .drafts
                         .get(&key)
                         .map_or("", |(_, text)| text.as_str());
-                    let text = joined(kept, &draft.text);
+                    let text = joined(kept, &text);
                     s.save_now(&key, &text, cx);
                 }
             });
         })
         .detach();
+    }
+
+    /// `text` and `items` came back to `key`'s chat, which stores none. The words that
+    /// weren't in its box yet; the items go there. The daemon is told that all of it
+    /// is here.
+    fn take_returned(
+        &mut self,
+        key: &DraftKey,
+        text: String,
+        items: Vec<DraftItemDto>,
+        cx: &mut Context<Self>,
+    ) -> String {
+        if text.is_empty() && items.is_empty() {
+            return text;
+        }
+        // It can have been here already: the daemon hasn't heard of it then. More
+        // comes behind that.
+        let had = self.owed.returned.get(key).and_then(|(words, had)| {
+            let more = text.strip_prefix(words.as_str())?;
+            let more = match more.is_empty() || words.is_empty() {
+                true => more,
+                false => more.strip_prefix("\n\n")?,
+            };
+            items
+                .starts_with(had)
+                .then(|| (more.to_string(), had.len()))
+        });
+        let (words, from) = had.unwrap_or_else(|| (text.clone(), 0));
+        self.items_back(key, &items[from..], cx);
+        let all = (text, items);
+        let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
+            chat_id: key.chat_id.clone(),
+            folder_id: key.folder_id.clone(),
+            text: Some(all.0.clone()),
+            items: Some(all.1.clone()),
+            model: None,
+            account: self.accounts.in_charge.clone(),
+        });
+        self.owed.returned.insert(key.clone(), all.clone());
+        let key = key.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Err(e) = call.await {
+                log::warn!("drafts.save: {e}");
+                return;
+            }
+            let _ = this.update(cx, |s, _| {
+                if s.owed.returned.get(&key) == Some(&all) {
+                    s.owed.returned.remove(&key);
+                }
+            });
+        })
+        .detach();
+        words
     }
 
     /// `key`'s draft: what is owed for it, else the stored one.
@@ -664,7 +720,7 @@ impl ComposerStore {
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let read = call.await;
-            // From where nothing is stored come words the core gave back, once.
+            // From where nothing is stored come words the core gave back.
             let returned = matches!(&read, Ok(draft) if !draft.stored);
             let (mut stored, items) = match read {
                 Ok(draft) => (Ok(draft.text), draft.items),
@@ -676,9 +732,12 @@ impl ComposerStore {
                     return;
                 }
                 let key = s.owed.now(&key);
-                match returned {
-                    true => s.items_back(&key, &items.unwrap_or_default(), cx),
-                    false => s.items_read(&key, items, cx),
+                match (&mut stored, returned) {
+                    (Ok(text), true) => {
+                        let words = std::mem::take(text);
+                        *text = s.take_returned(&key, words, items.unwrap_or_default(), cx);
+                    }
+                    _ => s.items_read(&key, items, cx),
                 }
                 let words = stored.as_ref().map_or("", String::as_str).to_string();
                 if let Some((_, text)) = s.owed.drafts.get(&key) {
@@ -687,7 +746,7 @@ impl ComposerStore {
                         false => text.clone(),
                     });
                 }
-                // Given only this once.
+                // The daemon keeps them no longer.
                 if returned
                     && !words.is_empty()
                     && let Ok(text) = &stored
@@ -1015,6 +1074,119 @@ mod tests {
             assert_eq!(files(cx), []);
             assert_eq!(open("a", "", cx), both);
             assert_eq!(files(cx), [("Tides.pdf".to_string(), done)]);
+        }
+    }
+
+    /// A daemon that has "And storks?" and a file for chat `a`, given back until a save
+    /// names both; None once that came. Saves are refused as long as the flag says so.
+    type Given = Arc<std::sync::Mutex<(bool, Option<conduit_protocol::Draft>)>>;
+
+    fn gives_back(text: &str, daemon: &FakeDaemon) -> Given {
+        let draft = conduit_protocol::Draft {
+            text: text.into(),
+            stored: false,
+            items: Some(vec![conduit_protocol::DraftItemDto {
+                file: Some(conduit_protocol::DraftFileDto {
+                    name: "Tides.pdf".into(),
+                    size: 3,
+                    kept: None,
+                    file_id: Some("tides".into()),
+                    destination: Some("openWebUi".into()),
+                    account: None,
+                    failed: false,
+                    error: None,
+                }),
+                context: None,
+            }]),
+            model: None,
+        };
+        let given: Given = Arc::new(std::sync::Mutex::new((false, Some(draft))));
+        let has = given.clone();
+        daemon.on::<methods::DraftsGet>(move |p| {
+            let of_it = p["chatId"] == "a";
+            let has = has.lock().unwrap().1.clone().filter(|_| of_it);
+            Ok(
+                has.map_or(serde_json::json!({"text": "", "stored": false}), |draft| {
+                    serde_json::to_value(draft).unwrap()
+                }),
+            )
+        });
+        let has = given.clone();
+        daemon.on::<methods::DraftsSave>(move |p| {
+            let mut has = has.lock().unwrap();
+            if has.0 {
+                return Err(RpcError::new(conduit_protocol::ErrorCode::Timeout));
+            }
+            let all = has.1.as_ref().is_some_and(|draft| {
+                let draft = serde_json::to_value(draft).unwrap();
+                p["text"] == draft["text"] && p["items"] == draft["items"]
+            });
+            if all {
+                has.1 = None;
+            }
+            Ok(serde_json::json!({"text": p["text"], "stored": false}))
+        });
+        given
+    }
+
+    fn file_names(store: &Entity<ComposerStore>, cx: &TestAppContext) -> Vec<String> {
+        store.read_with(cx, |s, _| {
+            s.attachments.iter().map(|f| f.name.clone()).collect()
+        })
+    }
+
+    /// Words given back are the daemon's until the window has them, whatever becomes of
+    /// the answer, and are in the box once.
+    #[gpui_kit::test]
+    fn words_given_back_wait_for_the_window(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let given = gives_back("And storks?", &daemon);
+        let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
+        let open = |id: &str, words: &str, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.switch_draft(chat(id), words, cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| s.draft_saved.clone())
+        };
+        let waits = || given.lock().unwrap().1.is_some();
+        // Left before the answer is here.
+        let held = daemon.hold::<methods::DraftsGet>();
+        open("a", "", cx);
+        open("b", "", cx);
+        held.release();
+        cx.run_until_parked();
+        assert!(waits(), "nobody has them");
+        // The word that they are here can be lost, too.
+        given.lock().unwrap().0 = true;
+        for _ in 0..2 {
+            assert_eq!(open("a", "", cx), "And storks?");
+            assert_eq!(file_names(&store, cx), ["Tides.pdf"]);
+            assert!(waits());
+            open("b", "And storks?", cx);
+        }
+        given.lock().unwrap().0 = false;
+        assert_eq!(open("a", "", cx), "And storks?");
+        assert_eq!(file_names(&store, cx), ["Tides.pdf"]);
+        assert!(!waits(), "the window has them");
+    }
+
+    /// Who stays in the chat has the files at once, also of a reply without words.
+    #[gpui_kit::test]
+    fn files_given_back_are_in_the_box_shown(cx: &mut TestAppContext) {
+        for text in ["And storks?", ""] {
+            let daemon = FakeDaemon::new();
+            daemon
+                .on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "", "stored": false})));
+            let store = crate::stores::composer::tests::store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| s.switch_draft(chat("a"), "", cx));
+            cx.run_until_parked();
+            let given = gives_back(text, &daemon);
+            store.update(cx, |s, cx| {
+                let from = s.sent_from().unwrap();
+                s.ask_returned_words(from, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(file_names(&store, cx), ["Tides.pdf"], "{text:?}");
+            assert!(given.lock().unwrap().1.is_none(), "{text:?}");
         }
     }
 }

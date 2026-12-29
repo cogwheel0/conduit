@@ -387,6 +387,23 @@ void main() {
       (file.file!.fileId, file.file!.destination),
     ).equals(('tides', 'openWebUi'));
     check(page.context!.name).equals('Coast');
-    check((await drafts.get(box)).text).isEmpty();
+
+    // The answer can be lost: they are there until the window has said that it
+    // has them, all of them.
+    Future<bool> there() async {
+      final again = await drafts.get(box);
+      final all = again.text == back.text && '${again.items}' == '${back.items}';
+      check(all || again.text.isEmpty && again.items == null).isTrue();
+      return all;
+    }
+
+    check(await there()).isTrue();
+    await drafts.save(DraftSave(chatId: _chat, text: back.text));
+    await drafts.save(DraftSave(chatId: _chat, text: '', items: back.items));
+    check(await there()).isTrue();
+    await drafts.save(
+      DraftSave(chatId: _chat, text: back.text, items: back.items),
+    );
+    check(await there()).isFalse();
   });
 }
