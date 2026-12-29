@@ -184,6 +184,52 @@ fn a_refused_approval_change_shows_an_earlier_one_confirmed_after_it(cx: &mut Te
     assert_eq!(mode(cx).as_deref(), Some("off"), "the gateway kept Off");
 }
 
+/// An earlier change is confirmed while the gateway is asked what it kept
+/// after a refused one: that answer can be of before it, so it is asked again.
+#[gpui_kit::test]
+fn a_reading_from_before_an_earlier_approval_change_is_taken_again(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let says = |mode: &str| conduit_protocol::HermesApprovalModeDto {
+        available: true,
+        mode: Some(mode.into()),
+    };
+    daemon.returns::<methods::HermesApprovalModeGet>(says("smart"));
+    daemon.on::<methods::HermesApprovalModeSet>(|params| {
+        if params["mode"] == "manual" {
+            return Err(RpcError::new(conduit_protocol::ErrorCode::InvalidParams));
+        }
+        Ok(json!({"available": true, "mode": params["mode"]}))
+    });
+    let store = store(&daemon, Arc::default(), cx);
+    store.update(cx, |s, cx| s.set_options(hermes_options(), cx));
+    cx.run_until_parked();
+    let kept: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let hear = kept.clone();
+    let _heard = cx.update(|cx| {
+        cx.subscribe(&store, move |_, event: &ComposerEvent, _| {
+            if let ComposerEvent::ApprovalModeNotChanged { kept } = event {
+                hear.lock().unwrap().push(kept.clone());
+            }
+        })
+    });
+    daemon.once::<methods::HermesApprovalModeGet>(Ok(says("smart")));
+    let first = daemon.hold_one::<methods::HermesApprovalModeSet>(0);
+    let reading = daemon.hold_one::<methods::HermesApprovalModeGet>(0);
+    let _off = store.update(cx, |s, cx| s.set_approval_mode("off", None, cx));
+    let _manual = store.update(cx, |s, cx| s.set_approval_mode("manual", None, cx));
+    cx.run_until_parked();
+    daemon.returns::<methods::HermesApprovalModeGet>(says("off"));
+    drop(first);
+    cx.run_until_parked();
+    drop(reading);
+    cx.run_until_parked();
+    let mode = store.read_with(cx, |s, _| {
+        s.approval_mode.as_ref().and_then(|m| m.mode.clone())
+    });
+    assert_eq!(mode.as_deref(), Some("off"));
+    assert_eq!(*kept.lock().unwrap(), [Some("off".to_string())]);
+}
+
 /// A change confirmed late shows neither for a model that isn't Hermes nor
 /// over what the gateway said since.
 #[gpui_kit::test]
