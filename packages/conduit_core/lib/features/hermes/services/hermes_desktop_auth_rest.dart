@@ -63,7 +63,7 @@ bool hermesSignedOut(Object? error) =>
 /// Whether [body] is the 401 of Hermes' own sign-in gate
 /// (`hermes_cli/dashboard_auth/middleware.py`). It has tried to renew the
 /// session by then.
-bool _hermesGateRefuses(String body) {
+bool hermesGateRefuses(String body) {
   try {
     return switch (jsonDecode(body)) {
       {'error': 'session_expired' || 'unauthenticated'} => true,
@@ -692,7 +692,7 @@ extension _HermesDesktopAuthRest on HermesDesktopApiService {
         (response.status == 403 &&
             _hermesDesktopErrorDetail(response.body) != 'permission_denied')) {
       final signedOut =
-          response.status == 401 && _hermesGateRefuses(response.body);
+          response.status == 401 && hermesGateRefuses(response.body);
       // Loaded once more, the page may sign in by itself, with an identity
       // provider that still knows the person.
       if (retry < (signedOut ? 1 : 2)) {
