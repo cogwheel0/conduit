@@ -1077,6 +1077,7 @@ Future<void> _dispatchHermesRunFromChat(
   required Model? model,
   required HermesHistoryQuestion question,
   ChatSendPlaceholderHandle? sendHandle,
+  SentMessage? kept,
   _HermesConversationOwner? capturedOwner,
   DatabaseLifetimeLease? databaseLease,
   CancelToken? preRegisteredCancelToken,
@@ -1154,6 +1155,7 @@ Future<void> _dispatchHermesRunFromChat(
         reasoningEffort: reasoningEffort,
         question: question,
         sendHandle: sendHandle,
+        kept: kept ?? sendHandle?._sent,
         originConversation: originConversation,
         owner: owner,
         preRegisteredCancelToken: preRegisteredCancelToken,
@@ -1194,6 +1196,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
   required String? reasoningEffort,
   required HermesHistoryQuestion question,
   required ChatSendPlaceholderHandle? sendHandle,
+  required SentMessage? kept,
   required Conversation? originConversation,
   required _HermesConversationOwner owner,
   required CancelToken? preRegisteredCancelToken,
@@ -1436,6 +1439,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       persistenceContext: persistenceContext,
       ownerMessages: ownerMessages,
       sendHandle: sendHandle,
+      kept: kept,
       allowCapturedDatabasePersistence: allowCapturedDatabasePersistence,
       trackLatePersistence: latePersistence.add,
       lateSessionCleanupDeadline: lateSessionCleanupDeadline,
@@ -1570,6 +1574,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required _HermesProjectionPersistenceContext? persistenceContext,
   required List<ChatMessage> ownerMessages,
   required ChatSendPlaceholderHandle? sendHandle,
+  required SentMessage? kept,
   required bool allowCapturedDatabasePersistence,
   required void Function(Future<void> persistence) trackLatePersistence,
   required Duration lateSessionCleanupDeadline,
@@ -1741,10 +1746,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
-    (ref.read(sentMessagesProvider) as SentMessages).safe(
-      sendHandle?.userMessageId ??
-          _questionOf(ownerMessages, assistantMessageId),
-    );
+    // Its own record: a newer edit of the question can have its id by now.
+    kept?.safe().ignore();
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(
@@ -1957,6 +1960,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           existingMessages,
           principal: documentTrustConnectionIdentity,
         );
+  // Where it goes is on the disk before it goes.
+  await kept?.told;
   if (cancelled()) return;
   if (place != null) {
     sessionId = place.sessionId;
@@ -2033,10 +2038,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         return;
       }
       sessionId = createdSessionId;
-      (ref.read(sentMessagesProvider) as SentMessages).goesInto(
-        _questionOf(ownerMessages, assistantMessageId),
-        createdSessionId,
-      );
+      await _editGoesInto(kept, createdSessionId, seeded ? history : null);
       if (documentTrustConnectionIdentity != null) {
         try {
           await HermesLocalDocumentTrustStore.prepareNewSession(
@@ -2302,6 +2304,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             rethrow;
           }
         }
+        if (responseStartsNewChain) kept?.goesInto(establishedSessionId);
         sessionId = establishedSessionId;
         _bindHermesSessionToConversation(
           ref,

@@ -1,0 +1,185 @@
+part of 'chat_providers.dart';
+
+/// The [question] of a Hermes chat as it is kept, about to be sent again: [kept] if
+/// that is an edit. One goes out from here, to the place that [rewind] cuts.
+SentMessage? _editGoesOut(
+  dynamic ref,
+  SentMessage? kept,
+  ChatMessage? question,
+  ({String sessionId, int? rowId, int? lastRowId, bool promptStored})? rewind,
+) {
+  final sent =
+      kept ?? (ref.read(sentMessagesProvider) as SentMessages).of(question?.id);
+  if (question != null && (kept != null || (sent?.isEdit ?? false))) {
+    sent!.goesOut(
+      question.id,
+      rewind == null
+          ? null
+          : EditPlace.inside(row: rewind.rowId, seen: rewind.lastRowId),
+    );
+  }
+  return sent;
+}
+
+/// [kept] goes into [session], made for it, behind what [seeded] puts there first.
+Future<void> _editGoesInto(
+  SentMessage? kept,
+  String session,
+  HermesReplay? seeded,
+) async {
+  final said = seeded?.history.where((entry) => entry['role'] == 'user');
+  kept?.goesInto(session, behind: said?.length ?? 0);
+  await kept?.told;
+}
+
+/// Replays an edited user turn in a Hermes session while retaining Conduit's
+/// persisted local image/document descriptors. Reopened local documents no
+/// longer have a source filesystem attachment, so sending their old opaque id
+/// through the normal composer pipeline would either fail or silently drop the
+/// reference text.
+Future<void> regenerateEditedHermesUserMessage(
+  dynamic ref, {
+  required String messageId,
+  required String content,
+  void Function()? requireWanted,
+  HermesHistoryQuestion? question,
+  SentMessage? kept,
+}) async {
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (!isNativeHermesConversation(active)) {
+    throw StateError('The active conversation is not a Hermes session.');
+  }
+  final activeConversationId = conversationScopedId(active!);
+  final messages = List<ChatMessage>.from(
+    ref.read(chatMessagesProvider) as List<ChatMessage>,
+    growable: false,
+  );
+  final index = messages.indexWhere(
+    (message) => message.id == messageId && message.role == 'user',
+  );
+  if (index < 0) throw StateError('The Hermes user message was not found.');
+
+  final original = messages[index];
+  // A prompt kept off a model switch has no stored text: the edit drops the
+  // note that says so, and the cut falls after the turns before it.
+  final neverSent = hermesUserTurnNeverSent(messages, index);
+  // The text the session stores for this turn, kept until it is replaced:
+  // a retry after a replacement that failed before its cut finds the turn
+  // by it.
+  final storedContent = switch (original.metadata?[
+    kHermesStoredUserContentKey
+  ]) {
+    final String stored => stored,
+    _ => original.content,
+  };
+  final edited = original.copyWith(
+    content: content,
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
+    metadata: <String, dynamic>{
+      ...?original.metadata,
+      'childrenIds': const <String>[],
+      if (!neverSent) kHermesStoredUserContentKey: storedContent,
+    }..remove(kHermesStoredPromptMeta),
+  );
+  final notifier =
+      ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
+  notifier.setMessages([...messages.sublist(0, index), edited]);
+  // As the page keeps them: with the replies of runs it still holds.
+  final optimisticMessages = ref.read(chatMessagesProvider)
+      as List<ChatMessage>;
+  try {
+    await regenerateMessage(
+      ref,
+      content,
+      null,
+      // A Desktop session finds the turn to cut by the text it stored: the
+      // one before any edit, or the one shown now once an edit went through.
+      hermesOriginalUserContent: neverSent ? null : storedContent,
+      hermesPreviousUserContent: neverSent ? null : original.content,
+      hermesPromptNeverSent: neverSent,
+      hermesQuestion: question,
+      hermesKept: kept,
+      requireWanted: requireWanted,
+    );
+    requireEditTaken(ref, optimisticMessages);
+    await forgetReplacedHermesStoredContent(ref, messageId: messageId);
+  } catch (_) {
+    // Editing is a branch operation, but the original branch must remain
+    // intact when the replacement cannot even be started. Restore only while
+    // our exact optimistic list still owns this storage-scoped conversation;
+    // a chat switch or independent same-chat mutation wins the race.
+    final current = ref.read(activeConversationProvider) as Conversation?;
+    if (current != null &&
+        conversationMatchesScopedId(current, activeConversationId) &&
+        identical(ref.read(chatMessagesProvider), optimisticMessages)) {
+      notifier.setMessages(messages);
+    }
+    rethrow;
+  }
+}
+
+/// Drops the text a Desktop turn was stored with before an edit
+/// ([kHermesStoredUserContentKey]) once the session stores the edited text:
+/// from then on it names nothing of this turn, and another app may send the
+/// same text as a later one, which an edit would then cut instead. Kept when
+/// the session still holds the old text at the turn's place (even if a later
+/// turn holds the edited one) or cannot be read.
+@visibleForTesting
+Future<void> forgetReplacedHermesStoredContent(
+  dynamic ref, {
+  required String messageId,
+}) async {
+  final service = ref.read(hermesApiServiceProvider);
+  final active = ref.read(activeConversationProvider) as Conversation?;
+  if (service is! HermesDesktopTurnService ||
+      !isNativeHermesConversation(active)) {
+    return;
+  }
+  final sessionId = validateHermesOpaqueIdentifier(
+    active!.metadata['hermesSessionId'],
+  );
+  if (sessionId == null) return;
+  final List<Map<String, dynamic>> transcript;
+  try {
+    transcript = await service.getCurrentSessionMessages(sessionId);
+  } catch (_) {
+    return;
+  }
+  final current = ref.read(activeConversationProvider) as Conversation?;
+  if (current == null || !isSameStoredConversation(current, active)) return;
+  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final index = messages.indexWhere(
+    (message) => message.id == messageId && message.role == 'user',
+  );
+  if (index < 0 ||
+      messages[index].metadata?[kHermesStoredUserContentKey] == null ||
+      hermesTranscriptUserRowIndex(
+            transcript: transcript,
+            // What the message shows now decides, not the row it was read
+            // from, which may still hold the text before the edit.
+            messages: [
+              for (final (place, message) in messages.indexed)
+                place == index
+                    ? message.copyWith(
+                        metadata: {...?message.metadata}
+                          ..remove(kHermesRowIdMeta),
+                      )
+                    : message,
+            ],
+            index: index,
+            // The edited text is stored at the turn's own place. Out of
+            // place, the same text is a turn another app sent.
+            inPlaceOnly: true,
+          ) ==
+          null) {
+    return;
+  }
+  (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+      .updateMessageById(messageId, (message) {
+        final metadata = Map<String, dynamic>.from(message.metadata ?? const {})
+          ..remove(kHermesStoredUserContentKey);
+        return message.copyWith(metadata: metadata);
+      });
+}

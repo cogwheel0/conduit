@@ -11,6 +11,7 @@ library;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
+import 'package:conduit_core/database/daos/sent_words.dart' show HermesQuestion;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
@@ -36,8 +37,12 @@ import 'package:conduit_core/providers/app_providers.dart'
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopHttpException;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show isHermesDesktopSessionNotFound;
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show hermesTranscriptRowId;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show hermesMessagesToChatMessages;
@@ -173,24 +178,17 @@ bool hermesSessionOpened(
       deletes: deletes,
     );
 
-/// Session [sessionId] of [connectionIdentity] was read from [service], with
-/// [messages]: says which edits, sent there before the app ended, Hermes has. Called
-/// before the chat's draft is read: those it doesn't have are in there then.
+/// Session [sessionId] of [connectionIdentity] is opened from [service]: asks which
+/// edits, sent there before the app ended, Hermes has. Called before the chat's draft
+/// is read: those it doesn't have are in there then. The whole session is read for
+/// it, and only where there is such an edit: a page of it proves nothing.
 Future<void> settleHermesEdits(
   dynamic ref,
   HermesBackendService service,
   String? connectionIdentity,
   String sessionId,
-  List<Map<String, dynamic>> messages,
 ) async {
   if (connectionIdentity == null) return;
-  List<String> questions(List<Map<String, dynamic>> raw) => [
-    for (final message in hermesMessagesToChatMessages(
-      raw,
-      modelId: kHermesDefaultModelId,
-    ))
-      if (message.role == 'user') message.content,
-  ];
   try {
     final (:scope, :store) = hermesChatDrafts(
       ref.read,
@@ -201,17 +199,8 @@ Future<void> settleHermesEdits(
     await store.settleEdits(
       scope,
       chatId,
-      questions: questions(messages),
-      questionsOf: (session) async {
-        try {
-          return questions(await service.getSessionMessages(session));
-        } catch (error) {
-          final gone =
-              isHermesDesktopSessionNotFound(error) ||
-              error is DioException && error.response?.statusCode == 404;
-          return gone ? const [] : null;
-        }
-      },
+      questionsOf: (session) =>
+          _hermesQuestions(service, session ?? sessionId),
     );
   } catch (error) {
     // They stay where they are, and are looked at when the chat is next read.
@@ -221,6 +210,41 @@ Future<void> settleHermesEdits(
       data: {'errorType': error.runtimeType.toString()},
     );
   }
+}
+
+/// All that was asked in session [sessionId], in the words that were typed: none
+/// where it is gone, and null where it can't be read now. A document that went along
+/// is behind them. The chat shows it as one only once Hermes has confirmed the
+/// message, which is just what nobody heard here.
+Future<List<HermesQuestion>?> _hermesQuestions(
+  HermesBackendService service,
+  String sessionId,
+) async {
+  final List<Map<String, dynamic>> rows;
+  try {
+    rows = service is HermesDesktopTurnService
+        ? await service.getCurrentSessionMessages(sessionId)
+        : await service.getSessionMessages(sessionId);
+  } catch (error) {
+    final gone =
+        isHermesDesktopSessionNotFound(error) ||
+        error is HermesDesktopHttpException && error.status == 404 ||
+        error is DioException && error.response?.statusCode == 404;
+    return gone ? const [] : null;
+  }
+  return [
+    for (final row in rows)
+      for (final message in hermesMessagesToChatMessages([
+        row,
+      ], modelId: kHermesDefaultModelId))
+        if (message.role == 'user' && message.serverWritten == null)
+          (
+            row: hermesTranscriptRowId(row),
+            text: message.content
+                .split('<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_')
+                .first,
+          ),
+  ];
 }
 
 String _draftOwnerOf(dynamic ref, String connectionIdentity) =>

@@ -52,11 +52,12 @@ void main() {
         uiRequests: UiRequestsService(events),
         hermes: hermes,
       );
+      final items = DraftItemsService(runtime.container);
       final drafts = DraftsService(
         runtime.container,
         temporary: turns.temporary,
         windowsPickModels: true,
-        items: DraftItemsService(runtime.container),
+        items: items,
       )..readsChat = turns.readChat;
       final agent = Completer<String>();
       runtime.container.listen<AsyncValue<List<Model>>>(modelsProvider, (_, next) {
@@ -73,6 +74,7 @@ void main() {
         events: events,
         end: () async {
           await turns.dispose();
+          items.dispose();
           await runtime.dispose();
         },
       );

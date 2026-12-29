@@ -11,7 +11,6 @@ import 'dart:async';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
-import 'package:conduit_core/database/daos/sent_words.dart' show EditedQuestion;
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
@@ -489,25 +488,11 @@ Future<bool> _resendEdited(
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
-      kept?.edits(
-        messageId,
-        EditedQuestion(
-          // As Hermes has it: an edit shown there may never have got to it.
-          was: switch (original.metadata?[kHermesStoredUserContentKey]) {
-            final String stored => stored,
-            _ => original.content,
-          },
-          after: messages
-              .take(index)
-              .where((message) => message.role == 'user')
-              .lastOrNull
-              ?.content,
-        ),
-      );
       await regenerateEditedHermesUserMessage(
         ref,
         messageId: messageId,
         content: text,
+        kept: kept,
         // Once more before its answer shows: finding the cut can wait.
         requireWanted: requireWanted,
         question: asked.question,

@@ -23,6 +23,8 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopHttpException;
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -75,11 +77,27 @@ abstract base class _Hermes extends HermesApiService {
   /// Completes as Hermes answers that it has it, or fails as it refuses it.
   var answer = Completer<void>();
 
-  Future<void> take(String input) {
+  Future<void> take(
+    String input,
+    String? sessionId, {
+    int? cutBefore,
+  }) async {
     said.add(input);
+    arrives = () {
+      final rows = stored[sessionId ?? stored.keys.last]!
+        ..removeWhere((row) => cutBefore != null && row['id'] as int >= cutBefore);
+      for (final (role, content) in [('user', input), ('assistant', 'At six.')]) {
+        rows.add({'id': ++_rows, 'role': role, 'content': content});
+      }
+    };
     asked.complete();
-    return answer.future;
+    await answer.future;
+    arrives();
   }
+
+  /// It has what it was sent last, whether or not its answer comes.
+  late void Function() arrives;
+  var _rows = 0;
 
   /// What it stores of each session.
   final stored = <String, List<Map<String, dynamic>>>{};
@@ -91,15 +109,18 @@ abstract base class _Hermes extends HermesApiService {
     return id;
   }
 
-  /// It has [question] in the session made last.
-  void has(String question) =>
-      stored.values.last.add({'role': 'user', 'content': question});
-
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
     String id, {
     CancelToken? cancelToken,
-  }) async => stored[id]!;
+  }) async => switch (stored[id]) {
+    _ when away => throw const HermesDesktopHttpException(502),
+    final rows? => [...rows],
+    null => throw const HermesDesktopHttpException(404),
+  };
+
+  /// Nothing can be read there now.
+  bool away = false;
 
   @override
   Future<String> createSession({
@@ -119,7 +140,7 @@ final class _ApiServer extends _Hermes {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
-    await take(input);
+    await take(input, sessionId);
     return 'run-${said.length}';
   }
 
@@ -139,9 +160,8 @@ final class _ApiServer extends _Hermes {
 /// Over the Desktop Gateway.
 final class _Gateway extends _Hermes implements HermesDesktopTurnService {
   @override
-  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
-    String id,
-  ) async => const [];
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
+      getSessionMessages(id);
 
   @override
   Future<String> createDesktopSession({
@@ -160,7 +180,11 @@ final class _Gateway extends _Hermes implements HermesDesktopTurnService {
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
   }) async {
-    await take('$input');
+    await take(
+      (input as HermesTextChatInput).text,
+      sessionId,
+      cutBefore: truncateBeforeRowId,
+    );
     return HermesResponseStream(
       sessionId: sessionId ?? 'session-1',
       promptAccepted: () => true,
@@ -349,7 +373,6 @@ void main() {
           hermes,
           hermesSessionConnectionIdentity(hermes, 'principal').connectionIdentity,
           'session-1',
-          hermes.stored['session-1'] ?? const [],
         );
         return store.read(from.scope, from.chatId);
       }
@@ -400,23 +423,83 @@ void main() {
         final store = ComposerDraftStore(onDevice);
         check(await store.read(from.scope, from.chatId)).isNull();
         check(await store.hasUnsettledEdits(from.scope, from.chatId)).isTrue();
+        hermes.away = true;
+        check(await draftAfterRestart(from)).isNull();
+        check(await store.hasUnsettledEdits(from.scope, from.chatId)).isTrue();
+
+        // Its session, and the one made for the edit, are gone.
+        hermes
+          ..away = false
+          ..stored.clear();
+        check(await draftAfterRestart(from)).isNotNull().contains('high?');
       });
 
-      test('one that Hermes has, though nobody heard so, is in its chat alone',
+      test('one given up leaves the edit before it, which failed, there again',
           () async {
         final from = await asked();
-        edit('And when is it high?').ignore();
+        final editing = edit('And when is it high?');
         await hermes.asked.future;
+        hermes.answer.completeError(StateError('Signed out.'));
+        await editing;
+        var times = 0;
+        await edit('And at noon?', isCancelled: () => ++times > 1);
+        check(hermes.said).length.equals(2);
         await from.store!.flush();
-        hermes.has('And when is it high?');
 
-        check(await draftAfterRestart(from)).isNull();
-        check(
-          await ComposerDraftStore(
-            onDevice,
-          ).hasUnsettledEdits(from.scope, from.chatId),
-        ).isFalse();
+        check(await draftAfterRestart(from))
+            .isNotNull()
+            .contains('And when is it high?');
       });
+
+      test('an edit heard to be taken late is that one, not the next', () async {
+        final from = await asked();
+        final first = edit('And when is it high?');
+        await hermes.asked.future;
+        final late = hermes.answer;
+        first.ignore();
+        app.read(stopGenerationSettledProvider)().ignore();
+        await pumpEventQueue();
+        final second = box();
+        edit('And at noon?').ignore();
+        await hermes.asked.future;
+        late.complete();
+        await pumpEventQueue();
+        await from.store!.flush();
+        app.dispose();
+        start();
+
+        final left = [
+          for (final place in {from.chatId, second.chatId})
+            ...(await onDevice.unsettledEdits(
+              from.scope,
+              place,
+              going: const {},
+            )).values.map((words) => words.text),
+        ];
+        check(left).contains('And at noon?');
+      });
+
+      for (final document in ['', '\n\n<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_1>>>x']) {
+        test('one that Hermes has${document.isEmpty ? '' : ', with a document'}, though '
+            'nobody heard so, is in its chat alone', () async {
+          final from = await asked();
+          edit('And when is it high?').ignore();
+          await hermes.asked.future;
+          await from.store!.flush();
+          hermes.arrives();
+          final row = hermes.stored.values
+              .expand((rows) => rows)
+              .lastWhere((row) => row['role'] == 'user');
+          row['content'] = '${row['content']}$document';
+
+          check(await draftAfterRestart(from)).isNull();
+          check(
+            await ComposerDraftStore(
+              onDevice,
+            ).hasUnsettledEdits(from.scope, from.chatId),
+          ).isFalse();
+        });
+      }
 
       // Refused, it stands in its chat as failed, and has a Retry there.
       for (final how in ['taken', 'refused', 'sent again', 'cancelled']) {

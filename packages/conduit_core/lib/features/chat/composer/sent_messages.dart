@@ -67,17 +67,15 @@ final class SentMessages {
   }
 
   /// The message [messageId] of a chat is safe.
-  void safe(String? messageId) => _of(messageId)?.safe().ignore();
-
-  /// The edited message [messageId] is sent into a [session] of its own.
-  void goesInto(String? messageId, String session) =>
-      _of(messageId)?.goesInto(session);
+  void safe(String? messageId) => of(messageId)?.safe().ignore();
 
   /// The message [messageId], which failed and stands in its chat, is sent once
   /// more from there: on its way again.
-  SentMessage? again(String? messageId) => _of(messageId)?.._standsIn = null;
+  SentMessage? again(String? messageId) => of(messageId)?.._standsIn = null;
 
-  SentMessage? _of(String? messageId) => messageId == null
+  /// What is kept of the message [messageId] now. An edit has that id too, once it
+  /// goes out: who sends one holds on to its own.
+  SentMessage? of(String? messageId) => messageId == null
       ? null
       : _kept
             .where((message) => message.messageId == messageId)
@@ -138,18 +136,27 @@ final class SentMessage {
 
   String? get messageId => _edits ?? _words.messageId;
 
-  /// It is the edited message [messageId], which keeps that id. The disk is told
-  /// what it was: found by its id, it can be the message before the edit. It takes
-  /// the place of an earlier edit of that message, which failed.
-  void edits(String messageId, EditedQuestion question) {
-    _messages.safe(messageId);
+  /// Whether it is an edit that went out.
+  bool get isEdit => _edits != null;
+
+  /// The disk knows where it goes ([goesOut], [goesInto]).
+  Future<void> told = Future<void>.value();
+
+  /// It goes to Hermes as the edited message [messageId], which keeps that id, and
+  /// nobody gives it up any more. An earlier edit of that message, which failed, is
+  /// over with that. [place] is null where it goes into a session still to be made
+  /// ([goesInto]).
+  void goesOut(String messageId, EditPlace? place) {
+    final earlier = _messages.of(messageId);
+    if (!identical(earlier, this)) earlier?.safe().ignore();
     _edits = messageId;
-    _tell(_words.as(edit: question));
+    told = _tell(_words.at(place));
   }
 
-  /// The edit is sent into [session], not into its chat's own.
-  void goesInto(String session) {
-    if (_words.edit case final edit?) _tell(_words.as(edit: edit.into(session)));
+  /// An edit goes into [session], made for it, [behind] so many questions that are
+  /// put there first.
+  void goesInto(String session, {int behind = 0}) {
+    if (isEdit) told = _tell(_words.at(EditPlace.into(session, behind: behind)));
   }
 
   /// What will tell, after the app has ended, that it was safe all the same.
@@ -168,13 +175,13 @@ final class SentMessage {
         before: before,
         startsChat: startsChat,
       ),
-    );
+    ).ignore();
   }
 
-  void _tell(SentWords words) {
-    if (_over) return;
+  Future<void> _tell(SentWords words) {
+    if (_over) return Future<void>.value();
     _words = words;
-    _logged(() => _store.sendingAs(_id, words)).ignore();
+    return _logged(() => _store.sendingAs(_id, words));
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message

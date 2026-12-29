@@ -271,28 +271,23 @@ class ComposerDraftStore {
         () => _database.unsettledEdits(scope, chatId, going: _going),
       )).isNotEmpty;
 
-  /// The chat was read from its server: [questions] are in it, or in the session
-  /// that an edit went into instead ([questionsOf]; null where that can't be read
-  /// now). What was taken is no draft; the rest is in it when it is read next.
+  /// Asks Hermes for all the questions of the session each edit went into
+  /// ([questionsOf]: the chat's own for null; null where they can't be read now, and
+  /// the edit waits). What was taken is no draft; the rest is in it when it is read
+  /// next.
   Future<void> settleEdits(
     String scope,
     String chatId, {
-    required List<String> questions,
-    required Future<List<String>?> Function(String session) questionsOf,
+    required Future<List<HermesQuestion>?> Function(String? session) questionsOf,
   }) async {
     final edits = await _queue(
       () => _database.unsettledEdits(scope, chatId, going: _going),
     );
     for (final MapEntry(key: id, value: words) in edits.entries) {
       final edit = words.edit!;
-      final there = switch (edit.session) {
-        final session? => await questionsOf(session),
-        null => questions,
-      };
+      final there = await questionsOf(edit.session);
       if (there == null) continue;
-      final taken = edit.session == null
-          ? edit.isTakenIn(there, words.text)
-          : there.any((question) => question.trim() == words.text.trim());
+      final taken = edit.isTakenIn(there, words.text);
       await _queue(() => _database.settleEdit(id, words, taken: taken));
     }
   }

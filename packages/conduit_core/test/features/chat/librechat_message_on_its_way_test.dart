@@ -646,13 +646,18 @@ void main() {
   test('an edited message is in its chat\'s message box, once', () async {
     await device.onTheServer('kites', ['Shall we fly?', 'Yes.']);
     await device.open('kites');
-    serverSaysNothing();
+    final arrived = Completer<void>();
+    device.fake.beforeAnswer = (request) {
+      if (!_isMessage(request)) return Future<void>.value();
+      arrived.complete();
+      return silence.future;
+    };
     resendEditedUserMessage(
       device.app,
       messageId: device.app.read(chatMessagesProvider).first.id,
       newText: 'Shall we row?',
     ).ignore();
-    await device.untilAsked(1);
+    await arrived.future;
     await device.box.store!.flush();
 
     await device.startAgain();

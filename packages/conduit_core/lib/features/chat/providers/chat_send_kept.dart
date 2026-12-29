@@ -67,13 +67,6 @@ SentMessage? _keepSentWith(
   waitsFor: turn.waitsFor,
 );
 
-/// The question in [messages] that [answerId] answers.
-String? _questionOf(List<ChatMessage> messages, String answerId) => messages
-    .takeWhile((message) => message.id != answerId)
-    .where((message) => message.role == 'user')
-    .lastOrNull
-    ?.id;
-
 /// Keeps [words], to which a message of the chat on show was edited, until the edit
 /// is safe: who sent it says so, or that it was refused. Null where this chat keeps
 /// no drafts.
