@@ -33,6 +33,15 @@ class _FixedPersonalization extends PersonalizationSettings {
   Future<ServerUserSettings> build() async => const ServerUserSettings();
 }
 
+/// Couldn't be read, the first time.
+class _FailedOnce extends PersonalizationSettings {
+  static int reads = 0;
+
+  @override
+  Future<ServerUserSettings> build() async =>
+      reads++ == 0 ? throw StateError('away') : const ServerUserSettings();
+}
+
 class _FixedSelected extends SelectedModel {
   _FixedSelected(this._model);
   final Model? _model;
@@ -63,6 +72,8 @@ void main() {
     List<Model> models, {
     Model? selected,
     List<String> pinned = const [],
+    PersonalizationSettings Function() settings = _FixedPersonalization.new,
+    Future<void> Function(ProviderContainer container)? before,
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -70,13 +81,14 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         selectedModelProvider.overrideWith(() => _FixedSelected(selected)),
         activeConversationProvider.overrideWith(_NoActive.new),
-        personalizationSettingsProvider.overrideWith(_FixedPersonalization.new),
+        personalizationSettingsProvider.overrideWith(settings),
         directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
         isAuthenticatedProvider2.overrideWithValue(false),
         effectivePinnedModelIdsProvider.overrideWithValue(pinned),
       ],
     );
     addTearDown(container.dispose);
+    await before?.call(container);
     // Tall enough for the whole picker, with more models in view.
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 1;
@@ -146,6 +158,25 @@ void main() {
       isSemantics(hasExpandedState: true, isExpanded: false),
     );
     semantics.dispose();
+  });
+
+  testWidgets("opened after the account's settings couldn't be read, it asks "
+      'for them again', (tester) async {
+    _FailedOnce.reads = 0;
+    late ProviderContainer app;
+    await pumpSheet(
+      tester,
+      [const Model(id: 'kestrel', name: 'Kestrel')],
+      settings: _FailedOnce.new,
+      before: (container) async {
+        app = container;
+        container.listen(personalizationSettingsProvider, (_, _) {});
+        await tester.pump();
+        expect(container.read(personalizationSettingsProvider).hasError, true);
+      },
+    );
+    expect(app.read(personalizationSettingsProvider).hasValue, true);
+    expect(_FailedOnce.reads, 2);
   });
 
   testWidgets('a screen reader hears which model is chosen, and whether Fast '
