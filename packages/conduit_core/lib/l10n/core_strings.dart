@@ -714,6 +714,11 @@ abstract base class CoreStrings {
   /// Palette name for Tangerine colors.
   String get themePaletteTangerineLabel;
 
+  /// Device Colors
+  ///
+  /// Palette name for the colors Android makes from the wallpaper or theme.
+  String get themePaletteDeviceLabel;
+
   /// Highlight Citations
   ///
   /// Title Case label of the Appearance toggle that gives the citation badges in replies a shaded background so they stand out. Plain words, no jargon.
@@ -1890,6 +1895,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get themePaletteTangerineLabel => 'Tangerine';
 
   @override
+  String get themePaletteDeviceLabel => 'Device Colors';
+
+  @override
   String get citationBackground => 'Highlight Citations';
 
   @override
@@ -2759,6 +2767,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarinková';
+
+  @override
+  String get themePaletteDeviceLabel => 'Barvy zařízení';
 
   @override
   String get citationBackground => 'Zvýraznit citace';
@@ -3632,6 +3643,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
+  String get themePaletteDeviceLabel => 'Gerätefarben';
+
+  @override
   String get citationBackground => 'Quellenangaben hervorheben';
 
   @override
@@ -4501,6 +4515,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarina';
+
+  @override
+  String get themePaletteDeviceLabel => 'Colores del dispositivo';
 
   @override
   String get citationBackground => 'Resaltar citas';
@@ -5374,6 +5391,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarine';
 
   @override
+  String get themePaletteDeviceLabel => 'Couleurs de l’appareil';
+
+  @override
   String get citationBackground => 'Mettre en évidence les citations';
 
   @override
@@ -6243,6 +6263,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarino';
+
+  @override
+  String get themePaletteDeviceLabel => 'Colori del dispositivo';
 
   @override
   String get citationBackground => 'Evidenzia le citazioni';
@@ -7116,6 +7139,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get themePaletteTangerineLabel => 'タンジェリン';
 
   @override
+  String get themePaletteDeviceLabel => 'デバイスの色';
+
+  @override
   String get citationBackground => '引用を強調表示';
 
   @override
@@ -7985,6 +8011,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => '탠저린';
+
+  @override
+  String get themePaletteDeviceLabel => '기기 색상';
 
   @override
   String get citationBackground => '인용 강조 표시';
@@ -8858,6 +8887,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get themePaletteTangerineLabel => 'Mandarijn';
 
   @override
+  String get themePaletteDeviceLabel => 'Apparaatkleuren';
+
+  @override
   String get citationBackground => 'Bronvermeldingen markeren';
 
   @override
@@ -9727,6 +9759,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarynka';
+
+  @override
+  String get themePaletteDeviceLabel => 'Kolory urządzenia';
 
   @override
   String get citationBackground => 'Wyróżniaj cytowania';
@@ -10600,6 +10635,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get themePaletteTangerineLabel => 'Мандариновая';
 
   @override
+  String get themePaletteDeviceLabel => 'Цвета устройства';
+
+  @override
   String get citationBackground => 'Выделять ссылки на источники';
 
   @override
@@ -11469,6 +11507,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => 'Mandarínková';
+
+  @override
+  String get themePaletteDeviceLabel => 'Farby zariadenia';
 
   @override
   String get citationBackground => 'Zvýrazniť citácie';
@@ -12342,6 +12383,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get themePaletteTangerineLabel => '橘色';
 
   @override
+  String get themePaletteDeviceLabel => '设备颜色';
+
+  @override
   String get citationBackground => '突出显示引用';
 
   @override
@@ -13211,6 +13255,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get themePaletteTangerineLabel => '橘色';
+
+  @override
+  String get themePaletteDeviceLabel => '裝置顏色';
 
   @override
   String get citationBackground => '醒目提示引用';

@@ -14,11 +14,13 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:conduit_core/features/settings_pages/device_palette_provider.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show StoredThemeMode;
 import 'package:conduit_core/providers/storage_providers.dart';
 
 import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_theme/conduit_theme.dart' show ThemePalette;
 
 import 'app_theme.dart';
 import 'tweakcn_themes.dart';
@@ -55,12 +57,19 @@ class AppThemePalette extends _$AppThemePalette {
   @override
   TweakcnThemeDefinition build() {
     _storage = ref.watch(optimizedStorageServiceProvider);
-    final storedId = _storage.getThemePaletteId();
-    return TweakcnThemes.byId(storedId);
+    return _byId(
+      _storage.getThemePaletteId(),
+      ref.watch(devicePaletteProvider),
+    );
   }
 
+  TweakcnThemeDefinition _byId(String? id, ThemePalette? device) =>
+      device != null && id == device.id
+      ? TweakcnThemeDefinition.fromCore(device)
+      : TweakcnThemes.byId(id);
+
   Future<void> setPalette(String paletteId) async {
-    final palette = TweakcnThemes.byId(paletteId);
+    final palette = _byId(paletteId, ref.read(devicePaletteProvider));
     state = palette;
     await _storage.setThemePaletteId(palette.id);
   }

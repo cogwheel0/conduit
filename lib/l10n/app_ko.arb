@@ -471,6 +471,8 @@
   "themePaletteCatppuccinDescription": "부드러운 파스텔 팔레트.",
   "themePaletteTangerineLabel": "탠저린",
   "themePaletteTangerineDescription": "따뜻한 오렌지와 슬레이트 팔레트.",
+  "themePaletteDeviceLabel": "기기 색상",
+  "themePaletteDeviceDescription": "기기 테마의 색상입니다.",
   "themeLight": "라이트",
   "currentlyUsingDarkTheme": "현재 다크 테마 사용 중",
   "currentlyUsingLightTheme": "현재 라이트 테마 사용 중",
