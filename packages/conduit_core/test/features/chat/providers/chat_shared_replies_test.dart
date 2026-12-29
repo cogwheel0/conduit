@@ -8,6 +8,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -248,6 +249,7 @@ void main() {
   late AppDatabase device;
   late FakeOpenWebUiServer server;
   late ChatApp app;
+  late ChatSyncClient client;
   late _Web web;
 
   setUp(() async {
@@ -278,7 +280,7 @@ void main() {
     app = ChatApp(
       db,
       device,
-      ChatSyncClient(server),
+      client = ChatSyncClient(server),
       online: true,
       answering: server,
     );
@@ -642,6 +644,63 @@ void main() {
     check(
       app.container.read(contextAttachmentsProvider),
     ).single.has((it) => it.displayName, 'name').equals('Tides');
+  });
+
+  test('so does what a queued one had with it, which was in no box', () async {
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await durableSend(
+      app.container,
+      'And storks?',
+      null,
+      contextAttachments: const [
+        ChatContextAttachment(
+          id: 'tides',
+          type: ChatContextAttachmentType.web,
+          displayName: 'Tides',
+          url: 'https://tides.example',
+          content: 'High at six.',
+        ),
+      ],
+    );
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
+    final box = await openBox();
+    await later(openAgain);
+    check(await box()).equals('And storks?');
+    check(
+      app.container.read(contextAttachmentsProvider),
+    ).single.has((it) => it.displayName, 'name').equals('Tides');
+  });
+
+  test('one that arrives between two reads is not taken for lost', () async {
+    final box = await openBox();
+    web
+      ..send = _Send.lost
+      ..readable = false;
+    await send('And storks?');
+    web.readable = true;
+    client.onRead = (_) {
+      client.onRead = null;
+      // It is there now, on a branch somebody has left; and what was just read
+      // is out of date for the sync, which gives nothing.
+      web._write(web.sent.last);
+      final chat = server.getChatById(_chat)!['chat'] as Map;
+      server.saveFromTask(_chat, {
+        'history': {
+          'currentId': 'q2',
+          'messages': {
+            ...(chat['history'] as Map)['messages'] as Map,
+            'q2': _message('q2', parent: 'a1', content: 'And egrets?'),
+          },
+        },
+      });
+      unawaited(app.container.read(chatLocksProvider).runBarrier(() async {}));
+    };
+    await later(openAgain);
+    check(client.onRead).isNull();
+    check(shown()).deepEquals(['Any herons?', 'One.', 'And egrets?']);
+    check(await box()).isEmpty();
   });
 
   test('a broken answer to the look for one costs nothing of the chat',

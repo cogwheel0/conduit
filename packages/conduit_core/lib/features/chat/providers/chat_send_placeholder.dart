@@ -578,6 +578,7 @@ Future<void> durableSend(
         onTaken: committed,
         attachments: attachments ?? const [],
         sentStates: sentStates,
+        ownContext: contextAttachments,
       );
     } finally {
       // Behind this one's, should they come back, too.

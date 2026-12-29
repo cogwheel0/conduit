@@ -117,6 +117,7 @@ Future<void> _replyInSharedChat(
   required void Function() onTaken,
   required List<String> attachments,
   required Iterable<FileUploadState> sentStates,
+  required List<ChatContextAttachment>? ownContext,
 }) async {
   final userId = (ref.read(currentUserProvider2) as User?)?.id;
   if (!takesRepliesOf(chat, userId)) {
@@ -177,10 +178,12 @@ Future<void> _replyInSharedChat(
     waits,
     along: (
       files: uploadedFilesOf(waits.first, attachments, sentStates),
-      context: [
-        for (final item in held)
-          if (!left.any((other) => identical(other, item))) item,
-      ],
+      context:
+          ownContext ??
+          [
+            for (final item in held)
+              if (!left.any((other) => identical(other, item))) item,
+          ],
     ),
   );
 }
