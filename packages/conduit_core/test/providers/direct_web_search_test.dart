@@ -18,6 +18,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../support/on_fake_time.dart';
+
 final class _Selection extends SelectedModel {
   @override
   Model? build() => null;
@@ -215,7 +217,7 @@ void main() {
     check(PreferencesStore.getBool(store.blocked!)).equals(true);
   });
 
-  test('retired search cannot return and cleanup does not block another profile', () async {
+  Future<void> retireWhileDisablingAnotherProfile() async {
     final store = _FailingStore();
     PreferencesStore.debugOverride(store);
     final registry = DirectModelRegistry();
@@ -261,9 +263,11 @@ void main() {
     );
     await started.future;
     try {
-      await profiles
-          .setEnabled('two', false)
-          .timeout(const Duration(seconds: 3));
+      await profiles.setEnabled('two', false);
+      final profilesNow = container
+          .read(directConnectionProfilesProvider)
+          .requireValue;
+      check(profilesNow.singleWhere((p) => p.id == 'two').enabled).isFalse();
     } finally {
       gate.complete();
     }
@@ -284,7 +288,12 @@ void main() {
         '${PreferenceKeys.directWebSearchPrefix}${registry.deviceModelPreferenceId(restored)}',
       ),
     ).isNull();
-  });
+  }
+
+  test(
+    'retired search cannot return and cleanup does not block another profile',
+    () => onFakeTime(retireWhileDisablingAnotherProfile),
+  );
 
   test('endpoint replacement and deletion clear only the affected choices', () async {
     final store = _FailingStore();
@@ -331,24 +340,41 @@ void main() {
       ),
     );
 
-    bool? cancelledAtCleanup;
-    String? publishedAtCleanup;
-    store.onRemove = () {
-      cancelledAtCleanup ??= cancel.isCancelled;
-      publishedAtCleanup ??= container
+    // Seed the published revision before cleanup snapshots the keys, so
+    // deleting every key for this profile would also delete the new choice.
+    late String nextKey;
+    late Future<bool> seeded;
+    final subscription = container.listen(directConnectionProfilesProvider, (
+      _,
+      value,
+    ) {
+      final published = value.requireValue.single;
+      if (published.baseUrl != replacement.baseUrl) return;
+      nextKey = key('one', 'a', endpoint: published);
+      seeded = store.setBool(nextKey, false);
+    });
+    final started = Completer<void>();
+    final gate = store.removalGate = Completer<void>();
+    store.onRemove = started.complete;
+    final edit = profiles.upsert(replacement);
+    try {
+      await started.future;
+      store.onRemove = null;
+      final published = container
           .read(directConnectionProfilesProvider)
           .requireValue
-          .single
-          .baseUrl;
-    };
-    final nextKey = key('one', 'a', endpoint: replacement);
-    await PreferencesStore.put(nextKey, false);
-    await profiles.upsert(replacement);
-    store.onRemove = null;
-    check(publishedAtCleanup).equals(replacement.baseUrl);
+          .single;
+      check(published.baseUrl).equals(replacement.baseUrl);
+      check(published.endpointRevision).isNotNull();
+      check(cancel.isCancelled).isTrue();
+      check(await seeded).isTrue();
+    } finally {
+      subscription.close();
+      done.complete();
+      gate.complete();
+    }
+    await edit;
     check(PreferencesStore.getBool(nextKey)).equals(false);
-    done.complete();
-    check(cancelledAtCleanup).equals(true);
     check(PreferencesStore.getBool(key('one', 'a'))).isNull();
     check(PreferencesStore.getBool(key('one', 'b'))).isNull();
     await PreferencesStore.put(key('one', 'a'), true);
