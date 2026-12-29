@@ -15,6 +15,7 @@ Widget _hermesQueueRow(
 Future<void> showHermesQueueSheet(BuildContext context, String storedId) {
   return ThemedSheets.showCustom<void>(
     context: context,
+    routeSettings: const ClosesForChat(),
     isScrollControlled: true,
     builder: (_) => HermesQueueSheet(storedId: storedId),
   );
@@ -74,10 +75,15 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     _connection = ref.read(hermesApiServiceProvider);
     _insertion = ref.read(composerTextInsertionProvider.notifier);
     _scope = ProviderScope.containerOf(context, listen: false);
+    NavigationService.unsavedHolders.add(_holdsEdit);
   }
+
+  bool _holdsEdit() =>
+      _editing != null && _editController.text.trim().isNotEmpty;
 
   @override
   void dispose() {
+    NavigationService.unsavedHolders.remove(_holdsEdit);
     _editController.dispose();
     super.dispose();
   }
