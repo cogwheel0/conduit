@@ -314,7 +314,7 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
   /// checked in turn right before the jar changes. True when a session
   /// cookie was among them; false, with nothing taken, once superseded or
   /// unwanted. A save that fails (or a store that cannot be read, so not
-  /// written) puts the jar back and is thrown.
+  /// written) puts the jar and its [_Session] back and is thrown.
   Future<bool> _commit(
     Uri root,
     Iterable<HermesDashboardCookie> cookies, {
@@ -349,8 +349,8 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
       final replaced = {
         for (final cookie in jar.cookies) cookie.identity: cookie,
       };
-      final session = _sessionOf(origin);
-      session.signIns++;
+      final before = _sessionOf(origin);
+      _sessions[_originKey(origin)] = _Session();
       for (final cookie in taken) {
         jar.put(cookie);
       }
@@ -360,17 +360,18 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
         final identities = {for (final cookie in taken) cookie.identity};
         jar.removeAll(identities);
         for (final identity in identities) {
-          final before = replaced[identity];
-          if (before != null) jar.put(before);
+          final cookie = replaced[identity];
+          if (cookie != null) jar.put(cookie);
         }
+        _sessions[_originKey(origin)] = before;
         rethrow;
       }
-      session.refused = false;
       return taken.any((cookie) => _isSessionCookie(cookie.name));
     });
   }
 
-  /// What Hermes says of the sessions held, per origin key.
+  /// What Hermes says of the sessions held, per origin key: another object with
+  /// each sign-in's cookies.
   final Map<String, _Session> _sessions = {};
 
   _Session _sessionOf(String origin) =>
@@ -403,7 +404,7 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
       beginExchange: () => _intake(root),
       httpClient: httpClient,
     ),
-    _sessionOf(root.toString()),
+    () => _sessionOf(root.toString()),
     root,
   );
 
@@ -591,18 +592,16 @@ HermesDashboardHttpClientFactory? hermesDashboardHttpClientFor(
 final class _Session {
   /// Its sign-in gate refused it last.
   bool refused = false;
-
-  /// How often somebody signed in here.
-  int signIns = 0;
 }
 
-/// Notes in [_session] whether Hermes takes the session the requests to [_root]
-/// carry.
+/// Notes whether Hermes takes the session that each request to [_root] carries,
+/// in that very one ([_session] as it is sent): an answer that comes late says
+/// nothing of the next.
 final class _WatchedBridge implements HermesDashboardBridge {
   _WatchedBridge(this._bridge, this._session, this._root);
 
   final HermesDashboardBridge _bridge;
-  final _Session _session;
+  final _Session Function() _session;
   final Uri _root;
 
   /// What Hermes answers to anybody, so that it says nothing of the session: its
@@ -639,7 +638,7 @@ final class _WatchedBridge implements HermesDashboardBridge {
     bool urgent = false,
     bool Function()? beforeSend,
   }) async {
-    int? signIn;
+    _Session? sent;
     final answer = await _bridge.request(
       method,
       url,
@@ -647,16 +646,14 @@ final class _WatchedBridge implements HermesDashboardBridge {
       urgent: urgent,
       // Right before it reads its cookies.
       beforeSend: () {
-        signIn = _session.signIns;
+        sent = _session();
         return beforeSend?.call() ?? true;
       },
     );
-    // Of the session before this one, it says nothing of this one.
-    if (signIn != _session.signIns) return answer;
     if (answer.status == 401 && hermesGateRefuses(answer.body)) {
-      _session.refused = true;
+      sent?.refused = true;
     } else if (answer.status >= 200 && answer.status < 300 && _isGuarded(url)) {
-      _session.refused = false;
+      sent?.refused = false;
     }
     return answer;
   }

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart'
@@ -44,9 +45,8 @@ void main() {
         unawaited(response.close());
       });
       final address = 'http://127.0.0.1:${server.port}$path';
-      final store = await DaemonHermesDashboardCookies.open(
-        InMemorySecureKeyValueStore(),
-      );
+      final kept = _HeldStore();
+      final store = await DaemonHermesDashboardCookies.open(kept);
       Future<bool> signIn() => store.adopt(Uri.parse(address), const [
         HermesDashboardCookie(
           name: 'hermes_session_at',
@@ -67,63 +67,105 @@ void main() {
       addTearDown(service.close);
       final root = Uri.parse(address);
       final bridge = store.bridge(root: root, accessHeaders: const {});
+      Future<({int status, String body})> profiles() =>
+          bridge.request('GET', hermesDashboardUrl(root, '/api/profiles'));
       bool signedIn() => store.hasSession(address);
-      Future<void> refused() => expectLater(
-        service.listProfiles(),
-        throwsA(
-          isA<HermesDashboardSignInExpired>().having(
-            (e) => e.signedOut,
-            'signedOut',
-            isTrue,
-          ),
-        ),
-      );
+      Future<void> refused() => check(service.listProfiles())
+          .throws<HermesDashboardSignInExpired>(
+            (it) => it.has((e) => e.signedOut, 'signedOut').isTrue(),
+          );
 
-      expect(await signIn(), isTrue);
-      expect(signedIn(), isTrue);
+      check(await signIn()).isTrue();
+      check(signedIn()).isTrue();
       ended = true;
       await refused();
-      expect(signedIn(), isFalse);
+      check(signedIn()).isFalse();
       // The status, read signed in, is answered all the same.
-      expect(await service.healthDetailed(), {'auth_required': true});
-      expect(signedIn(), isFalse);
+      check(await service.healthDetailed()).deepEquals({'auth_required': true});
+      check(signedIn()).isFalse();
 
       // Hermes renewed the session by itself.
       ended = false;
       await service.healthDetailed();
-      expect(signedIn(), isFalse, reason: 'the status says nothing of it');
-      expect(await service.listProfiles(), ['default']);
-      expect(signedIn(), isTrue);
+      check(because: 'the status says nothing of it', signedIn()).isFalse();
+      check(await service.listProfiles()).deepEquals(['default']);
+      check(signedIn()).isTrue();
 
       // Somebody signed in again.
       ended = true;
       await refused();
-      expect(signedIn(), isFalse);
+      check(signedIn()).isFalse();
       ended = false;
-      expect(await signIn(), isTrue);
-      expect(signedIn(), isTrue);
+      check(await signIn()).isTrue();
+      check(signedIn()).isTrue();
 
       // Any other path behind the gate says it as well.
       ended = true;
       await refused();
       ended = false;
       await bridge.request('GET', hermesDashboardUrl(root, '/api/mcp/servers'));
-      expect(signedIn(), isTrue);
+      check(signedIn()).isTrue();
 
       // A refusal of the session before comes after a new sign-in.
       ended = true;
       arrived = Completer();
       final refusal = held = Completer();
-      final late = bridge.request(
-        'GET',
-        hermesDashboardUrl(root, '/api/profiles'),
-      );
+      final late = profiles();
       await arrived.future;
       ended = false;
-      expect(await signIn(), isTrue);
+      check(await signIn()).isTrue();
       refusal.complete();
-      expect((await late).status, HttpStatus.unauthorized);
-      expect(signedIn(), isTrue);
+      check((await late).status).equals(HttpStatus.unauthorized);
+      check(signedIn()).isTrue();
+
+      // A refusal while the new sign-in is being saved is of that one.
+      final saving = kept.holdNext();
+      final signing = signIn();
+      await saving.begun.future;
+      ended = true;
+      check((await profiles()).status).equals(HttpStatus.unauthorized);
+      check(signedIn()).isFalse();
+      saving.end.complete();
+      check(await signing).isTrue();
+      check(signedIn()).isFalse();
+
+      // A sign-in that can't be saved leaves the one before, whose refusal
+      // still counts.
+      ended = false;
+      check(await signIn()).isTrue();
+      ended = true;
+      arrived = Completer();
+      final refusalOfKept = held = Completer();
+      final lateOfKept = profiles();
+      await arrived.future;
+      ended = false;
+      final failing = kept.holdNext();
+      final notSaved = check(signIn()).throws<StateError>();
+      await failing.begun.future;
+      failing.end.completeError(StateError('synthetic'));
+      await notSaved;
+      check(signedIn()).isTrue();
+      refusalOfKept.complete();
+      check((await lateOfKept).status).equals(HttpStatus.unauthorized);
+      check(signedIn()).isFalse();
     });
+  }
+}
+
+/// A store whose next write waits, and ends as it is told.
+final class _HeldStore extends InMemorySecureKeyValueStore {
+  ({Completer<void> begun, Completer<void> end})? _next;
+
+  ({Completer<void> begun, Completer<void> end}) holdNext() =>
+      _next = (begun: Completer(), end: Completer());
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (_next case final held?) {
+      _next = null;
+      held.begun.complete();
+      await held.end.future;
+    }
+    await super.write(key: key, value: value);
   }
 }

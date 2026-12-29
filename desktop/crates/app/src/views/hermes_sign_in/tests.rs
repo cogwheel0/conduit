@@ -46,7 +46,8 @@ fn only_a_way_that_works_from_here_is_offered() {
 }
 
 /// A list that says the sign-in has ended has the connection read again, once, and
-/// its status with it, once; Hermes out of reach, the connection.
+/// its status with it, once; so has one that says it holds again; Hermes out of
+/// reach, the connection.
 #[gpui_kit::test]
 fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
     use crate::stores::rpc::fake::FakeDaemon;
@@ -102,8 +103,22 @@ fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
     ended(cx);
     assert_eq!(read(), (1, 2), "read again though nothing changed");
 
+    // Hermes renewed it by itself.
+    let back = quay(true);
+    daemon.on::<methods::HermesConnectionsList>(move |_| Ok(back.clone()));
+    stores.areas.update(cx, |a, cx| {
+        a.hermes_signed_out = false;
+        a.failed.remove(&Area::Hermes);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(read(), (2, 3));
+    stores.hermes_admin.read_with(cx, |a, _| {
+        assert!(a.active().is_some_and(|c| c.dashboard_signed_in));
+    });
+
     status(false);
     stores.hermes_admin.update(cx, |a, cx| a.refresh_status(cx));
     cx.run_until_parked();
-    assert_eq!(read(), (2, 3));
+    assert_eq!(read(), (3, 4));
 }

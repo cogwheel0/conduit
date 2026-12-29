@@ -218,15 +218,15 @@ fn is_in_use(connections: Option<&HermesConnections>, id: &str) -> bool {
     connections.is_some_and(|c| c.enabled && c.active_id.as_deref() == Some(id))
 }
 
-/// One of Hermes's lists says that the sign-in there has ended: what Settings
-/// shows of the connection is read again. So is the connection, whose sign-in may
-/// be why, once Hermes can't be reached.
+/// Hermes's lists say that the sign-in there has ended, or that it holds again:
+/// what Settings shows of the connection is read again. So is the connection,
+/// whose sign-in may be why, once Hermes can't be reached.
 pub fn wire(stores: &Stores, cx: &mut App) {
     fn follow(stores: &Stores, was: &Cell<bool>, cx: &mut App) {
         let areas = stores.areas.read(cx);
         let now = areas.hermes_signed_out && areas.failed.contains(&Area::Hermes)
             || stores.hermes_rooms.read(cx).signed_out();
-        if was.replace(now) || !now {
+        if was.replace(now) == now {
             return;
         }
         // With its sign-in gone, the store reads its status again as well.
