@@ -181,6 +181,11 @@ final class MathTokenizer {
     '${RegExp.escape(tokenSuffix)})',
   );
 
+  /// The address of a link or a picture, `](` before it.
+  static final _address = RegExp(
+    r'\]\(\s*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*',
+  );
+
   int _next;
   final Map<String, MathSpan> _spans = <String, MathSpan>{};
 
@@ -273,6 +278,13 @@ final class MathTokenizer {
       for (final line in rest) line.replaceFirst(mark, ''),
     ].join('\n');
   }
+
+  /// [text], tokenized, with the addresses of links and pictures as they were
+  /// written: `Tide_\(chart\)` has escaped brackets, no formula.
+  String restoreAddresses(String text) =>
+      containsToken(text) && text.contains('](')
+      ? text.replaceAllMapped(_address, (address) => restore(address[0]!))
+      : text;
 
   /// [text] with each span from [open] to the first [close] after at least one
   /// character replaced by what [replace] makes of it, its content and what is

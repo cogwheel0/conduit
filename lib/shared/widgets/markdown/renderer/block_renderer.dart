@@ -436,7 +436,7 @@ class BlockRenderer {
   Widget _renderPdfLink(CompiledMarkdownElement element) {
     return PdfInlineView(
       url: element.attributes['href'] ?? '',
-      label: element.textContent,
+      label: latexPreprocessor.inWords(element.textContent),
     );
   }
 

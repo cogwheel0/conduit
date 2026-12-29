@@ -102,6 +102,26 @@ void main() {
       }
     });
 
+    test('an address is no formula, the words of its link can have one', () {
+      for (final address in [
+        r'https://a.example/Tide_\(chart\)',
+        r'https://a.example/?low=$1$,high',
+        r'https://a.example/Tide_(low)/$1$',
+      ]) {
+        for (final link in ['[it]($address)', '![it]($address "x")']) {
+          final math = MathTokenizer();
+          final text = math.tokenize('See $link.');
+          expect(math.restoreAddresses(text), 'See $link.');
+        }
+      }
+      final math = MathTokenizer();
+      final words = math.restoreAddresses(
+        math.tokenize(r'[at $h$](https://a.example/$1$)'),
+      );
+      expect(words, endsWith(r'](https://a.example/$1$)'));
+      expect(words, isNot(contains(r'$h$')));
+    });
+
     test('a backslash span holds at least one character', () {
       expect(mathIn(r'\[\]x\] \(\)y\)'), [r'\]x', r'\)y']);
       expect(mathIn(r'a \[\] b \(\) c \['), isEmpty);

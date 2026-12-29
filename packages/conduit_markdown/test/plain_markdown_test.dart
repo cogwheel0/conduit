@@ -70,6 +70,11 @@ void main() {
       expect(plain(r'$f&#x27;(x)$ or $f&#39;(x)$'), r"$f'(x)$ or $f'(x)$");
     });
 
+    test('leaves an address as it is', () {
+      const link = r'[the $h$ page](https://a.example/Tide_\(chart\))';
+      expect(plain('$link \\(h\\)'), '$link \$h\$');
+    });
+
     test('leaves a raw < inside math alone', () {
       expect(plain(r'If $a<b$ then'), r'If $a<b$ then');
     });

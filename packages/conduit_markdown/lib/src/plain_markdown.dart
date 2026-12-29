@@ -107,7 +107,9 @@ String normalizeTextForPlainMarkdown(
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
-  var prose = _unescapeBareLinks(_escapeProse(tokenized));
+  var prose = _unescapeBareLinks(
+    tokenizer.restoreAddresses(_escapeProse(tokenized)),
+  );
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
   // A formula's own line breaks are none of the text's: hidden, behind how many
   // the text has there.
