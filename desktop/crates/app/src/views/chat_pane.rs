@@ -1893,6 +1893,7 @@ impl ChatPane {
     /// the window shows it, and the chat left is read up to now.
     fn open_chat(&mut self, id: String, cx: &mut Context<Self>) -> Entity<ChatStore> {
         self.forget_context_offer(cx);
+        crate::stores::files::retry_failed_images(cx);
         // A command held for the last chat's details is not this chat's.
         self.held_command = None;
         // The menus were built for this selection before the pane opened
@@ -6158,6 +6159,7 @@ mod tests {
         mod not_loaded;
         mod outside_text;
         mod picker;
+        mod pictures_again;
         mod reading_order;
         mod waiting_answer;
         use conduit_protocol::methods;

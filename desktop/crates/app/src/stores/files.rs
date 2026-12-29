@@ -6,17 +6,21 @@
 //!   file and port (a restarted daemon is a new port, so a stale failure is
 //!   not kept), with the session token as the bearer, and the bytes are
 //!   decoded by GPUI like any other image. [`retry_file_image`] forgets a
-//!   failure so the next draw asks again.
+//!   failure so the next draw asks again, and [`retry_failed_images`] every
+//!   one: as a chat opens, and once the server or the network is back.
 //! * **Attachments:** [`open_attachment`] downloads a file into the daemon's
 //!   staging directory and opens it with its default app or in Quick Look.
 //!
 //! [`FileAccess`] (a global the connection store keeps current) holds the
 //! HTTP client and the staging directory.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::media::Tile;
+use crate::stores::session::SessionEvent;
 use conduit_daemon::http::HttpClient;
 use conduit_daemon::runtime;
 use conduit_protocol::NoticeLevel;
@@ -152,6 +156,18 @@ async fn download(http: HttpClient, file: FileRef) -> Result<(Vec<u8>, String), 
         .unwrap_or_else(|_| Err("the download was dropped".into()))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The pictures asked for, by file.
+    pub(crate) static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+/// The pictures whose last read failed.
+#[derive(Default)]
+struct FailedImages(HashSet<FileRef>);
+
+impl Global for FailedImages {}
+
 /// The GPUI asset that loads a `/files` image.
 pub enum DaemonFileImage {}
 
@@ -164,6 +180,8 @@ impl Asset for DaemonFileImage {
         (_, file): Self::Source,
         cx: &mut App,
     ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        #[cfg(test)]
+        ASKED.with_borrow_mut(|asked| asked.push(file.file_id.clone()));
         let tile = read_picture(file, crate::stores::media::decode_tile, cx);
         async move { tile.await.map_err(|e| ImageCacheError::Other(Arc::new(e))) }
     }
@@ -293,7 +311,15 @@ pub fn file_image_state(
     cx: &mut App,
 ) -> Option<Result<Tile, ImageCacheError>> {
     let port = cx.try_global::<FileAccess>().and_then(|a| a.port)?;
-    window.use_asset::<DaemonFileImage>(&(port, file.clone()), cx)
+    let state = window.use_asset::<DaemonFileImage>(&(port, file.clone()), cx);
+    // What was read and isn't shown stays so, however often it is read.
+    if let Some(Err(e)) = &state
+        && !crate::stores::media::is_untrusted_svg(e)
+        && !(cx.try_global::<FailedImages>()).is_some_and(|failed| failed.0.contains(file))
+    {
+        cx.default_global::<FailedImages>().0.insert(file.clone());
+    }
+    state
 }
 
 /// Forgets `file`'s load (a failure), so the next draw asks the daemon
@@ -302,6 +328,37 @@ pub fn retry_file_image(file: &FileRef, cx: &mut App) {
     if let Some(port) = cx.try_global::<FileAccess>().and_then(|a| a.port) {
         cx.remove_asset::<DaemonFileImage>(&(port, file.clone()));
     }
+    if cx.has_global::<FailedImages>() {
+        cx.global_mut::<FailedImages>().0.remove(file);
+    }
+}
+
+/// Pictures that failed are asked for once more when the server, or the
+/// network, is back.
+pub fn wire(stores: &super::Stores, cx: &mut App) {
+    cx.subscribe(&stores.session, |_, event, cx| match event {
+        SessionEvent::ServerBack => retry_failed_images(cx),
+    })
+    .detach();
+    cx.subscribe(&stores.connection, |_, event, cx| {
+        if matches!(event, ConnectionEvent::Reachable) {
+            retry_failed_images(cx);
+        }
+    })
+    .detach();
+}
+
+/// [`retry_file_image`] for every picture that failed: those on screen are
+/// asked for once more now, the others when they are next drawn.
+pub fn retry_failed_images(cx: &mut App) {
+    let failed = match cx.try_global::<FailedImages>() {
+        Some(failed) if !failed.0.is_empty() => failed.0.clone(),
+        _ => return,
+    };
+    for file in &failed {
+        retry_file_image(file, cx);
+    }
+    cx.refresh_windows();
 }
 
 /// How [`open_attachment`] shows a file.

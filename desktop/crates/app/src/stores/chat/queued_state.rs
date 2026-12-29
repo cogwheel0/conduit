@@ -2,6 +2,8 @@
 
 use conduit_protocol::QueuedCompletionDto;
 
+use super::ChatStore;
+
 /// What an answer waiting to go out waits for, as its banner says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QueuedState {
@@ -35,6 +37,23 @@ pub enum QueuedState {
     /// Sending it failed because the message it follows is gone from the
     /// server: sent again it fails again, so only Remove.
     ParentGone,
+}
+
+impl ChatStore {
+    /// Whether an answer that waited to go out has words now: its server can be
+    /// reached, also after a time away that nothing else noticed. Once for each.
+    pub(super) fn waited_got_through(&mut self) -> bool {
+        let messages = self.detail.iter().flat_map(|d| &d.messages);
+        let mut through = false;
+        for m in messages.filter(|m| m.role == "assistant") {
+            if m.queued.is_some() {
+                self.waited.insert(m.id.clone());
+            } else if !m.content.trim().is_empty() {
+                through |= self.waited.remove(&m.id);
+            }
+        }
+        through
+    }
 }
 
 impl QueuedState {
