@@ -18,7 +18,8 @@ const int _tonesEach = 13;
 /// something worked or failed keeps Conduit's colours, whatever the wallpaper.
 ThemePalette? devicePalette(List<int> tones) {
   if (tones.length != kDeviceToneCount) return null;
-  final opaque = [for (final tone in tones) 0xFF000000 | tone];
+  // Android's are signed: an opaque one comes as a negative number.
+  final opaque = [for (final tone in tones) 0xFF000000 | tone & 0xFFFFFF];
   final accent1 = _Tones(opaque, 0);
   final accent2 = _Tones(opaque, 1);
   final neutral1 = _Tones(opaque, 2);

@@ -9,9 +9,11 @@ void main() {
       (jsonDecode(File('test/fixtures/device_tones.json').readAsStringSync())
               as Map)['wallpapers']
           as Map;
+  /// As Android hands them over: opaque, and signed.
   List<int> tones(Map families) => [
     for (final family in families.values)
-      for (final tone in family as List) int.parse(tone as String, radix: 16),
+      for (final tone in family as List)
+        (0xFF000000 | int.parse(tone as String, radix: 16)).toSigned(32),
   ];
 
   /// What is read on what, in both modes.
