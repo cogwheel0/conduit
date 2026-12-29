@@ -379,6 +379,59 @@ fn a_turn_refused_for_a_gone_model_says_so(cx: &mut TestAppContext) {
     assert_eq!(said(vcx), vec![l10n.chat_backend_model_unavailable()]);
 }
 
+/// A temporary message that did not go out for the server's `http` address: Use
+/// https moves that, and sends nothing.
+#[gpui_kit::test]
+fn a_turn_refused_for_http_offers_https(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    let args = [("reason", "httpsOnly")];
+    daemon.on::<methods::TurnsSend>(move |_| Err(refusal("connection.offline", &args)));
+    for (url, offered) in [
+        ("http://chat.example", true),
+        ("https://chat.example", false),
+    ] {
+        let mut on = account("a", "Avery", true, true);
+        on.connection.url = url.into();
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(list(vec![on]), cx));
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
+        vcx.run_until_parked();
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Compare the routes".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        let toast = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts.last().cloned().expect("said"));
+        assert_eq!(toast.retry.is_some(), offered, "{url}");
+        // Settings are named only where there is no button.
+        let said = match offered {
+            true => l10n.queued_needs_https(),
+            false => l10n.server_takes_https_only(),
+        };
+        assert_eq!(toast.message, said);
+        let Some(run) = toast.retry else { continue };
+        assert_eq!(toast.action_label, Some(l10n.server_https_offer_accept()));
+        let sent = daemon.calls::<methods::TurnsSend>().len();
+        assert!(daemon.calls::<methods::ServersUseHttps>().is_empty());
+        daemon.returns::<methods::ServersUseHttps>(
+            serde_json::from_value(serde_json::json!({"outcome": "done"})).unwrap(),
+        );
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        vcx.update(|_, cx| (run.0)(cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ServersUseHttps>().len(), 1);
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), sent);
+    }
+}
+
 /// A backend that cannot take the turn is named with what to do, for a send
 /// and for a Regenerate.
 #[gpui_kit::test]

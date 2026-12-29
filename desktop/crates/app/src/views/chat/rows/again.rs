@@ -2,6 +2,9 @@
 
 use std::rc::Rc;
 
+use conduit_protocol::MessageBlockDto;
+use gpui_kit::App;
+
 use super::{AssistantRow, ColumnOffer};
 use crate::views::chat::hermes_blocks::Run;
 
@@ -28,6 +31,14 @@ impl AssistantRow {
                 None => s.regenerate_whole(&answer, None, cx),
             });
         }))
+    }
+
+    /// Whether the error `block` offers Use https: its server's `http` address is
+    /// why, that is in use still, and the answer can be asked for again after it.
+    pub(in crate::views::chat) fn uses_https(&self, block: &MessageBlockDto, cx: &App) -> bool {
+        block.r#type.as_deref() == Some("failure.httpsOnly")
+            && self.run_again().is_some()
+            && super::queued::https_can_help(cx)
     }
 }
 
@@ -140,6 +151,63 @@ mod tests {
                 "{failed} {action:?} {report_under:?}"
             );
             assert_eq!(asked[0]["model"].as_str(), model);
+        }
+    }
+
+    /// Use https stands where the server's `http` address is why, only while that
+    /// is in use, and where the answer may be asked for again.
+    #[gpui_kit::test]
+    fn an_answer_that_failed_for_http_offers_https(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        for (url, failure, again, offered) in [
+            ("http://chat.example", "failure.httpsOnly", true, true),
+            ("https://chat.example", "failure.httpsOnly", true, false),
+            ("http://chat.example", "failure.unreachable", true, false),
+            ("http://chat.example", "failure.httpsOnly", false, false),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.on::<methods::ChatsGet>(move |_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1},
+                    "messages": [
+                        {"id": "u1", "role": "user", "content": "Low?", "timestampMs": 1},
+                        {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
+                         "blocks": [{"kind": "error", "type": failure}]},
+                    ],
+                }}))
+            });
+            let temp = crate::temp_dir_for_test();
+            let stores = cx.update(|cx| {
+                crate::views::test_globals(cx);
+                let stores = crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx);
+                crate::install_state_for_test(stores.clone(), cx);
+                stores
+            });
+            let mut on = account("a", "Avery", true, true);
+            on.connection.url = url.into();
+            stores
+                .accounts
+                .update(cx, |a, cx| a.adopt(list(vec![on]), cx));
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+            let vcx = cx.add_empty_window();
+            vcx.run_until_parked();
+            let item = store.read_with(vcx, |s, _| s.item(Row::Stored(1)).unwrap());
+            let block = item.blocks[0].clone();
+            let host = RowHost {
+                store: store.downgrade(),
+                pane: RowSink::None,
+                server_id: None,
+                composer: None,
+            };
+            let flags = RowFlags {
+                can_branch: again,
+                ..Default::default()
+            };
+            let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
+            row.read_with(vcx, |r, cx| {
+                assert_eq!(r.uses_https(&block, cx), offered, "{url} {failure} {again}")
+            });
         }
     }
 }

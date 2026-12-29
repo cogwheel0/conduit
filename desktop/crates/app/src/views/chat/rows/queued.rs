@@ -3,12 +3,14 @@
 //! `http`, takes messages at its `https` address only, and the sign-in of the
 //! proxy in front of it.
 
+use std::collections::BTreeMap;
+
 use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
 use gpui_kit::{App, WeakEntity, Window};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, QueuedState};
-use crate::views::https_address::{Moved, use_https};
+use crate::views::https_address::{Moved, is_http, use_https};
 
 /// What a queued answer's button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,20 +69,35 @@ pub(super) fn press(
 const MOVING: &str = "use-https";
 
 /// Whether the address is on its way.
-pub(super) fn moving(store: &WeakEntity<ChatStore>, cx: &App) -> bool {
+pub(in crate::views::chat) fn moving(store: &WeakEntity<ChatStore>, cx: &App) -> bool {
     (store.upgrade()).is_some_and(|s| s.read(cx).queued_busy.contains(MOVING))
 }
 
-/// Moves the address in use of the account's server to its `https` one, asking
-/// what the core asks. The message goes out by itself once it is there; what
-/// went wrong is said, also when the card is gone by then.
-fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
-    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
-        return;
+/// Whether what failed because of the `http` address of the account's server can
+/// be helped: that address is in use still. An answer says why it failed for good.
+pub fn https_can_help(cx: &App) -> bool {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| &s.stores) else {
+        return false;
     };
-    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
-        return;
-    };
+    let accounts = stores.accounts.read(cx);
+    !accounts.libre_chat_in_charge()
+        && (accounts.active()).is_some_and(|a| is_http(&a.connection.url))
+}
+
+/// Whether a refusal with `args` was for that address.
+pub fn refused_for_https(args: &BTreeMap<String, String>) -> bool {
+    let is = |key: &str, value: &str| args.get(key).is_some_and(|v| v == value);
+    is("reason", "httpsOnly") || is("reason", "answerFailure") && is("failure", "httpsOnly")
+}
+
+/// [`start`] from the card of an answer of `store`, once for the whole chat. The
+/// message goes out by itself once the address is there; one that failed is asked
+/// again by hand.
+pub(in crate::views::chat) fn start(
+    store: &WeakEntity<ChatStore>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let began = store.update(cx, |s, cx| {
         cx.notify();
         s.queued_busy.insert(MOVING.to_string())
@@ -88,6 +105,29 @@ fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
     if !began.unwrap_or(false) {
         return;
     }
+    let store = store.clone();
+    use_https_address(window, cx, move |cx| {
+        let _ = store.update(cx, |s, cx| {
+            s.queued_busy.remove(MOVING);
+            cx.notify();
+        });
+    });
+}
+
+/// Moves the address in use of the account's server to its `https` one, asking
+/// what the core asks, and tells `ended`. What went wrong is said, also when what
+/// it was pressed on is gone by then.
+pub fn use_https_address(
+    window: &mut Window,
+    cx: &mut App,
+    ended: impl FnOnce(&mut App) + 'static,
+) {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+        return ended(cx);
+    };
+    let Some(account_id) = stores.accounts.read(cx).active().map(|a| a.id.clone()) else {
+        return ended(cx);
+    };
     let l10n = cx.l10n().clone();
     let rpc = stores.connection.read(cx).rpc();
     let request = ServerUseHttpsRequest {
@@ -98,15 +138,12 @@ fn start(store: &WeakEntity<ChatStore>, window: &mut Window, cx: &mut App) {
         send_session_confirmed: false,
         stop_replies: false,
     };
-    let store = store.clone();
     window
         .spawn(cx, async move |cx| {
             let moved = use_https(&rpc, request, &l10n, cx).await;
             stores.accounts.update(cx, |a, cx| a.refresh(cx));
-            let _ = store.update(cx, |s, cx| {
-                s.queued_busy.remove(MOVING);
-                cx.notify();
-            });
+            // Also once the window is gone.
+            gpui_kit::AsyncApp::update(cx, ended);
             if let Moved::Failed(why) = moved {
                 stores
                     .toasts
