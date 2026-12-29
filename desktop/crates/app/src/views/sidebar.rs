@@ -862,10 +862,7 @@ pub struct SidebarView {
     /// Time spent building rows since the last [`Self::take_work`] (the
     /// perf fixture reads it).
     work: std::cell::Cell<Duration>,
-    /// Set while a press of the Esc key is being dispatched. Stop
-    /// Generating is a field's Esc only then: chosen from the Chat menu
-    /// (or from another key bound to it) it stops the reply.
-    esc_key: Rc<std::cell::Cell<bool>>,
+    esc_key: super::esc_key::EscKey,
     /// The list's faded ends on the translucent sidebar (a mask on the
     /// window's content), made once the window is known.
     #[cfg(target_os = "macos")]
@@ -881,20 +878,7 @@ impl SidebarView {
         // leaves it, as NSSearchField's.
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let list_focus = cx.focus_handle().tab_stop(true);
-        let esc_key = Rc::new(std::cell::Cell::new(false));
-        let esc_seen = cx.intercept_keystrokes({
-            let esc_key = esc_key.clone();
-            move |ev, _, cx| {
-                if ev.keystroke.key == "escape" {
-                    esc_key.set(true);
-                    // Until this key's dispatch is over.
-                    let esc_key = esc_key.clone();
-                    cx.defer(move |_| esc_key.set(false));
-                }
-            }
-        });
         let subscriptions = vec![
-            esc_seen,
             // Coming into the list (Tab, Previous Area): the list scrolled
             // to the cursor's row, or the row the keyboard is on goes
             // undrawn (and unheard).
@@ -1097,7 +1081,7 @@ impl SidebarView {
             #[cfg(target_os = "macos")]
             edges: Rc::default(),
             _ticker: ticker,
-            esc_key,
+            esc_key: super::esc_key::EscKey::new(cx),
             _subscriptions: subscriptions,
         }
     }
@@ -6696,7 +6680,7 @@ impl Render for SidebarView {
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
                     // As the Esc key only. Chat › Stop Generating, or
                     // another key bound to it, goes on to stop the reply.
-                    if this.esc_key.get() {
+                    if this.esc_key.pressed() {
                         this.escape_field(window, cx)
                     }
                 }),

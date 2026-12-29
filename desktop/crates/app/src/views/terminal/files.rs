@@ -149,6 +149,7 @@ pub struct FilesView {
     scroll: UniformListScrollHandle,
     generation: u64,
     _tasks: Vec<Task<()>>,
+    esc_key: crate::views::esc_key::EscKey,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -186,6 +187,7 @@ impl FilesView {
             scroll: UniformListScrollHandle::new(),
             generation: 0,
             _tasks: vec![],
+            esc_key: crate::views::esc_key::EscKey::new(cx),
             _subscriptions: vec![],
         }
     }
@@ -1128,7 +1130,12 @@ impl Render for FilesView {
             // Esc never comes as a key: the name field has it as its action, and
             // Stop Generating, bound to it app-wide, ends the dispatch.
             .capture_action(cx.listener(|f, _: &Escape, window, cx| f.escape(window, cx)))
-            .capture_action(cx.listener(|f, _: &StopGenerating, window, cx| f.escape(window, cx)))
+            .capture_action(cx.listener(|f, _: &StopGenerating, window, cx| {
+                // As the Esc key only: the menu's stops the reply.
+                if f.esc_key.pressed() {
+                    f.escape(window, cx)
+                }
+            }))
             .on_key_down(cx.listener(|f, e, window, cx| f.key(e, window, cx)))
             .on_action(cx.listener(|f, a: &FileMenu, window, cx| f.run(a, window, cx)))
             .on_action(cx.listener(|f, a: &FolderMenu, window, cx| match a {

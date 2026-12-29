@@ -425,11 +425,13 @@ fn escape_leaves_a_name_as_it_was(cx: &mut gpui_kit::TestAppContext) {
         }],
     });
     let scratch = crate::temp_dir_kept_for_test();
+    let stopped = Rc::new(std::cell::Cell::new(false));
     let stores = cx.update(|cx| {
         crate::views::test_globals(cx);
         // As the app has it: Esc is Stop Generating everywhere.
         cx.bind_keys([KeyBinding::new("escape", StopGenerating, None)]);
-        cx.on_action(|_: &StopGenerating, _| {});
+        let stopped = stopped.clone();
+        cx.on_action(move |_: &StopGenerating, _| stopped.set(true));
         Stores::for_test(daemon.rpc(), &scratch, cx)
     });
     let (files, vcx) = cx.add_window_view(|window, cx| FilesView::new(stores, window, cx));
@@ -443,6 +445,10 @@ fn escape_leaves_a_name_as_it_was(cx: &mut gpui_kit::TestAppContext) {
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
         vcx.simulate_input("b");
+        // From the menu it stops the reply, and the field stays.
+        stopped.set(false);
+        vcx.dispatch_action(StopGenerating);
+        assert!(stopped.replace(false), "new folder: {new_folder}");
         let typed = files.read_with(vcx, |f, cx| {
             let editing = f.editing.as_ref().expect("the field is open");
             editing.input.read(cx).value().to_string()
@@ -453,6 +459,7 @@ fn escape_leaves_a_name_as_it_was(cx: &mut gpui_kit::TestAppContext) {
         files.read_with(vcx, |f, _| {
             assert!(f.editing.is_none(), "new folder: {new_folder}")
         });
+        assert!(!stopped.get(), "new folder: {new_folder}");
     }
     assert!(daemon.calls::<methods::TerminalFileAction>().is_empty());
 }

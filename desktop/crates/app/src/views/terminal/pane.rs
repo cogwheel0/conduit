@@ -174,6 +174,7 @@ pub struct TerminalPane {
     /// has.
     unretired: Vec<String>,
     _tasks: Vec<Task<()>>,
+    esc_key: crate::views::esc_key::EscKey,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -321,6 +322,7 @@ impl TerminalPane {
             daemon: None,
             unretired: vec![],
             _tasks: vec![],
+            esc_key: crate::views::esc_key::EscKey::new(cx),
             _subscriptions: subscriptions,
         };
         pane.attach(cx);
@@ -1004,10 +1006,13 @@ impl TerminalPane {
                 },
             ))
             // Bound to Esc app-wide, it would take the key before the field.
+            // As that key only: the menu's stops the reply.
             .capture_action(
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
-                    this.close_find(window, cx);
-                    cx.stop_propagation();
+                    if this.esc_key.pressed() {
+                        this.close_find(window, cx);
+                        cx.stop_propagation();
+                    }
                 }),
             )
             .flex_none()
