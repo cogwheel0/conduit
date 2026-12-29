@@ -13,7 +13,8 @@ import 'reference_definitions.dart';
 ///
 /// Still [growing], it ends before what may become a definition, and before a
 /// footnote nothing refers to yet: nothing is said and then hidden, nor comes
-/// up before what was said. [asWritten] puts the code of a part back.
+/// up before what was said. [asWritten] puts the code of a part back: the parser
+/// is asked about the text as it was written, and that is what is given.
 String withoutDefinitions(
   String text, {
   required RegExp atMargin,
@@ -60,7 +61,8 @@ String _without(
     from = end;
   }
   kept.write(text.substring(from));
-  return _asRead(kept.toString(), growing, also);
+  final rest = kept.toString();
+  return _asRead(asWritten?.call(rest) ?? rest, growing, also);
 }
 
 /// [text] without what the parser reads as a definition or an unused footnote.
@@ -91,11 +93,8 @@ String _asRead(String text, bool growing, List<md.InlineSyntax> also) {
   }
   if (lineOf.isEmpty || text.contains(_mark)) return text;
   marked.write(text.substring(from));
-  // A block of code put away ends a paragraph, as a heading does.
   final source = [
-    for (final line
-        in marked.toString().replaceAll(_blockPutAway, '# x').split('\n'))
-      md.Line(line),
+    for (final line in marked.toString().split('\n')) md.Line(line),
   ];
   final definitions = _Definitions();
   final notes = _Footnotes();
@@ -220,7 +219,6 @@ class _Footnotes extends md.FootnoteDefSyntax {
 
 const _mark = '\uE0FF';
 final _number = RegExp('$_mark(\\d+)$_mark');
-final _blockPutAway = RegExp('\u0000[^\u0000\\n]*\u0001\u0000');
 
 /// The end of a name that is followed by a colon: of a footnote's (1) or of
 /// another that is not blank (2).

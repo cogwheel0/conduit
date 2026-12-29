@@ -81,8 +81,26 @@ String _withoutReferences(String text, Set<String> used, {required bool all}) {
     cursor = end + (onItsOwn || after.isEmpty ? after.length : 1);
   }
   out.write(text.substring(cursor));
-  return out.toString();
+  // Without its line, the next one can be read as another thing.
+  final rest = out.toString();
+  return _words(rest) == _words(text) ? rest : text;
 }
+
+/// What is shown of [text], or null where the parser fails on it.
+String? _words(String text) {
+  try {
+    return md.Document(extensionSet: conduitGitHubWebExtensionSet)
+        .parse(text)
+        .map((node) => node.textContent)
+        .join('\n')
+        .replaceAll(_space, ' ')
+        .trim();
+  } catch (_) {
+    return null;
+  }
+}
+
+final _space = RegExp(r'\s+');
 
 typedef _Definition = ({RegExpMatch line, int end});
 

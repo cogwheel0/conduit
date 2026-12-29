@@ -1,5 +1,7 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'linear_inline_syntaxes.dart' show conduitGitHubWebExtensionSet;
+
 /// In a pattern for a definition, right after the `[` of its label: not a
 /// footnote's name, whose text has the shape of an address when it is one word.
 const notAFootnote = r'(?!\^[^\]\s]+\])';
@@ -16,7 +18,8 @@ const notAFootnote = r'(?!\^[^\]\s]+\])';
 /// it leaves of one, a next line that is no title: each goes up to its `end`.
 ///
 /// Where something stands for the code in [text], [asWritten] puts it back: the
-/// parser is asked about the line as it was written.
+/// parser is asked about the line as it was written. Where it stops within what
+/// was taken for code, all of it stays, for the parser that draws the text.
 Iterable<({RegExpMatch line, int end})> definitionsToHide(
   String text,
   Iterable<RegExpMatch> lines, {
@@ -25,38 +28,38 @@ Iterable<({RegExpMatch line, int end})> definitionsToHide(
   (int, bool)? above;
   for (final line in lines) {
     final written = line[0]!;
-    final left = continuesParagraph(text, line.start, above: above)
+    final length = continuesParagraph(text, line.start, above: above)
         ? null
-        : _leftOf(asWritten?.call(written) ?? written);
-    above = (line.end, left != 0);
-    if (left != null) {
-      final parts = written.split('\n');
-      final after = parts.skip(parts.length - left);
-      yield (
-        line: line,
-        end: after.fold(line.end, (end, part) => end - part.length - 1),
-      );
-    } else if (_marker.hasMatch(written)) {
-      yield (line: line, end: line.end);
+        : _definitionIn(written, asWritten ?? (part) => part);
+    above = (line.end, length != written.length);
+    if (length != null || _marker.hasMatch(written)) {
+      yield (line: line, end: line.start + (length ?? written.length));
     }
   }
 }
 
-/// How many lines the parser leaves of a definition, which [line] may be with
-/// what looks like a title on the next one, or null where it reads none.
-int? _leftOf(String line) {
-  final document = md.Document(withDefaultBlockSyntaxes: false);
+/// How much of [line] is a definition to the parser: all of it, or its first line
+/// if the next is no title. Null where it reads none, or ends in between.
+int? _definitionIn(String line, String Function(String part) asWritten) {
+  final document = md.Document(extensionSet: conduitGitHubWebExtensionSet);
+  final source = asWritten(line).split('\n');
   final parser = md.BlockParser([
-    for (final part in line.split('\n'))
-      md.Line(part.replaceFirst(_containers, '')),
+    for (final part in source) md.Line(part.replaceFirst(_containers, '')),
   ], document);
   const md.LinkReferenceDefinitionSyntax().parse(parser);
   if (document.linkReferences.isEmpty) return null;
-  var left = 0;
+  var read = source.length;
   for (; !parser.isDone; parser.advance()) {
-    left++;
+    read--;
   }
-  return left;
+  for (var end = 0; end <= line.length; end++) {
+    end = line.indexOf('\n', end);
+    if (end < 0) end = line.length;
+    if ('\n'.allMatches(asWritten(line.substring(0, end))).length == read - 1) {
+      return end;
+    }
+  }
+  return null;
 }
 
 final _containers = RegExp(r'^[ \t>]+');

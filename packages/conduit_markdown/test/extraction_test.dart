@@ -86,6 +86,39 @@ void main() {
       );
     });
 
+    test('a definition ends where the parser stops, also in code', () {
+      const written = 'See it.\n\n[a]: /x "`b\nc`"\n\n[b]: /y\n\nBye.';
+      for (final (text, shown) in [
+        // It reads an address and no code here: the second line is text.
+        ('[a]: /x`code\nmore`', null),
+        ('Hi.\n\n[a]: /x`b\nc\nd`', null),
+        // A title and a name can go on, but not over an empty line.
+        (written, 'See it.\n\nBye.'),
+        ('See it.\n\n[a `b\nc`]: /x\n\n[b]: /y\n\nBye.', 'See it.\n\nBye.'),
+        ('[a]: /x "```\n\n```"\n\n[b]: /y', '[a]: /x "```\n\n```"'),
+      ]) {
+        expect(
+          ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          shown ?? text,
+          reason: text,
+        );
+      }
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(
+          '[a]: /x`code\nmore`',
+          growing: false,
+        ),
+        contains('more`'),
+      );
+      // Without its first line, this quote would hide its last one.
+      const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
+      expect(picturesByName(quoted, hidesUnused: true), quoted);
+      expect(
+        ConduitMarkdownPreprocessor.replyToSpeak(written, growing: false),
+        isNot(contains('/x')),
+      );
+    });
+
     test('leaves a footnote where it is, also one shaped like a link reference '
         'definition', () {
       for (final (written, kept) in [
