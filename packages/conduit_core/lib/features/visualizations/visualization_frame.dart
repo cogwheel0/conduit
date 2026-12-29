@@ -112,6 +112,40 @@ final String _frameRuntime =
     }
   }
 
+  // Chart.js copies scale defaults at construction; callbacks keep those copies theme-aware.
+  const themeColor = (name) => () =>
+    getComputedStyle(document.documentElement).getPropertyValue('--owui-' + name).trim();
+  const mutedColor = themeColor('muted'), borderColor = themeColor('border');
+
+  // Colours for the datasets that name none, those of Chart.js's own Colors plugin.
+  // That one steps back where the defaults are the theme's, and for a whole chart
+  // once any of its datasets names a colour.
+  function colorDatasets(Chart) {
+    const palette = ['54, 162, 235', '255, 99, 132', '255, 159, 64', '255, 205, 86',
+      '75, 192, 192', '153, 102, 255', '201, 203, 207'];
+    const color = (index, alpha) => 'rgba(' + palette[index % palette.length] + ', ' + alpha + ')';
+    const named = (options) => Boolean(options && (options.borderColor || options.backgroundColor));
+    const anyNamed = (group) => Object.values(group || {}).some(named);
+    Chart.register({
+      id: 'datasetColors',
+      beforeLayout(chart) {
+        const options = chart.config.options || {}, elements = Chart.defaults.elements;
+        if (named(options) || anyNamed(options.elements) || anyNamed(options.datasets) ||
+            ['arc', 'bar', 'line', 'point'].some((name) => elements[name].backgroundColor !== borderColor)) return;
+        chart.data.datasets.forEach((dataset, index) => {
+          if (named(dataset)) return;
+          const type = chart.getDatasetMeta(index).type;
+          if (type === 'pie' || type === 'doughnut' || type === 'polarArea') {
+            dataset.backgroundColor = ({ dataIndex }) => color(dataIndex || 0, type === 'polarArea' ? 0.5 : 1);
+          } else {
+            dataset.borderColor = color(index, 1);
+            dataset.backgroundColor = color(index, 0.5);
+          }
+        });
+      }
+    });
+  }
+
   function contextChanged(context, colors) {
     window.openwebui.context = Object.freeze({ ...context });
     const html = document.documentElement;
@@ -122,11 +156,9 @@ final String _frameRuntime =
     html.dataset.reducedMotion = String(context.reducedMotion);
     applyColors(colors);
     if (window.Chart) {
-      // Chart.js copies scale defaults at construction; callbacks keep those copies theme-aware.
-      window.Chart.defaults.color = () =>
-        getComputedStyle(document.documentElement).getPropertyValue('--owui-muted').trim();
-      window.Chart.defaults.borderColor = () =>
-        getComputedStyle(document.documentElement).getPropertyValue('--owui-border').trim();
+      window.Chart.defaults.color = mutedColor;
+      window.Chart.defaults.borderColor = borderColor;
+      window.Chart.defaults.backgroundColor = borderColor;
       for (const chart of Object.values(window.Chart.instances)) chart.update('none');
     }
     window.dispatchEvent(new CustomEvent('openwebui:contextchange', { detail: window.openwebui.context }));
@@ -266,6 +298,7 @@ final String _frameRuntime =
           appendScript(data.chartSource);
           if (!window.Chart) throw new Error('Chart.js could not load.');
           contextChanged(window.openwebui.context);
+          colorDatasets(window.Chart);
         }
         // Set before running user code so its callbacks can use the bridge.
         initialized = true;
