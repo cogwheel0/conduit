@@ -1296,7 +1296,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
           if (committed) return;
           committed = true;
           _isSettled(queueId);
-          _batchLeft(queueId);
+          _batchLeft(queueId, frozenIds);
           _commit(queueId, frozenIds);
         },
       );
