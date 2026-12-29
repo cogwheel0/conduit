@@ -696,6 +696,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'serverStatusNoServer': ServerStatus.fromJson,
       'serverStatusReachable': ServerStatus.fromJson,
       'serverStatusUnreachable': ServerStatus.fromJson,
+      'serverStatusBehindProxy': ServerStatus.fromJson,
       'serverStatusTooNew': ServerStatus.fromJson,
       'serverVersionRef': ServerVersionRef.fromJson,
       'serverHttpsOfferRequest': ServerHttpsOfferRequest.fromJson,

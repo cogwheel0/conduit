@@ -155,6 +155,11 @@ abstract class ServerStatus with _$ServerStatus {
     /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
     /// always` when the server is set to Always use Tailscale.
     @Default(<String, String>{}) Map<String, String> errorArgs,
+
+    /// A sign-in proxy answered in the server's place ([reachability] is
+    /// `notOpenWebUi` then). For an account being added, its sign-in goes
+    /// first: what that captures goes to `auth.completeExternal`.
+    @Default(false) bool behindProxy,
   }) = _ServerStatus;
 
   factory ServerStatus.fromJson(Map<String, dynamic> json) =>

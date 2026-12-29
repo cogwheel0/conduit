@@ -921,6 +921,7 @@
   "serverHttpsOfferRequest": "ServerHttpsOfferRequest",
   "serverRef": "ServerRef",
   "serverSaidDto": "ServerSaidDto",
+  "serverStatusBehindProxy": "ServerStatus",
   "serverStatusNoServer": "ServerStatus",
   "serverStatusReachable": "ServerStatus",
   "serverStatusTooNew": "ServerStatus",

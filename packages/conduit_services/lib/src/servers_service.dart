@@ -1207,8 +1207,9 @@ final class ServersService {
     }
 
     if (config == null) {
+      final HealthCheckResult health;
       try {
-        final health = await api.checkHealthWithProxyDetection();
+        health = await api.checkHealthWithProxyDetection();
         if (health == HealthCheckResult.unreachable) {
           return _unreachable(activeId, null);
         }
@@ -1221,6 +1222,7 @@ final class ServersService {
         reachability: ServerReachability.notOpenWebUi,
         errorCode: ConduitErrorCodes.connectionFailed,
         maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+        behindProxy: health == HealthCheckResult.proxyAuthRequired,
       );
     }
 

@@ -8832,7 +8832,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverStatusReachable': r'''
@@ -8884,7 +8885,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": false,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverStatusUnreachable': r'''
@@ -8936,7 +8938,61 @@ const Map<String, String> protocolGoldens = <String, String>{
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
+}''',
+
+  'serverStatusBehindProxy': r'''
+{
+  "activeServerId": "7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d",
+  "capabilities": {
+    "workspace": false,
+    "notes": false,
+    "channels": false,
+    "hermes": false,
+    "terminal": false,
+    "calendar": false,
+    "automations": false,
+    "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
+    "hermesOnly": false,
+    "workspaceModels": false,
+    "workspaceKnowledge": false,
+    "workspacePrompts": false,
+    "workspaceTools": false,
+    "workspaceSkills": false,
+    "folders": false,
+    "webhooks": false,
+    "memories": false,
+    "codeInterpreter": false,
+    "codeExecution": false,
+    "imageGeneration": false,
+    "webSearch": false,
+    "temporaryChatsOnly": false,
+    "temporaryChatsOff": false,
+    "directConnections": false,
+    "mcp": false,
+    "serverStt": false,
+    "onDeviceStt": false,
+    "serverTts": false,
+    "deviceTts": false,
+    "appleOnDeviceModels": false,
+    "applePcc": false,
+    "branchNavigation": false,
+    "messageRating": false,
+    "tags": false,
+    "bulkSelection": false,
+    "notOffered": []
+  },
+  "reachability": "notOpenWebUi",
+  "isVersionSupported": true,
+  "versionNotice": false,
+  "maxSupportedVersion": "0.11.3",
+  "takesPastedToken": true,
+  "errorCode": "net.connectionFailed",
+  "errorArgs": {},
+  "behindProxy": true
 }''',
 
   'serverStatusTooNew': r'''
@@ -8988,7 +9044,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "versionNotice": true,
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }''',
 
   'serverVersionRef': r'''
