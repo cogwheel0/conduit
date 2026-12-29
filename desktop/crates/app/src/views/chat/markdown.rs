@@ -110,6 +110,7 @@ fn chat_text_in(
         .plugin(super::remote_image::MediaBlockPlugin { server })
         .plugin(super::pdf_card::PdfLinkPlugin { server })
         .plugin(super::remote_image::ImagePlugin)
+        .plugin(super::note_title::NoteTitlePlugin)
         .plugin(CitePlugin { key })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
