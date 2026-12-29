@@ -22,4 +22,9 @@ void main() {
       check(because: content, element.attributes[attribute]).equals(written);
     }
   });
+
+  test('a formula in a formula is in its TeX as the model wrote it', () {
+    final latex = LatexPreprocessor()..extract(r'$\text{for \(x &lt; 1\)}$');
+    check(latex.inlineExpressions.values.last).equals(r'\text{for \(x < 1\)}');
+  });
 }
