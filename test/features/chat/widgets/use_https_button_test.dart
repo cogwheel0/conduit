@@ -171,16 +171,16 @@ void main() {
         offered ? findsOne : findsNothing,
         reason: '${server.url} ${failed.name}, read only: $readOnly',
       );
-      // Settings are named only where there is no button.
+      // Settings are named only where the address is still to be changed there.
+      final forHttp = failed == AnswerErrorCode.httpsOnly;
+      final there = forHttp && !offered && server.url.startsWith('http:');
       expect(
         find.text(l10n.queuedNeedsHttps),
-        offered ? findsOne : findsNothing,
+        forHttp && !there ? findsOne : findsNothing,
       );
       expect(
         find.text(l10n.serverTakesHttpsOnly),
-        !offered && failed == AnswerErrorCode.httpsOnly
-            ? findsOne
-            : findsNothing,
+        there ? findsOne : findsNothing,
       );
       await tester.pumpWidget(const SizedBox());
     }

@@ -67,6 +67,7 @@ use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
 };
+use crate::views::chat::rows::again::failed_words;
 use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
@@ -2067,8 +2068,9 @@ impl ChatPane {
                         // Heard as well as drawn: the row's error block is an
                         // alert, which screen readers don't speak by itself.
                         ChatStoreEvent::AnswerFailed { error } => {
+                            let Some(chat) = &this.chat else { return };
                             conduit_components::announce::announce(
-                                crate::views::chat::error_words::error_text(error, &l10n),
+                                failed_words(error, chat.transcript.read(cx), cx),
                                 conduit_components::announce::Priority::High,
                                 cx,
                             );

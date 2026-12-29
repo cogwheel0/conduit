@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 
 use super::composer::ChatComposer;
+use super::rows::queued::https_in_use;
 use crate::keymap::{KeyStroke, describe};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::dictation::{DictationStore, Notice, Phase, clock, recording_length};
@@ -301,6 +302,17 @@ pub fn recordings_list(
     )
 }
 
+/// [`notice_text`], which doesn't send the person to change an address that was
+/// changed since.
+fn shown_text(notice: &Notice, cx: &App) -> String {
+    match notice {
+        Notice::NeedsHttps(id) if https_in_use(cx) => {
+            notice_text(&Notice::TranscriptionFailed(id.clone()), cx.l10n())
+        }
+        _ => notice_text(notice, cx.l10n()),
+    }
+}
+
 /// What a notice says.
 pub fn notice_text(notice: &Notice, l10n: &L10n) -> String {
     match notice {
@@ -400,13 +412,13 @@ pub fn notice_banner(
             store.update(cx, |s, cx| s.dismiss_notice(cx))
         }))
     };
-    let said = SharedString::from(notice_text(notice, &l10n));
+    let said = SharedString::from(shown_text(notice, cx));
     div()
         .id("dictation-notice")
         .role(Role::Alert)
         .aria_label(said.clone())
         // An alert alone is silent: the words are heard as it appears.
-        .child(live_text("live", Some(said), Priority::High))
+        .child(live_text("live", Some(said.clone()), Priority::High))
         .mx(px(6.))
         .p(px(10.))
         .flex()
@@ -435,7 +447,7 @@ pub fn notice_banner(
                         .min_w_0()
                         .text_size(px(m.small))
                         .text_color(r.text)
-                        .child(SharedString::from(notice_text(notice, &l10n))),
+                        .child(said.clone()),
                 )
                 .child(dismiss),
         )
