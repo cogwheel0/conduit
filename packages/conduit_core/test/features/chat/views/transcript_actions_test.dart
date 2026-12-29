@@ -8,7 +8,8 @@ import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/services/structured_output.dart';
 import 'package:conduit_core/services/structured_output_renderer.dart';
-import 'package:conduit_markdown/conduit_markdown.dart' show hasThinking;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show answerParts, hasThinking;
 import 'package:conduit_core/services/semantic_message_builder.dart';
 import 'package:test/test.dart';
 
@@ -260,6 +261,18 @@ void main() {
       // What only looks like thinking is the answer's.
       const shown = 'Write `<think>` first.';
       check(messageCopyTextWithThinking([shown])).equals(shown);
+    });
+    test('what a thought quotes stays a quote in it', () {
+      const thought = 'They wrote:\n\n> Low tide\n> > at noon?\n\nIt is.';
+      final answer = renderSemanticMessageBlocks([
+        SemanticDetailsBlock.reasoning(text: thought, done: true),
+        const SemanticTextBlock('Yes.'),
+      ]);
+      check(answerParts(answer).first.body).equals(thought);
+      check(messageCopyTextWithThinking([answer])).equals(
+        '> **Thinking**\n>\n> They wrote:\n>\n> > Low tide\n> > > at noon?\n'
+        '>\n> It is.\n\nYes.',
+      );
     });
     test('what a tool or code gave stays out, in the thinking too', () {
       const ran =

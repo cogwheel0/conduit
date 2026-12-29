@@ -84,9 +84,9 @@ final class SemanticDetailsBlock extends SemanticMessageBlock {
     final normalized = text.trim();
     final display = normalized.isEmpty
         ? ''
-        : LineSplitter.split(normalized)
-              .map((line) => line.startsWith('>') ? line : '> $line')
-              .join('\n');
+        // Each line gets a mark, one that quotes something too: readers take one
+        // off.
+        : LineSplitter.split(normalized).map((line) => '> $line').join('\n');
     // Never invent a duration: a finished block whose timing is unknown is
     // labelled by the renderer instead of reading "less than a second".
     final resolvedDuration = done ? duration : null;
