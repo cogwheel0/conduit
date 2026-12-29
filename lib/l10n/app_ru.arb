@@ -873,6 +873,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Цвета устройства",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Цвета темы вашего устройства.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
     "placeholders": {
@@ -6166,7 +6174,7 @@
   "appleIntelligenceUnsupported": "Это устройство не поддерживает Apple Intelligence.",
   "appleIntelligenceOff": "Включите Apple Intelligence, чтобы использовать Apple On-Device.",
   "appleOnDeviceNotReady": "Локальная модель Apple ещё загружается или пока не готова.",
-  "serverTakesChangesHttpsOnly": "Этот сервер принимает изменения только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
+  "answerErrorLibreChatHttpsOnly": "Этот сервер принимает сообщения, изменения и файлы только по своему адресу https. Войдите там ещё раз: Настройки › Аккаунты › Добавить аккаунт.",
   "serverTakesFilesHttpsOnly": "Этот сервер принимает файлы только по своему адресу https. Измените его адрес: Настройки › Аккаунты › Адреса.",
   "shortcutFocusMessageBox": "Перейти к полю сообщения",
   "shortcutDictate": "Начать или остановить диктовку"

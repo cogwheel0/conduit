@@ -107,6 +107,12 @@ abstract class SendTurn with _$SendTurn {
     /// (`invalidParams`).
     @Default(false) bool followUp,
 
+    /// The windows' message box sends what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, goes with the message. False for
+    /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+    /// draft stays as it is.
+    @Default(false) bool fromDraft,
+
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -456,6 +462,12 @@ abstract class TurnFinished with _$TurnFinished {
     /// waiting ([ChatMessageDto.held]) until `chats.changed` brings the
     /// answer. Nothing is ready yet, so no "answer ready"; [ok] stays true.
     @Default(false) bool held,
+
+    /// It was stopped before anything of it came: there is no answer to tell
+    /// of, so no "answer ready"; [ok] stays true. Where its request had not
+    /// left either, [messageId] is gone and the chat's stored copy ends with
+    /// the question.
+    @Default(false) bool stoppedEmpty,
   }) = _TurnFinished;
 
   factory TurnFinished.fromJson(Map<String, dynamic> json) =>

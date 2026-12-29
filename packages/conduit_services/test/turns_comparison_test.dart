@@ -1,8 +1,11 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart'
@@ -11,12 +14,17 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeConversationProvider, openWebUiAuthSessionEpochProvider;
+    show
+        activeConversationProvider,
+        modelsProvider,
+        openWebUiAuthSessionEpochProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
 import 'support/window.dart';
 
 void main() {
@@ -483,5 +491,95 @@ void main() {
     await pumpEventQueue();
     expect(told(c.heard, ConduitEvents.turnFailed, 'messageId'), ['slot-1']);
     expect(told(c.heard, ConduitEvents.turnFinished, 'messageId'), ['slot-0']);
+  });
+
+  test('Regenerate With runs a comparison\'s answer on the model it names, '
+      'and a Regenerate after it on the answer\'s own', () async {
+    final dir = Directory.systemTemp.createTempSync('comparison');
+    addTearDown(() => dir.delete(recursive: true));
+    final runtime = await startTestCore(dir);
+    addTearDown(runtime.dispose);
+    final app = runtime.container;
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const ['oak', 'elm', 'yew'];
+    final events = EventBus();
+    final turns = TurnsService(app, events);
+    addTearDown(turns.dispose);
+    final accounts = AccountsService(app, events: events, turns: turns);
+    addTearDown(accounts.dispose);
+    final auth = AuthService(app);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Garden', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final account = (await accounts.list()).activeAccountId;
+    final ready = Completer<void>();
+    final watch = app.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == account && !ready.isCompleted) ready.complete();
+      },
+      fireImmediately: true,
+    );
+    await ready.future;
+    watch.close();
+    await app.read(modelsProvider.future);
+
+    Map<String, dynamic> stored(String id, Map<String, dynamic> more) => {
+      'id': id,
+      'parentId': null,
+      'childrenIds': <String>[],
+      'content': id,
+      'timestamp': 1764000000,
+      ...more,
+    };
+    owui.chats.seed('wood', userId: 'user-ada', title: 'Garden');
+    (owui.chats.stored['wood']!['chat']
+        as Map<String, dynamic>)['history'] = <String, dynamic>{
+      'currentId': 'a1',
+      'messages': {
+        'q': stored('q', {
+          'role': 'user',
+          'models': ['oak', 'elm'],
+          'childrenIds': ['a0', 'a1'],
+        }),
+        for (final (slot, model) in ['oak', 'elm'].indexed)
+          'a$slot': stored('a$slot', {
+            'role': 'assistant',
+            'parentId': 'q',
+            'model': model,
+            'modelIdx': slot,
+            'done': true,
+          }),
+      },
+    };
+    await app.read(syncEngineProvider.notifier).pullChatNow('wood');
+
+    Future<(String, Object?)> again(String answer, {String? model}) async {
+      final sent = await turns.regenerate(
+        RegenerateTurn(chatId: 'wood', messageId: answer, model: model),
+      );
+      await turns.settled('wood');
+      return (
+        sent.assistantMessageId,
+        owui.chats.completions.last['model'],
+      );
+    }
+
+    final (named, asked) = await again('a1', model: 'yew');
+    expect(asked, 'yew');
+    expect((await again(named)).$2, 'yew');
+    expect(owui.chats.completions, hasLength(2));
   });
 }

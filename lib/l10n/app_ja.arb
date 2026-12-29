@@ -1480,6 +1480,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "デバイスの色",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "デバイスのテーマの色。",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "themeLight": "ライト",
   "@themeLight": {
     "description": "Theme label for light appearance."
@@ -7972,7 +7980,7 @@
   "appleIntelligenceUnsupported": "このデバイスでは Apple Intelligence を利用できません。",
   "appleIntelligenceOff": "Apple On-Device を使うには Apple Intelligence をオンにしてください。",
   "appleOnDeviceNotReady": "Apple のオンデバイスモデルはダウンロード中か、まだ準備ができていません。",
-  "serverTakesChangesHttpsOnly": "このサーバーは https のアドレスでのみ変更を受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
+  "answerErrorLibreChatHttpsOnly": "このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。",
   "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "shortcutFocusMessageBox": "メッセージ入力欄へ移動",
   "shortcutDictate": "音声入力を開始または停止"

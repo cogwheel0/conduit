@@ -256,6 +256,9 @@ impl ComposerStore {
 
     /// Whether what is stored of `key` can't be told or isn't known now.
     fn leaves_stored(&self, key: &DraftKey) -> bool {
+        if self.owed.sending.contains_key(key) {
+            return true;
+        }
         let new_chat = key.chat_id.is_none() && key.folder_id.is_none();
         if new_chat && self.has_aside() {
             return !self.aside_is_read();
@@ -350,7 +353,7 @@ impl ComposerStore {
         items
     }
 
-    fn store_items(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn store_items(&mut self, cx: &mut Context<Self>) {
         if self.lasting.copies.is_none() {
             return;
         }

@@ -8,6 +8,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/settings_pages/device_palette_provider.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/settings_row_fallback.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
@@ -462,6 +463,40 @@ void main() {
       PreferencesStore.getString(PreferenceKeys.themeMode),
       'ThemeMode.dark',
     );
+  });
+
+  test('Appearance offers and takes Device Colors only where they are', () async {
+    final c = containerWith();
+    final pages = c.read(settingsPagesProvider);
+    final seen = follow(c, _page('appearance'));
+    SettingsRow picker() => seen.last!.sections[1].rows.first;
+    Future<void> choose() async {
+      await pages.act(
+        'appearance',
+        'theme-palette',
+        const SettingsValue.text(kDevicePaletteId),
+      );
+      await c.pump();
+    }
+
+    await choose();
+    expect(PreferencesStore.getString(PreferenceKeys.themePalette), isNull);
+    expect(picker().options, hasLength(kConduitPalettes.length));
+
+    final device = devicePalette(List.filled(kDeviceToneCount, 0x336699))!;
+    c.read(devicePaletteProvider.notifier).show(device);
+    await choose();
+    expect(picker().options.last.label, 'Device Colors');
+    expect(picker().value, const SettingsValue.text(kDevicePaletteId));
+    expect(
+      seen.last!.sections.first.rows.single.options.first.swatches!.first,
+      device.light.background,
+    );
+
+    // Kept, but not there: as with settings brought from another phone.
+    c.read(devicePaletteProvider.notifier).show(null);
+    await c.pump();
+    expect(picker().value, SettingsValue.text(kDefaultPalette.id));
   });
 
   test(

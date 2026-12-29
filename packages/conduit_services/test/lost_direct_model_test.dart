@@ -71,6 +71,21 @@ final class _Listed extends Models {
   void show(List<core.Model> next) => state = AsyncData(next);
 }
 
+/// An account's list that takes three seconds to fail, and again without end.
+final class _NeverRead extends Models {
+  @override
+  Future<List<core.Model>> build() async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    return const [];
+  }
+
+  @override
+  bool get openWebUiHasAnswered => false;
+
+  @override
+  Future<void> readAgain({bool asked = false}) => Completer<void>().future;
+}
+
 final class _Discovery extends DirectModelDiscoveryController {
   _Discovery([this.models = const []]);
   final List<core.Model> models;
@@ -91,7 +106,7 @@ final _north = TerminalServerInfo(
 );
 
 final class _AgentApi extends ApiService {
-  _AgentApi()
+  _AgentApi({this.refuses = false})
     : super(
         serverConfig: const ServerConfig(
           id: 'server',
@@ -100,6 +115,9 @@ final class _AgentApi extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  /// Whether its models can't be read.
+  final bool refuses;
 
   @override
   Future<List<core.Model>> getTerminalAgentModels({
@@ -116,7 +134,7 @@ final class _AgentApi extends ApiService {
   Future<List<core.Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => const [];
+  }) async => refuses ? throw StateError('refused') : const [];
 }
 
 LibreChatSessionHandle _signedIn() {
@@ -186,7 +204,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(_AgentApi()),
+        apiServiceProvider.overrideWithValue(_AgentApi(refuses: true)),
         isAuthenticatedProvider2.overrideWithValue(true),
         appSettingsProvider.overrideWithValue(const AppSettings()),
         modelsProvider.overrideWith(() => _Listed([hermesSyntheticModel()])),
@@ -204,6 +222,43 @@ void main() {
       (it) => it.has((e) => e.args['reason'], 'reason').equals('modelsUnread'),
     );
   });
+
+  for (final what in ['call', 'message']) {
+    test('a $what that finds no model waits five seconds in all, the first '
+        'wait and that for the list asked for once more', () {
+      fakeAsync((async) {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            reviewerModeProvider.overrideWithValue(false),
+            apiServiceProvider.overrideWithValue(_AgentApi()),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            appSettingsProvider.overrideWithValue(const AppSettings()),
+            modelsProvider.overrideWith(_NeverRead.new),
+            defaultModelProvider.overrideWith((ref) async => null),
+          ],
+        );
+        final turns = TurnsService(container, EventBus());
+        Object? refused;
+        unawaited(
+          (what == 'call'
+                  ? ModelsService(container).modelFor(null)
+                  : turns.send(const SendTurn(text: 'Tides?')))
+              .then<void>((_) {}, onError: (Object error) => refused = error),
+        );
+        async.elapse(const Duration(milliseconds: 4900));
+        check(refused).isNull();
+        async.elapse(const Duration(milliseconds: 200));
+        check(refused)
+            .isA<RpcError>()
+            .has((e) => e.args['reason'], 'reason')
+            .equals('modelsUnread');
+        turns.dispose();
+        container.dispose();
+        async.flushTimers();
+      });
+    });
+  }
 
   test("a window's chat whose Direct model is gone names that model for its "
       'turn, never another, until it is back or another is picked', () async {

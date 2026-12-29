@@ -40,10 +40,15 @@ class ChatPicksSession extends Notifier<Object> {
   /// message: [conversation] is then still the draft's.
   bool draftIsOpenChat = false;
 
+  /// Done once it is settled which model the new chat starts on, whatever came
+  /// of that.
+  Future<void> modelSettled = Future.value();
+
   /// Another conversation is opened or started.
   void newConversation() {
     _conversation = Object();
     draftIsOpenChat = false;
+    modelSettled = Future.value();
     state = Object();
   }
 }

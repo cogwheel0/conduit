@@ -163,7 +163,8 @@ void main() {
 
   /// Sends into the chat while its server is away, with the picker and the
   /// chat opted in to a high effort: the answer that waits in the outbox.
-  Future<String> queuedAnswer() async {
+  /// Not [tried], nothing of it was: the device was offline before.
+  Future<String> queuedAnswer({bool tried = true}) async {
     final chats = owui.chats..seed(chatId, userId: 'user-ada');
     events.attach('probe', (envelope) {
       if (envelope.event == ConduitEvents.turnCompleted) {
@@ -190,16 +191,19 @@ void main() {
     );
 
     chats.stopServer();
+    if (!tried) runtime.reportNetwork(online: false);
     final sent = await clock.during(
       turns.send(
         const SendTurn(chatId: chatId, model: 'gpt-5', text: 'And egrets?'),
       ),
     );
-    await clock.during(
-      db.outboxDao
-          .watchChatQueuesWithCompletions(chatId: chatId)
-          .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
-    );
+    if (tried) {
+      await clock.during(
+        db.outboxDao
+            .watchChatQueuesWithCompletions(chatId: chatId)
+            .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
+      );
+    }
     runtime.reportNetwork(online: false);
     await until(() => !runtime.container.read(isOnlineProvider));
     await until(() => queued.isQueued(chatId, sent.assistantMessageId));
@@ -276,6 +280,65 @@ void main() {
     final db = runtime.container.read(appDatabaseProvider)!;
     expect(await frozenInRequest(db, answerId), kAutomaticReasoningEffort);
     expect(retried, const RetryQueuedResult(effortCleared: false));
+  });
+
+  for (final (arrives, tried) in [(true, true), (false, true), (false, false)]) {
+    test('Retry while the chat\'s change before the answer is being sent, '
+        '${tried ? 'again' : 'for the first time'}, which '
+        '${arrives ? 'arrives' : 'does not arrive'}: the answer goes out, '
+        'once', () async {
+      final answerId = await queuedAnswer(tried: tried);
+      final chats = owui.chats
+        ..dropHeldChats = !arrives
+        ..chatSaveAsked = Completer<void>();
+      final saving = chats.holdChatSaves = Completer<void>();
+      chats.startServer();
+      runtime.reportNetwork(online: true);
+      await clock.during(chats.chatSaveAsked.future);
+
+      final retrying = turns.retryQueued(
+        QueuedTurnRef(chatId: chatId, messageId: answerId),
+      );
+      await pumpEventQueue();
+      chats.holdChatSaves = null;
+      saving.complete();
+
+      expect(await clock.during(retrying), const RetryQueuedResult());
+      await until(() => completed.contains(answerId));
+      expect(chats.completions.where((asked) => asked['id'] == answerId),
+          hasLength(1));
+    });
+  }
+
+  test('Retry on an answer taken back while the chat\'s change is being sent '
+      'says that it waits no more, and nothing is asked', () async {
+    final answerId = await queuedAnswer();
+    final chats = owui.chats..chatSaveAsked = Completer<void>();
+    final saving = chats.holdChatSaves = Completer<void>();
+    chats.startServer();
+    runtime.reportNetwork(online: true);
+    await clock.during(chats.chatSaveAsked.future);
+    final retrying = expectLater(
+      clock.during(
+        turns.retryQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
+      ),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    await runtime.container
+        .read(appDatabaseProvider)!
+        .chatsDao
+        .cancelQueuedCompletion(chatId, assistantMessageId: answerId);
+    chats.holdChatSaves = null;
+    saving.complete();
+    await retrying;
+    expect(chats.completions.where((asked) => asked['id'] == answerId), isEmpty);
   });
 
   test('a plain Retry leaves both efforts as they are', () async {

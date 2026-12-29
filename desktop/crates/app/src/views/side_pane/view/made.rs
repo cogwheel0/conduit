@@ -28,7 +28,7 @@ use gpui_kit::{
 use super::SidePane;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetCloser, SheetSpec, present_sheet_closable};
-use crate::shell::sso::tailscale_proxy;
+use crate::shell::sso::{NoPage, tailscale_proxy};
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
 use crate::stores::connection::ConnectionEvent;
@@ -257,8 +257,11 @@ impl MadePage {
             )
         });
         if let Err(e) = asking.await {
-            log::warn!("artifact: no Tailscale rule, not loaded: {e}");
-            let _ = this.update(cx, |s, cx| s.not_opened(cx));
+            log::warn!("artifact: no Tailscale rule, not loaded: {e:?}");
+            let _ = this.update(cx, |s, cx| match e {
+                NoPage::ServersUnread => s.refuse_for(cx.l10n().desktop_embed_servers_unread(), cx),
+                NoPage::Rule(_) => s.not_opened(cx),
+            });
         }
     }
 
@@ -356,18 +359,11 @@ impl MadePage {
         rule: Option<TailscaleWebViewProxyDto>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(rule) = rule
+        if rule
             .as_ref()
-            .filter(|rule| tailscale_proxy::refuses(rule, &page.web_address))
+            .is_some_and(|rule| tailscale_proxy::refuses(rule, &page.web_address))
         {
-            // Only a rule for saved servers not read names no host.
-            let words = if rule.match_domains.is_empty() {
-                cx.l10n().desktop_embed_servers_unread()
-            } else {
-                cx.l10n().desktop_embed_needs_tailscale()
-            };
-            self.refuse_for(words, cx);
-            return;
+            return self.refuse_for(cx.l10n().desktop_embed_needs_tailscale(), cx);
         }
         self.state = State::Arrived(Box::new(Arrived { page, rule }));
         cx.notify();
@@ -1070,6 +1066,35 @@ mod tests {
             State::Refused(why) => assert_eq!(why.words, words),
             _ => panic!("not refused"),
         });
+    }
+
+    /// A page that can't load says that the saved servers can't be read where
+    /// that is so, and not while they are only still loading.
+    #[gpui_kit::test]
+    fn a_page_kept_off_says_whether_the_saved_servers_are_unread(cx: &mut TestAppContext) {
+        for servers_unread in [true, false] {
+            let daemon = chats();
+            answers_with_a_page(&daemon);
+            daemon.returns::<methods::TailscaleWebviewProxy>(TailscaleWebViewProxyDto {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 1,
+                servers_unread,
+                ..Default::default()
+            });
+            let (_stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+            open(&view, vcx);
+            vcx.run_until_parked();
+            let words = vcx.update(|_, cx| match servers_unread {
+                true => cx.l10n().desktop_embed_servers_unread(),
+                false => cx.l10n().desktop_embed_needs_tailscale(),
+            });
+            let made = page(&view, vcx).expect("not opened");
+            made.read_with(vcx, |p, _| match &p.state {
+                State::Refused(why) => assert_eq!(why.words, words),
+                _ => panic!("not refused, unread: {servers_unread}"),
+            });
+        }
     }
 
     /// The accounts change for less than another sign-in (the server's

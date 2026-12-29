@@ -47,7 +47,9 @@ use super::markdown::chat_text_of;
 use super::pace::Pace;
 use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows, words_of};
+use crate::stores::chat::{
+    AnswerGroup, ChatAction, ChatStore, Role as MessageRole, RowItem, shows, words_of,
+};
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
@@ -243,6 +245,8 @@ pub struct CopyAnswerMarkdown {
     /// An answer of several messages: its parts, whose words as stored are
     /// copied, joined; none for one message.
     pub parts: Vec<String>,
+    /// Copy with Thinking: the core's words for it, or none.
+    pub with_thinking: bool,
     pub pane: Option<WeakEntity<ChatPane>>,
     pub quick_ask: Option<WeakEntity<QuickAskView>>,
 }
@@ -270,6 +274,24 @@ pub fn register_actions(cx: &mut App) {
             return;
         };
         let turn = CopyTurn::begin(cx);
+        if a.with_thinking {
+            let read = store.update(cx, |s, cx| s.answer_copy(target, &a.parts, true, cx));
+            let (Ok(read), store) = (read, store.clone()) else {
+                return;
+            };
+            cx.spawn(async move |cx| {
+                let read = read.await;
+                cx.update(|cx| match read {
+                    _ if !turn.may_write(cx) => {}
+                    Ok(text) => write_copy(&text, &sink, cx),
+                    Err(e) => {
+                        let _ = store.update(cx, |s, cx| s.failed(ChatAction::Copy, &e, cx));
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
         let markdown = a.markdown.clone();
         super::actions::with_stored_text(store, target, &a.parts, markdown, cx, move |text, cx| {
             cx.update(|cx| {
@@ -347,6 +369,8 @@ pub(super) struct AnswerActions {
     pub copy_error: Option<String>,
     /// More › Copy as Markdown.
     pub copy_markdown: bool,
+    /// More › Copy with Thinking.
+    pub copy_thinking: bool,
 }
 
 impl AnswerActions {
@@ -455,6 +479,7 @@ impl AnswerActions {
             rate: error.is_none() && ab.rate && flags.can_branch && current && !flags.hermes,
             regenerate_with: error.is_none() && again && !flags.hermes,
             copy_markdown: error.is_none() || !whole_markdown(item).is_empty(),
+            copy_thinking: stored && item.thinking,
             copy_error: error,
         }
     }
@@ -649,10 +674,12 @@ pub(crate) fn with_copied_words(
     then: impl FnOnce(String, &mut App) + 'static,
 ) {
     let turn = CopyTurn::begin(cx);
-    let read = store.update(cx, |s, cx| s.answer_copy(key, parts, cx)).ok();
+    let read = store
+        .update(cx, |s, cx| s.answer_copy(key, parts, false, cx))
+        .ok();
     cx.spawn(async move |cx| {
         let copied = match read {
-            Some(read) => read.await,
+            Some(read) => read.await.ok(),
             None => None,
         };
         let text = super::actions::stored_or_shown(copied, shown);
@@ -2167,6 +2194,7 @@ impl AssistantRow {
                     let (good, bad) = (l10n.desktop_good_response(), l10n.desktop_bad_response());
                     let rate_fully = l10n.desktop_rate_this_answer();
                     let copy_md = l10n.desktop_copy_as_markdown();
+                    let copy_thinking = l10n.copy_with_thinking();
                     let markdown = whole_markdown(&item);
                     let copy_error = offer
                         .copy_error
@@ -2207,12 +2235,14 @@ impl AssistantRow {
                             let (rate_up, rate_down, rate_sheet) = rate_actions(&store, &it);
                             let copy = |markdown: String,
                                         stored: Option<(WeakEntity<ChatStore>, String)>,
-                                        parts: Vec<String>|
+                                        parts: Vec<String>,
+                                        with_thinking: bool|
                              -> Box<dyn gpui_kit::Action> {
                                 Box::new(CopyAnswerMarkdown {
                                     markdown,
                                     stored,
                                     parts,
+                                    with_thinking,
                                     pane: pane.clone(),
                                     quick_ask: quick_ask.clone(),
                                 })
@@ -2243,13 +2273,23 @@ impl AssistantRow {
                                 menu = menu.separator();
                             }
                             if let Some((label, error)) = &copy_error {
-                                menu = menu.menu(label.clone(), copy(error.clone(), None, vec![]));
+                                menu = menu
+                                    .menu(label.clone(), copy(error.clone(), None, vec![], false));
                             }
                             if offer.copy_markdown {
                                 let stored = Some((store.clone(), ctx.target.clone()));
                                 let parts = ctx.parts.clone();
-                                menu = menu
-                                    .menu(copy_md.clone(), copy(markdown.clone(), stored, parts));
+                                menu = menu.menu(
+                                    copy_md.clone(),
+                                    copy(markdown.clone(), stored, parts, false),
+                                );
+                            }
+                            if offer.copy_thinking {
+                                let stored = Some((store.clone(), ctx.key.clone()));
+                                menu = menu.menu(
+                                    copy_thinking.clone(),
+                                    copy(String::new(), stored, ctx.parts.clone(), true),
+                                );
                             }
                             if offer.rate {
                                 menu = menu
@@ -3014,11 +3054,16 @@ impl UserRow {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        if text.trim().is_empty() || text == self.item.text {
+        let key = self.item.key.clone();
+        let unanswered = self
+            .host
+            .store
+            .upgrade()
+            .is_some_and(|s| s.read(cx).question_unanswered(&key));
+        if text.trim().is_empty() || text == self.item.text && !unanswered {
             self.cancel(cx);
             return;
         }
-        let key = self.item.key.clone();
         // The chat keeps the edit until the send is taken: a refused one
         // opens the field again with these words.
         let _ = self
@@ -4069,6 +4114,19 @@ mod activity_tests {
             markdown: Some("High water is at".into()),
             ..empty_block(MessageBlockKind::Text)
         };
+        let mut thought = RowItem {
+            thinking: true,
+            ..answer(vec![], "High water is at six.")
+        };
+        for (stored, streaming, offered) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            (thought.stored, thought.streaming) = (stored, streaming);
+            let offer = AnswerActions::of(&thought, &flags, true, &l10n);
+            assert_eq!(offer.copy_thinking, offered);
+        }
         let failed = answer(vec![text.clone(), error], "");
         let offer = AnswerActions::of(&failed, &flags, true, &l10n);
         assert!(offer.available.is_empty() && !offer.rate);

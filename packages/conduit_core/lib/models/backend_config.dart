@@ -110,6 +110,11 @@ class BackendTtsVoice {
   };
 }
 
+/// The rule for embedded pages where the server's own can't be read: nothing
+/// loads, and nothing runs.
+const String unreadableEmbedRule =
+    "default-src 'none'; form-action 'none'; base-uri 'none'";
+
 /// Subset of the backend `/api/config` response the app cares about.
 @immutable
 class BackendConfig {
@@ -149,6 +154,7 @@ class BackendConfig {
     this.enableLdap = false,
     this.enableLoginForm = true,
     this.authTrustedHeader = false,
+    this.embedRule,
   });
 
   /// The Open WebUI server version string reported by `/api/config`
@@ -272,6 +278,12 @@ class BackendConfig {
   /// (`WEBUI_AUTH_TRUSTED_EMAIL_HEADER`).
   final bool authTrustedHeader;
 
+  /// Mirrors `ui.iframe_csp`: the content security policy the server's admin
+  /// set for pages made of someone else's HTML, empty for none. Only a
+  /// signed-in read carries it; null when it wasn't said. One that can't be read
+  /// is [unreadableEmbedRule].
+  final String? embedRule;
+
   /// Whether SSO (OAuth) login is available.
   bool get hasSsoEnabled => oauthProviders.hasAnyProvider;
 
@@ -332,6 +344,7 @@ class BackendConfig {
     bool? enableLdap,
     bool? enableLoginForm,
     bool? authTrustedHeader,
+    String? embedRule,
   }) {
     return BackendConfig(
       version: version ?? this.version,
@@ -375,6 +388,7 @@ class BackendConfig {
       enableLdap: enableLdap ?? this.enableLdap,
       enableLoginForm: enableLoginForm ?? this.enableLoginForm,
       authTrustedHeader: authTrustedHeader ?? this.authTrustedHeader,
+      embedRule: embedRule ?? this.embedRule,
     );
   }
 
@@ -434,8 +448,26 @@ class BackendConfig {
       'enable_ldap': enableLdap,
       'enable_login_form': enableLoginForm,
       'auth_trusted_header': authTrustedHeader,
+      'embed_rule': ?embedRule,
     };
   }
+
+  /// Whether an `/api/config` answer without a rule comes from a server that has
+  /// no such setting. A server that has it says nothing of it to somebody who is
+  /// not signed in, and to an account that waits for approval.
+  ///
+  /// The version says so in every answer. Before 0.6.27 no other would do: that
+  /// server knows an account by its cookie alone, so the app is nobody to it.
+  /// Where a proxy leaves the version out, what only a signed-in account is told
+  /// does.
+  static bool _hasNoEmbedRule(Map<String, dynamic> json, String? version) =>
+      switch (ServerVersionCompat.knownAtLeast(
+        version,
+        ServerVersionCompat.embedRuleVersion,
+      )) {
+        final hasIt? => !hasIt,
+        null => json['permissions'] is Map || json['audio'] is Map,
+      };
 
   static BackendConfig fromJson(Map<String, dynamic> json) {
     String? version;
@@ -620,6 +652,15 @@ class BackendConfig {
     final trustedHeaderValue = json['auth_trusted_header'];
     if (trustedHeaderValue is bool) authTrustedHeader = trustedHeaderValue;
 
+    // As it was kept, or as the server says it.
+    final embedRule = switch (json) {
+      {'embed_rule': final String rule} => rule.trim(),
+      {'ui': {'iframe_csp': final String? rule}} => rule?.trim() ?? '',
+      {'ui': {'iframe_csp': _}} => unreadableEmbedRule,
+      {'ui': final ui?} when ui is! Map => unreadableEmbedRule,
+      _ => _hasNoEmbedRule(json, version) ? '' : null,
+    };
+
     // Fallback to nested format for backwards compatibility
     final features = json['features'];
     if (features is Map<String, dynamic>) {
@@ -779,6 +820,7 @@ class BackendConfig {
       enableLdap: enableLdap,
       enableLoginForm: enableLoginForm,
       authTrustedHeader: authTrustedHeader,
+      embedRule: embedRule,
     );
   }
 }

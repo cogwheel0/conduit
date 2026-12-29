@@ -69,7 +69,7 @@ use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
 mod code_runs;
-pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
+pub use code_runs::{AccountMark, CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
@@ -208,6 +208,13 @@ impl LiveTurn {
 
     pub fn streaming(&self) -> bool {
         self.phase == LivePhase::Streaming
+    }
+
+    /// It has ended, and has nothing to show.
+    fn ended_with_nothing(&self) -> bool {
+        self.phase == LivePhase::Completed
+            && self.text.trim().is_empty()
+            && !shows_anything(&self.blocks)
     }
 
     /// The error block a failed turn's row shows.
@@ -487,6 +494,9 @@ pub struct RowItem {
     /// The answer may be run again, as the core decides for it (Regenerate,
     /// Regenerate With, Retry).
     pub runs_again: bool,
+    /// The answer its row acts on holds thinking to copy (Copy with
+    /// Thinking).
+    pub thinking: bool,
 }
 
 impl RowItem {
@@ -614,6 +624,8 @@ pub enum ChatAction {
     Queued,
     /// Stop This Response (one answer of a comparison) was refused.
     StopAnswer,
+    /// An answer's words could not be read to copy them.
+    Copy,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1415,6 +1427,18 @@ impl ChatStore {
             .is_some_and(|m| m.role == "user" && m.held)
     }
 
+    /// Message `id` is a question that ends the chat with no answer, and none
+    /// shown, on its way or owed by the server: Edit sends it again even
+    /// unchanged (`isUnansweredQuestion`).
+    pub fn question_unanswered(&self, id: &str) -> bool {
+        self.live.is_none()
+            && !self.is_streaming()
+            && self
+                .messages()
+                .last()
+                .is_some_and(|m| m.id == id && m.role == "user" && !m.held)
+    }
+
     /// An answer waits in the outbox, the newest or one a message follows: its
     /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
@@ -1698,18 +1722,22 @@ impl ChatStore {
                 self.live = None;
             }
         }
-        // A held finish missed while away: the stored copy ends with the
-        // held question, and the answer the overlay waits for is gone from it
-        // for good. A send still on its way keeps its overlay, and so does a
-        // turn that started after this copy was asked for.
+        // A held finish missed while away, or a Stop before the request went
+        // out: the stored copy ends with the question, and the answer the
+        // overlay waits for is gone from it for good. A send still on its way
+        // keeps its overlay, and so does a turn that started after this copy
+        // was asked for.
         if self.pending.is_none()
             && let Some(live) = &self.live
             && !live.awaiting_id
             && self.generation > live.since
-            && messages.last().is_some_and(|m| m.role == "user" && m.held)
+            && let Some(last) = messages.last().filter(|m| m.role == "user")
+            && (last.held || live.ended_with_nothing())
             && !messages.iter().any(|m| m.id == live.message_id)
         {
-            self.held_answers.insert(live.message_id.clone());
+            if last.held {
+                self.held_answers.insert(live.message_id.clone());
+            }
             self.live = None;
             self.companions.clear();
         }
@@ -2346,6 +2374,12 @@ impl ChatStore {
         self.live.as_mut().expect("just set")
     }
 
+    fn is_answering(&self, message_id: &str) -> bool {
+        self.live
+            .as_ref()
+            .is_some_and(|l| l.message_id == message_id && l.streaming())
+    }
+
     /// An answer is on its way under `message_id` (a send, edit or
     /// regenerate was accepted); `replaces` is the answer it takes over.
     fn expect_answer(&mut self, message_id: &str, replaces: Option<String>) {
@@ -2792,6 +2826,7 @@ impl ChatStore {
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
         item.runs_again = self.runs_again(row);
+        item.thinking = self.holds_thinking(row, &item.blocks);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2962,6 +2997,7 @@ impl ChatStore {
                     turn_running: false,
                     server_written: false,
                     runs_again: false,
+                    thinking: false,
                 })
             }
             Row::Pending => {
@@ -3662,7 +3698,10 @@ impl ChatStore {
                         }
                     }
                     s.keep_row_key(&accepted.assistant_message_id, &old);
-                    s.expect_answer(&accepted.assistant_message_id, Some(old));
+                    // Over already: this reply comes after its turn's end.
+                    if s.is_answering(&accepted.assistant_message_id) {
+                        s.expect_answer(&accepted.assistant_message_id, Some(old));
+                    }
                     s.rebuild(cx);
                     // A Stop pressed while it was on its way goes out now.
                     if std::mem::take(&mut s.stop_requested) {
@@ -3737,10 +3776,7 @@ impl ChatStore {
                 Ok(accepted) => {
                     // A reply that comes after the turn has ended (or the
                     // answer settled) starts nothing again.
-                    let running = s
-                        .live
-                        .as_ref()
-                        .is_some_and(|l| l.message_id == id && l.streaming());
+                    let running = s.is_answering(&id);
                     if let Some(live) = &mut s.live
                         && live.message_id == id
                     {
@@ -6950,6 +6986,7 @@ mod tests {
                     code: None,
                     queued: false,
                     held: false,
+                    stopped_empty: false,
                 }),
                 cx,
             );
@@ -8996,6 +9033,7 @@ mod tests {
             code: None,
             queued: false,
             held: true,
+            stopped_empty: false,
         })
     }
 

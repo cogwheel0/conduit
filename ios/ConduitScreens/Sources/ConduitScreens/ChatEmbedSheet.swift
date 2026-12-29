@@ -443,19 +443,8 @@ enum EmbedAddress {
       guard webView === self.webView, let target = action.request.url?.absoluteString else {
         return decisionHandler(.cancel)
       }
-      // The document of the frame that navigates: a web page's own frame,
-      // not the core's page around it.
-      let frame = action.targetFrame ?? action.sourceFrame
-      switch EmbedPolicy.navigation(
-        target, frameUrl: frame.request.url?.absoluteString, linkActivated: action.navigationType == .linkActivated,
-        isForMainFrame: action.targetFrame?.isMainFrame ?? false)
-      {
-      case .allow: decisionHandler(.allow)
-      case .cancel: decisionHandler(.cancel)
-      case .openOutside:
-        openOutside(target)
-        decisionHandler(.cancel)
-      }
+      let loads = EmbedPolicy.loads(target, isForMainFrame: action.targetFrame?.isMainFrame ?? false)
+      decisionHandler(loads ? .allow : .cancel)
     }
 
     func webView(

@@ -164,7 +164,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// Words of the note shown are stored here that its server doesn't take, as
   /// the right to edit it is gone.
   StoredNoteStanding? _standing;
-  bool get _draftStored => _standing?.unsent ?? false;
+  bool get _draftStored => _standing?.unsentOn(_pageId) ?? false;
   ProviderSubscription<AsyncValue<StoredNoteStanding>>? _standingSub;
 
   bool get _unsent => _persistence.dirty || _draftStored;
@@ -668,6 +668,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       if (stored != null) _setNote(stored);
       _pageId = pageId;
       _settlePage(note);
+      // What to do with refused words is offered on the pages that hold them.
+      _persistence.writeRefused = _draftStored;
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
       _persistence.tookStored(
         _contentMarkdown,
@@ -752,7 +754,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// taken is offered as after a refused save.
   void _onStanding(StoredNoteStanding? standing) {
     if (!mounted || standing == null || standing == _standing) return;
-    final offered = standing.unsent && !_draftStored;
+    final offered = standing.unsentOn(_pageId) && !_draftStored;
     setState(() {
       _standing = standing;
       if (offered) {
@@ -830,30 +832,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         if (note == null) {
           return _showNoNote(reached: ref.read(isOnlineProvider));
         }
-        setState(() {
-          _note = note;
-          _titleController.text = note.title;
-          _settlePage(note);
-          _installContentDocument(
-            noteDocumentFromMarkdown(_pageMarkdown(note)),
-          );
-          _persistence.tookStored(
-            _contentMarkdown,
-            title: note.title,
-            stored: _pageMarkdown(note),
-          );
-          _linkBase = _pageMarkdown(note);
-          _updateWordCount();
-          _isLoading = false;
-          _persistence.dirty = false;
-        });
-        unawaited(_attachments.loadPending());
-        _standingSub?.close();
-        _standingSub = ref.listenManual(
-          storedNoteStandingProvider(note.id),
-          (_, next) => _onStanding(next.value),
-          fireImmediately: true,
-        );
+        _showNote(note);
       }
     } catch (e) {
       if (mounted) {
@@ -876,6 +855,31 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         });
       }
     }
+  }
+
+  void _showNote(Note note) {
+    setState(() {
+      _note = note;
+      _titleController.text = note.title;
+      _settlePage(note);
+      _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
+      _persistence.tookStored(
+        _contentMarkdown,
+        title: note.title,
+        stored: _pageMarkdown(note),
+      );
+      _linkBase = _pageMarkdown(note);
+      _updateWordCount();
+      _isLoading = false;
+      _persistence.dirty = false;
+    });
+    unawaited(_attachments.loadPending());
+    _standingSub?.close();
+    _standingSub = ref.listenManual(
+      storedNoteStandingProvider(note.id),
+      (_, next) => _onStanding(next.value),
+      fireImmediately: true,
+    );
   }
 
   /// There is no note to show. With its server not [reached] it may be there
@@ -3102,6 +3106,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         ref,
         db,
         id: id,
+        pageId: _pageId,
         accountId: _openUserId,
       );
     } catch (error, stackTrace) {
@@ -3116,8 +3121,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     // What was typed since goes along with them.
     _persistence.discard(_recovery.forgetPendingRetry);
     _persistence.writeRefused = false;
-    _standing = null;
-    await _loadNote();
+    if (!_isOpenSessionCurrent) return _loadNote();
+    // As it is stored now: the server was just asked, and may have refused.
+    final note = await _readStoredNote();
+    if (!mounted) return;
+    if (note != null) return _showNote(note);
+    setState(() => _note = null);
+    await _showNoNote(reached: true);
   }
 
   void _discardDraft() {

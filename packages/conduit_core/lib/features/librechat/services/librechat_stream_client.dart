@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
@@ -15,6 +16,17 @@ import 'package:conduit_core/services/sse_frame_scanner.dart';
 /// `settled` or `replaced` instead of a stream that may already be gone, and
 /// ends a stream whose result moved with a `reconcile` frame.
 const int kLibreChatGenerationProtocol = 2;
+
+/// The id LibreChat gives the chat that a turn of [userId] starts, so that a
+/// start asked for twice makes one chat (`NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE`,
+/// from the versions of August 2026 on; an older one makes up any id).
+String libreChatConversationStartedBy({
+  required String userId,
+  required String clientRequestId,
+}) => const Uuid().v5(
+  'd7f2518c-94b8-4fe8-97ad-2d4bdb2c9f43',
+  '$userId:$clientRequestId',
+);
 
 /// One turn to send: the body of `POST /api/agents/chat/:endpoint`.
 @immutable

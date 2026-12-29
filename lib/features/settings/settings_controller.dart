@@ -363,30 +363,15 @@ class SettingsController {
   Future<void> _handleNativeEditProfileCommitted(
     NativeEditProfileCommitted event,
   ) async {
-    try {
-      final account =
-          ref.read(accountProfileProvider).asData?.value ??
-          await ref.read(accountProfileProvider.future);
-      if (account == null) return;
-
-      await ref
-          .read(accountProfileProvider.notifier)
-          .save(
-            name: event.name.trim(),
-            profileImageUrl: event.profileImageUrl.trim(),
-            bio: event.bio,
-            gender: _normalizeOptionalNativeText(event.gender),
-            dateOfBirth: _normalizeOptionalNativeText(event.dateOfBirth),
-            timezone: account.timezone,
-          );
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'native-edit-profile-commit-failed',
-        scope: 'native/sheet',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
+    final done = await ref
+        .read(nativeSheetHydrationServiceProvider)
+        .saveProfileEdit(event.change);
+    if (done || !_attached) return;
+    final l10n = currentAppLocalizations();
+    await _surface.ask(
+      title: l10n.artifactSaveFailed,
+      actions: [NativeSheetAlertAction('ok', l10n.ok)],
+    );
   }
 
   /// Mirrors the three Open WebUI-aligned notification prefs to the server when
@@ -540,8 +525,11 @@ class SettingsController {
         case nativeAccountAutoSendId || nativeDeviceAutoSendId:
         case nativeAccountReadFinishedId || nativeDeviceReadFinishedId:
           if (value is! bool) return;
-          await setNativeVoiceSwitch(ref.read, event.id, value)
-              .onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
+          await setNativeVoiceSwitch(
+            ref.read,
+            event.id,
+            value,
+          ).onError((_, _) => _showMessage((l10n) => l10n.errorMessage));
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -737,7 +725,9 @@ class SettingsController {
             _showMessage((l10n) => l10n.notificationSystemSettingsOpenFailed);
           }
         case nativeNotificationCalendarExactId:
-          await ref.read(localNotificationServiceProvider).requestExactReminders();
+          await ref
+              .read(localNotificationServiceProvider)
+              .requestExactReminders();
           // Moves the scheduled reminders onto exact alarms if it was allowed,
           // then drops the row.
           await ref.read(calendarReminderSchedulerProvider).sync();
@@ -864,11 +854,6 @@ class SettingsController {
         stackTrace: stackTrace,
       );
     }
-  }
-
-  String? _normalizeOptionalNativeText(String? value) {
-    final trimmed = value?.trim();
-    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   /// Makes the connection with [profileId] the Voice provider, or clears it.

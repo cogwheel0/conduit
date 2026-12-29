@@ -144,7 +144,10 @@ void main() {
 
   /// Asks 'Answer slow' in [chatId], and returns once the server runs it
   /// with no word written, or with one still on its way here ([unheard]).
-  Future<void> askSlow(String chatId, {bool unheard = false}) async {
+  Future<SendTurnAccepted> askSlow(
+    String chatId, {
+    bool unheard = false,
+  }) async {
     final chats = owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..taskStarted = Completer<void>()
@@ -154,19 +157,32 @@ void main() {
     } else {
       chats.holdFirstWord = Completer<void>();
     }
-    await clock.during(
+    final sent = await clock.during(
       turns.send(
         SendTurn(chatId: chatId, model: 'kettle-model', text: 'Answer slow'),
       ),
     );
     await clock.during(chats.taskStarted.future);
     await until(() => turns.queueGet(chatId).offer);
+    return sent;
   }
 
   List<Object?> asked() => <Object?>[
     for (final completion in owui.chats.completions)
       (completion['user_message'] as Map?)?['content'],
   ];
+
+  /// What each turn's end says of its answer: whether it was stopped empty.
+  List<Object?> endedEmpty() {
+    final empty = <Object?>[];
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        empty.add(payload['stoppedEmpty']);
+      }),
+    );
+    return empty;
+  }
 
   for (final (what, unheard) in [('is written', false), ('is here', true)]) {
     test(
@@ -248,6 +264,55 @@ void main() {
     expect(asked(), <String>['And the north side?']);
   });
 
+  test('a send stopped before anything of it went out counts as taken, and '
+      'ends with its question alone', () async {
+    const chatId = 'chat-porch';
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final held = savesHeld = Completer<void>();
+    final finished = <(Object?, Object?, Object?)>[];
+    addTearDown(
+      events.tap((event, _, payload) {
+        if (event != ConduitEvents.turnFinished) return;
+        finished.add((
+          payload['messageId'],
+          payload['ok'],
+          payload['stoppedEmpty'],
+        ));
+      }),
+    );
+    final sending = clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'kettle-model',
+          text: 'Answer slow',
+        ),
+      ),
+    );
+    final database = runtime.container.read(appDatabaseProvider)!;
+    Future<void> requested(bool there) => clock.during(
+      database
+          .select(database.outboxOps)
+          .watch()
+          .firstWhere(
+            (ops) => ops.any((op) => op.kind == 'requestCompletion') == there,
+          ),
+    );
+    await requested(true);
+    final stopping = clock.during(turns.stop(chatId));
+    await requested(false);
+    savesHeld = null;
+    held.complete();
+    final sent = await sending;
+    await stopping;
+
+    // Neither a notice nor a Shortcut takes it for an answer.
+    expect(finished, [(sent.assistantMessageId, true, true)]);
+    expect(chats.completions, isEmpty);
+    final rows = await database.messagesDao.getForChat(chatId);
+    expect(rows.map((row) => row.id), [sent.userMessageId]);
+  });
+
   test('a message sent after a Stop before the request has gone out goes at '
       'once', () async {
     const chatId = 'chat-attic';
@@ -285,6 +350,7 @@ void main() {
     'a message sent after a Stop before the first word goes at once',
     () async {
       const chatId = 'chat-pantry';
+      final empty = endedEmpty();
       await askSlow(chatId);
       await clock.during(turns.stop(chatId));
       await clock.during(
@@ -297,6 +363,7 @@ void main() {
         ),
       );
       await until(() => !turns.isRunning(chatId));
+      expect(empty, <bool>[true, false]);
       expect(asked(), <String>['Answer slow', 'And the south side?']);
     },
   );
@@ -355,8 +422,11 @@ void main() {
   }
 
   /// Asks two models in [chatId], and returns once a word of the second's
-  /// answer is here, and none of the first's.
-  Future<SendTurnAccepted> compare(String chatId) async {
+  /// answer is here, unless it is to be [wordless], and none of the first's.
+  Future<SendTurnAccepted> compare(
+    String chatId, {
+    bool wordless = false,
+  }) async {
     final chats = owui.chats
       ..seed(chatId, userId: 'user-ada')
       ..comparesByHand = true
@@ -372,10 +442,12 @@ void main() {
       ),
     );
     await clock.during(chats.taskStarted.future);
+    if (wordless) return sent;
     final heard = Completer<void>();
     events.attach('probe', (e) {
       if (e.event == ConduitEvents.turnDelta &&
           e.payload['messageId'] == chats.compared[1] &&
+          e.payload['text'] == 'The' &&
           !heard.isCompleted) {
         heard.complete();
       }
@@ -406,6 +478,46 @@ void main() {
     ((history['messages'] as Map)[owui.chats.compared[0]] as Map).addAll(
       <String, Object>{'content': text, 'done': true},
     );
+  }
+
+  test('an answer stopped on another device before its first word is told as '
+      'none', () async {
+    const chatId = 'chat-loft';
+    final empty = endedEmpty();
+    final sent = await askSlow(chatId);
+    owui.chats.cancel(chatId, sent.assistantMessageId, const []);
+    await until(() => !turns.isRunning(chatId));
+    expect(empty, <bool>[true]);
+  });
+
+  for (final elsewhere in [false, true]) {
+    for (final wordless in [false, true]) {
+      test('a comparison stopped${elsewhere ? ' on another device' : ''} '
+          '${wordless ? 'before any answer has a word' : 'with one word'} '
+          '${wordless ? 'has none' : 'has an answer'}', () async {
+        const chatId = 'chat-stairs';
+        final empty = endedEmpty();
+        await compare(chatId, wordless: wordless);
+        if (elsewhere) {
+          final [first, second] = owui.chats.compared;
+          owui.chats
+            ..cancel(chatId, first, const [])
+            ..cancel(chatId, second, [
+              if (!wordless)
+                {
+                  'type': 'message',
+                  'content': [
+                    {'type': 'output_text', 'text': 'The'},
+                  ],
+                },
+            ]);
+        } else {
+          await clock.during(turns.stop(chatId));
+        }
+        await until(() => !turns.isRunning(chatId));
+        expect(empty, <bool>[wordless]);
+      });
+    }
   }
 
   /// Ends the second answer, and sends the chat's next message.

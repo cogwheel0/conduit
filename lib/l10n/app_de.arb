@@ -869,6 +869,14 @@
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
   },
+  "themePaletteDeviceLabel": "Gerätefarben",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Die Farben des Designs deines Geräts.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
+  },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
     "placeholders": {
@@ -6129,7 +6137,7 @@
   "appleIntelligenceUnsupported": "Dieses Gerät unterstützt Apple Intelligence nicht.",
   "appleIntelligenceOff": "Aktiviere Apple Intelligence, um Apple On-Device zu verwenden.",
   "appleOnDeviceNotReady": "Das On-Device-Modell von Apple wird noch geladen oder ist noch nicht bereit.",
-  "serverTakesChangesHttpsOnly": "Dieser Server nimmt Änderungen nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
+  "answerErrorLibreChatHttpsOnly": "Dieser Server nimmt Nachrichten, Änderungen und Dateien nur unter seiner https-Adresse an. Melde dich dort noch einmal an, unter Einstellungen › Konten › Konto hinzufügen.",
   "serverTakesFilesHttpsOnly": "Dieser Server nimmt Dateien nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "shortcutFocusMessageBox": "Zum Nachrichtenfeld",
   "shortcutDictate": "Diktat starten oder beenden"

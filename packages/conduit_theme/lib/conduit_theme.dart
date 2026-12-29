@@ -10,6 +10,7 @@ library;
 
 export 'src/color_tokens.dart';
 export 'src/contrast.dart';
+export 'src/device_palette.dart';
 export 'src/palette.dart';
 export 'src/registry.dart';
 export 'src/surfaces.dart';

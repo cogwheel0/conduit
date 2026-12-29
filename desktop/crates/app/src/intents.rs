@@ -600,17 +600,14 @@ async fn send_link(url: String, cx: &mut AsyncApp) -> Result<Response, Failure> 
     if url.is_empty() {
         return Err(Failure::NoLink);
     }
-    let in_charge = |cx: &App| cx.global::<AppState>().stores.accounts.read(cx).scope_key();
-    let (rpc, asked) = cx.update(|cx| {
-        (
-            cx.global::<AppState>().connection.read(cx).rpc(),
-            in_charge(cx),
-        )
-    });
+    let stores = cx.update(|cx| cx.global::<AppState>().stores.clone());
+    let rpc = cx.update(|cx| stores.connection.read(cx).rpc());
+    let asked = cx.update(|cx| stores.accounts.read(cx).scope_key());
     let read = rpc
         .call::<methods::IntentsSendLink>(&IntentLink { url: url.clone() })
         .await;
-    let now = cx.update(|cx| in_charge(cx));
+    let now = cx.update(|cx| stores.accounts.read(cx).known_scope());
+    let now = now.unwrap_or_else(|| asked.clone());
     let result = link_read(&url, read, asked.as_deref(), now.as_deref())?;
     let (mut compose_with, value) = cx.update(|cx| link_compose(&result, cx.l10n()));
     // The page is the account's it was read under: the new chat is written
@@ -1521,14 +1518,8 @@ mod tests {
     }
 
     fn finished(chat: &str) -> TurnFinished {
-        TurnFinished {
-            chat_id: chat.into(),
-            message_id: format!("{chat}-answer"),
-            ok: true,
-            code: None,
-            queued: false,
-            held: false,
-        }
+        let ended = format!(r#"{{"chatId":"{chat}","messageId":"{chat}-answer","ok":true}}"#);
+        serde_json::from_str(&ended).unwrap()
     }
 
     #[test]

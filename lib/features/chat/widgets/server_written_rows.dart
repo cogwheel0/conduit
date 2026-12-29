@@ -13,6 +13,7 @@ import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
 import '../../../shared/widgets/quiet_disclosure_line.dart';
+import '../../../shared/widgets/web_embed_scope.dart';
 import '../services/message_link_opener.dart';
 import 'unlisted_chat_navigation.dart';
 
@@ -131,9 +132,11 @@ class _ServerWrittenRow extends StatelessWidget {
                           ? AppLocalizations.of(context)!.commandNoOutput
                           : row.body,
                     ),
-                    _ => ConduitMarkdownWidget(
-                      data: row.body,
-                      onLinkTap: onLinkTap,
+                    _ => AnswerEmbedScope.ofServer(
+                      child: ConduitMarkdownWidget(
+                        data: row.body,
+                        onLinkTap: onLinkTap,
+                      ),
                     ),
                   },
                 ),

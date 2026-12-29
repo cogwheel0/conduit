@@ -86,14 +86,17 @@ pub enum Outcome {
     /// holds its question until another reply ends: no answer yet, and
     /// none failed.
     Queued,
+    /// Stopped before anything of it came: there is no answer.
+    StoppedEmpty,
 }
 
 impl Outcome {
-    /// From `turn.finished`'s `ok` and `queued`.
-    pub fn of(ok: bool, queued: bool) -> Self {
-        if queued {
+    pub fn of(finished: &conduit_protocol::TurnFinished) -> Self {
+        if finished.queued || finished.held {
             Self::Queued
-        } else if ok {
+        } else if finished.stopped_empty {
+            Self::StoppedEmpty
+        } else if finished.ok {
             Self::Answered
         } else {
             Self::Failed
@@ -102,13 +105,14 @@ impl Outcome {
 }
 
 /// Which notification a `turn.finished` would get. A queued answer gets
-/// none: nothing is ready until it goes out, and its own turn ends then.
+/// none: nothing is ready until it goes out, and its own turn ends then. Nor
+/// does one that was stopped before anything of it came.
 /// Whether it goes out, and how, is the core's decision.
 pub fn kind_for(outcome: Outcome) -> Option<NotificationKind> {
     match outcome {
         Outcome::Answered => Some(NotificationKind::Ready),
         Outcome::Failed => Some(NotificationKind::Failed),
-        Outcome::Queued => None,
+        Outcome::Queued | Outcome::StoppedEmpty => None,
     }
 }
 
@@ -694,9 +698,25 @@ mod tests {
     #[test]
     fn a_finished_turn_notifies_unless_its_answer_waits_in_the_outbox() {
         // The daemon hands a queued answer off with `ok` and `queued`.
-        assert_eq!(Outcome::of(true, true), Outcome::Queued);
-        assert_eq!(Outcome::of(true, false), Outcome::Answered);
-        assert_eq!(Outcome::of(false, false), Outcome::Failed);
+        let ends = |ok, queued, held, stopped_empty| {
+            let finished = conduit_protocol::TurnFinished {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                ok,
+                code: None,
+                queued,
+                held,
+                stopped_empty,
+            };
+            kind_for(Outcome::of(&finished))
+        };
+        assert_eq!(ends(true, true, false, false), None, "queued");
+        assert_eq!(ends(true, false, true, false), None, "held");
+        assert_eq!(ends(true, false, false, true), None, "stopped empty");
+        let ready = Some(NotificationKind::Ready);
+        assert_eq!(ends(true, false, false, false), ready);
+        let failed = Some(NotificationKind::Failed);
+        assert_eq!(ends(false, false, false, false), failed);
         assert_eq!(kind_for(Outcome::Queued), None);
         assert_eq!(kind_for(Outcome::Answered), Some(NotificationKind::Ready));
         assert_eq!(kind_for(Outcome::Failed), Some(NotificationKind::Failed));

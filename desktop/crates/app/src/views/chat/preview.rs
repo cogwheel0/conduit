@@ -21,9 +21,11 @@
 //! a file: `.html`, `.mmd` or `.json`) and Open in Browser (the same
 //! sandboxed page, written to a temporary file).
 
-use gpui_kit::{App, AppContext as _, Window};
+use gpui_kit::{App, AppContext as _, Entity, WeakEntity, Window};
 
 use super::held_page::NETWORK_SCRIPT;
+use super::server_rule;
+use crate::stores::chat::{AccountMark, ChatStore};
 
 /// mermaid 12.2.0, pinned by its SHA-256 in `assets/preview/README.md`.
 /// The inline diagram renderer ([`super::diagram`]) uses this copy too.
@@ -188,24 +190,6 @@ fn page(theme: &PreviewTheme, head: &str, body: &str) -> String {
     )
 }
 
-/// `html` with [`NETWORK_SCRIPT`] before anything of its own: only a doctype
-/// it starts with stays first.
-fn held_frame(html: &str) -> String {
-    let start = html.trim_start();
-    let doctype = start
-        .get(..9)
-        .is_some_and(|s| s.eq_ignore_ascii_case("<!doctype"));
-    let at = match start.find('>') {
-        Some(end) if doctype => html.len() - start.len() + end + 1,
-        _ => 0,
-    };
-    format!(
-        "{}<script>{NETWORK_SCRIPT}</script>{}",
-        &html[..at],
-        &html[at..]
-    )
-}
-
 /// Goes first in a page shown in a `srcdoc` frame. The frame's base is the
 /// blank page around it, so a link to `#end` would put an empty page in this
 /// one's place; with its own address as the base, the browser follows and
@@ -229,60 +213,9 @@ pub fn own_document(url: &str) -> bool {
         || url.starts_with("data:")
 }
 
-/// `snippet` placed at the start of `html`'s head: after `<head>` when it
-/// has one, else after `<html>`, else after a doctype, else first.
-fn into_head(html: &str, snippet: &str) -> String {
-    let at = head_start(html);
-    format!("{}{snippet}{}", &html[..at], &html[at..])
-}
-
-/// Where the head of a page begins: after its doctype, `<html>` and `<head>`,
-/// those it has, with nothing but comments between them. One that comes later
-/// is none: it stands in a comment, a value or a script.
-fn head_start(html: &str) -> usize {
-    let (mut at, mut from) = (0, 0);
-    loop {
-        let rest = html[from..].trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        let start = html.len() - rest.len();
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            let Some(end) = comment.find("-->") else {
-                return at;
-            };
-            from = start + "<!--".len() + end + "-->".len();
-            continue;
-        }
-        let tag = ["<!doctype", "<html", "<head"].into_iter().find(|tag| {
-            let named = rest.get(..tag.len());
-            named.is_some_and(|named| named.eq_ignore_ascii_case(tag))
-                && rest[tag.len()..].starts_with(|c: char| c == '>' || c.is_whitespace())
-        });
-        let Some((tag, end)) = tag.zip(tag_end(rest)) else {
-            return at;
-        };
-        (at, from) = (start + end, start + end);
-        if tag == "<head" {
-            return at;
-        }
-    }
-}
-
-/// Where the tag `html` begins with ends, quoted values aside.
-fn tag_end(html: &str) -> Option<usize> {
-    let mut quote = None;
-    for (i, c) in html.char_indices() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            Some(_) => {}
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c == '>' => return Some(i + 1),
-            None => {}
-        }
-    }
-    None
-}
-
-/// The page that previews `code` as `kind`.
-pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> String {
+/// The page that previews `code` as `kind`, somebody else's under `rule`
+/// ([`super::server_rule`]).
+pub fn preview_document(kind: PreviewKind, code: &str, rule: &str, theme: &PreviewTheme) -> String {
     match kind {
         PreviewKind::Html => {
             // The page's own colours win; one that sets none follows the
@@ -300,7 +233,8 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
             if code.contains("Chart") || code.contains("chart.js") {
                 head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
             }
-            let inner = held_frame(&into_head(code, &head));
+            head.push_str(&server_rule::element(rule));
+            let inner = format!("<script>{NETWORK_SCRIPT}</script>{head}{code}");
             page(
                 theme,
                 "",
@@ -335,7 +269,7 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
         PreviewKind::Chart => {
             // A Chart.js config as JSON, or a script that draws into
             // `#chart`.
-            let run = if serde_json::from_str::<serde_json::Value>(code).is_ok() {
+            let run = if !runs_its_own(kind, code) {
                 format!(
                     "new Chart(document.getElementById('chart'),{});",
                     script_safe(code)
@@ -345,7 +279,11 @@ pub fn preview_document(kind: PreviewKind, code: &str, theme: &PreviewTheme) -> 
             };
             let inner = page(
                 theme,
-                &format!("<script>{}</script>", script_safe(CHART_JS)),
+                &format!(
+                    "<script>{}</script>{}",
+                    script_safe(CHART_JS),
+                    server_rule::element(rule)
+                ),
                 &format!(
                     "<div class=\"wrap\"><canvas id=\"chart\"></canvas></div>\
                      <script>(function(){{var g=document.getElementById.bind(document);\
@@ -459,19 +397,27 @@ const EMBED_GROUND_SCRIPT: &str = include_str!("../../../assets/embed/ground.js"
 /// height. Chart.js is offered to a page that uses it, its CDN being
 /// blocked. It gets no colours of the app's, which a card of its own could
 /// swallow, but a ground its text shows on.
-pub fn embed_document(source: &str, args_text: &str, dark: bool) -> String {
+pub fn embed_document(source: &str, args_text: &str, rule: &str, dark: bool) -> String {
     let head = format!("<script>{EMBED_TEXT_SCRIPT}</script>");
     let ground = format!("<script>{EMBED_GROUND_SCRIPT}conduitEmbedDark({dark});</script>");
-    html_document(source, args_text, head, &ground)
+    html_document(source, args_text, rule, head, &ground)
 }
 
 /// The same for an HTML file, on the paper a browser puts behind a page that
 /// names no colour of its own.
-pub fn file_document(source: &str) -> String {
-    html_document(source, "", String::new(), "")
+pub fn file_document(source: &str, rule: &str) -> String {
+    html_document(source, "", rule, String::new(), "")
 }
 
-fn html_document(source: &str, args_text: &str, mut head: String, around: &str) -> String {
+/// `rule` ([`super::server_rule`]) comes after what the app puts into the page,
+/// which has to run under any, and before all of the page's own.
+fn html_document(
+    source: &str,
+    args_text: &str,
+    rule: &str,
+    mut head: String,
+    around: &str,
+) -> String {
     if !args_text.trim().is_empty() {
         head.push_str(&format!(
             "<script>window.args = {};</script>",
@@ -483,7 +429,10 @@ fn html_document(source: &str, args_text: &str, mut head: String, around: &str) 
     if source.contains("Chart") || source.contains("chart.js") {
         head.push_str(&format!("<script>{}</script>", script_safe(CHART_JS)));
     }
-    let inner = into_head(source, &head);
+    head.push_str(&server_rule::element(rule));
+    // First of all, before a doctype too: a frame's page is laid out by the
+    // standards with one, without one, or with one that comes late.
+    let inner = head + source;
     embed_page(
         "light",
         CSP,
@@ -539,7 +488,15 @@ pub fn open_code_preview(lang: &str, code: &str, window: &mut Window, cx: &mut A
         .and_then(|s| s.main_window)
         .is_some_and(|h| h == window.window_handle());
     let subtitle = if main { open_chat_title(cx) } else { None };
-    open_preview_titled(lang, code, subtitle, cx);
+    let place = if main {
+        shown_place(cx)
+    } else {
+        Place::of(
+            crate::desktop::quick_ask_chat(window.window_handle(), cx),
+            cx,
+        )
+    };
+    open_preview_titled(lang, code, subtitle, place, cx);
 }
 
 /// Preview on a block of row `key` (`message`): in the main window on the
@@ -574,8 +531,127 @@ pub fn side_pane_here(
 ) -> Option<gpui_kit::Entity<crate::views::side_pane::SidePane>> {
     let state = cx.try_global::<crate::AppState>()?;
     let view = state.main_view.as_ref()?.read(cx);
-    (state.main_window? == window.window_handle() && view.side_pane_fits(window, cx))
-        .then(|| view.side_pane.clone())
+    // It stands beside a chat alone, not a channel.
+    (state.main_window? == window.window_handle()
+        && view.shows_chat(cx)
+        && view.side_pane_fits(window, cx))
+    .then(|| view.side_pane.clone())
+}
+
+/// Where a previewed block stands, for the rule its page is under.
+#[derive(Clone)]
+pub enum Place {
+    /// In a chat, which knows whose it is, and the account it was opened for: a
+    /// window that waits for the rule can outlast the chat.
+    Chat(WeakEntity<ChatStore>, AccountMark),
+    /// In something else of that account's server: a channel, a report.
+    Account(AccountMark),
+    /// In what no Open WebUI server has: a Hermes Group Chat, a Direct chat.
+    Elsewhere,
+}
+
+impl Place {
+    /// In `chat`, or in none.
+    pub fn of(chat: Option<Entity<ChatStore>>, cx: &App) -> Self {
+        match chat {
+            Some(chat) => Self::Chat(chat.downgrade(), chat.read(cx).account()),
+            None => Self::Account(AccountMark::now(cx)),
+        }
+    }
+
+    /// Itself, or whose its chat turned out to be: that stays, whatever becomes of
+    /// the chat.
+    fn settled(self, cx: &App) -> Self {
+        match self {
+            Self::Chat(chat, account) => match chat.upgrade() {
+                Some(live) => match server_rule::is_servers(live.read(cx), cx) {
+                    Some(true) => Self::Account(account),
+                    Some(false) => Self::Elsewhere,
+                    None => Self::Chat(chat, account),
+                },
+                // It wasn't known to be another's than the server's.
+                None => Self::Account(account),
+            },
+            known => known,
+        }
+    }
+
+    /// Whether its account is still in charge, for one that has any.
+    fn lasts(&self, cx: &App) -> bool {
+        match self {
+            Self::Chat(_, account) | Self::Account(account) => *account == AccountMark::now(cx),
+            Self::Elsewhere => true,
+        }
+    }
+}
+
+/// The rule a Preview window's page is under. It follows the rule of the account
+/// the page is of, and takes none of another: once that account is no longer in
+/// charge, it stays as it is.
+pub struct PageRule {
+    place: Place,
+    rule: Option<String>,
+}
+
+impl PageRule {
+    pub fn new(kind: PreviewKind, code: &str, place: Place, cx: &App) -> Self {
+        let mut page = Self {
+            place: place.settled(cx),
+            rule: None,
+        };
+        page.look(kind, code, cx);
+        page
+    }
+
+    /// `None` while it isn't known: such a page is not shown then.
+    pub fn rule(&self) -> Option<&str> {
+        self.rule.as_deref()
+    }
+
+    /// The chat that has yet to say whose it is.
+    pub fn chat(&self) -> Option<Entity<ChatStore>> {
+        match &self.place {
+            Place::Chat(chat, _) => chat.upgrade(),
+            _ => None,
+        }
+    }
+
+    /// Whether the page waits for a rule that can still come.
+    pub fn waits(&self, cx: &App) -> bool {
+        self.rule.is_none() && self.place.lasts(cx)
+    }
+
+    /// Looks again. True when the page is under another rule now. While the rule
+    /// is read again, the page keeps its last one.
+    pub fn look(&mut self, kind: PreviewKind, code: &str, cx: &App) -> bool {
+        self.place = self.place.clone().settled(cx);
+        let now = rule_for(kind, code, &self.place, cx);
+        if now.is_none() || now == self.rule {
+            return false;
+        }
+        self.rule = now;
+        true
+    }
+}
+
+/// What the main window shows now. The chat pane keeps its last chat while
+/// another area is shown.
+fn shown_place(cx: &App) -> Place {
+    use crate::stores::navigation::{AreaItem, Selection};
+    let Some(state) = cx.try_global::<crate::AppState>() else {
+        return Place::Account(AccountMark::now(cx));
+    };
+    match state.stores.navigation.read(cx).selection() {
+        Selection::Area(AreaItem::HermesRoom(_)) => Place::Elsewhere,
+        shown if shown.is_chat() => {
+            let chat = state.main_view.as_ref().and_then(|view| {
+                let pane = view.read(cx).chat_pane.read(cx);
+                Some(pane.chat.as_ref()?.store.clone())
+            });
+            Place::of(chat, cx)
+        }
+        _ => Place::Account(AccountMark::now(cx)),
+    }
 }
 
 /// The main window's open chat's title, if it has one.
@@ -597,7 +673,7 @@ fn open_chat_title(cx: &App) -> Option<String> {
 /// returns it.
 pub fn open_preview(lang: &str, code: &str, cx: &mut App) -> Option<gpui_kit::AnyWindowHandle> {
     let subtitle = open_chat_title(cx);
-    open_preview_titled(lang, code, subtitle, cx)
+    open_preview_titled(lang, code, subtitle, shown_place(cx), cx)
 }
 
 /// The file a block saves as: its kind's extension on `stem` (the chat's
@@ -628,10 +704,11 @@ pub fn open_preview_titled(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
+    place: Place,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let theme = PreviewTheme::from_theme(conduit_components::ActiveConduitTheme::conduit(cx));
-    open_preview_themed(lang, code, subtitle, theme, cx)
+    open_preview_themed(lang, code, subtitle, place, theme, cx)
 }
 
 /// [`open_preview_titled`] in the colours of `theme` (the side pane's,
@@ -640,11 +717,25 @@ pub fn open_preview_themed(
     lang: &str,
     code: &str,
     subtitle: Option<String>,
+    place: Place,
     theme: PreviewTheme,
     cx: &mut App,
 ) -> Option<gpui_kit::AnyWindowHandle> {
     let kind = preview_kind(lang)?;
-    let html = preview_document(kind, code, &theme);
+    let page = PageRule::new(kind, code, place, cx);
+    // The browser would keep a page that says so: Preview is pressed again.
+    #[cfg(not(target_os = "macos"))]
+    if page.rule().is_none() {
+        if let Some(state) = cx.try_global::<crate::AppState>() {
+            let toasts = state.stores.toasts.clone();
+            let said = crate::l10n::ActiveL10n::l10n(cx).we_couldnt_reach_server();
+            toasts.update(cx, |t, cx| {
+                t.show(conduit_protocol::NoticeLevel::Error, said, cx)
+            });
+        }
+        return None;
+    }
+    let html = shown_document(kind, code, page.rule(), &theme, cx);
     let l10n = crate::l10n::ActiveL10n::l10n(cx);
     let title = match kind {
         PreviewKind::Html => l10n.desktop_preview_html_title(),
@@ -662,6 +753,7 @@ pub fn open_preview_themed(
             macos::Opened {
                 title,
                 subtitle,
+                page,
                 kind,
                 code: code.to_string(),
                 html,
@@ -675,9 +767,55 @@ pub fn open_preview_themed(
     // default browser, as the Preview window's Open in Browser does.
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (subtitle, theme);
+        let _ = (subtitle, page, theme);
         open_in_browser(&title, &html, cx);
         None
+    }
+}
+
+/// Whether the preview of `code` runs what somebody else wrote: HTML, or a chart
+/// that is a script. A diagram, and a chart's config, are data the app draws.
+fn runs_its_own(kind: PreviewKind, code: &str) -> bool {
+    match kind {
+        PreviewKind::Html => true,
+        PreviewKind::Mermaid => false,
+        PreviewKind::Chart => serde_json::from_str::<serde_json::Value>(code).is_err(),
+    }
+}
+
+/// The rule a preview of `code` in `place` is under, empty for none; `None`
+/// while it isn't known, or its account is no longer in charge.
+pub fn rule_for(kind: PreviewKind, code: &str, place: &Place, cx: &App) -> Option<String> {
+    if !runs_its_own(kind, code) {
+        return Some(String::new());
+    }
+    match place.clone().settled(cx) {
+        Place::Elsewhere => Some(String::new()),
+        place => place
+            .lasts(cx)
+            .then(|| server_rule::of_account(cx))
+            .flatten(),
+    }
+}
+
+/// [`preview_document`], or why there is none while its rule isn't known.
+fn shown_document(
+    kind: PreviewKind,
+    code: &str,
+    rule: Option<&str>,
+    theme: &PreviewTheme,
+    cx: &App,
+) -> String {
+    match rule {
+        Some(rule) => preview_document(kind, code, rule, theme),
+        None => page(
+            theme,
+            "",
+            &format!(
+                "<div class=\"wrap\"><p>{}</p></div>",
+                escape_html(&crate::l10n::ActiveL10n::l10n(cx).we_couldnt_reach_server())
+            ),
+        ),
     }
 }
 
@@ -840,339 +978,142 @@ pub fn save_code(
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
-    use std::rc::Rc;
-    use std::time::Duration;
-
-    use conduit_components::ActiveConduitTheme as _;
-    use conduit_components::announce::Says as _;
-    use conduit_components::assets::IconName;
-    use conduit_components::views::kit::IconButton;
-    use conduit_components::window::{
-        TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_region, open_window_clear_root,
-    };
-    use gpui_kit::prelude::*;
-    use gpui_kit::{
-        App, Bounds, ClipboardItem, Context, Entity, FontWeight, Role, SharedString, Task,
-        WeakEntity, Window, WindowBounds, div, px, size,
-    };
-    use gpui_webview::WebView;
-
-    use super::super::held_page::{self, HeldPage};
-    use super::PreviewKind;
-    use crate::l10n::ActiveL10n as _;
-
-    /// What a Preview window shows and offers.
-    pub struct Opened {
-        /// What it previews ("HTML Preview").
-        pub title: String,
-        /// The chat it came from.
-        pub subtitle: Option<String>,
-        pub kind: PreviewKind,
-        /// The block's code (Copy Code, Save…).
-        pub code: String,
-        /// The sandboxed page (Open in Browser).
-        pub html: String,
-    }
-
-    struct PreviewWindow {
-        opened: Opened,
-        webview: Entity<WebView>,
-        page: HeldPage<held_page::Web>,
-        /// Its content rules can't be set: no page is shown.
-        refused: bool,
-        _held: Option<Task<()>>,
-        /// Copy Code just ran: its button shows a check for a moment.
-        copied: bool,
-        /// Saving failed: said in the toolbar.
-        save_failed: bool,
-        /// Open in Browser couldn't write its page: said where a failed
-        /// Save… is.
-        browser_failed: bool,
-        /// The colours its page was last loaded in, while it follows the
-        /// app's; `None` for a page in colours of its own.
-        theme: Option<super::PreviewTheme>,
-        _reset: Option<Task<()>>,
-    }
-
-    impl PreviewWindow {
-        fn copy(&mut self, cx: &mut Context<Self>) {
-            cx.write_to_clipboard(ClipboardItem::new_string(self.opened.code.clone()));
-            let said = cx.l10n().desktop_code_copied();
-            conduit_components::announce::announce(
-                said,
-                conduit_components::announce::Priority::Medium,
-                cx,
-            );
-            self.copied = true;
-            self._reset = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1500))
-                    .await;
-                this.update(cx, |s, cx| {
-                    s.copied = false;
-                    cx.notify();
-                })
-                .ok();
-            }));
-            cx.notify();
-        }
-
-        /// Save…: the block as a file, where the save panel says (in
-        /// Downloads at first, named after the chat).
-        fn save(&mut self, cx: &mut Context<Self>) {
-            let stem = self
-                .opened
-                .subtitle
-                .clone()
-                .unwrap_or_else(|| self.opened.title.clone());
-            let this = cx.entity().downgrade();
-            super::save_code(
-                self.opened.kind,
-                &stem,
-                self.opened.code.clone(),
-                move |failed, cx| {
-                    this.update(cx, |s, cx| {
-                        s.save_failed = failed;
-                        cx.notify();
-                    })
-                    .ok();
-                },
-                cx,
-            );
-        }
-
-        /// Open in Browser: the same sandboxed, network-less page.
-        fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-            self.browser_failed =
-                !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
-            cx.notify();
-        }
-    }
-
-    impl Render for PreviewWindow {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            if let Some(loaded) = &self.theme {
-                let now = super::PreviewTheme::from_theme(cx.conduit());
-                if &now != loaded {
-                    let html = super::preview_document(self.opened.kind, &self.opened.code, &now);
-                    self.page.load(&html);
-                    self.opened.html = html;
-                    self.theme = Some(now);
-                }
-            }
-            let t = cx.conduit().clone();
-            let r = t.roles;
-            let m = t.metrics;
-            let l10n = cx.l10n().clone();
-            let this = cx.entity().downgrade();
-            let act = |f: fn(&mut PreviewWindow, &mut Context<PreviewWindow>)| {
-                let this = this.clone();
-                Rc::new(
-                    move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                        this.update(cx, f).ok();
-                    },
-                ) as conduit_components::views::kit::ClickHandler
-            };
-            // A unified toolbar, as Preview's and Safari's: the title with
-            // the chat under it beside the traffic lights, the commands at
-            // the trailing edge.
-            let heading = div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(m.control))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(SharedString::from(self.opened.title.clone())),
-                )
-                .when_some(self.opened.subtitle.clone(), |d, sub| {
-                    d.child(
-                        div()
-                            .id("preview-subtitle")
-                            .truncate()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(sub)),
-                    )
-                });
-            let toolbar = div()
-                .id("preview-toolbar")
-                .role(Role::Toolbar)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .when(self.save_failed || self.browser_failed, |d| {
-                    let said = if self.browser_failed {
-                        l10n.desktop_embed_load_failed()
-                    } else {
-                        l10n.desktop_preview_save_failed()
-                    };
-                    d.child(
-                        div()
-                            .id("preview-save-failed")
-                            .role(Role::Status)
-                            .pr(px(6.))
-                            .text_size(px(m.small))
-                            .text_color(r.danger)
-                            .says(SharedString::from(said)),
-                    )
-                })
-                .child(
-                    IconButton::new(
-                        "preview-copy",
-                        if self.copied {
-                            IconName::Check
-                        } else {
-                            IconName::Copy
-                        },
-                        l10n.desktop_preview_copy_code(),
-                    )
-                    .size(30., 16.)
-                    .round()
-                    .tooltip(if self.copied {
-                        l10n.desktop_copied()
-                    } else {
-                        l10n.desktop_preview_copy_code()
-                    })
-                    .on_click(act(Self::copy)),
-                )
-                .child(
-                    IconButton::new(
-                        "preview-save",
-                        IconName::Download,
-                        l10n.desktop_preview_save(),
-                    )
-                    .size(30., 16.)
-                    .round()
-                    .on_click(act(Self::save)),
-                )
-                .child(
-                    IconButton::new(
-                        "preview-open-in-browser",
-                        IconName::Globe,
-                        l10n.desktop_preview_open_in_browser(),
-                    )
-                    .size(30., 16.)
-                    .round()
-                    .on_click(act(Self::open_in_browser)),
-                );
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(r.window)
-                .child(
-                    drag_region("preview-titlebar")
-                        .h(px(TOOLBAR_HEIGHT))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .pl(px(TRAFFIC_LIGHTS_WIDTH + 6.))
-                        .pr(px(12.))
-                        .child(div().flex_1().min_w_0().child(heading))
-                        .child(toolbar),
-                )
-                .child(if self.refused {
-                    div()
-                        .id("preview-refused")
-                        .role(Role::Status)
-                        .flex_1()
-                        .p(px(20.))
-                        .text_size(px(m.body))
-                        .text_color(r.text_subtle)
-                        .says(SharedString::from(l10n.desktop_embed_load_failed()))
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.webview.clone())
-                        .into_any_element()
-                })
-        }
-    }
-
-    pub fn open(
-        opened: Opened,
-        theme: &super::PreviewTheme,
-        follows: bool,
-        cx: &mut App,
-    ) -> Option<gpui_kit::AnyWindowHandle> {
-        let title = opened.title.clone();
-        let html = opened.html.clone();
-        // The page's background, so nothing flashes white while it loads.
-        let bg = {
-            let hex = theme.background.trim_start_matches('#');
-            let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
-            (byte(0), byte(2), byte(4), 255)
-        };
-        let bounds = Bounds::centered(None, size(px(860.), px(640.)), cx);
-        let mut options = conduit_components::window::window_options(&title, bounds, false, true);
-        options.window_bounds = Some(WindowBounds::Windowed(bounds));
-        options.window_min_size = Some(size(px(360.), px(280.)));
-        let kept = follows.then(|| theme.clone());
-        let opened = open_window_clear_root(options, cx, |window, cx| {
-            let builder = wry::WebViewBuilder::new()
-                .with_incognito(true)
-                .with_devtools(false)
-                .with_background_color(bg)
-                .with_initialization_script_for_main_only(held_page::frame_scripts(), false)
-                // Only the document itself (and its about:srcdoc frame).
-                .with_navigation_handler(|url: String| super::own_document(&url))
-                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
-            let webview = cx.new(|cx| {
-                let webview = WebView::build(builder, window, cx)
-                    .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
-                webview
-            });
-            let page = held_page::hold(webview.read(cx).raw(), &held_page::host_rules(&[], &[]));
-            page.load(&html);
-            let refused = page.refused();
-            cx.new(|cx| PreviewWindow {
-                opened,
-                webview,
-                page,
-                refused: false,
-                _held: refused.map(|refused| {
-                    cx.spawn(async move |this: WeakEntity<PreviewWindow>, cx| {
-                        if refused.await.is_ok() {
-                            this.update(cx, |s, cx| {
-                                s.refused = true;
-                                // Out of the tree alone, it would stay where
-                                // it was last drawn, over the words.
-                                s.webview.update(cx, |view, _| view.hide());
-                                cx.notify();
-                            })
-                            .ok();
-                        }
-                    })
-                }),
-                copied: false,
-                save_failed: false,
-                browser_failed: false,
-                theme: kept,
-                _reset: None,
-            })
-        });
-        match opened {
-            Ok((handle, _)) => Some(handle),
-            Err(e) => {
-                log::error!("could not open a preview: {e}");
-                None
-            }
-        }
-    }
-}
+mod macos;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_is_under_the_servers_rule_before_anything_of_its_own() {
+        use super::*;
+        let theme = PreviewTheme::plain(false);
+        let source = "<!doctype html><html><head><script>first()</script>";
+        let rule = "script-src 'none'; img-src \"x\"";
+        for (page, ours) in [
+            (
+                embed_document(source, "{}", rule, false),
+                EMBED_FRAME_SCRIPT,
+            ),
+            (file_document(source, rule), EMBED_FRAME_SCRIPT),
+            (
+                preview_document(PreviewKind::Html, source, rule, &theme),
+                NETWORK_SCRIPT,
+            ),
+        ] {
+            // Beside the app's own policy, which stays.
+            assert!(page.contains(CSP));
+            let at = page
+                .find(&escape_html(&server_rule::element(rule)))
+                .expect("the rule is in the frame's page");
+            // Nothing of the page comes before the app's part.
+            assert!(at < page.find("&lt;!doctype html&gt;&lt;html&gt;").unwrap());
+            assert!(page.find(&escape_html(ours)).unwrap() < at);
+        }
+        assert!(!file_document(source, "").contains("script-src &amp;"));
+    }
+
+    #[test]
+    fn a_chart_that_is_a_script_is_under_the_servers_rule() {
+        use super::*;
+        let theme = PreviewTheme::plain(false);
+        let chart = PreviewKind::Chart;
+        let script = "new Chart(document.getElementById('tides'), {type: 'bar'})";
+        assert!(runs_its_own(chart, script));
+        assert!(!runs_its_own(chart, "{\"type\": \"bar\"}"));
+        assert!(!runs_its_own(PreviewKind::Mermaid, "graph TD"));
+
+        let rule = "script-src 'none'";
+        let page = preview_document(chart, script, rule, &theme);
+        let at = page
+            .find(&escape_html(&server_rule::element(rule)))
+            .expect("the rule is in the frame's page");
+        assert!(at < page.find("getElementById(&#39;tides&#39;)").unwrap());
+        assert!(!preview_document(chart, script, "", &theme).contains("script-src &amp;"));
+    }
+
+    /// Sets the rule the account in charge has now.
+    fn say(rule: Option<&str>, cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            let session = cx.global::<crate::AppState>().stores.session.clone();
+            session.update(cx, |s, _| {
+                s.system_capabilities = Some(conduit_protocol::Capabilities {
+                    embed_rule: rule.map(Into::into),
+                    ..Default::default()
+                });
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_window_follows_the_rule_of_its_own_account_alone(cx: &mut gpui_kit::TestAppContext) {
+        use super::*;
+        use crate::stores::rpc::fake::FakeDaemon;
+        let html = PreviewKind::Html;
+        let strict = "script-src 'none'";
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+
+        // A channel's, before the rule is known, and one that is under a rule.
+        say(None, cx);
+        let channel = |cx: &App| Place::Account(AccountMark::now(cx));
+        let mut waiting = cx.update(|cx| PageRule::new(html, "", channel(cx), cx));
+        assert!(cx.update(|cx| waiting.waits(cx)) && waiting.rule().is_none());
+        say(Some(""), cx);
+        let mut open = cx.update(|cx| PageRule::new(html, "", channel(cx), cx));
+        assert_eq!(open.rule(), Some(""));
+        say(Some(strict), cx);
+        assert!(cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+        // Read again, it stays as it is.
+        say(None, cx);
+        assert!(!cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+
+        // Another account, whose rule is no business of either.
+        cx.update(crate::stores::chat::forget_held_edits);
+        say(Some(""), cx);
+        assert!(!cx.update(|cx| waiting.look(html, "", cx)));
+        assert!(waiting.rule().is_none() && !cx.update(|cx| waiting.waits(cx)));
+        assert!(!cx.update(|cx| open.look(html, "", cx)));
+        assert_eq!(open.rule(), Some(strict));
+    }
+
+    #[gpui_kit::test]
+    fn a_direct_chats_window_stays_without_a_rule_once_the_chat_is_gone(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::*;
+        use crate::stores::rpc::fake::FakeDaemon;
+        use conduit_protocol::{ChatResult, methods};
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(ChatResult {
+            chat: serde_json::from_value(serde_json::json!({
+                "summary": {"id": "tides", "title": "Tides", "updatedAtMs": 1},
+                "messages": [],
+            }))
+            .unwrap(),
+        });
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        say(Some("script-src 'none'"), cx);
+        let subscribe: crate::stores::chat::Subscribe = std::rc::Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let chat = cx.new(|cx| ChatStore::new(rpc, subscribe, "tides".into(), cx));
+        cx.run_until_parked();
+        let html = PreviewKind::Html;
+        let mut page = cx.update(|cx| {
+            let place = Place::of(Some(chat.clone()), cx);
+            PageRule::new(html, "", place, cx)
+        });
+        assert_eq!(page.rule(), Some(""));
+        drop(chat);
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| page.look(html, "", cx)));
+        assert_eq!(page.rule(), Some(""));
+    }
+
     #[test]
     fn a_page_is_as_high_as_the_core_shows_it() {
         for case in crate::shared_cases::cases("web_embed/shown_height.json") {
@@ -1301,6 +1242,7 @@ mod tests {
         let doc = preview_document(
             PreviewKind::Html,
             "<h1 onclick=\"x()\">Hi</h1><script src=\"https://cdn.example/x.js\"></script>",
+            "",
             &PreviewTheme::plain(false),
         );
         assert!(doc.contains("Content-Security-Policy"));
@@ -1314,6 +1256,7 @@ mod tests {
         let chart = preview_document(
             PreviewKind::Html,
             "<head></head><canvas id=c></canvas><script>new Chart(c,{})</script>",
+            "",
             &PreviewTheme::plain(true),
         );
         assert!(chart.contains("Chart.js v4"));
@@ -1341,9 +1284,9 @@ mod tests {
         let theme = PreviewTheme::plain(false);
         let source = "<a href=\"#end\">End</a>";
         for page in [
-            preview_document(PreviewKind::Html, source, &theme),
-            embed_document(source, "", false),
-            file_document(source),
+            preview_document(PreviewKind::Html, source, "", &theme),
+            embed_document(source, "", "", false),
+            file_document(source, ""),
         ] {
             assert!(page.contains(&escape_html(PART_LINKS_HEAD)));
             // Without this the browser ignores the base.
@@ -1356,6 +1299,7 @@ mod tests {
         let doc = embed_document(
             "<p>Board</p><script>draw(window.args)</script>",
             "{\"port\":\"</script>\"}",
+            "",
             false,
         );
         assert!(doc.contains("connect-src 'none'") && doc.contains("default-src 'none'"));
@@ -1385,6 +1329,7 @@ mod tests {
         let m = preview_document(
             PreviewKind::Mermaid,
             "graph TD\nA-->B",
+            "",
             &PreviewTheme::plain(true),
         );
         assert!(m.contains("securityLevel: 'strict'") && m.contains("startOnLoad: false"));
@@ -1397,6 +1342,7 @@ mod tests {
         let c = preview_document(
             PreviewKind::Chart,
             "{\"type\":\"bar\",\"data\":{}}",
+            "",
             &PreviewTheme::plain(false),
         );
         assert!(c.contains(
@@ -1405,6 +1351,7 @@ mod tests {
         let script = preview_document(
             PreviewKind::Chart,
             "draw('</SCRIPT>')",
+            "",
             &PreviewTheme::plain(false),
         );
         assert!(script.contains("draw(&#39;&lt;\\/SCRIPT&gt;&#39;)"));
@@ -1417,7 +1364,7 @@ mod tests {
     #[test]
     fn chart_code_runs_sandboxed_and_cannot_navigate() {
         let code = "location.replace('https://preview-collector.example/?v=1')";
-        let doc = preview_document(PreviewKind::Chart, code, &PreviewTheme::plain(false));
+        let doc = preview_document(PreviewKind::Chart, code, "", &PreviewTheme::plain(false));
         // Only the sandboxed frame holds the model's code: the page itself
         // (all Open in Browser has) runs none of it.
         let (page, frame) = doc
@@ -1436,42 +1383,12 @@ mod tests {
     #[test]
     fn html_follows_the_window_mode_unless_it_sets_its_own_colours() {
         let dark = PreviewTheme::plain(true);
-        let doc = preview_document(PreviewKind::Html, "<p>Tide board</p>", &dark);
+        let doc = preview_document(PreviewKind::Html, "<p>Tide board</p>", "", &dark);
         // Inside the sandboxed frame (escaped into srcdoc) and on the page.
         assert!(doc.contains("color-scheme:dark"));
         assert!(
             doc.contains("&lt;meta name=&quot;color-scheme&quot; content=&quot;dark&quot;&gt;")
         );
         assert!(!doc.contains("background:#fff"));
-        // Placed in the page's head, after its doctype and <head>.
-        let html =
-            "<!DOCTYPE html><html lang=en><head><title>x</title></head><body>b</body></html>";
-        let placed = into_head(html, "<!--s-->");
-        assert!(placed.starts_with("<!DOCTYPE html><html lang=en><head><!--s--><title>"));
-        assert_eq!(into_head("<p>a</p>", "<!--s-->"), "<!--s--><p>a</p>");
-        assert_eq!(
-            into_head("<!doctype html><p>a</p>", "<!--s-->"),
-            "<!doctype html><!--s--><p>a</p>"
-        );
-        // What stands in a comment, a quoted value or a script is no head.
-        for (before, after) in [
-            ("<!-- <head> --><html><head>", "<title>x</title>"),
-            (
-                "<!-- a page --><!doctype html>\n<!-- <head> --><HTML>",
-                "<p>a</p>",
-            ),
-            ("<html data-old=\"<head>\">", "<p>a</p>"),
-            ("<html><head data-of='a > b'>", "<title>x</title>"),
-            ("", "<script>const page = '<html><head>';</script>"),
-            ("", "<!-- never closed <head>"),
-        ] {
-            let placed = into_head(&format!("{before}{after}"), "<!--s-->");
-            assert_eq!(placed, format!("{before}<!--s-->{after}"));
-        }
-        // <header> is not <head>.
-        assert_eq!(
-            into_head("<header>h</header>", "<!--s-->"),
-            "<!--s--><header>h</header>"
-        );
     }
 }

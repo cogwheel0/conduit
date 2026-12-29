@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:conduit/features/chat/services/chat_refusal_notices.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -51,19 +54,34 @@ void main() {
     addTearDown(notices.dispose);
   }
 
-  testWidgets('one refusal names its chat, a long title cut', (tester) async {
-    await start(tester);
-    notices.add(ChatRefusal.moved, 'Herons');
-    await tester.pump(quiet);
-    expect(requests.said, [en.chatMoveRefused('Herons')]);
-
-    notices.add(ChatRefusal.gone, 'Herons and egrets ' * 9);
-    await tester.pump(quiet);
-    expect(
-      requests.said.last,
-      en.chatGoneFromServer('Herons and egrets Herons and egrets Her…'),
-    );
-  });
+  final cases =
+      (jsonDecode(
+            File(
+              'packages/conduit_core/test/fixtures/refused_chat_notices.json',
+            ).readAsStringSync(),
+          ) as Map<String, dynamic>)['cases']
+          as List<dynamic>;
+  for (final one in cases.cast<Map<String, dynamic>>()) {
+    testWidgets('${one['name']}', (tester) async {
+      await start(tester);
+      for (final refused in (one['refused'] as List).cast<Map>()) {
+        notices.add(
+          ChatRefusal.values.byName(refused['refusal'] as String),
+          refused['title'] as String,
+        );
+      }
+      await tester.pump(quiet);
+      final title = one['title'] as String? ?? en.untitled;
+      expect(requests.said, [
+        switch (one['says']) {
+          'chatChangeRefused' => en.chatChangeRefused(title),
+          'chatMoveRefused' => en.chatMoveRefused(title),
+          'chatGoneFromServer' => en.chatGoneFromServer(title),
+          _ => en.chatChangesRefused,
+        },
+      ]);
+    });
+  }
 
   testWidgets('ten at the first start are said once', (tester) async {
     await start(tester);
@@ -74,22 +92,6 @@ void main() {
     await tester.pump(quiet);
     expect(requests.said, [en.chatChangesRefused]);
   });
-
-  for (final (refusals, sentence) in [
-    ([ChatRefusal.changed, ChatRefusal.changed], en.chatChangeRefused),
-    ([ChatRefusal.moved, ChatRefusal.changed], en.chatChangeRefused),
-    ([ChatRefusal.changed, ChatRefusal.gone], en.chatGoneFromServer),
-  ]) {
-    testWidgets('one chat with ${refusals.map((r) => r.name).join(' and ')} '
-        'is named, once', (tester) async {
-      await start(tester);
-      for (final refusal in refusals) {
-        notices.add(refusal, 'Herons');
-      }
-      await tester.pump(quiet);
-      expect(requests.said, [sentence('Herons')]);
-    });
-  }
 
   testWidgets('one found in the background is said once the app is back', (
     tester,

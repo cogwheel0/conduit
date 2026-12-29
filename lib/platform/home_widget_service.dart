@@ -323,6 +323,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
           asked: asked,
           focusComposer: false,
           resetChat: true,
+          brings: true,
         );
     if (request == null) return;
 
@@ -369,6 +370,7 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
           asked: asked,
           focusComposer: false,
           resetChat: true,
+          brings: true,
         );
     if (request == null) return;
 

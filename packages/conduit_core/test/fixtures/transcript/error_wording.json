@@ -176,6 +176,7 @@
     {"code": "optionsConflict", "key": "answerErrorOptionsConflict", "named": false},
     {"code": "accountBlocked", "key": "answerErrorAccountBlocked", "named": true},
     {"code": "httpsOnly", "key": "serverTakesHttpsOnly", "named": false},
+    {"code": "libreChatHttpsOnly", "key": "answerErrorLibreChatHttpsOnly", "named": false},
     {"code": "hermesReadOnly", "key": "answerErrorHermesReadOnly", "named": false},
     {"code": "hermesChatGone", "key": "answerErrorHermesChatGone", "named": false},
     {"code": "hermesUnsure", "key": "answerErrorHermesUnsure", "named": false},

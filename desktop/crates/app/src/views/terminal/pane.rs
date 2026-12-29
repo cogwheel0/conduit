@@ -22,7 +22,7 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, bare_input};
 use conduit_protocol::{
     Event, TerminalAttach, TerminalAttached, TerminalHandleRef, TerminalPort, TerminalPortsOpen,
-    TerminalShells, TerminalWatch, events, methods,
+    TerminalShells, events, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -33,10 +33,11 @@ use gpui_kit::{
 
 use super::console::{self, Console, ConsoleEvent, LinkStatus};
 use super::files::{FilesView, NeedsTerminal};
-use super::viewer::SESSION_ENDED;
+use super::viewer::{SESSION_ENDED, handle_is_missing};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::views::not_loaded;
 
 /// Settings › Keyboard › "Use Option as Meta Key".
 fn option_as_meta(cx: &App) -> bool {
@@ -120,6 +121,16 @@ impl Attach {
     }
 }
 
+/// How reading the listening ports went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortsRead {
+    Pending,
+    Done,
+    /// There is no list: one with ports in it stays when it can't be read
+    /// again.
+    Failed,
+}
+
 pub struct TerminalPane {
     stores: Stores,
     server_id: String,
@@ -128,7 +139,10 @@ pub struct TerminalPane {
     pub files: Entity<FilesView>,
     mode: Mode,
     ports: Vec<TerminalPort>,
-    ports_loaded: bool,
+    ports_read: PortsRead,
+    /// The newest word on the ports, a read begun or what the daemon told: a
+    /// read begun before it says nothing any more.
+    ports_word: u64,
     ports_open: bool,
     /// Their section's height as last drawn.
     ports_height: Rc<Cell<f32>>,
@@ -248,7 +262,8 @@ impl TerminalPane {
                             }
                             if let Some(ports) = &changed.ports {
                                 this.ports = ports.clone();
-                                this.ports_loaded = true;
+                                this.ports_read = PortsRead::Done;
+                                this.ports_word += 1;
                                 cx.notify();
                             }
                         }
@@ -291,7 +306,8 @@ impl TerminalPane {
             files,
             mode: Mode::Console,
             ports: vec![],
-            ports_loaded: false,
+            ports_read: PortsRead::Pending,
+            ports_word: 0,
             ports_open: false,
             ports_height: Default::default(),
             shell_title: None,
@@ -338,6 +354,28 @@ impl TerminalPane {
     #[cfg(test)]
     pub fn ports_open(&self) -> bool {
         self.ports_open
+    }
+
+    /// How reading the ports went. Without the terminal they can't be read,
+    /// and that there were none before says nothing of now.
+    pub fn ports_read(&self) -> PortsRead {
+        match &self.attach {
+            _ if !self.ports.is_empty() => self.ports_read,
+            Attach::Ready(_) => self.ports_read,
+            Attach::Pending => PortsRead::Pending,
+            Attach::Failed | Attach::Away => PortsRead::Failed,
+        }
+    }
+
+    /// Try Again: for the terminal, where it is that which is missing. Another
+    /// account's is refused until its own is back, which attaches by itself.
+    pub fn read_ports_again(&mut self, cx: &mut Context<Self>) {
+        match self.attach {
+            Attach::Away => {}
+            Attach::Failed => self.reconnect(cx),
+            _ if self.files.read(cx).is_handle_gone() => self.attach(cx),
+            _ => self.load_ports(cx),
+        }
     }
 
     /// How tall the ports under the console are, as last drawn.
@@ -475,21 +513,11 @@ impl TerminalPane {
         self.attach = Attach::Ready(attached.clone());
         let handle = attached.handle.clone();
         self.files
-            .update(cx, |f, cx| f.open(handle.clone(), attached.cwd.clone(), cx));
+            .update(cx, |f, cx| f.open(handle, attached.cwd.clone(), cx));
         if attached.supported {
             self.connect(cx);
         }
         self.load_ports(cx);
-        let rpc = self.stores.connection.read(cx).rpc();
-        let watch = rpc.call::<methods::TerminalWatch>(&TerminalWatch {
-            handle,
-            path: attached.cwd,
-        });
-        self._tasks.push(cx.spawn(async move |_, _| {
-            if let Err(e) = watch.await {
-                log::warn!("terminal.watch: {e}");
-            }
-        }));
         cx.notify();
     }
 
@@ -590,17 +618,34 @@ impl TerminalPane {
         let Some(handle) = self.handle().map(str::to_string) else {
             return;
         };
+        if self.ports.is_empty() {
+            self.ports_read = PortsRead::Pending;
+            cx.notify();
+        }
+        self.ports_word += 1;
+        let word = self.ports_word;
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::TerminalPorts>(&TerminalHandleRef { handle });
         self._tasks.push(cx.spawn(async move |this, cx| {
             let result = call.await;
             this.update(cx, |p, cx| {
+                if p.ports_word != word {
+                    return;
+                }
                 match result {
                     Ok(ports) => {
                         p.ports = ports.ports;
-                        p.ports_loaded = true;
+                        p.ports_read = PortsRead::Done;
                     }
-                    Err(e) => log::warn!("terminal.ports: {e}"),
+                    Err(e) => {
+                        log::warn!("terminal.ports: {e}");
+                        if handle_is_missing(&e) || e.code.as_str() == SESSION_ENDED {
+                            p.files.update(cx, |f, _| f.handle_went());
+                        }
+                        if p.ports.is_empty() {
+                            p.ports_read = PortsRead::Failed;
+                        }
+                    }
                 }
                 cx.notify();
             })
@@ -1101,7 +1146,25 @@ impl TerminalPane {
             .child(header);
         if open {
             let mut list = div().flex().flex_col().max_h(px(180.)).pb(px(6.));
-            if !self.ports_loaded {
+            let read = self.ports_read();
+            if read == PortsRead::Failed && self.attach == Attach::Away {
+                list = list.child(
+                    div()
+                        .px(px(28.))
+                        .py(px(6.))
+                        .text_size(px(m.small))
+                        .text_color(r.text_subtle)
+                        .child(SharedString::from(l.terminal_failed_to_load_ports())),
+                );
+            } else if read == PortsRead::Failed {
+                let again = cx.listener(|p, _, _, cx| p.read_ports_again(cx));
+                list = list.child(div().px(px(28.)).py(px(6.)).child(not_loaded::line(
+                    "terminal-ports-retry",
+                    l.terminal_failed_to_load_ports(),
+                    Rc::new(again),
+                    cx,
+                )));
+            } else if read == PortsRead::Pending {
                 list = list.child(
                     div()
                         .px(px(28.))

@@ -1849,8 +1849,13 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     let check = {
         let s = stores.clone();
         move |cx: &mut App| {
+            // Not known, it is no other: the chat shown stays.
+            let known = s.accounts.read(cx).known_scope();
+            if known.is_none() && last.borrow().is_some() {
+                return;
+            }
             let next = Scope {
-                account: s.accounts.read(cx).scope_key(),
+                account: known.flatten(),
                 main: main(&s, cx),
             };
             let change = scope_change(last.borrow().as_ref(), &next);

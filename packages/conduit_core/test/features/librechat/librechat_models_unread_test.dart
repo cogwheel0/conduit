@@ -13,6 +13,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -25,6 +26,7 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/voice/voice_session.dart' show VoiceCallRefusal;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -134,29 +136,35 @@ void main() {
   Future<ModelForSend> newChat(ProviderContainer c) =>
       takeModelForSend(c, captureChatSendOwner(c), stillSends: () => true);
 
+  /// Signed in, after the server refused its list of models.
+  Future<ProviderContainer> signedInUnread() async {
+    final c = app();
+    // As the app starts: listed before the account is known.
+    await c.read(modelsProvider.future);
+    check(await c.read(libreChatModelCatalogProvider.future)).isEmpty();
+    const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+    final auth = LibreChatAuthService(server, adapter: fake);
+    final signedIn = await auth.signIn(
+      email: 'dev@example.com',
+      password: 'devpassword',
+    ) as LibreChatSignedIn;
+    auth.close();
+    await c
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(server: server, session: signedIn.session);
+    await c.read(libreChatSessionProvider.future);
+    await c
+        .read(libreChatModelCatalogProvider.future)
+        .then<void>((_) {}, onError: (Object _) {});
+    check(c.read(libreChatModelCatalogProvider).hasError).isTrue();
+    return c;
+  }
+
   for (final stored in [true, false]) {
     test('${stored ? 'a stored' : 'a new'} chat is told that the models could '
         'not be read, not that its own is gone or none is chosen, and each '
         'send asks for them again', () async {
-      final c = app();
-      // As the app starts: listed before the account is known.
-      await c.read(modelsProvider.future);
-      check(await c.read(libreChatModelCatalogProvider.future)).isEmpty();
-      const server = LibreChatServer(baseUrl: 'https://chat.example.com');
-      final auth = LibreChatAuthService(server, adapter: fake);
-      final signedIn = await auth.signIn(
-        email: 'dev@example.com',
-        password: 'devpassword',
-      ) as LibreChatSignedIn;
-      auth.close();
-      await c
-          .read(libreChatAccountsProvider)
-          .saveSignedIn(server: server, session: signedIn.session);
-      await c.read(libreChatSessionProvider.future);
-      await c
-          .read(libreChatModelCatalogProvider.future)
-          .then<void>((_) {}, onError: (Object _) {});
-      check(c.read(libreChatModelCatalogProvider).hasError).isTrue();
+      final c = await signedInUnread();
       if (stored) {
         c
             .read(activeConversationProvider.notifier)
@@ -200,6 +208,31 @@ void main() {
           .equals('librechat:model:Ollama/llama3.2');
     });
   }
+
+  test('a call that finds no model is told that the models could not be read, '
+      'and each call asks for them again and goes by the answer', () async {
+    final c = await signedInUnread();
+    final call = Provider(
+      (ref) =>
+          () => resolveVoiceCallEligibility(ref, newChat: true),
+    );
+    for (var tries = 0; tries < 2; tries++) {
+      final before = asked;
+      check((await c.read(call)()).refusal)
+          .equals(VoiceCallRefusal.modelsUnread);
+      check(asked).equals(before + 1);
+    }
+    readable = true;
+    check(await c.read(call)())
+      ..has(
+        (it) => it.model?.id,
+        'model',
+      ).equals('librechat:model:Ollama/llama3.2')
+      ..has(
+        (it) => it.reason,
+        'reason',
+      ).equals(VoiceCallEligibilityReason.backendUnsupported);
+  });
 
   test('a new chat waits five seconds for models that do not come', () {
     onFakeTime(() async {

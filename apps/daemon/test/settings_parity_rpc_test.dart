@@ -1479,7 +1479,7 @@ void _withAnAccount() {
       );
     });
 
-    test('a photo change waits for a details change before it', () async {
+    test('a photo change keeps details changed before it, or elsewhere', () async {
       final container = containerWith();
       final profiles = ProfileService(container);
       api.saves = true;
@@ -1490,6 +1490,11 @@ void _withAnAccount() {
       await details;
       await photo;
       expect(api.savedBios, <String?>['A newer bio', 'A newer bio']);
+
+      // Changed on another device since this app read the profile.
+      api.metadata = () async => _avaMetadata(bio: 'Written on the phone');
+      await profiles.update(const ProfileEdit(name: 'Ava B.'));
+      expect(api.savedBios.last, 'Written on the phone');
     });
 
     test("a photo only comes from the account's own server", () async {

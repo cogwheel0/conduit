@@ -10,8 +10,15 @@ import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
     show messageBoxesProvider;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
+    show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesActiveConnectionIdProvider;
+    show
+        HermesConnectionSave,
+        hermesActiveConnectionIdProvider,
+        hermesConfigProvider;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -19,15 +26,28 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Whose items a box holds: an open chat's, by its scoped id, or a new chat's,
-/// by what tells the drafts of new chats apart.
-typedef BoxDraft = ({String? chat, String newChat, bool temporary});
+/// by what tells the drafts of new chats apart. With Hermes, [owner] is whose
+/// drafts they are (`HermesConnectionStore.draftOwner`): two of its connections
+/// can have a chat of the same id, and one can have another owner than before.
+typedef BoxDraft = ({
+  String? chat,
+  String newChat,
+  bool temporary,
+  String owner,
+});
 
 /// Hears what becomes of the boxes' items, to store them with their drafts.
 abstract interface class DraftBoxesWatcher {
   /// A box holds other items than before, or shows another draft.
   void changed();
   void moved(String from, String to);
-  void forgotten(String scopedId);
+  void forgotten(String scopedId, {String? owner});
+
+  /// The drafts that [went] takes are not stored any more, nor to be.
+  void clearedHermes(bool Function(BoxDraft draft) went);
+
+  /// Deletes the copies of files that nothing holds any more.
+  Future<void> sweep();
 
   /// The boxes are about to be emptied, though nobody took anything out.
   void leaving();
@@ -47,6 +67,7 @@ class DraftBoxes {
   final Ref _ref;
   final _boxes = <DraftBox<Object>>{};
   final _whenEmpty = <void Function()>{};
+  final _beforeOpening = <void Function()>{};
 
   bool _apart = false;
   DraftBoxesWatcher? watcher;
@@ -95,9 +116,19 @@ class DraftBoxes {
     }
   }
 
+  /// Runs [leaving] before a chat is opened ([opening]), while everything is
+  /// still the one's on screen; the answer ends that.
+  void Function() beforeOpening(void Function() leaving) {
+    _beforeOpening.add(leaving);
+    return () => _beforeOpening.remove(leaving);
+  }
+
   /// [chat] is about to be opened. Without this word a chat that follows a new
   /// one is the one its send made, and keeps what the boxes hold.
   void opening(Conversation chat) {
+    for (final leaving in [..._beforeOpening]) {
+      leaving();
+    }
     for (final box in _boxes) {
       box._opening = conversationScopedId(chat);
     }
@@ -167,7 +198,7 @@ class DraftBoxes {
   void notStored(Conversation chat) {
     // Only a server's model stores one so.
     final newChat = '\n${chat.folderId ?? ''}';
-    final draft = (chat: null, newChat: newChat, temporary: false);
+    final draft = (chat: null, newChat: newChat, temporary: false, owner: '');
     for (final box in _boxes) {
       box._takeNote();
       box._backToNewChat(conversationScopedId(chat), draft);
@@ -181,12 +212,25 @@ class DraftBoxes {
   /// aside.
   bool holds(String scopedId) => _boxes.any((box) => box._holds(scopedId));
 
-  /// The chat [scopedId] is deleted, and so is what waited in its boxes.
-  void forget(String scopedId) {
+  /// The chat [scopedId] is deleted, and so is what waited in its boxes: for a
+  /// Hermes chat only [owner]'s, as another connection can have that id too.
+  void forget(String scopedId, {String? owner}) {
     for (final box in _boxes) {
-      box._forget(scopedId);
+      box._forget(scopedId, owner);
     }
-    watcher?.forgotten(scopedId);
+    watcher?.forgotten(scopedId, owner: owner);
+  }
+
+  /// What waits in the boxes for a Hermes owner that is [gone] goes, whether or
+  /// not its chat is shown.
+  void clearHermes(bool Function(String owner) gone) {
+    bool goes(BoxDraft draft) => draft.owner.isNotEmpty && gone(draft.owner);
+    for (final box in _boxes) {
+      // Else it is worked out amid this, and puts aside what it showed.
+      box._takeNote();
+      [...box._aside.keys, ?box._shown].where(goes).forEach(box._forgetDraft);
+    }
+    watcher?.clearedHermes(goes);
   }
 
   /// [forget] for a chat asked for by [id], scoped or not: one without a
@@ -239,6 +283,10 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       ),
     );
     final newChat = scopedId == null ? _newChatDraft() : '';
+    final hermes = scopedId == null
+        ? newChat.startsWith(_hermes)
+        : ref.watch(activeConversationProvider.select(isNativeHermesConversation));
+    final owner = hermes ? ref.watch(hermesDraftOwnerProvider) ?? '' : '';
     final left = _shown;
     final leftId = _chatId;
     _chatId = ref.read(activeConversationProvider)?.id;
@@ -246,6 +294,7 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
       chat: scopedId,
       newChat: newChat,
       temporary: scopedId == null && ref.watch(temporaryChatEnabledProvider),
+      owner: owner,
     );
     if (left == next) return _items;
     final told = ref.read(draftBoxesProvider);
@@ -259,7 +308,15 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     }
 
     final bool Function(T) goesAlong;
-    if (scopedId == null &&
+    if (left.owner.isNotEmpty &&
+        left.owner != owner &&
+        (owner.isNotEmpty && left.chat != null && left.chat == scopedId ||
+            ref
+                .read(hermesConfigProvider.notifier)
+                .draftOwnerGone(left.owner))) {
+      // The same chat, or a new one, for somebody else.
+      goesAlong = (_) => false;
+    } else if (scopedId == null &&
         left.temporary &&
         !next.temporary &&
         !ref.read(temporaryChatEnabledProvider.notifier).setByHand) {
@@ -342,14 +399,23 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
   }
 
   void _moved(String from, String to) {
-    if (_shown?.chat == from) _shown = _draftOf(to);
-    final items = _aside.remove(_draftOf(from));
-    if (items != null) _aside[_draftOf(to)] = items;
+    BoxDraft now(BoxDraft draft) => (
+      chat: to,
+      newChat: draft.newChat,
+      temporary: draft.temporary,
+      owner: draft.owner,
+    );
+    if (_shown case final shown? when shown.chat == from) _shown = now(shown);
+    for (final draft in _asideOf(from)) {
+      _aside[now(draft)] = _aside.remove(draft)!;
+    }
   }
 
   void _backToNewChat(String scopedId, BoxDraft draft) {
-    final items = _aside.remove(_draftOf(scopedId));
-    if (items == null) return;
+    final items = [
+      for (final left in _asideOf(scopedId)) ..._aside.remove(left)!,
+    ];
+    if (items.isEmpty) return;
     if (_shown == draft) {
       _cameBack.addAll(items);
       state = _joined(items, state);
@@ -378,9 +444,14 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
     state = [...items, ...state];
   }
 
-  void _forget(String scopedId) {
-    final items = [...?_aside.remove(_draftOf(scopedId))];
-    if (_shown?.chat == scopedId) {
+  void _forget(String scopedId, String? owner) => {
+    ..._asideOf(scopedId),
+    if (_shown case final shown? when shown.chat == scopedId) shown,
+  }.where((draft) => draft.owner == (owner ?? draft.owner)).forEach(_forgetDraft);
+
+  void _forgetDraft(BoxDraft draft) {
+    final items = [...?_aside.remove(draft)];
+    if (_shown == draft) {
       items.addAll(state);
       state = const [];
     }
@@ -393,10 +464,13 @@ abstract class DraftBox<T extends Object> extends Notifier<List<T>> {
 
   bool _holds(String scopedId) =>
       _shown?.chat == scopedId && _items.isNotEmpty ||
-      (_aside[_draftOf(scopedId)]?.isNotEmpty ?? false);
+      _asideOf(scopedId).any((draft) => _aside[draft]!.isNotEmpty);
 
-  static BoxDraft _draftOf(String scopedId) =>
-      (chat: scopedId, newChat: '', temporary: false);
+  /// The drafts of the chat [scopedId] that have something aside.
+  List<BoxDraft> _asideOf(String scopedId) => [
+    for (final draft in _aside.keys)
+      if (draft.chat == scopedId) draft,
+  ];
 
   /// The items of every chat, the shown one's first.
   Iterable<T> get everywhere =>

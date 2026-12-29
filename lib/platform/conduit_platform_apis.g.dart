@@ -4013,18 +4013,18 @@ class PlatformNativeSheetModelControlChangedEvent {
 
 class PlatformNativeEditProfileCommittedEvent {
   PlatformNativeEditProfileCommittedEvent({
-    required this.name,
-    required this.profileImageUrl,
-    required this.bio,
+    this.name,
+    this.profileImageUrl,
+    this.bio,
     this.gender,
     this.dateOfBirth,
   });
 
-  String name;
+  String? name;
 
-  String profileImageUrl;
+  String? profileImageUrl;
 
-  String bio;
+  String? bio;
 
   String? gender;
 
@@ -4046,9 +4046,9 @@ class PlatformNativeEditProfileCommittedEvent {
   static PlatformNativeEditProfileCommittedEvent decode(Object result) {
     result as List<Object?>;
     return PlatformNativeEditProfileCommittedEvent(
-      name: result[0]! as String,
-      profileImageUrl: result[1]! as String,
-      bio: result[2]! as String,
+      name: result[0] as String?,
+      profileImageUrl: result[1] as String?,
+      bio: result[2] as String?,
       gender: result[3] as String?,
       dateOfBirth: result[4] as String?,
     );
