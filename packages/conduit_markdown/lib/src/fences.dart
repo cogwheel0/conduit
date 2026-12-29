@@ -299,16 +299,17 @@ final class FenceScanner {
 }
 
 /// Which of [lines] belong to fenced code, its fences included, wherever it is.
-List<bool> fencedLines(List<String> lines) => [
-  for (final role in fenceRoles(lines)) role != FenceRole.none,
+List<bool> fencedLines(List<String> lines, {bool sections = true}) => [
+  for (final role in fenceRoles(lines, sections: sections))
+    role != FenceRole.none,
 ];
 
 /// What each of [lines] is to a fence.
-List<FenceRole> fenceRoles(List<String> lines) {
+List<FenceRole> fenceRoles(List<String> lines, {bool sections = true}) {
   if (!lines.any((line) => line.contains('```') || line.contains('~~~'))) {
     return List<FenceRole>.filled(lines.length, FenceRole.none);
   }
-  final scanner = FenceScanner();
+  final scanner = FenceScanner(sections: sections);
   return [
     for (final line in lines)
       scanner.read(

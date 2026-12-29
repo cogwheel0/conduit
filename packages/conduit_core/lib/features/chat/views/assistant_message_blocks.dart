@@ -1143,9 +1143,10 @@ final class StreamingContentBlocks {
     if (streaming) {
       final cut = _scanner.advance(content);
       if (cut > _prefix.length) {
+        // No end is still being written there.
         final closed = _parse(
           content.substring(_prefix.length, cut),
-          streaming: true,
+          streaming: false,
         );
         _prefixBlocks = _join(_prefixBlocks, closed);
         _prefix = content.substring(0, cut);

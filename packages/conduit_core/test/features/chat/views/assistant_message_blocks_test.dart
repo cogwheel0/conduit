@@ -930,6 +930,10 @@ void main() {
         'x```\n```sh\n\na\n\nEnd.\n',
         '> ```js x```\n\$\$\n```js x```\na\n\n\\]\n\nEnd.\n',
         '- ```sh\n  a\n\n  b\n  ```\n\n\$\$\n```x``` y\n\nz\n\$\$\n\nEnd.\n',
+        '- ```\n  ```\n\nw\n\n```\na\n\nb\n```\n\none\ntwo\n\nEnd.\n',
+        // The end of what is closed is certain, signs or not.
+        'a\n    ~~~\n\nb\n\nEnd.\n',
+        'a\n~~\n\nb\n\nEnd.\n',
       ]) {
         expectSameAsWholeParse(content, content, sources: 0);
       }

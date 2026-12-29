@@ -164,6 +164,7 @@ void main() {
         '> a\n>\n>     **literal',
         '- ~~~\n\n  **literal',
         '- ```\n\n  **literal',
+        '- a **b\n- ```\n  **literal',
         '- ~~~\n  a\n- ~~~\n\n  **literal',
         '> ~~~\n>\n> **literal',
         // A fence left of the list item's content ends the item and opens
@@ -245,11 +246,16 @@ void main() {
         ),
         ('- a\n  - b\n\n      **c', '- a\n  - b\n\n      **c**'),
         ('- a\n\n    b\n\n    # The *head', '- a\n\n    b\n\n    # The *head*'),
+        // The app's preprocessing ends a backtick fence in its list item, so
+        // the next fence line closes it.
+        ('- ```sh\n  **x\n  ```\n- **b', '- ```sh\n  **x\n  ```\n- **b**'),
+        (
+          '10. a\n    ```\n    *x\n    ```\n11. *b',
+          '10. a\n    ```\n    *x\n    ```\n11. *b*',
+        ),
+        ('- ```\n  code\n```\n\n**b', '- ```\n  code\n```\n\n**b**'),
         // The fence is indented within the item, so it closes at the item's
         // content column.
-        // The app's preprocessing moves a backtick fence in a list item to
-        // the left margin, where the next fence line closes it.
-        ('- ```\n  code\n```\n\n**b', '- ```\n  code\n```\n\n**b**'),
         (
           '- a\n    ~~~\n    code\n  ~~~\n\n  After **b',
           '- a\n    ~~~\n    code\n  ~~~\n\n  After **b**',
