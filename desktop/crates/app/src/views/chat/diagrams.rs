@@ -158,6 +158,8 @@ pub struct ChatCodePlugin {
     pub part: Option<super::code_runs::RunPart>,
     /// The message is still being written.
     pub streaming: bool,
+    /// It stands in a bubble, which its blocks stand apart from.
+    pub in_bubble: bool,
 }
 
 impl MarkdownPlugin for ChatCodePlugin {
@@ -199,54 +201,48 @@ impl MarkdownPlugin for ChatCodePlugin {
         });
         let kind = data.lang.as_deref().and_then(diagram_kind);
         match kind {
-            Some(kind) if data.closed || !self.streaming => {
-                diagram_block(&self.key, data.at, kind, &data.code, window, cx)
-            }
-            _ => code_block(
-                data.lang,
-                data.code,
-                crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks,
-                self.key.clone(),
-                SharedString::from(format!("{}-{}", self.key, data.at)),
-                self.part
-                    .as_ref()
-                    .map(|part| (self.key.as_ref(), part, data.at)),
+            Some(kind) if data.closed || !self.streaming => diagram_block(
+                &self.key,
+                data.at,
+                kind,
+                &data.code,
+                self.in_bubble,
+                window,
                 cx,
             ),
+            _ => self.code_block(data, cx),
         }
     }
 }
 
-/// Code as a code block, with Preview for HTML, Mermaid and charts, and
-/// Run for Python where the chat's server runs code (`run`: the answer
-/// row's key, the stretch of its text and where the block starts in it);
-/// folded to its header with Always Collapse Code Blocks.
-fn code_block(
-    lang: Option<String>,
-    code: String,
-    collapsed: bool,
-    message: SharedString,
-    key: SharedString,
-    run: Option<(&str, &super::code_runs::RunPart, usize)>,
-    cx: &mut App,
-) -> AnyElement {
-    let block = CodeBlock::new(code.clone())
-        .lang(lang.clone())
-        .collapsed(collapsed)
-        .fold_key(key);
-    let block = match run {
-        Some((key, part, at)) => {
-            super::code_runs::decorate(block, key, part, at, lang.as_deref(), &code, cx)
+impl ChatCodePlugin {
+    /// Code as a code block, with Preview for HTML, Mermaid and charts, and
+    /// Run for Python where the chat's server runs code; folded to its header
+    /// with Always Collapse Code Blocks.
+    fn code_block(&self, data: CodeData, cx: &mut App) -> AnyElement {
+        let CodeData { lang, code, at, .. } = data;
+        let block = CodeBlock::new(code.clone())
+            .lang(lang.clone())
+            .collapsed(crate::stores::interface::InterfaceStore::applied(cx).collapse_code_blocks)
+            .in_bubble(self.in_bubble)
+            .fold_key(format!("{}-{at}", self.key));
+        let block = match &self.part {
+            Some(part) => {
+                super::code_runs::decorate(block, &self.key, part, at, lang.as_deref(), &code, cx)
+            }
+            None => block,
+        };
+        match lang {
+            Some(lang) if preview::preview_kind(&lang).is_some() => {
+                let message = self.key.clone();
+                block
+                    .on_preview(Rc::new(move |_, window, cx| {
+                        preview::open_block_preview(&message, &lang, &code, window, cx)
+                    }))
+                    .into_any_element()
+            }
+            _ => block.into_any_element(),
         }
-        None => block,
-    };
-    match lang {
-        Some(lang) if preview::preview_kind(&lang).is_some() => block
-            .on_preview(Rc::new(move |_, window, cx| {
-                preview::open_block_preview(&message, &lang, &code, window, cx)
-            }))
-            .into_any_element(),
-        _ => block.into_any_element(),
     }
 }
 
@@ -1073,6 +1069,7 @@ pub fn diagram_block(
     at: usize,
     kind: DiagramKind,
     code: &str,
+    in_bubble: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -1285,7 +1282,7 @@ pub fn diagram_block(
         .flex_col()
         // The code card's frame (SPEC): its fill, radius 10, no border.
         .rounded(px(t.radii().code))
-        .bg(t.colors.card)
+        .bg(t.code_fill(in_bubble))
         .overflow_hidden()
         .child(header)
         .children(note)

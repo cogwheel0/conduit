@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesGateRefuses;
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
 import 'package:conduit_core/ports/cookie_jar_port.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -312,7 +314,7 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
   /// checked in turn right before the jar changes. True when a session
   /// cookie was among them; false, with nothing taken, once superseded or
   /// unwanted. A save that fails (or a store that cannot be read, so not
-  /// written) puts the jar back and is thrown.
+  /// written) puts the jar and its [_Session] back and is thrown.
   Future<bool> _commit(
     Uri root,
     Iterable<HermesDashboardCookie> cookies, {
@@ -347,6 +349,8 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
       final replaced = {
         for (final cookie in jar.cookies) cookie.identity: cookie,
       };
+      final before = _sessionOf(origin);
+      _sessions[_originKey(origin)] = _Session();
       for (final cookie in taken) {
         jar.put(cookie);
       }
@@ -356,21 +360,29 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
         final identities = {for (final cookie in taken) cookie.identity};
         jar.removeAll(identities);
         for (final identity in identities) {
-          final before = replaced[identity];
-          if (before != null) jar.put(before);
+          final cookie = replaced[identity];
+          if (cookie != null) jar.put(cookie);
         }
+        _sessions[_originKey(origin)] = before;
         rethrow;
       }
       return taken.any((cookie) => _isSessionCookie(cookie.name));
     });
   }
 
+  /// What Hermes says of the sessions held, per origin key: another object with
+  /// each sign-in's cookies.
+  final Map<String, _Session> _sessions = {};
+
+  _Session _sessionOf(String origin) =>
+      _sessions.putIfAbsent(_originKey(origin), _Session.new);
+
   /// Whether a dashboard session for [baseUrl]'s dashboard is held, in its
-  /// own jar.
+  /// own jar, and Hermes still takes it, as far as its last answer says.
   bool hasSession(String baseUrl) {
     final root = hermesDashboardRoot(baseUrl);
     final jar = _jars[_originKey(root.toString())];
-    if (jar == null) return false;
+    if (jar == null || _sessionOf(root.toString()).refused) return false;
     final held = jar.identitiesFor(root.host);
     return jar.cookies.any(
       (cookie) =>
@@ -384,12 +396,16 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
     required Uri root,
     required Map<String, String> accessHeaders,
     HermesDashboardHttpClientFactory? httpClient,
-  }) => HermesDashboardHttpSession(
-    root: root,
-    accessHeaders: accessHeaders,
-    jar: _jarFor(root.toString()),
-    beginExchange: () => _intake(root),
-    httpClient: httpClient,
+  }) => _WatchedBridge(
+    HermesDashboardHttpSession(
+      root: root,
+      accessHeaders: accessHeaders,
+      jar: _jarFor(root.toString()),
+      beginExchange: () => _intake(root),
+      httpClient: httpClient,
+    ),
+    () => _sessionOf(root.toString()),
+    root,
   );
 
   /// Signs [root]'s dashboard session out on the server
@@ -570,4 +586,81 @@ HermesDashboardHttpClientFactory? hermesDashboardHttpClientFor(
   }
   if (!config.allowSelfSignedCertificates) return null;
   return () => hermesTlsHttpClient(config) ?? HttpClient();
+}
+
+/// A dashboard's session as Hermes answers for it.
+final class _Session {
+  /// Its sign-in gate refused it last.
+  bool refused = false;
+}
+
+/// Notes whether Hermes takes the session that each request to [_root] carries,
+/// in that very one ([_session] as it is sent): an answer that comes late says
+/// nothing of the next.
+final class _WatchedBridge implements HermesDashboardBridge {
+  _WatchedBridge(this._bridge, this._session, this._root);
+
+  final HermesDashboardBridge _bridge;
+  final _Session Function() _session;
+  final Uri _root;
+
+  /// What Hermes answers to anybody, so that it says nothing of the session: its
+  /// `PUBLIC_API_PATHS` (`hermes_cli/dashboard_auth/public_paths.py`), then those
+  /// of `_GATE_PUBLIC_PREFIXES` (`middleware.py` there) under `/api/`.
+  static const _publicPaths = {
+    '/api/health',
+    '/api/status',
+    '/api/config/defaults',
+    '/api/config/schema',
+    '/api/model/info',
+    '/api/dashboard/themes',
+    '/api/dashboard/plugins',
+    '/api/cron/fire',
+  };
+  static const _publicPrefixes = [
+    '/api/auth/providers',
+    '/api/mcp/oauth/callback/',
+  ];
+
+  bool _isGuarded(Uri url) {
+    final base = hermesDashboardUrl(_root, '').path;
+    final path = url.path.substring(base.length);
+    return path.startsWith('/api/') &&
+        !_publicPaths.contains(path) &&
+        !_publicPrefixes.any(path.startsWith);
+  }
+
+  @override
+  Future<({int status, String body})> request(
+    String method,
+    Uri url, {
+    String? body,
+    bool urgent = false,
+    bool Function()? beforeSend,
+  }) async {
+    _Session? sent;
+    final answer = await _bridge.request(
+      method,
+      url,
+      body: body,
+      urgent: urgent,
+      // Right before it reads its cookies.
+      beforeSend: () {
+        sent = _session();
+        return beforeSend?.call() ?? true;
+      },
+    );
+    if (answer.status == 401 && hermesGateRefuses(answer.body)) {
+      sent?.refused = true;
+    } else if (answer.status >= 200 && answer.status < 300 && _isGuarded(url)) {
+      sent?.refused = false;
+    }
+    return answer;
+  }
+
+  @override
+  Future<void> reload() => _bridge.reload();
+
+  @override
+  Future<void> close() => _bridge.close();
 }

@@ -227,45 +227,63 @@ void main() {
     check(await nextRun('k')).equals(r'One\n\nTwo\n\nThree');
   });
 
-  test('what waits after a batch that went and failed is behind it', () async {
-    await stored(account, 'k');
-    final gone = Completer<void>();
-    await start([
-      // It fails after its queue has let go of it: its rows are still there.
-      chatDraftQueueSendProvider.overrideWithValue((
-        ref,
-        text,
-        fileIds, {
-        required attachmentStates,
-        toolIds,
-        contextAttachments,
-        onAssistantPlaceholderCreated,
-        onCommitted,
-        agreed,
-        askedBy,
-        kept,
-      }) async {
-        onCommitted!();
-        gone.complete();
-      }),
-    ]);
-    await open('k');
-    add('One');
-    add('Two');
-    await written();
-    app.container.read(chatMessagesProvider.notifier).finishStreaming();
-    await gone.future;
-    await open('k');
-    final ids = [add('Three'), add('Four')];
-    await written();
-    // Back from Undo at the front, it is still behind the batch.
-    final before = waits()!;
-    final three = before.draftById(ids.first)!;
-    queue().removeDraft(ids.first);
-    await written();
-    queue().restoreDraft(before, three, 0, seenOrder: ids);
-    check(await nextRun('k')).equals(r'One\n\nTwo\n\nThree\n\nFour');
-  });
+  for (final (time, batch, behind) in [
+    ('after', ['One', 'Two'], ['Three', 'Four']),
+    ('while', ['One', 'Two', 'Three'], ['Four', 'Five']),
+  ]) {
+    test('what was written $time a batch went that failed is behind '
+        'it', () async {
+      await stored(account, 'k');
+      final goes = Completer<void>();
+      final let = Completer<void>();
+      final gone = Completer<void>();
+      await start([
+        // It fails after its queue has let go of it: its rows are still there.
+        chatDraftQueueSendProvider.overrideWithValue((
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onCommitted,
+          agreed,
+          askedBy,
+          kept,
+        }) async {
+          goes.complete();
+          await let.future;
+          onCommitted!();
+          gone.complete();
+        }),
+      ]);
+      await open('k');
+      batch.forEach(add);
+      await written();
+      app.container.read(chatMessagesProvider.notifier).finishStreaming();
+      await goes.future;
+      var ids = <String>[];
+      if (time == 'while') {
+        // Its turn is on screen by then, and answers.
+        await open('k');
+        ids = [...behind.map(add)];
+        await written();
+      }
+      let.complete();
+      await gone.future;
+      await open('k');
+      if (ids.isEmpty) ids = [...behind.map(add)];
+      await written();
+      // Back from Undo at the front, it is still behind the batch.
+      final before = waits()!;
+      final first = before.draftById(ids.first)!;
+      queue().removeDraft(ids.first);
+      await written();
+      queue().restoreDraft(before, first, 0, seenOrder: ids);
+      check(await nextRun('k')).equals([...batch, ...behind].join(r'\n\n'));
+    });
+  }
 
   test('its files and notes come back with it, and an ended upload is known',
       () async {

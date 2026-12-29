@@ -10,7 +10,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         isMarkedCode,
         markedCode,
         matchWellFormedSemanticDetailsBlocks,
-        readFences;
+        readFences,
+        verbatimInline;
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
@@ -367,18 +368,6 @@ String _restoreMarkdownBlockquotePrefix(String line) => line.replaceFirstMapped(
   (match) => match[0]!.replaceAll('&gt;', '>'),
 );
 
-// These alternatives mirror the Markdown package's line-local CodeSyntax,
-// AutolinkSyntax, and EmailAutolinkSyntax. Preserving only syntaxes the parser
-// will turn into code/link nodes prevents entity escaping from changing their
-// rendered text while leaving arbitrary angle-bracket HTML neutralized.
-final _safeInlineMarkdown = RegExp(
-  r'(?<!`)(`+(?!`))(.*?[^`])\1(?!`)|'
-  r'<(?:[a-zA-Z][a-zA-Z\-\+\.]+):(?://)?[^\s>]*>|'
-  r'''<[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9]'''
-  r'''(?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'''
-  r'''(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>''',
-);
-
 // CodeSyntax accepts newlines, but only after the block parser has kept those
 // lines in one inline-capable block. Matching the raw document alone is unsafe:
 // a candidate can cross a line-leading HTML block, leaving its opening backtick
@@ -555,11 +544,13 @@ List<_SourceSpan> _parserConfirmedMultilineCodeSpans(String value) {
   ];
 }
 
+/// [value] with [transform] for all but what the parser takes as it is written
+/// ([verbatimInline]): there an entity would change what is shown.
 String _transformInlineMarkdownSegment(
   String value,
   String Function(String) transform,
 ) => value.splitMapJoin(
-  _safeInlineMarkdown,
+  verbatimInline,
   onMatch: (match) => match[0] ?? '',
   onNonMatch: transform,
 );

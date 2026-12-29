@@ -2079,7 +2079,7 @@ impl ChatPane {
                             let (text, priority) = crate::views::chat::rows::queued_announcement(
                                 *state,
                                 &l10n,
-                                crate::shell::sso::proxy_sign_in::os(cx),
+                                crate::views::proxy_sign_in_again::Way::now(cx),
                             );
                             conduit_components::announce::announce(text, priority, cx);
                         }
@@ -2612,7 +2612,9 @@ impl ChatPane {
                 } else {
                     BusyMode::Next
                 };
-                self.steer_text_as_typed(arg, vec![], mode, window, cx);
+                if !self.kept_with_files(text, &[], window, cx) {
+                    self.steer_text_as_typed(arg, vec![], mode, window, cx);
+                }
             } else {
                 self.send_text_as_typed(arg, vec![], window, cx);
             }
@@ -2756,7 +2758,35 @@ impl ChatPane {
         {
             return;
         }
-        self.steer_text_as_typed(text, mentions, mode, window, cx);
+        if !self.kept_with_files(&text, &mentions, window, cx) {
+            self.steer_text_as_typed(text, mentions, mode, window, cx);
+        }
+    }
+
+    /// A running Hermes turn takes words alone: with a file in the box the
+    /// message stays there whole, and is said to. True when it was kept.
+    fn kept_with_files(
+        &mut self,
+        text: &str,
+        mentions: &[ComposerMentionDto],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.composer_store.read(cx).attachments.is_empty() {
+            return false;
+        }
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = self
+            .composer_store
+            .read(cx)
+            .text_only()
+            .with_mentions(mentions.to_vec())
+            .with_along(held);
+        self.composer
+            .update(cx, |c, cx| c.give_back(text, used, window, cx));
+        self.composer_store
+            .update(cx, |c, cx| c.say_kept(false, cx));
+        true
     }
 
     /// [`Self::steer_text`] with no Hermes command read in `text`.

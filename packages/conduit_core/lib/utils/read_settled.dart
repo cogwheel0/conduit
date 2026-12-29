@@ -34,6 +34,15 @@ Future<T> readSettled<T>(
   }
 }
 
+/// Why a list has nothing to show while the next account's is read: what was
+/// held is the last account's.
+final class HeldForAnotherAccount implements Exception {
+  const HeldForAnotherAccount();
+
+  @override
+  String toString() => 'HeldForAnotherAccount()';
+}
+
 /// The first answer of [provider]: its value, or why it could not be read.
 /// Its `.future` waits for every try after a failure, and is disposed before
 /// it says why when nobody listens.
@@ -57,6 +66,8 @@ Future<T> readFirstAnswer<T>(
       identical(load.stackTrace, earlier?.stackTrace);
   void take(AsyncValue<T> load) {
     if (answer.isCompleted) return;
+    // The account changed meanwhile: the next one's is on its way.
+    if (load.isLoading && load.error is HeldForAnotherAccount) return;
     if (load.hasError && !isEarlier(load)) {
       answer.completeError(load.error!, load.stackTrace);
     } else if (load.hasValue && !load.isLoading) {
@@ -99,7 +110,10 @@ void forgetFailure(
   ProviderContainer container,
   ProviderBase<AsyncValue<Object?>> provider,
 ) {
-  if (container.read(provider).hasError) container.invalidate(provider);
+  final error = container.read(provider).error;
+  // The next account's is on its way already.
+  if (error == null || error is HeldForAnotherAccount) return;
+  container.invalidate(provider);
 }
 
 /// Whether [error] is the server's own answer, a 4xx, which asking again does

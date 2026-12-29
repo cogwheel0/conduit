@@ -310,6 +310,7 @@ impl Stores {
         location::wire(&stores, cx);
         tailscale::wire(&stores, cx);
         crate::views::account_menu::wire(&stores, cx);
+        crate::views::hermes_sign_in::wire(&stores, cx);
         {
             // The server answers again after the window opened without it:
             // the session (a token may have lapsed meanwhile) and the chat

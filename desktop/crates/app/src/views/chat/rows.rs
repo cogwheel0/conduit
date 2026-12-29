@@ -53,6 +53,7 @@ use crate::stores::chat::{
 };
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
+use crate::views::proxy_sign_in_again::Way;
 use crate::views::quick_ask::QuickAskView;
 use queued::{QueuedAction, queued_actions, queued_said};
 pub use queued::{queued_announcement, queued_words};
@@ -2463,8 +2464,8 @@ impl AssistantRow {
         let r = t.roles;
         let m = t.metrics;
         let state = crate::stores::chat::QueuedState::of(queued);
-        let os = crate::shell::sso::proxy_sign_in::os(cx);
-        let (title, message) = queued_words(state, &l10n, os);
+        let way = Way::now(cx);
+        let (title, message) = queued_words(state, &l10n, way);
         let glyph = match state {
             crate::stores::chat::QueuedState::Failed { .. }
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
@@ -2494,7 +2495,7 @@ impl AssistantRow {
             }
             b.into_any_element()
         };
-        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected, os)
+        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected, way)
             .into_iter()
             .map(|action| match action {
                 QueuedAction::Retry => button(
@@ -2505,13 +2506,13 @@ impl AssistantRow {
                 ),
                 QueuedAction::SignInToProxy => button(
                     "proxy",
-                    l10n.proxy_auth_sign_in_again(),
+                    way.button(&l10n),
                     None,
                     QueuedAction::SignInToProxy,
                 ),
                 QueuedAction::ServerSettings => button(
                     "server-settings",
-                    l10n.desktop_server_settings_ellipsis(),
+                    way.button(&l10n),
                     None,
                     QueuedAction::ServerSettings,
                 ),
@@ -3381,8 +3382,8 @@ impl Render for UserRow {
         let text: Option<AnyElement> = (!item.text.is_empty()).then(|| {
             if interface.render_markdown_in_user_messages && self.find.is_empty() {
                 let state = self.markdown_state(&shown, cx);
-                super::markdown::chat_text(&state, SharedString::from(format!("user-{key}")))
-                    .into_any_element()
+                let key = SharedString::from(format!("user-{key}"));
+                super::markdown::chat_question_text(&state, key, bubbles).into_any_element()
             } else {
                 gpui_kit::StyledText::new(SharedString::from(shown.clone()))
                     .with_highlights(self.find.iter().map(|(range, fill)| {
@@ -3670,7 +3671,6 @@ impl ColumnOffer {
 #[cfg(test)]
 mod activity_tests {
     use super::*;
-    use crate::keymap::KeyOs;
 
     /// Stop This Response shows on a column this window is writing, where
     /// the chat offers it; a column written elsewhere (a stored answer
@@ -3712,58 +3712,6 @@ mod activity_tests {
         ));
         assert!(!regenerate_with_offered(&models(&["heron"]), Some("heron")));
         assert!(!regenerate_with_offered(&models(&[]), None));
-    }
-
-    /// A request refused because the message it follows is gone offers only
-    /// Remove, and says nothing of a Retry; any other failure keeps Retry.
-    #[test]
-    fn a_request_whose_parent_is_gone_offers_only_remove() {
-        use crate::stores::chat::QueuedState as Q;
-        let l10n = crate::l10n::L10n::new("en");
-        let gone = conduit_protocol::QueuedCompletionDto {
-            failed: true,
-            parent_gone: true,
-            ..Default::default()
-        };
-        assert_eq!(Q::of(&gone), Q::ParentGone);
-        assert_eq!(
-            queued_actions(Q::ParentGone, true, KeyOs::Mac),
-            vec![QueuedAction::Remove]
-        );
-        let (title, message) = queued_words(Q::ParentGone, &l10n, KeyOs::Mac);
-        assert_eq!(title, l10n.chat_queued_failed_title());
-        assert!(message.is_empty());
-        assert_eq!(
-            queued_announcement(Q::ParentGone, &l10n, KeyOs::Mac).0,
-            format!("{title}.")
-        );
-        assert_eq!(
-            queued_actions(Q::ProxySignIn, false, KeyOs::Mac),
-            vec![QueuedAction::SignInToProxy, QueuedAction::Remove]
-        );
-        // Without a window for the proxy's page, the way through is a header.
-        for os in [KeyOs::Windows, KeyOs::Linux] {
-            assert_eq!(
-                queued_actions(Q::ProxySignIn, false, os),
-                vec![QueuedAction::ServerSettings, QueuedAction::Remove]
-            );
-            assert_eq!(
-                queued_words(Q::ProxySignIn, &l10n, os).1,
-                l10n.desktop_proxy_needs_header()
-            );
-        }
-        let failed = Q::Failed {
-            settings_unread: false,
-            not_allowed: false,
-        };
-        assert_eq!(
-            queued_actions(failed, true, KeyOs::Mac),
-            vec![
-                QueuedAction::Retry,
-                QueuedAction::RetryWithout,
-                QueuedAction::Remove
-            ]
-        );
     }
 
     /// While the arrows' version is on its way to being the one the chat

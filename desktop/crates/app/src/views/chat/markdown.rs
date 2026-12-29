@@ -53,7 +53,7 @@ pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView
 /// [`chat_text`] whose links are Open WebUI's when `server` says so, as an
 /// answer carries it.
 pub fn chat_text_of(state: &Entity<TextViewState>, key: SharedString, server: bool) -> TextView {
-    chat_text_in(state, key, server, None, false)
+    chat_text_in(state, key, server, None, false, false)
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -63,7 +63,7 @@ pub fn chat_text_live(
     key: SharedString,
     streaming: bool,
 ) -> TextView {
-    chat_text_in(state, key, false, None, streaming)
+    chat_text_in(state, key, false, None, streaming, false)
 }
 
 /// [`chat_text_live`] for one stretch of an answer's text, whose Python
@@ -76,7 +76,16 @@ pub fn chat_answer_text(
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
 ) -> TextView {
-    chat_text_in(state, key, server, part, streaming)
+    chat_text_in(state, key, server, part, streaming, false)
+}
+
+/// [`chat_text`] of one's own message, `in_bubble` where it stands in one.
+pub fn chat_question_text(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    in_bubble: bool,
+) -> TextView {
+    chat_text_in(state, key, false, None, false, in_bubble)
 }
 
 fn chat_text_in(
@@ -85,6 +94,7 @@ fn chat_text_in(
     server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
+    in_bubble: bool,
 ) -> TextView {
     let link_key = key.clone();
     TextView::new(state)
@@ -95,6 +105,7 @@ fn chat_text_in(
             key: key.clone(),
             part,
             streaming,
+            in_bubble,
         })
         .plugin(super::remote_image::MediaBlockPlugin { server })
         .plugin(super::pdf_card::PdfLinkPlugin { server })

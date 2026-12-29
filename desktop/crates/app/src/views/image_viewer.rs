@@ -34,7 +34,8 @@ use gpui_kit::{
 use crate::actions::{ActualSize, CloseWindow, ZoomIn, ZoomOut};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::files::{
-    FileRef, read_file, save_marked, say_failed, stage_bytes, stage_file, whole_picture,
+    FileRef, read_file, retry_file_image, save_marked, say_failed, stage_bytes, stage_file,
+    whole_picture,
 };
 
 /// One picture the viewer can show.
@@ -222,10 +223,13 @@ impl ImageViewer {
         picture.transpose()
     }
 
-    /// Try Again on a server picture that failed.
+    /// Try Again on a server picture that failed, for its tile in the chat too.
     fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let ViewerImage::File { file, .. } = self.current() {
+            retry_file_image(&file.clone(), cx);
+        }
         self.let_go(window, cx);
-        cx.notify();
+        cx.refresh_windows();
     }
 
     pub fn go(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -629,7 +633,10 @@ impl Render for ImageViewer {
                     r.text_subtle,
                 ))
                 .into_any_element(),
+            // Out of the flow, where all of its size is its room's: in it, the
+            // height follows from the width.
             (Some(p), Zoom::Fit) => img(ImageSource::Render(p.clone()))
+                .absolute()
                 .size_full()
                 .object_fit(ObjectFit::ScaleDown)
                 .into_any_element(),
@@ -639,15 +646,23 @@ impl Render for ImageViewer {
                 div()
                     .id("viewer-scroll")
                     .size_full()
+                    .flex()
+                    .items_start()
                     .overflow_scroll()
                     .child(
                         div()
+                            .flex_none()
                             .min_w_full()
                             .min_h_full()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(img(ImageSource::Render(p.clone())).w(px(w)).h(px(h))),
+                            .child(
+                                img(ImageSource::Render(p.clone()))
+                                    .flex_none()
+                                    .w(px(w))
+                                    .h(px(h)),
+                            ),
                     )
                     .into_any_element()
             }
@@ -725,8 +740,6 @@ impl Render for ImageViewer {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .p(px(12.))
-                    .child(probe)
                     .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
                         // A double-click toggles fit and actual size.
                         if e.click_count() == 2 {
@@ -738,7 +751,7 @@ impl Render for ImageViewer {
                             this.set_zoom(next, cx);
                         }
                     }))
-                    .child(body),
+                    .child(div().absolute().inset(px(12.)).child(probe).child(body)),
             )
     }
 }
@@ -827,6 +840,42 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         assert!(held_pictures::read(&file).is_none(), "kept for nothing");
+    }
+
+    /// Try Again in the viewer is for the picture's tile in the chat too, which
+    /// keeps its own failure.
+    #[gpui_kit::test]
+    fn try_again_forgets_the_tiles_failure(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::files::{DaemonFileImage, FileAccess};
+        cx.update(crate::views::test_globals);
+        cx.update(|cx| {
+            cx.set_global(FileAccess {
+                http: None,
+                port: Some(1),
+                ..Default::default()
+            })
+        });
+        let file = FileRef {
+            server_id: "a".into(),
+            file_id: "f1".into(),
+        };
+        let image = ViewerImage::File {
+            file: file.clone(),
+            name: "harbour.png".into(),
+        };
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| ImageViewer::new(vec![image], 0, window, cx));
+        let failed = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| {
+                let tile = cx.fetch_asset::<DaemonFileImage>(&(1, file.clone()));
+                (matches!(tile, Some(Err(_))), v.load(window, cx).is_err())
+            })
+        };
+        failed(vcx);
+        vcx.run_until_parked();
+        assert_eq!(failed(vcx), (true, true));
+        view.update_in(vcx, |v, window, cx| v.retry(window, cx));
+        assert_eq!(failed(vcx), (false, false), "not asked for again");
     }
 
     #[gpui_kit::test]

@@ -36,6 +36,7 @@ import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';
 import 'turns_service.dart';
+import 'waiting_messages.dart';
 
 /// An account in charge of the chats, or none, in one sign-in. [session] is
 /// Open WebUI's ([openWebUiSessionKeyProvider]): LibreChat's accounts are each
@@ -63,6 +64,7 @@ final class AccountsService {
     this._container, {
     required EventBus events,
     this.turns,
+    this.waiting,
     this.sharesAppContainer = false,
   }) : _events = events {
     _watches = <ProviderSubscription<Object?>>[
@@ -153,6 +155,10 @@ final class AccountsService {
   /// The daemon's running answers, which the controller cannot see: they
   /// stream in chat scopes, not in the root's one open chat.
   final TurnsService? turns;
+
+  /// None where the app's own chat is the one that is left: the core keeps
+  /// what waits there.
+  final WaitingMessages? waiting;
 
   late final List<ProviderSubscription<Object?>> _watches;
 
@@ -504,7 +510,7 @@ final class AccountsService {
     bool force = false,
     AccountScope? scope,
     bool Function()? stillCurrent,
-  }) async {
+  }) => _during(() async {
     // All read, and the switch asked for, before anything is awaited: the
     // switches run in the order the accounts were picked.
     final asked = AccountScope.capture(_container);
@@ -512,13 +518,15 @@ final class AccountsService {
     final wasInCharge =
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
+    AccountLeaving? leaving;
     final result = await _container
         .read(primaryAccountSwitcherProvider)
         .useLibreChat(
           accountId,
           force: true,
           leaving: addition?.accountId,
-          mayLeave: () => _mayLeave(force: force),
+          mayLeave: () async =>
+              (leaving = await _leave(force: force)) == null,
           stillFrom: scope == null ? null : () => scope.isCurrent,
           stillCurrent: stillCurrent,
         );
@@ -526,18 +534,19 @@ final class AccountsService {
     if (wasInCharge && asked.isCurrent) {
       return _result(AccountChangeOutcome.alreadyActive, announce: true);
     }
-    return _libreChatResult(result, accountId);
-  }
+    return _libreChatResult(result, accountId, leaving: leaving);
+  });
 
   Future<AccountChangeResult> _libreChatResult(
     PrimarySwitchResult result,
-    String accountId,
-  ) async => _result(switch (result) {
+    String accountId, {
+    AccountLeaving? leaving,
+  }) async => _result(switch (result) {
     PrimarySwitchResult.done => await _libreChatSettled(),
     PrimarySwitchResult.blockedByActiveReply =>
       AccountChangeOutcome.blockedByActiveReply,
     PrimarySwitchResult.unknownAccount => throw _noSuchAccount(accountId),
-  }, announce: result == PrimarySwitchResult.done);
+  }, announce: result == PrimarySwitchResult.done, leaving: leaving);
 
   static RpcError _noSuchAccount(String accountId) => RpcError(
     code: ConduitErrorCodes.notFound,
@@ -589,12 +598,15 @@ final class AccountsService {
     final inCharge =
         _primary() == PrimaryAccount.libreChat &&
         _container.read(activeLibreChatAccountProvider)?.id == accountId;
-    if (inCharge && !await _mayLeave(force: force, deletes: true)) {
-      return _result(AccountChangeOutcome.blockedByActiveReply);
+    if (inCharge) {
+      if (await _leave(force: force, signsOut: true) case final leaving?) {
+        return _blocked(leaving);
+      }
     }
     await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfLibreChat(accountId);
+    waiting?.forget(accountId);
     return _result(AccountChangeOutcome.done, announce: true);
   }
 
@@ -606,7 +618,10 @@ final class AccountsService {
   /// is (another window switched meanwhile), it stops no reply and adds
   /// nothing. Refused the same way when the addition ended, or was
   /// overtaken, before its account was selected.
-  Future<AccountChangeResult> add(AddAccount request) async {
+  Future<AccountChangeResult> add(AddAccount request) =>
+      _during(() => _add(request));
+
+  Future<AccountChangeResult> _add(AddAccount request) async {
     final scope = AccountScope.capture(_container);
     final draft = request.server;
     // Add Account on This Server: its first address, as it is saved.
@@ -622,9 +637,10 @@ final class AccountsService {
     final fromLibreChat = _primary() == PrimaryAccount.libreChat
         ? _container.read(activeLibreChatAccountProvider)?.id
         : null;
-    if ((activeId != null || fromLibreChat != null) &&
-        !await _mayLeave(force: request.force)) {
-      return _result(AccountChangeOutcome.blockedByActiveReply);
+    if (activeId != null || fromLibreChat != null) {
+      if (await _leave(force: request.force) case final leaving?) {
+        return _blocked(leaving);
+      }
     }
     // The server's first address as saved now, after the wait above; and,
     // when the selection is written, that address must still be the
@@ -793,7 +809,10 @@ final class AccountsService {
   /// arrives, after each wait here, and at its turn in the switch queue,
   /// before anything is stopped or changed. A plain switch, which stops
   /// nothing, goes ahead from whichever account is in charge.
-  Future<AccountChangeResult> switchTo(AccountRef request) async {
+  Future<AccountChangeResult> switchTo(AccountRef request) =>
+      _during(() => _switchTo(request));
+
+  Future<AccountChangeResult> _switchTo(AccountRef request) async {
     // Before anything is awaited: the account in charge as it came in.
     final scope = AccountScope.capture(_container);
     final askedOver = request.askedOver;
@@ -824,6 +843,7 @@ final class AccountsService {
         );
       }
       final addition = _libreChatAddition;
+      AccountLeaving? leaving;
       final result = await _container
           .read(primaryAccountSwitcherProvider)
           .switchOpenWebUi(
@@ -833,11 +853,11 @@ final class AccountsService {
                 _primary() == PrimaryAccount.openWebUi &&
                     _container.read(settledActiveAccountIdProvider) ==
                         request.accountId ||
-                await _mayLeave(force: request.force),
+                (leaving = await _leave(force: request.force)) == null,
             stillFrom: bound == null ? null : () => bound.isCurrent,
           );
       if (result == OpenWebUiAccountChangeResult.blockedByActiveReply) {
-        return await _result(AccountChangeOutcome.blockedByActiveReply);
+        return await _blocked(leaving);
       }
       if (addition?.accountId != request.accountId) _ended(addition);
       return await _result(await _settled(_outcome(result)), announce: true);
@@ -867,13 +887,18 @@ final class AccountsService {
     }
     await _requireAccount(request.accountId);
     final activeId = _container.read(settledActiveAccountIdProvider);
-    if (activeId == request.accountId &&
-        !await _mayLeave(force: request.force, deletes: true)) {
-      return _result(AccountChangeOutcome.blockedByActiveReply);
+    if (activeId == request.accountId) {
+      if (await _leave(force: request.force, signsOut: true)
+          case final leaving?) {
+        return _blocked(leaving);
+      }
     }
     final outcome = await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfOpenWebUi(request.accountId, force: request.force);
+    if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
+      waiting?.forget(request.accountId);
+    }
     return _result(await _settled(_outcome(outcome)), announce: true);
   }
 
@@ -908,25 +933,12 @@ final class AccountsService {
     return remove(AccountRef(accountId: activeId, force: request.force));
   }
 
-  /// Whether the active account may be left now: no answer the change would
-  /// end is being written, or [force] was given, in which case those of the
-  /// daemon's are stopped first, their words kept. An answer in a chat kept
-  /// on this device runs on through the change and is not asked about. The
-  /// controller asks the same of the root's own chat and of the chat scopes.
-  Future<bool> _mayLeave({required bool force, bool deletes = false}) async {
-    if (!force) return !leavingEndsReply;
-    // Before the wait for the answers: a call listens on meanwhile.
-    _container.read(endAccountCallsProvider)(
-      AccountChange.chatsAccount,
-      deletes: deletes,
-    );
-    await turns?.stopAnswersAnAccountChangeEnds();
-    return true;
-  }
+  /// Runs [change], which can leave the account: the drafts that take what
+  /// waits there ([_leave]) are as before when it stays.
+  Future<T> _during<T>(Future<T> Function() change) =>
+      waiting?.during(change) ?? change();
 
-  /// Whether an answer is being written that leaving the account in charge would
-  /// end.
-  bool get leavingEndsReply {
+  bool _answering() {
     if (turns?.answersAnAccountChangeEnds ?? false) return true;
     try {
       return _container.read(accountChangeReplyGuardProvider)();
@@ -934,6 +946,50 @@ final class AccountsService {
       return false;
     }
   }
+
+  /// What the user is to be asked about before the active account is left:
+  /// null when no answer the change would end is being written and no message
+  /// that waits is lost. An answer in a chat kept on this device runs on
+  /// through the change and is not asked about. The controller asks the same of
+  /// the root's own chat and of the chat scopes.
+  AccountLeaving? leavingEnds({bool signsOut = false}) {
+    final waits = waiting?.now ?? (kept: false, lost: false);
+    final leaving = AccountLeaving(
+      answering: _answering(),
+      keepsQueued: waits.kept && !signsOut,
+      losesQueued: waits.lost || waits.kept && signsOut,
+    );
+    return leaving.answering || leaving.losesQueued ? leaving : null;
+  }
+
+  /// Makes the active account ready to be left. Null once it is: nothing is to
+  /// be asked about ([leavingEnds]), or [force] was given, in which case the
+  /// daemon's answers are stopped first, their words kept.
+  ///
+  /// What waits goes to its chats' drafts, before an answer is stopped: when
+  /// that fails, this does, with nothing changed. [signsOut] deletes them.
+  Future<AccountLeaving?> _leave({
+    required bool force,
+    bool signsOut = false,
+  }) async {
+    if (!force) {
+      if (leavingEnds(signsOut: signsOut) case final leaving?) return leaving;
+    }
+    if (!signsOut) await waiting?.keep();
+    if (!force) return null;
+    // Before the wait for the answers: a call listens on meanwhile.
+    _container.read(endAccountCallsProvider)(
+      AccountChange.chatsAccount,
+      deletes: signsOut,
+    );
+    await turns?.stopAnswersAnAccountChangeEnds();
+    // Queued before its answer stopped.
+    if (!signsOut) await waiting?.keep();
+    return null;
+  }
+
+  Future<AccountChangeResult> _blocked(AccountLeaving? leaving) =>
+      _result(AccountChangeOutcome.blockedByActiveReply, leaving: leaving);
 
   Future<void> _requireAccount(String accountId) async {
     final entries = await readSettled(
@@ -951,9 +1007,12 @@ final class AccountsService {
     final addition = _libreChatAddition;
     if (addition == null) return;
     try {
-      await _container
-          .read(primaryAccountSwitcherProvider)
-          .openWebUiSignedIn(addition.accountId);
+      await _during(() async {
+        await waiting?.keep();
+        await _container
+            .read(primaryAccountSwitcherProvider)
+            .openWebUiSignedIn(addition.accountId);
+      });
     } on Object catch (error) {
       DebugLogger.warning(
         'librechat-addition-prefer-failed',
@@ -1008,10 +1067,17 @@ final class AccountsService {
   Future<AccountChangeResult> _result(
     AccountChangeOutcome outcome, {
     bool announce = false,
+    AccountLeaving? leaving,
   }) async {
     final accounts = await list();
     if (announce) _announce(accounts);
-    return AccountChangeResult(outcome: outcome, accounts: accounts);
+    return AccountChangeResult(
+      outcome: outcome,
+      accounts: accounts,
+      leaving: outcome == AccountChangeOutcome.blockedByActiveReply
+          ? leaving
+          : null,
+    );
   }
 
   void _announceSoon() {

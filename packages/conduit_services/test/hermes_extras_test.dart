@@ -25,6 +25,9 @@ final class _FakeDashboard {
   final HttpServer _server;
   final List<String?> cookies = [];
 
+  /// Hermes ended its sessions: its gate refuses all but the status.
+  bool ended = false;
+
   /// When set, a signed-in `/api/auth/me` check waits for it, after
   /// completing [arrived]: a test acts while the check is out.
   Completer<void>? hold;
@@ -40,6 +43,12 @@ final class _FakeDashboard {
       final cookie = request.headers.value(HttpHeaders.cookieHeader);
       fake.cookies.add(cookie);
       response.headers.contentType = ContentType.json;
+      if (fake.ended && request.uri.path != '/api/status') {
+        response
+          ..statusCode = HttpStatus.unauthorized
+          ..write('{"error": "session_expired"}');
+        return response.close();
+      }
       switch (request.uri.path) {
         case '/api/status':
           response.write(
@@ -708,20 +717,40 @@ void main() {
 
     // The connection's own dashboard requests carry them.
     dashboard.cookies.clear();
-    await admin.profiles(
-      HermesConnectionEdit(
-        id: id,
-        baseUrl: dashboard.baseUrl,
-        mode: 'desktop',
-        desktopAuthKind: 'dashboardCookie',
-      ),
+    final asks = HermesConnectionEdit(
+      id: id,
+      baseUrl: dashboard.baseUrl,
+      mode: 'desktop',
+      desktopAuthKind: 'dashboardCookie',
     );
+    await admin.profiles(asks);
     expect(
       dashboard.cookies.whereType<String>().any(
         (c) => c.contains('hermes_session_rt=refresh'),
       ),
       isTrue,
     );
+
+    // Refused by Hermes, the session kept is none any more, until the sign-in
+    // is done again.
+    dashboard.ended = true;
+    await admin.profiles(asks);
+    expect(row(await admin.connections(), id).dashboardSignedIn, isFalse);
+    dashboard.ended = false;
+    final again = await admin.dashboardComplete(
+      HermesDashboardCookies(
+        id: id,
+        connection: now,
+        cookies: const [
+          HermesCookieDto(
+            name: 'hermes_session_at',
+            value: 'good',
+            domain: '127.0.0.1',
+          ),
+        ],
+      ),
+    );
+    expect(row(again.connections!, id).dashboardSignedIn, isTrue);
 
     // With access headers this Mac's browser window cannot sign in.
     await admin.saveConnection(

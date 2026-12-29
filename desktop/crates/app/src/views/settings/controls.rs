@@ -172,7 +172,13 @@ pub fn checkbox(
         .when(on, |d| {
             d.child(icon(IconName::Check, 11., r.control_accent_foreground))
         })
-        .on_click(move |e, w, cx| on_click(e, w, cx))
+        .on_click(move |e, w, cx| {
+            // A row around it that takes the click as well would switch it back.
+            if !matches!(e, gpui_kit::ClickEvent::Keyboard(_)) {
+                cx.stop_propagation();
+            }
+            on_click(e, w, cx)
+        })
         .keyboard_control(Ring::Outset(4.), window, cx)
 }
 

@@ -1774,7 +1774,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       card.title,
       card.line,
       l10n,
-      proxySignIn: l10n.proxySignInEnded,
+      proxySignIn: proxySignInMessage(ref, l10n),
     );
     final icon = queuedCardIcon(card.title, failed: info.showsFailed);
 

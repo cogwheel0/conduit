@@ -501,7 +501,12 @@ mod tests {
                 error_type: error_type.map(str::to_string),
                 ..Default::default()
             };
-            queued_words(QueuedState::of(&queued), &l10n, crate::keymap::KeyOs::Mac).1
+            queued_words(
+                QueuedState::of(&queued),
+                &l10n,
+                crate::views::proxy_sign_in_again::Way::Again,
+            )
+            .1
         };
         assert_eq!(line(Some("settingsUnread")), l10n.settings_unread());
         assert_eq!(line(Some("laterOn")), l10n.desktop_queued_failed_message());

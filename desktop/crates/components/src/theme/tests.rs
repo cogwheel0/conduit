@@ -545,22 +545,30 @@ fn settings_text_reads_on_its_dark_groups_and_fields() {
 }
 
 /// A user's message reads as a bubble on the transcript in every palette,
-/// light and dark, including one whose cards are the page's own colour.
+/// light and dark, including one whose cards are the page's own colour, and so
+/// does the panel of code, on the page and in the bubble.
 #[test]
-fn a_user_bubble_stands_apart_from_the_transcript() {
+fn a_bubble_and_the_code_panel_stand_apart_from_their_ground() {
     let mut flat = vec![];
     for p in &palettes().palettes {
         for dark in [false, true] {
             let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
-            let ratio = contrast_ratio(t.roles.bubble, t.roles.content);
-            if ratio < 1.05 {
-                flat.push(format!(
-                    "{} {}: {} on {} is {ratio:.3}:1",
-                    p.id,
-                    if dark { "dark" } else { "light" },
-                    palette::to_hex(t.roles.bubble),
-                    palette::to_hex(t.roles.content),
-                ));
+            let (page, bubble) = (t.roles.content, t.roles.bubble);
+            for (what, fill, ground) in [
+                ("bubble", bubble, page),
+                ("code", t.code_fill(false), page),
+                ("code in a bubble", t.code_fill(true), bubble),
+            ] {
+                let ratio = contrast_ratio(fill, ground);
+                if ratio < 1.05 {
+                    flat.push(format!(
+                        "{} {}: {what} {} on {} is {ratio:.3}:1",
+                        p.id,
+                        if dark { "dark" } else { "light" },
+                        palette::to_hex(fill),
+                        palette::to_hex(ground),
+                    ));
+                }
             }
         }
     }

@@ -71,8 +71,6 @@ mixin _ChatsApi on _ApiServiceBase {
         if (assistantMessageResponseCompleted(msg)) 'done': true,
         // User message fields
         if (msg.role == 'user' && model != null) 'models': [model],
-        if (msg.attachmentIds != null && msg.attachmentIds!.isNotEmpty)
-          'attachment_ids': List<String>.from(msg.attachmentIds!),
         if (sanitizeFilesForWebUi(msg.files) != null)
           'files': sanitizeFilesForWebUi(msg.files),
         'embeds': ?sanitizedEmbeds,
@@ -114,8 +112,6 @@ mixin _ChatsApi on _ApiServiceBase {
         if (assistantMessageResponseCompleted(msg)) 'done': true,
         // User message fields
         if (msg.role == 'user' && model != null) 'models': [model],
-        if (msg.attachmentIds != null && msg.attachmentIds!.isNotEmpty)
-          'attachment_ids': List<String>.from(msg.attachmentIds!),
         if (sanitizeFilesForWebUi(msg.files) != null)
           'files': sanitizeFilesForWebUi(msg.files),
         'embeds': ?sanitizedEmbeds,

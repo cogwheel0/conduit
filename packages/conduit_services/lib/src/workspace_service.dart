@@ -82,10 +82,11 @@ final class WorkspaceService {
     switch (query.kind) {
       case WorkspaceKind.models:
         final p = workspaceModelsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _modelItem,
           (
@@ -98,10 +99,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.knowledge:
         final p = workspaceKnowledgeProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _knowledgeItem,
           (
@@ -114,10 +116,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.prompts:
         final p = workspacePromptsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _promptItem,
           (
@@ -130,10 +133,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.tools:
         final p = workspaceToolsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _toolItem,
           (
@@ -146,10 +150,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.skills:
         final p = workspaceSkillsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _skillItem,
           (
@@ -1177,8 +1182,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> files(WorkspaceFilesQuery query) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(query.knowledgeId);
-    forgetFailure(_container, provider);
-    var state = await readFirstAnswer(_container, provider);
+    var state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
     if (query.more && state.directoryId == query.directoryId) {
       await notifier.loadMore();
@@ -1191,6 +1195,14 @@ final class WorkspaceService {
     if (state.error case final error?) throw error;
     return _filesOf(query.knowledgeId, state);
   });
+
+  /// The files, or at once why they can't be read: whoever asked is waiting.
+  Future<WorkspaceKnowledgeBrowserState> _firstFiles(
+    ProviderBase<AsyncValue<WorkspaceKnowledgeBrowserState>> provider,
+  ) {
+    forgetFailure(_container, provider);
+    return readFirstAnswer(_container, provider);
+  }
 
   /// Links files already uploaded through `POST /upload`, one request each:
   /// the core links existing files one at a time, and a refusal (the base's
@@ -1223,7 +1235,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> fileAction(WorkspaceFileAction action) async {
     final provider = workspaceKnowledgeFilesProvider(action.knowledgeId);
-    final state = await _guard(() => readSettled(_container, provider.future));
+    final state = await _guard(() => _firstFiles(provider));
     return _knowledgeFiles(action.knowledgeId, state.directoryId, (n) {
       final id = action.fileId;
       return switch (action.op) {
@@ -1290,7 +1302,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> knowledgeCleanup(String knowledgeId) async {
     final provider = workspaceKnowledgeFilesProvider(knowledgeId);
-    final state = await _guard(() => readSettled(_container, provider.future));
+    final state = await _guard(() => _firstFiles(provider));
     return _knowledgeFiles(
       knowledgeId,
       state.directoryId,
@@ -1306,7 +1318,7 @@ final class WorkspaceService {
     Future<void> Function(WorkspaceKnowledgeFiles notifier) action,
   ) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(knowledgeId);
-    final state = await readSettled(_container, provider.future);
+    final state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
     if (state.directoryId != directoryId) {
       await notifier.openDirectory(directoryId);

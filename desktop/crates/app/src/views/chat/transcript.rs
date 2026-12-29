@@ -226,6 +226,8 @@ pub struct Transcript {
     citation_hover: Option<gpui_kit::Task<()>>,
     /// The pointer is over the preview.
     citation_preview_hovered: bool,
+    /// The chat is being read, and whether that takes long enough to say so.
+    opening: Option<Opening>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -280,6 +282,15 @@ const COMPOSER_FADE: f32 = 36.;
 /// long a preview opened that way stays once the pointer has left.
 const CITATION_HOVER_MS: u64 = 450;
 const CITATION_LEAVE_MS: u64 = 250;
+
+/// Most chats are there at once: the loading mark waits this long, so as not
+/// to flash.
+const OPENING_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+enum Opening {
+    Waiting { _timer: gpui_kit::Task<()> },
+    Shown,
+}
 
 /// The citation popover's width, and its tail's height.
 const POPOVER_WIDTH: f32 = 320.;
@@ -467,6 +478,7 @@ impl Transcript {
             leaving_citation: None,
             citation_hover: None,
             citation_preview_hovered: false,
+            opening: None,
             bounds: Default::default(),
             at_top: false,
             away_from_end: false,
@@ -679,8 +691,25 @@ impl Transcript {
         cx.notify();
     }
 
+    fn follow_opening(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        if !(store.loading && store.rows().is_empty()) {
+            self.opening = None;
+        } else if self.opening.is_none() {
+            let _timer = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(OPENING_WAIT).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.opening = Some(Opening::Shown);
+                    cx.notify();
+                });
+            });
+            self.opening = Some(Opening::Waiting { _timer });
+        }
+    }
+
     /// Applies the store's change to the list.
     fn sync(&mut self, cx: &mut Context<Self>) {
+        self.follow_opening(cx);
         let store = self.store.read(cx);
         let keys: Vec<String> = store.rows().iter().map(|r| store.row_key(*r)).collect();
         let revisions = store.revisions();
@@ -1951,6 +1980,24 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     }
 }
 
+/// The chat is being read.
+fn opening_mark(l10n: &crate::l10n::L10n, color: gpui_kit::Hsla) -> impl IntoElement {
+    use gpui_kit::AnimationExt as _;
+    let fade = gpui_kit::Animation::new(std::time::Duration::from_millis(300));
+    div()
+        .id("chat-opening")
+        .debug_selector(|| "chat-opening".into())
+        .role(Role::Status)
+        .aria_label(SharedString::from(l10n.loading_content()))
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(super::blocks::spinner("chat-opening-spinner", 20., color))
+        .with_animation("chat-opening-fade", fade, |d, passed| d.opacity(passed))
+}
+
 impl Render for Transcript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.set_global(CitationTarget(cx.entity().downgrade()));
@@ -1964,6 +2011,7 @@ impl Render for Transcript {
         let l10n = cx.l10n().clone();
         let r = t.roles;
         let store = self.store.read(cx);
+        let opening = matches!(self.opening, Some(Opening::Shown));
         let has_older = store.has_older();
         let loading_older = store.loading_older();
         let content = r.content;
@@ -2136,6 +2184,7 @@ impl Render for Transcript {
                 .absolute()
                 .size_full(),
             )
+            .children(opening.then(|| opening_mark(&l10n, r.text_subtle)))
             .children(older)
             .children(scroll_button)
             .children(popover)
@@ -2148,6 +2197,7 @@ mod tests {
     mod ask_again;
     mod auto_scroll;
     mod follow;
+    mod opening;
     mod pictures;
     mod ran_out;
     mod time_lines;

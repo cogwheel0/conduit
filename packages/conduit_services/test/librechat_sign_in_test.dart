@@ -42,6 +42,8 @@ import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart' show dropTestPreferences;
+
 part 'librechat_sign_in_https_cases.dart';
 
 /// A LibreChat sign-in step puts its account in charge only while it is the
@@ -1348,7 +1350,7 @@ final class _Bench {
   Future<void> close() async {
     container.dispose();
     _workers.dispose();
-    PreferencesStore.debugReset();
+    dropTestPreferences();
     await Hive.close();
     if (_tempDir.existsSync()) _tempDir.deleteSync(recursive: true);
   }
