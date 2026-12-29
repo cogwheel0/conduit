@@ -215,6 +215,10 @@ abstract class RegenerateTurn with _$RegenerateTurn {
     bool? imageGeneration,
     bool? codeInterpreter,
     List<String>? toolIds,
+
+    /// As [SendTurn.earlierMessages]: the same refusal, the same question, and
+    /// the yes to it.
+    String? earlierMessages,
   }) = _RegenerateTurn;
 
   factory RegenerateTurn.fromJson(Map<String, dynamic> json) =>

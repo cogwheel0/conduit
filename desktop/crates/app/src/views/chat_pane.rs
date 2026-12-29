@@ -2014,6 +2014,16 @@ impl ChatPane {
                         } => {}
                         // The side pane's (the main window binds it).
                         ChatStoreEvent::ArtifactCompleted { .. } => {}
+                        ChatStoreEvent::AsksEarlier { earlier, again } => {
+                            earlier::ask_to_run_again(
+                                earlier::Asker::new(&this.stores, cx),
+                                &store_for_finish,
+                                earlier.clone(),
+                                again.clone(),
+                                this.window,
+                                cx,
+                            )
+                        }
                         ChatStoreEvent::Failed {
                             action,
                             code,

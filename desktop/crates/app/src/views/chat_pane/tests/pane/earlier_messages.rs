@@ -190,6 +190,78 @@ fn a_yes_to_less_than_the_chat_holds_is_asked_again(cx: &mut TestAppContext) {
     assert_eq!(text_of(&pane, vcx), "Which tide next?");
 }
 
+/// An answer asked for again asks as well. A no leaves it as it was and says
+/// nothing; a yes asks for the same with the agreement, in the chat that takes
+/// this one's place.
+#[gpui_kit::test]
+fn an_answer_is_asked_for_again_only_after_a_yes(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::TurnsRegenerate>(|p| {
+        unless_agreed(
+            p,
+            serde_json::json!({
+                "chatId": NEXT, "userMessageId": "m1", "assistantMessageId": "a2"
+            }),
+        )
+    });
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    let again = |vcx: &mut VisualTestContext| {
+        store.update(vcx, |s, cx| {
+            s.regenerate_with("a1", Some("kestrel".into()), true, cx)
+        });
+        vcx.run_until_parked();
+    };
+    again(vcx);
+    answer(false, vcx);
+    assert_eq!(agreements::<methods::TurnsRegenerate>(&daemon), [None]);
+    store.read_with(vcx, |s, _| {
+        assert!(!s.is_streaming());
+        assert_eq!(s.chat_id(), CHAT);
+    });
+
+    again(vcx);
+    answer(true, vcx);
+    assert!(asks_nothing(vcx));
+    assert_eq!(
+        agreements::<methods::TurnsRegenerate>(&daemon),
+        [None, None, yes_to("up-to-m4")]
+    );
+    for asked in daemon.calls::<methods::TurnsRegenerate>() {
+        assert_eq!(asked["messageId"], "a1");
+        assert_eq!(asked["model"], "kestrel");
+        assert_eq!(asked["withoutReasoningEffort"], true);
+    }
+    store.read_with(vcx, |s, _| {
+        assert!(s.is_streaming());
+        assert_eq!(s.chat_id(), NEXT);
+    });
+    assert!(said(&stores, vcx).is_empty(), "{:?}", said(&stores, vcx));
+}
+
+/// The question goes with its chat: once another one is open, as from a link,
+/// there is nothing left to say yes to.
+#[gpui_kit::test]
+fn the_question_about_an_answer_goes_with_its_chat(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = opened(cx);
+    daemon.on::<methods::TurnsRegenerate>(|p| unless_agreed(p, serde_json::json!({})));
+    pane.update(vcx, |p, cx| {
+        let store = p.chat.as_ref().unwrap().store.clone();
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+    });
+    vcx.run_until_parked();
+    let up = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let asked = &cx.global::<HeldAnswers>().0;
+            asked.iter().map(|a| !a.is_canceled()).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(up(vcx), [true]);
+    stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+    vcx.run_until_parked();
+    assert_eq!(up(vcx), [false]);
+    assert_eq!(daemon.calls::<methods::TurnsRegenerate>().len(), 1);
+}
+
 fn waiting(chat: &str, refused: bool) -> serde_json::Value {
     let mut queue = serde_json::json!({
         "chatId": chat,

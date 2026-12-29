@@ -2052,7 +2052,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    _refuseTemporary(request.chatId);
     final session = await _sessionFor(request.chatId, account: account);
     final pick = turn == null
         ? _actOn(session).read(chatModelPickProvider)
@@ -2107,6 +2106,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       await _requireBackendFor(model, session.chatId);
+      final earlier = _agreedTo(session, model, request.earlierMessages);
       _choose(
         _actOn(session),
         model,
@@ -2135,6 +2135,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           );
         }
       }
+      final agreed = earlier == null ? null : await _yesTo(earlier, session);
       return await _run(
         session,
         account: account,
@@ -2154,6 +2155,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ),
             _ => turn,
           },
+          agreed: agreed,
           onAssistantPlaceholderCreated: session.pending?.follow,
         ),
       );

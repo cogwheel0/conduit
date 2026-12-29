@@ -242,6 +242,7 @@ fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
     };
     let flags = RowFlags {
         can_branch: true,
+        can_run_again: true,
         ..Default::default()
     };
     let vcx = cx.add_empty_window();
@@ -284,6 +285,7 @@ fn editing_a_message_again_keeps_what_was_typed(cx: &mut TestAppContext) {
     };
     let flags = RowFlags {
         can_branch: true,
+        can_run_again: true,
         ..Default::default()
     };
     let second = vcx.update(|_, cx| cx.new(|_| UserRow::new(host, other, flags)));
