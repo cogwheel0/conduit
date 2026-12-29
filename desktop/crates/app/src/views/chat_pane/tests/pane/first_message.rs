@@ -633,8 +633,23 @@ enum ByThen {
 /// its own chip; the file of the message the queue took is the queue's.
 fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
     let (daemon, stores, pane, held, vcx) = sent(false, cx);
-    daemon.returns::<methods::DraftsGet>(Default::default());
-    daemon.returns::<methods::DraftsSave>(Default::default());
+    // Each chat's draft is what was saved of it last.
+    let drafts: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        Default::default();
+    let of = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
+    daemon.on::<methods::DraftsGet>({
+        let drafts = drafts.clone();
+        move |p| {
+            let text = drafts.lock().unwrap().get(&of(p)).cloned();
+            Ok(serde_json::json!({"text": text.unwrap_or_default()}))
+        }
+    });
+    daemon.on::<methods::DraftsSave>(move |p| {
+        if let Some(text) = p["text"].as_str() {
+            drafts.lock().unwrap().insert(of(p), text.to_string());
+        }
+        Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
+    });
     daemon.on::<methods::ComposerOptions>(|_| {
         Ok(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
     });
@@ -720,11 +735,17 @@ fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
         assert!(pane.read_with(vcx, |p, cx| {
             p.composer_store.read(cx).attachments.is_empty()
         }));
-        open("c1", vcx);
     }
     if let Some(reading) = reading {
         reading.release();
         vcx.run_until_parked();
+    }
+    if by_then == ByThen::Elsewhere {
+        // Its words are stored with its draft first.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        open("c1", vcx);
     }
     the_file_failed(&pane, vcx);
     pane.read_with(vcx, |p, cx| {
@@ -733,9 +754,7 @@ fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
             Some(crate::stores::composer::Refusal::NotYetForModel)
         );
     });
-    if by_then != ByThen::Elsewhere {
-        assert_eq!(typed(&pane, vcx), "Or a nightjar?");
-    }
+    assert_eq!(typed(&pane, vcx), "Or a nightjar?");
     assert_eq!(
         daemon.calls::<methods::FilesReleaseHeld>(),
         [serde_json::json!({"ids": ["direct-local:held-8"]})]

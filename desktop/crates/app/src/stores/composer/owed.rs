@@ -175,7 +175,7 @@ impl OneShot {
     /// before the message goes to wherever its home is by now, and says why there.
     /// For [`ComposerStore::file_refused`]; none where no file here is the one.
     pub fn refused_by_queue(&mut self, e: &RpcError) -> Option<RefusedFile> {
-        let refusal = UploadError::from_rpc(e);
+        let mut refusal = UploadError::from_rpc(e);
         let named = e.args.get("fileId")?;
         let file = (self.attachments.iter_mut()).find(|a| a.held_id().as_ref() == Some(named))?;
         if refusal.reason.as_deref() == Some("heldFileGone") {
@@ -184,6 +184,7 @@ impl OneShot {
                 retry: file.bytes.is_some(),
             };
             return Some(RefusedFile {
+                id: file.local_id,
                 held: None,
                 says: ComposerEvent::AttachmentFailed {
                     id: Some(file.local_id),
@@ -193,9 +194,11 @@ impl OneShot {
             });
         }
         refusal.reason.as_ref()?;
+        refusal.retry = Retry::Manual;
         Some(RefusedFile {
+            id: file.local_id,
             held: Some(named.clone()),
-            says: file.refuse(refusal),
+            says: file.refuse_away(refusal),
         })
     }
 
@@ -208,18 +211,26 @@ impl OneShot {
     }
 }
 
-/// A file that a queue refused ([`OneShot::refused_by_queue`]).
+/// A file that was refused as its message was sent, or by a queue
+/// ([`OneShot::refused_by_queue`]).
 pub struct RefusedFile {
+    pub(super) id: u64,
     /// Held by the daemon still: its Try Again holds it anew.
-    held: Option<String>,
-    says: ComposerEvent,
+    pub(super) held: Option<String>,
+    pub(super) says: ComposerEvent,
 }
 
 impl ComposerStore {
-    /// Says why, and lets go of what the daemon holds of it.
-    pub fn file_refused(&self, refused: RefusedFile, cx: &mut Context<Self>) {
-        self.release_held_ids(refused.held.into_iter().collect(), cx);
-        cx.emit(refused.says);
+    /// Lets go of what the daemon holds of it, and says why where its box can't:
+    /// it isn't in this one, or that doesn't know yet where its message goes.
+    pub fn file_refused(&mut self, refused: RefusedFile, cx: &mut Context<Self>) {
+        self.release_held_ids(refused.held.iter().cloned().collect(), cx);
+        self.judge_refused(cx);
+        let file = self.attachments.iter().find(|a| a.local_id == refused.id);
+        let judged = file.is_some_and(|a| refused.held.is_some() && a.refused_away.is_none());
+        if !judged {
+            cx.emit(refused.says);
+        }
     }
 
     /// `key`'s draft is `text` from now on (empty: none).

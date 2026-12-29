@@ -591,6 +591,9 @@ pub struct Attachment {
     /// Refused for the message's limits (too many, or too large together):
     /// tried again when another file is removed.
     over_limit: bool,
+    /// Refused as its message was sent or queued, and not judged for its box yet
+    /// ([`ComposerStore::judge_refused`]).
+    refused_away: Option<UploadError>,
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
@@ -662,6 +665,7 @@ impl Attachment {
             held_for: None,
             added_for: None,
             over_limit: false,
+            refused_away: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -752,6 +756,13 @@ impl Attachment {
 
     pub fn failed(&self) -> bool {
         matches!(self.state, UploadState::Failed { .. })
+    }
+
+    /// [`Self::refuse`], until it is judged for the box it comes back to.
+    fn refuse_away(&mut self, e: UploadError) -> ComposerEvent {
+        let says = self.refuse(e.clone());
+        self.refused_away = Some(e);
+        says
     }
 
     /// Its model does not take it, for `e`'s reason. The event says so.
@@ -3530,6 +3541,7 @@ impl ComposerStore {
         for (id, bytes) in held {
             self.upload(id, bytes, cx);
         }
+        self.judge_refused(cx);
         self.check_refused_again(cx);
         // A file restored, left out or held again shows so, whatever called.
         cx.notify();
@@ -3785,6 +3797,7 @@ impl ComposerStore {
             held_for: None,
             added_for,
             over_limit: false,
+            refused_away: None,
             refused_by: None,
             left_out: false,
             converted: false,
@@ -3833,6 +3846,10 @@ impl ComposerStore {
             self.fail(id, "the daemon is not running".into(), false, cx);
             return;
         };
+        // Tried anew, it is judged by what comes of that.
+        if let Some(a) = self.get(id) {
+            a.refused_away = None;
+        }
         // A parked file is another chat's: held until its draft is back.
         let shown = self.attachments.iter().any(|a| a.local_id == id);
         let files = if shown { self.files() } else { Files::Unknown };
@@ -5318,11 +5335,31 @@ impl ComposerStore {
         if refusal.reason.is_none() {
             return false;
         }
-        // Its Try Again holds it anew.
-        self.release_held_ids(vec![held.clone()], cx);
         refusal.retry = Retry::Manual;
-        self.upload_failed(id, refusal, cx);
+        let Some(says) = self.get(id).map(|a| a.refuse_away(refusal)) else {
+            return false;
+        };
+        let held = Some(held.clone());
+        self.file_refused(owed::RefusedFile { id, held, says }, cx);
         true
+    }
+
+    /// The files here that were refused away from this box are judged for it, as
+    /// any other is that its model does not take: fitted, tried again where what
+    /// they were judged beside is gone, or refused. Not before it is known where
+    /// the message goes.
+    fn judge_refused(&mut self, cx: &mut Context<Self>) {
+        if self.files() != Files::Device {
+            return;
+        }
+        let refused: Vec<_> = (self.attachments.iter_mut())
+            .filter_map(|a| Some((a.local_id, a.refused_away.take()?)))
+            .collect();
+        for (id, e) in refused {
+            // What was said of it meanwhile is said again, if it still holds.
+            cx.emit(ComposerEvent::FileGone { id });
+            self.upload_failed(id, e, cx);
+        }
     }
 
     /// Another draft is shown in the same composer (a channel's thread
