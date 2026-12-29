@@ -274,6 +274,12 @@ void main() {
     check(plugins.leftToCi)
         .deepEquals(['Push server plugins (pytest and the --check scripts)']);
 
+    // The plugin reads picked names as the app does, by the app's own cases.
+    check(
+      _plan(['packages/conduit_core/test/fixtures/question_mentions.json'])
+          .leftToCi,
+    ).contains('Push server plugins (pytest and the --check scripts)');
+
     // Nothing maps a fixture to the tests that read it. The core's shared
     // case files are also read by the tests of the desktop app and of the
     // native iPhone screens.
