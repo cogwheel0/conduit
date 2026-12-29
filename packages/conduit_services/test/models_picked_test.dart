@@ -1,13 +1,77 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' hide ReviewerMode;
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 const _usual = 'usual';
 const _kestrel = 'kestrel';
 const _owl = 'owl';
+
+/// A coding agent on the terminal north.
+const _agent = 'agent:north:codex:gpt-test';
+
+final _north = TerminalServerInfo(
+  kind: TerminalServerKind.system,
+  selectionId: 'north',
+  systemServerId: 'north',
+  name: 'North bench',
+  baseUrl: Uri.parse('http://127.0.0.1:9/north'),
+);
+
+/// The server's own terminals, read afresh.
+class _Terminals extends Fake implements TerminalService {
+  _Terminals(this.now);
+  final List<TerminalServerInfo> Function() now;
+
+  @override
+  Future<List<TerminalServerInfo>> getSystemTerminalServers() async => now();
+}
+
+/// A server whose terminal north offers the coding agent.
+class _AgentsApi extends ApiService {
+  _AgentsApi()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'home',
+          name: 'Home',
+          url: 'https://home.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => const [];
+
+  @override
+  Future<List<Model>> getTerminalAgentModels({
+    required String terminalId,
+    String? chatId,
+    String? cwd,
+    String? terminalName,
+    bool forAutomation = false,
+    String? automationId,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => [
+    if (terminalId == 'north') const Model(id: _agent, name: 'Codex'),
+  ];
+}
 
 /// What the server offers; its first is the account's usual one.
 class _Offered extends Models {
@@ -29,14 +93,25 @@ class _NoReviewer extends ReviewerMode {
 /// share one place for a pick. A message says which was picked in its own.
 void main() {
   late List<String> offered;
+  late List<TerminalServerInfo> terminals;
+  ApiService? api;
   late ModelsService models;
+  late ProviderContainer container;
 
   setUp(() {
+    // Who is in charge is read there, not what another file left.
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     offered = [_usual, _kestrel, _owl];
-    final container = ProviderContainer(
+    terminals = [_north];
+    api = null;
+    container = ProviderContainer(
       overrides: [
         modelsProvider.overrideWith(() => _Offered(offered)),
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWith((ref) => api),
+        terminalAgentsSupportedProvider.overrideWithValue(true),
+        terminalAvailableServersProvider.overrideWith((ref) async => terminals),
+        terminalServiceProvider.overrideWithValue(_Terminals(() => terminals)),
         reviewerModeProvider.overrideWith(_NoReviewer.new),
         openWebUiAccountAvailableProvider.overrideWithValue(true),
       ],
@@ -53,9 +128,18 @@ void main() {
     String chat, {
     required String model,
     String? picked,
+    bool temporary = false,
   }) async {
-    final sending = await models.sending(null, picked: picked);
-    models.sent(sending, toChat: chat, model: model);
+    final sending = await models.sending(
+      null,
+      picked: picked,
+      temporary: temporary,
+    );
+    models.sent(
+      sending,
+      toChat: chat,
+      model: await models.modelOf(sending, model),
+    );
   }
 
   /// What still waits for a chat: the next one takes it.
@@ -107,4 +191,83 @@ void main() {
     check(pickedIn('new')).equals(_kestrel);
     check(await waiting()).isNull();
   });
+
+  // The Mac says a box's agent twice: as its pick, and as the turn's model.
+  for (final (what, kept) in [
+    ('waits in New Chat', _agent),
+    ("gave way to another box's pick", _owl),
+  ]) {
+    for (final (how, selected, gone) in [
+      ('its terminal selected', 'north', false),
+      ('another terminal selected', 'south', true),
+      ('its terminal gone from the server', 'north', true),
+    ]) {
+      test('a coding agent that $what, $how, is '
+          '${gone ? "refused, and no chat's" : "the chat's"}', () async {
+        api = _AgentsApi();
+        container.invalidate(apiServiceProvider);
+        container.read(selectedTerminalIdProvider.notifier).set('north');
+        await models.select(kept);
+        container.read(selectedTerminalIdProvider.notifier).set(selected);
+        if (gone && selected == 'north') {
+          terminals = [];
+          container.invalidate(terminalAvailableServersProvider);
+        }
+        await container.read(terminalAvailableServersProvider.future);
+
+        final sent = send('new', model: _agent, picked: _agent);
+        if (gone) {
+          await check(sent).throws<RpcError>(
+            (it) => it
+              ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+              ..has((e) => e.args['model'], 'model').equals(_agent),
+          );
+        } else {
+          await sent;
+        }
+        check(pickedIn('new')).equals(gone ? null : _agent);
+        check(await waiting()).equals(kept == _owl ? _owl : null);
+        // A message that goes elsewhere for itself alone leaves none, either.
+        await send('aside', model: _usual, picked: _agent);
+        check(pickedIn('aside')).equals(gone ? null : _agent);
+      });
+    }
+  }
+
+  test('a comparison, which runs on its own models, leaves its chat no agent '
+      'that is gone', () async {
+    container.read(selectedTerminalIdProvider.notifier).set('south');
+    final sending = await models.sending(null, picked: _agent);
+    models.sent(sending, toChat: 'new', model: _agent);
+    check(pickedIn('new')).isNull();
+  });
+
+  test('a temporary chat gets no coding agent', () async {
+    container.read(selectedTerminalIdProvider.notifier).set('north');
+    for (final picked in [_agent, null]) {
+      await send('passing', model: _agent, picked: picked, temporary: true);
+      check(pickedIn('passing')).isNull();
+    }
+  });
+
+  test('a turn that names no model runs on the pick it names', () async {
+    await models.select(_owl);
+    Future<String?> runs(String? picked) async =>
+        models.modelOf(await models.sending(null, picked: picked));
+    check(await runs(_kestrel)).equals(_kestrel);
+    check(await runs(_owl)).equals(_owl);
+    check(await runs(null)).equals(_owl);
+    // Its box's own pick, where that could not be listed: never the usual
+    // model unasked.
+    check(await runs('')).equals(_owl);
+  });
+
+  test(
+    'a temporary turn that names no model runs on no coding agent',
+    () async {
+      container.read(selectedTerminalIdProvider.notifier).set('north');
+      final turn = await models.sending(null, temporary: true, picked: _agent);
+      check(await models.modelOf(turn)).equals(_usual);
+    },
+  );
 }
