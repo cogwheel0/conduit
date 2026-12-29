@@ -847,6 +847,8 @@ final class HermesCardsService {
               rateLimited: plan.rateLimited,
               rateLimitedUntilMs: plan.rateLimitedUntil?.millisecondsSinceEpoch,
               usageLevel: plan.usageLevel,
+              usageMultiplier: plan.usageMultiplier,
+              usageBasis: plan.usageBasis,
             ),
       canCompact: report.canCompact,
       compacting: compacting,

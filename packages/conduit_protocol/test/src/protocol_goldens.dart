@@ -12829,7 +12829,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "gauges": [],
     "rateLimited": true,
     "rateLimitedUntilMs": 1762851000000,
-    "usageLevel": "low"
+    "usageMultiplier": 0.4,
+    "usageBasis": "Synthetic Small"
   },
   "canCompact": true,
   "compacting": false

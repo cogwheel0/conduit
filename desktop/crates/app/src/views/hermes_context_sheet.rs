@@ -29,7 +29,7 @@ use conduit_components::views::kit::{
 };
 use conduit_protocol::{
     HermesCompact, HermesCompactOutcome, HermesCompactResultDto, HermesContextRef,
-    HermesContextReportDto, HermesPlanGaugeDto, methods,
+    HermesContextReportDto, HermesPlanGaugeDto, HermesProviderPlanDto, methods,
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -88,6 +88,43 @@ pub fn grouped_number(n: i64, locale: &str) -> String {
         out.push(c);
     }
     if n < 0 { format!("-{out}") } else { out }
+}
+
+/// Hermes's cost multiplier as it writes it (`3×`, `0.4×`, `<0.1×`), with
+/// the locale's decimal separator.
+fn multiplier(value: f64, locale: &str) -> String {
+    let digits = if value < 0.1 {
+        "<0.1".to_string()
+    } else {
+        ((value * 10.).round() / 10.).to_string()
+    };
+    let comma = matches!(
+        locale,
+        "cs" | "de" | "es" | "fr" | "it" | "nl" | "pl" | "ru" | "sk"
+    );
+    let digits = if comma {
+        digits.replace('.', ",")
+    } else {
+        digits
+    };
+    format!("{digits}\u{d7}")
+}
+
+/// How much of the plan the chat's model draws: its usage level, or from
+/// Hermes 0.23.6 on how much it costs against Hermes's base model.
+fn plan_draw(plan: &HermesProviderPlanDto, l: &L10n) -> Option<String> {
+    if let Some(level) = &plan.usage_level {
+        let word = match level.as_str() {
+            "free" => l.hermes_context_level_free(),
+            "low" => l.hermes_context_level_low(),
+            "medium" => l.hermes_context_level_medium(),
+            "top_tier" => l.hermes_context_level_top_tier(),
+            other => other.to_string(),
+        };
+        return Some(l.hermes_context_usage_level(&word));
+    }
+    let (value, basis) = (plan.usage_multiplier?, plan.usage_basis.as_ref()?);
+    Some(l.hermes_context_usage_multiplier(&multiplier(value, l.locale()), basis))
 }
 
 /// A cost in US dollars, as the phone writes it.
@@ -477,20 +514,8 @@ impl Render for ContextSheet {
                         };
                         rows.push(row(text, String::new(), None, &t));
                     }
-                    if let Some(level) = &plan.usage_level {
-                        let word = match level.as_str() {
-                            "free" => l.hermes_context_level_free(),
-                            "low" => l.hermes_context_level_low(),
-                            "medium" => l.hermes_context_level_medium(),
-                            "top_tier" => l.hermes_context_level_top_tier(),
-                            other => other.to_string(),
-                        };
-                        rows.push(row(
-                            l.hermes_context_usage_level(&word),
-                            String::new(),
-                            None,
-                            &t,
-                        ));
+                    if let Some(draw) = plan_draw(plan, &l) {
+                        rows.push(row(draw, String::new(), None, &t));
                     }
                 }
                 if let Some(bars) = &report.usage_bars {
@@ -644,6 +669,31 @@ mod tests {
         assert_eq!(grouped_number(131072, "de"), "131.072");
         assert_eq!(grouped_number(999, "fr"), "999");
         assert_eq!(grouped_number(1_000_000, "ru"), "1\u{a0}000\u{a0}000");
+    }
+
+    #[test]
+    fn a_model_says_what_it_draws_from_the_plan() {
+        let plan = |json| serde_json::from_value::<HermesProviderPlanDto>(json).unwrap();
+        let l = L10n::new("en");
+        let costs =
+            plan(serde_json::json!({"usageMultiplier": 3.0, "usageBasis": "Synthetic Small"}));
+        assert_eq!(
+            plan_draw(&costs, &l).as_deref(),
+            Some(
+                "This model draws about 3\u{d7} as much of the plan per request as Synthetic Small."
+            )
+        );
+        let free = plan(serde_json::json!({"usageLevel": "free"}));
+        assert_eq!(
+            plan_draw(&free, &l).as_deref(),
+            Some("This model's usage: free")
+        );
+        assert_eq!(plan_draw(&plan(serde_json::json!({})), &l), None);
+
+        assert_eq!(multiplier(0.4, "en"), "0.4\u{d7}");
+        assert_eq!(multiplier(0.4, "de"), "0,4\u{d7}");
+        assert_eq!(multiplier(0.30000000000000004, "ja"), "0.3\u{d7}");
+        assert_eq!(multiplier(0.04, "en"), "<0.1\u{d7}");
     }
 
     #[test]

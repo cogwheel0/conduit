@@ -585,8 +585,17 @@ abstract class HermesProviderPlanDto with _$HermesProviderPlanDto {
     int? rateLimitedUntilMs,
 
     /// How much the chat's model draws on the plan: `free`, `low`,
-    /// `medium` or `top_tier`.
+    /// `medium` or `top_tier`. Hermes 0.23.6 and later say only `free`, and
+    /// give [usageMultiplier] for the others.
     String? usageLevel,
+
+    /// How many times as much of the plan a request on the chat's model draws
+    /// as one on [usageBasis], as Hermes rounds it: `3×`, one decimal at most,
+    /// `<0.1×` below that. Both are given or neither.
+    double? usageMultiplier,
+
+    /// Hermes's name for the model [usageMultiplier] is against.
+    String? usageBasis,
   }) = _HermesProviderPlanDto;
 
   factory HermesProviderPlanDto.fromJson(Map<String, dynamic> json) =>

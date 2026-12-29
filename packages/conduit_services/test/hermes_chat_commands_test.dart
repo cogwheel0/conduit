@@ -75,6 +75,36 @@ void main() {
     return found.future;
   }
 
+  test("a plan's cost multiplier comes with the model it is against", () async {
+    gateway.answers['session.usage'] = (_) => {
+      'model': 'synthetic-large',
+      'context_used': 1200,
+      'context_max': 8000,
+    };
+    gateway.answers['model.options'] = (_) => {
+      'model': 'synthetic-large',
+      'provider': 'synthetic',
+      'providers': [
+        {
+          'slug': 'synthetic',
+          'name': 'Synthetic',
+          'is_current': true,
+          'plan_usage': {'kind': 'usage_window', 'plan': 'Harbour'},
+          'usage_multipliers': {'synthetic-large': 3},
+          'usage_basis': 'synthetic-small',
+          'usage_basis_name': 'Synthetic Small',
+          'usage_free_models': <String>[],
+        },
+      ],
+    };
+    final report = await cards.context(const HermesContextRef(chatId: _chat));
+    final plan = report.providerPlan!;
+    expect(
+      (plan.usageLevel, plan.usageMultiplier, plan.usageBasis),
+      (null, 3.0, 'Synthetic Small'),
+    );
+  });
+
   test('the / menu lists the commands the gateway offers, with what the '
       'window does for them', () async {
     gateway.answers['commands.catalog'] = (_) => {
