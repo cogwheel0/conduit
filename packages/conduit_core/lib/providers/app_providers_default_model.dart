@@ -83,8 +83,8 @@ Future<Model?> defaultModel(Ref ref) async {
   return resolved;
 }
 
-/// LibreChat's models as last read for the account in use, also once a later
-/// read failed. The catalog itself can still hold the last account's then.
+/// LibreChat's models as last read for the account in use, also while they are
+/// read again and once that failed. The catalog itself can still hold the last account's then.
 final class _LibreChatModelsKept {
   List<Model> _models = const [];
   bool Function() _isTheirs = () => false;
@@ -95,8 +95,6 @@ final class _LibreChatModelsKept {
     if (catalog.asData?.value case final read? when !catalog.isLoading) {
       _models = read;
       _isTheirs = holding();
-    } else if (catalog is AsyncLoading && !catalog.hasError) {
-      return const [];
     }
     return _isTheirs() ? _models : const [];
   }

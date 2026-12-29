@@ -23,6 +23,16 @@ final class _WhoNow extends Notifier<_Who> {
   set now(_Who who) => state = who;
 }
 
+/// Whether the saved servers are being read, and still give the last one.
+final _serversLoad = NotifierProvider<_Flag, bool>(_Flag.new);
+
+final class _Flag extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  set now(bool on) => state = on;
+}
+
 final _list = AsyncNotifierProvider<_List, List<String>>(
   _List.new,
   retry: (_, _) => null,
@@ -80,6 +90,7 @@ void main() {
         }),
         authTokenProvider3.overrideWith((ref) => ref.watch(_who).session),
         activeServerProvider.overrideWith((ref) {
+          if (ref.watch(_serversLoad)) return Completer<ServerConfig?>().future;
           final id = ref.watch(_who).server;
           return id == null
               ? null
@@ -195,6 +206,45 @@ void main() {
           ).isEmpty();
         });
       }
+    });
+  }
+
+  test('a token that is gone leaves the same account, a renewed one is taken '
+      'over, and then nobody is another', () async {
+    await read();
+    for (final (who, stays) in <(_Who, bool)>[
+      ((server: 'harbour', user: 'wren', session: 'renewed'), true),
+      ((server: 'harbour', user: null, session: 'renewed'), true),
+      ((server: 'harbour', user: 'wren', session: null), true),
+      ((server: null, user: null, session: null), false),
+    ]) {
+      use(who);
+      check(because: '$who', now().hasValue).equals(stays);
+    }
+  });
+
+  for (final (what, named) in [
+    ('the saved servers still give the last one', false),
+    ('the client names the new one', true),
+  ]) {
+    test('a switch to the same user id on another server, while $what: '
+        'nothing of the last one, and one read', () async {
+      await read();
+      if (named) {
+        container
+            .read(apiAuthTokenMirrorProvider.notifier)
+            .set('two', account: 'quay');
+      } else {
+        container.read(_serversLoad.notifier).now = true;
+        check(now().hasValue).isTrue();
+      }
+      use((server: 'harbour', user: 'wren', session: 'two'));
+      check(now().hasValue).isFalse();
+      check(list().asked).length.equals(2);
+      container.read(_serversLoad.notifier).now = false;
+      use((server: 'quay', user: 'wren', session: 'two'));
+      now();
+      check(list().asked).length.equals(2);
     });
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import '../auth/openwebui_session_key.dart' show openWebUiSessionKey;
 import '../features/auth/providers/unified_auth_providers.dart';
 import 'app_providers.dart';
 import 'backend_mode_providers.dart';
@@ -40,7 +41,7 @@ final class _AccountInUse extends Notifier<ListAccount> {
     _known = (
       server: now.server ?? before.server,
       user: now.user ?? before.user,
-      session: now.session,
+      session: now.session ?? before.session,
       libreChat: now.libreChat,
     );
     return _account;
@@ -57,10 +58,19 @@ final class _AccountInUse extends Notifier<ListAccount> {
     if (user == null && (session == null || session.isEmpty)) {
       return (server: null, user: null, session: null, libreChat: libreChat);
     }
-    return (
-      server: ref.watch(
-        activeServerProvider.select((value) => value.value?.id),
+    // The client's session names its account. The saved servers are read
+    // apart from the sign-in, and still give the last one meanwhile.
+    final clientSession = ref.watch(
+      apiAuthTokenMirrorProvider.select(openWebUiSessionKey),
+    );
+    final client = ref.read(apiAuthTokenMirrorProvider.notifier);
+    final saved = ref.watch(
+      activeServerProvider.select(
+        (value) => value.isLoading ? null : value.value?.id,
       ),
+    );
+    return (
+      server: (clientSession == session ? client.account : null) ?? saved,
       user: user,
       session: session,
       libreChat: libreChat,
