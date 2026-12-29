@@ -1368,7 +1368,7 @@
   },
   "desktopDirectFileImagesTooLarge": "This message's pictures are over 20 MB together. Remove one, or attach smaller pictures.",
   "@desktopDirectFileImagesTooLarge": {
-    "description": "Notice when the pictures attached on the desktop for a Direct or Apple model would pass 20 MB in total. The desktop sends pictures as they are (it does not scale them down), so it says what to do instead."
+    "description": "Notice when the pictures attached on the desktop for a Direct or Apple model would pass 20 MB in total, also with this one turned into a JPEG."
   },
   "desktopAttachmentLeftOut": "{name} was attached for another model, so it stays out of this message. Remove it, or choose Try Again to attach it for this one.",
   "@desktopAttachmentLeftOut": {

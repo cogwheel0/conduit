@@ -39,6 +39,9 @@ type Making = futures::future::Shared<Answer<Option<String>>>;
 /// copy's name.
 type Coming = (Making, DraftFileDto);
 
+/// Those of one file, the one that is wanted first.
+type AllComing = Vec<Coming>;
+
 enum FileCopy {
     /// Also waited for as the app quits.
     Making(Making),
@@ -50,12 +53,37 @@ enum FileCopy {
     Gone(DraftFileDto),
 }
 
+/// A picture that became a smaller JPEG, as it was added. A draft names it until
+/// the JPEG has a copy of its own.
+struct AsAdded {
+    /// With its copy's name, once that is there.
+    file: DraftFileDto,
+    making: Option<Making>,
+}
+
+impl AsAdded {
+    fn item(&self) -> DraftFileDto {
+        let mut file = self.file.clone();
+        if file.kept.is_none() {
+            (file.failed, file.error) = (true, Some(NOT_COPIED.into()));
+        }
+        file
+    }
+}
+
+/// Why a file that has no copy is said to be gone at the next start.
+const NOT_COPIED: &str = "its copy was not finished";
+
 #[derive(Default)]
 pub(super) struct Lasting {
     /// None: this composer stores words alone.
     copies: Option<Copies>,
     /// By the file's id.
     of: HashMap<u64, FileCopy>,
+    /// Beside those, of pictures that became JPEGs.
+    as_added: HashMap<u64, AsAdded>,
+    /// Copies that nothing here needs: given back once no draft names them.
+    unneeded: Vec<String>,
     /// Files that are back, while their bytes are read: as they are stored.
     coming: HashMap<u64, DraftFileDto>,
     /// Those of them whose copy could not be read just now: the draft that
@@ -66,6 +94,13 @@ pub(super) struct Lasting {
     /// What was refused: not tried again as it is, until the daemon is back.
     refused: HashMap<DraftKey, Vec<DraftItemDto>>,
     saving: bool,
+}
+
+impl FileCopy {
+    /// Whether `copy` is the one that is waited for.
+    fn is_made_by(&self, copy: &Making) -> bool {
+        matches!(self, Self::Making(now) if now.ptr_eq(copy))
+    }
 }
 
 impl Lasting {
@@ -82,6 +117,32 @@ impl Lasting {
         self.refused.clear();
         for (key, items) in std::mem::take(&mut self.stored) {
             self.stored.insert(now(&key), items);
+        }
+    }
+
+    /// `copy`, of file `id`, was made as `name`, or could not be. Gives the copy
+    /// that nothing needs from now on: the picture's as it was added once its
+    /// JPEG has one, in whatever order they end, and one whose file was sent or
+    /// taken out meanwhile.
+    fn copied(&mut self, id: u64, copy: &Making, name: Option<String>) -> Option<String> {
+        let as_added = self.as_added.get_mut(&id);
+        match self.of.get_mut(&id) {
+            Some(of @ FileCopy::Making(_)) if of.is_made_by(copy) => {
+                let Some(name) = name else {
+                    *of = FileCopy::None;
+                    return None;
+                };
+                *of = FileCopy::Kept(name);
+                as_added?.file.kept.clone()
+            }
+            of => match as_added {
+                Some(first) if first.making.as_ref().is_some_and(|now| now.ptr_eq(copy)) => {
+                    first.making = None;
+                    first.file.kept = name.clone();
+                    name.filter(|_| matches!(of, Some(FileCopy::Kept(_))))
+                }
+                _ => name,
+            },
         }
     }
 
@@ -137,6 +198,14 @@ fn same_thing(one: &DraftItemDto, other: &DraftItemDto) -> bool {
         }
         (None, None, Some(a), Some(b)) => (a.kind, &a.id) == (b.kind, &b.id),
         _ => false,
+    }
+}
+
+/// `file` as it is while it has no copy.
+fn as_not_copied(file: &DraftFileDto) -> DraftFileDto {
+    DraftFileDto {
+        kept: None,
+        ..file.clone()
     }
 }
 
@@ -242,7 +311,7 @@ impl ComposerStore {
     pub(super) fn part_unstored(&self, key: &DraftKey, used: &mut OneShot) -> OneShot {
         let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
         let has = |item: DraftItemDto| stored.iter().any(|stored| same_thing(stored, &item));
-        let gone = |file: &mut Attachment| !has(of_file(self.file_item(self.by_now(file))));
+        let gone = |file: &mut Attachment| self.stored_as(stored, self.by_now(file)).is_none();
         let files = used.attachments.extract_if(.., gone).collect();
         used.knowledge.retain(|base| has(knowledge_item(base)));
         used.context.retain(|context| has(of_context(context)));
@@ -281,8 +350,35 @@ impl ComposerStore {
         match self.lasting.of.get(&file.local_id) {
             Some(FileCopy::Gone(stored)) => stored.clone(),
             Some(FileCopy::Kept(name)) => self.file_item_with(file, Some(name.clone())),
-            _ => self.file_item_with(file, None),
+            _ => (self.lasting.as_added.get(&file.local_id))
+                .map_or_else(|| self.file_item_with(file, None), AsAdded::item),
         }
+    }
+
+    /// What `stored` has of `file`, as it is by now. A JPEG can be there as the
+    /// picture it was made of.
+    fn stored_as(&self, stored: &[DraftItemDto], file: &Attachment) -> Option<DraftItemDto> {
+        let as_added = self.lasting.as_added.get(&file.local_id);
+        [Some(self.file_item(file)), as_added.map(AsAdded::item)]
+            .into_iter()
+            .flatten()
+            .map(of_file)
+            .find(|item| stored.iter().any(|stored| same_thing(stored, item)))
+    }
+
+    /// The copies of `file` that are still being made.
+    fn coming(&self, file: &Attachment) -> AllComing {
+        let of = self.lasting.of.get(&file.local_id);
+        let mut coming = vec![];
+        if let Some(FileCopy::Making(copy)) = of {
+            coming.push((copy.clone(), self.file_item_with(file, Some(String::new()))));
+        }
+        if let Some(as_added) = self.lasting.as_added.get(&file.local_id)
+            && let Some(copy) = &as_added.making
+        {
+            coming.push((copy.clone(), as_added.file.clone()));
+        }
+        coming
     }
 
     fn file_item_with(&self, file: &Attachment, kept: Option<String>) -> DraftFileDto {
@@ -295,7 +391,7 @@ impl ComposerStore {
         let on_a_server = matches!(file.to, Some(UploadTo::OpenWebUi | UploadTo::LibreChat));
         let error = match &file.state {
             _ if file_id.is_some() => None,
-            _ if kept.is_none() => Some("its copy was not finished".into()),
+            _ if kept.is_none() => Some(NOT_COPIED.into()),
             UploadState::Failed { error, .. } => Some(error.clone()),
             // May be on the server when the app ends: never sent again by itself.
             UploadState::Uploading { .. } | UploadState::Done { .. } if on_a_server => {
@@ -322,7 +418,7 @@ impl ComposerStore {
 
     /// What is to be stored of `key`; with a file whose copy is still being made
     /// that, and the file as it is stored then.
-    fn items_with_copies(&self, key: &DraftKey) -> Vec<(DraftItemDto, Option<Coming>)> {
+    fn items_with_copies(&self, key: &DraftKey) -> Vec<(DraftItemDto, AllComing)> {
         let stored = self.lasting.stored.get(key).map_or(&[][..], |items| items);
         let mut items = vec![];
         for message in self.unsent_messages() {
@@ -330,25 +426,33 @@ impl ComposerStore {
                 continue;
             }
             let held = message.held;
-            let files = held.files.iter().map(|file| {
-                let file = self.by_now(file);
-                let coming = match self.lasting.of.get(&file.local_id) {
-                    Some(FileCopy::Making(copy)) => {
-                        Some((copy.clone(), self.file_item_with(file, Some(String::new()))))
-                    }
-                    _ => None,
-                };
-                (of_file(self.file_item(file)), coming)
-            });
-            let knowledge = held.knowledge.iter().map(knowledge_item);
-            let beside = knowledge.chain(held.context.iter().map(of_context));
-            let its = files.chain(beside.map(|item| (item, None)));
             // Nothing of a temporary chat is stored. Where the account's rule
             // alone made it one, what was before stays until it is sent or taken
             // out, as its words do.
-            items.extend(its.filter(|(item, _)| {
-                !message.temporary || stored.iter().any(|stored| same_thing(stored, item))
+            let temporary = message.temporary;
+            items.extend(held.files.iter().filter_map(|file| {
+                let file = self.by_now(file);
+                if !temporary {
+                    // A JPEG that has its copy waits for no other.
+                    let kept = self.lasting.of.get(&file.local_id);
+                    let coming = match kept {
+                        Some(FileCopy::Kept(_)) => vec![],
+                        _ => self.coming(file),
+                    };
+                    return Some((of_file(self.file_item(file)), coming));
+                }
+                let item = self.stored_as(stored, file)?;
+                // What it is stored as, and nothing that wasn't.
+                let coming = self.coming(file).into_iter();
+                let same = |(_, file): &Coming| same_thing(&item, &of_file(as_not_copied(file)));
+                let coming = coming.filter(same).collect();
+                Some((item, coming))
             }));
+            let knowledge = held.knowledge.iter().map(knowledge_item);
+            let beside = knowledge.chain(held.context.iter().map(of_context));
+            let has = |item: &DraftItemDto| stored.iter().any(|stored| same_thing(stored, item));
+            let beside = beside.filter(|item| !temporary || has(item));
+            items.extend(beside.map(|item| (item, vec![])));
         }
         items
     }
@@ -386,6 +490,7 @@ impl ComposerStore {
             }
         }
         let Some((key, items)) = next else {
+            self.give_back_unneeded(cx);
             return;
         };
         self.lasting.saving = true;
@@ -428,6 +533,29 @@ impl ComposerStore {
         .detach();
     }
 
+    /// Gives back what is not needed and no draft names, as it is stored or as it
+    /// is to be. Not before: a save under way may still store its name, and the
+    /// one that leaves it out may fail. One that was refused is tried again as the
+    /// app quits.
+    fn give_back_unneeded(&mut self, cx: &mut Context<Self>) {
+        if self.lasting.unneeded.is_empty() {
+            return;
+        }
+        let drafts = self.lasting.stored.iter();
+        let named: HashSet<String> = drafts
+            .flat_map(|(key, stored)| [copies_of(stored), copies_of(&self.items(key))])
+            .flatten()
+            .collect();
+        let free = self
+            .lasting
+            .unneeded
+            .extract_if(.., |name| !named.contains(name));
+        let free: Vec<String> = free.collect();
+        if !free.is_empty() {
+            self.release_held_ids(free, cx);
+        }
+    }
+
     /// Whether another draft than `key`'s holds one of `copies`, and is not
     /// stored with it yet.
     fn needed_elsewhere<'a>(
@@ -465,7 +593,7 @@ impl ComposerStore {
             }
             let items = self.items_with_copies(key);
             let now: Vec<_> = items.iter().map(|(item, _)| item.clone()).collect();
-            if now != *stored || items.iter().any(|(_, coming)| coming.is_some()) {
+            if now != *stored || items.iter().any(|(_, coming)| !coming.is_empty()) {
                 let names_more = !copies_of(&now).is_subset(&copies_of(stored));
                 drafts.push((key.clone(), names_more, now, items));
             }
@@ -498,19 +626,17 @@ impl ComposerStore {
                 save(key, now.clone()).await?;
             }
             for (key, _, _, items) in drafts {
-                if items.iter().all(|(_, coming)| coming.is_none()) {
+                if items.iter().all(|(_, coming)| coming.is_empty()) {
                     continue;
                 }
                 let made = items.into_iter().map(|(item, coming)| async move {
-                    let Some((copy, mut file)) = coming else {
-                        return item;
-                    };
-                    file.kept = copy.await;
-                    if file.kept.is_some() {
-                        of_file(file)
-                    } else {
-                        item
+                    for (copy, mut file) in coming {
+                        file.kept = copy.await;
+                        if file.kept.is_some() {
+                            return of_file(file);
+                        }
                     }
+                    item
                 });
                 save(&key, futures::future::join_all(made).await).await?;
             }
@@ -537,6 +663,21 @@ impl ComposerStore {
                 }
             }
         }
+        // A JPEG's copy may not be named by any draft yet, nor its picture's.
+        let gone = self
+            .lasting
+            .as_added
+            .extract_if(|id, _| !there.contains(id));
+        let gone: Vec<String> = gone
+            .flat_map(|(id, as_added)| {
+                let jpeg = match self.lasting.of.get(&id) {
+                    Some(FileCopy::Kept(name)) => Some(name.clone()),
+                    _ => None,
+                };
+                [as_added.file.kept, jpeg].into_iter().flatten()
+            })
+            .collect();
+        self.lasting.unneeded.extend(gone);
         self.lasting.of.retain(|id, _| there.contains(id));
         self.lasting.coming.retain(|id, _| there.contains(id));
         self.lasting.unread.retain(|id, _| there.contains(id));
@@ -548,22 +689,34 @@ impl ComposerStore {
             let copy = (copies.keep)(key, name, bytes).shared();
             self.lasting.of.insert(id, FileCopy::Making(copy.clone()));
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let name = copy.await;
+                let name = copy.clone().await;
                 let _ = this.update(cx, |s, cx| {
-                    match (s.lasting.of.get_mut(&id), name) {
-                        (Some(copy @ FileCopy::Making(_)), Some(name)) => {
-                            *copy = FileCopy::Kept(name)
-                        }
-                        (Some(copy), None) => *copy = FileCopy::None,
-                        // The file was sent or taken out meanwhile.
-                        (_, Some(name)) => s.release_held_ids(vec![name], cx),
-                        (None, None) => {}
-                    }
+                    let unneeded = s.lasting.copied(id, &copy, name);
+                    s.lasting.unneeded.extend(unneeded);
                     s.store_items(cx);
                 });
             })
             .detach();
         }
+    }
+
+    /// Picture `id` is about to become a smaller JPEG, which gets a copy of its
+    /// own.
+    pub(super) fn becomes_jpeg(&mut self, id: u64) {
+        if self.lasting.copies.is_none() {
+            return;
+        }
+        let Some(file) = self.attachments.iter().find(|a| a.local_id == id) else {
+            return;
+        };
+        let mut file = self.file_item_with(file, Some(String::new()));
+        let making;
+        (file.kept, making) = match self.lasting.of.remove(&id) {
+            Some(FileCopy::Kept(name)) => (Some(name), None),
+            Some(FileCopy::Making(copy)) => (None, Some(copy)),
+            _ => (None, None),
+        };
+        (self.lasting.as_added).insert(id, AsAdded { file, making });
     }
 
     /// `key`'s draft was read, and holds `items`: back they are, the first time.

@@ -12,9 +12,9 @@ type Reply = futures::channel::oneshot::Receiver<Result<UploadedFile, UploadErro
 /// What the daemon has on the disk: the items of each chat's draft (`new` for
 /// New Chat's), and the copies.
 #[derive(Clone, Default)]
-struct Disk {
+pub(super) struct Disk {
     drafts: Arc<Mutex<HashMap<String, serde_json::Value>>>,
-    kept: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    pub(super) kept: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Takes no copy, as a full disk.
     full: Arc<std::sync::atomic::AtomicBool>,
     /// The daemon doesn't answer who asks for a copy.
@@ -27,7 +27,7 @@ fn at(p: &serde_json::Value) -> String {
 }
 
 impl Disk {
-    fn items(&self, chat: &str) -> Vec<DraftItemDto> {
+    pub(super) fn items(&self, chat: &str) -> Vec<DraftItemDto> {
         let drafts = self.drafts.lock().unwrap();
         let items = drafts.get(chat).cloned().unwrap_or_default();
         serde_json::from_value(items).unwrap_or_default()
@@ -42,7 +42,7 @@ impl Disk {
             .collect()
     }
 
-    fn answer_drafts(&self, daemon: &FakeDaemon) {
+    pub(super) fn answer_drafts(&self, daemon: &FakeDaemon) {
         daemon.on::<methods::DraftsGet>({
             let drafts = self.drafts.clone();
             move |p| {
@@ -61,7 +61,7 @@ impl Disk {
         });
     }
 
-    fn copies(&self) -> Copies {
+    pub(super) fn copies(&self) -> Copies {
         let (copies, full, read) = (self.kept.clone(), self.full.clone(), self.kept.clone());
         let silent = self.silent.clone();
         Copies {
