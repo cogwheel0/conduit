@@ -4,8 +4,7 @@
 /// Like Open WebUI's own queue, every draft waiting when the response finishes
 /// is combined into one next message (text joined by a blank line, attachments
 /// in order) and sent once. The queue itself ends with the app; what waited is in
-/// its chat's message box then, where that chat keeps a draft
-/// ([queueIsKeptProvider]).
+/// its chat's message box then, where it is kept ([queueIsKeptProvider]).
 ///
 /// A queue belongs to one conversation and the account or connection it is
 /// kept by (an Open WebUI server's sign-in, a LibreChat account, a Hermes
@@ -259,6 +258,7 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
   queueOutlivesAccountProvider.overrideWithValue(false),
+  queueIsKeptProvider.overrideWithValue(false),
   chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
   chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
 ];
@@ -748,11 +748,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
         return ChatDraftSendNowOutcome.stopFailed;
       }
       // Some runs end after their Stop settles (a LibreChat run ends when its
-      // server says so): the draft goes once the stopped one has, never
-      // beside the others, which wait while this one is stopping. The run is
-      // followed, not its answer's id, which a later frame may rename. A
-      // newer answer is not waited for: the draft then waits behind it,
-      // queued.
+      // server says so): the draft goes once the stopped one has, never beside
+      // the others, which wait while this one is stopping. The run is followed,
+      // not its answer's id, which a later frame may rename. A newer answer is
+      // not waited for: the draft then waits behind it, queued.
       while (ref.mounted &&
           _active?.id == queueId &&
           ref.read(chatMainAnswerActiveProvider) &&
@@ -1279,6 +1278,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>>
         toolIds: toolIds.isEmpty ? null : toolIds,
         contextAttachments: contextAttachments,
         agreed: answers?.agreed,
+        kept: _batches[queueId],
         // The chat is the queue's own by now, checked above.
         askedBy: answers?.question == null
             ? null

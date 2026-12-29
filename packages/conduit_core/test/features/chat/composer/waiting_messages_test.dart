@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
@@ -334,6 +335,30 @@ void main() {
     check(waits()).isNull();
     check(await nextRun('k')).equals(r'One\n\nTwo');
     check(await account.select(account.composerDrafts).get()).length.equals(1);
+  });
+
+  // An upload that ends as the account is left has its message written once more.
+  test('one written again after it was put into the draft is there once', () async {
+    await stored(account, 'k');
+    await start();
+    final store = ComposerDraftStore(account);
+    Future<bool> waits() => store.waiting(
+      '0' * 36,
+      'chat',
+      'k',
+      const SentWords('One', place: 1),
+      const [],
+    );
+    await waits();
+    await store.putWithWords(
+      'chat',
+      'k',
+      const [],
+      (_) => '{"v":1,"text":"One"}',
+      instead: {'0' * 36},
+    );
+    await waits();
+    check(await nextRun('k')).equals('One');
   });
 
   test('where it cannot be stored the queue goes on, and a line says so',

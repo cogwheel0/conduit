@@ -1136,6 +1136,7 @@ final class _Queue {
           onCommitted,
           agreed,
           askedBy,
+          kept,
         }) async {
           q._asked.add(null);
           try {

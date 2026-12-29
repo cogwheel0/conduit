@@ -226,6 +226,9 @@ class ComposerDraftStore {
   /// run, as an account that is opened again has another store.
   final Set<String> _going;
 
+  /// Those that waited and are in a draft now, in place of what was kept of them.
+  final _inDraft = <String>{};
+
   /// [words] are sent from the draft [scope]/[chatId] as message [id], with what
   /// is stored beside its words, unless not [withItems]; with [takes] that draft
   /// is empty then. Kept until [safe], also when the process ends;
@@ -267,16 +270,18 @@ class ComposerDraftStore {
     StoredComposerModel? model,
   }) {
     _going.add(id);
-    return _queue(
-      () => _database.putWaitingWords(
+    return _queue(() async {
+      // Written once more as it was put into the draft: it is there.
+      if (_inDraft.contains(id)) return true;
+      return _database.putWaitingWords(
         id,
         scope,
         chatId,
         words,
         items,
         model: model?.encode(),
-      ),
-    );
+      );
+    });
   }
 
   /// Puts the waiting message [id] with its chat [chatId], if that is stored now.
@@ -584,6 +589,7 @@ class ComposerDraftStore {
           updatedAt: updatedAt,
         );
       });
+      _inDraft.addAll(instead);
       stored?.call();
     });
   }

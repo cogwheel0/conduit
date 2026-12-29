@@ -1,8 +1,8 @@
 part of 'chat_draft_queue.dart';
 
 /// Whether what waits in the open chat is there again after the app was ended.
-/// Not in a temporary or another person's chat, nor yet where a host's windows keep
-/// the drafts.
+/// Not in a temporary or another person's chat, nor yet in one that only a host's
+/// window or page shows, in a scope of its own.
 final queueIsKeptProvider = Provider<bool>((ref) {
   if (ref.watch(windowsKeepDraftsProvider)) return false;
   final place = ref.watch(composerDraftContextProvider);
@@ -141,9 +141,6 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
         .read(sentMessagesProvider)
         .goes([for (final kept in going) kept.message]);
   }
-
-  /// The open chat's, as it is sent.
-  SentMessage? get _batchOut => _batches[_active?.id];
 
   /// What was sent from queue [queueId] is the send's from now on.
   void _batchLeft(String queueId) => _batches.remove(queueId)?.outOfQueue();
