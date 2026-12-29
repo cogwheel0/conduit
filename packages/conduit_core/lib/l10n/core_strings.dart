@@ -1464,9 +1464,9 @@ abstract base class CoreStrings {
   /// Why a LibreChat server did not take a message, a change (of a memory, say) or a file: the account is saved with the server's http address, and it takes them only at its https one. What works is to sign in at that address; the account moves there only if the server leads its sign-in there, too, so promise nothing about the chats. Name the pages as they are called in Settings, and Add Account as accountsAddAccount does.
   String get answerErrorLibreChatHttpsOnly;
 
-  /// {name} may have this message already. Open the chat again to see, before you send it once more.
+  /// {name} may have this message already. Copy it, then open the chat again to see, before you send it once more.
   ///
-  /// Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived.
+  /// Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.
   String answerErrorMaybeSent(Object name);
 
   /// Part of the call could not be saved to the chat.
@@ -2345,7 +2345,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'This server only takes messages, changes and files at its https address. Sign in there again in Settings › Accounts › Add Account.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name may have this message already. Open the chat again to see, before you send it once more.';
+  String answerErrorMaybeSent(Object name) => '$name may have this message already. Copy it, then open the chat again to see, before you send it once more.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
@@ -3219,7 +3219,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Tento server přijímá zprávy, změny a soubory jen na své adrese https. Přihlaste se tam znovu v Nastavení › Účty › Přidat účet.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name už tuto zprávu možná má. Než ji pošlete znovu, otevřete chat ještě jednou a podívejte se.';
+  String answerErrorMaybeSent(Object name) => '$name už tuto zprávu možná má. Než ji pošlete znovu, zkopírujte si ji a pak otevřete chat ještě jednou a podívejte se.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
@@ -4093,7 +4093,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Dieser Server nimmt Nachrichten, Änderungen und Dateien nur unter seiner https-Adresse an. Melde dich dort noch einmal an, unter Einstellungen › Konten › Konto hinzufügen.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name hat diese Nachricht vielleicht schon. Öffne den Chat noch einmal und sieh nach, bevor du sie erneut sendest.';
+  String answerErrorMaybeSent(Object name) => '$name hat diese Nachricht vielleicht schon. Kopiere sie, öffne dann den Chat noch einmal und sieh nach, bevor du sie erneut sendest.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
@@ -4967,7 +4967,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Este servidor solo acepta mensajes, cambios y archivos en su dirección https. Vuelve a iniciar sesión allí en Ajustes › Cuentas › Añadir cuenta.';
 
   @override
-  String answerErrorMaybeSent(Object name) => 'Puede que $name ya tenga este mensaje. Abre el chat de nuevo para comprobarlo antes de volver a enviarlo.';
+  String answerErrorMaybeSent(Object name) => 'Puede que $name ya tenga este mensaje. Cópialo y abre el chat de nuevo para comprobarlo antes de volver a enviarlo.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
@@ -5841,7 +5841,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Ce serveur n\'accepte les messages, les modifications et les fichiers qu\'à son adresse https. Reconnectez-vous à cette adresse dans Réglages › Comptes › Ajouter un compte.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name a peut-être déjà ce message. Rouvrez la discussion pour vérifier avant de le renvoyer.';
+  String answerErrorMaybeSent(Object name) => '$name a peut-être déjà ce message. Copiez-le, puis rouvrez la discussion pour vérifier avant de le renvoyer.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
@@ -6715,7 +6715,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Questo server accetta messaggi, modifiche e file solo al suo indirizzo https. Accedi di nuovo a quell’indirizzo in Impostazioni › Account › Aggiungi account.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name potrebbe avere già questo messaggio. Riapri la chat per controllare prima di inviarlo di nuovo.';
+  String answerErrorMaybeSent(Object name) => '$name potrebbe avere già questo messaggio. Copialo, poi riapri la chat per controllare prima di inviarlo di nuovo.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
@@ -7589,7 +7589,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name はこのメッセージをすでに受け取っている可能性があります。もう一度送信する前に、チャットを開き直して確認してください。';
+  String answerErrorMaybeSent(Object name) => '$name はこのメッセージをすでに受け取っている可能性があります。もう一度送信する前に、メッセージをコピーしてからチャットを開き直して確認してください。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
@@ -8463,7 +8463,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => '이 서버는 https 주소에서만 메시지, 변경 내용, 파일을 받습니다. 설정 › 계정 › 계정 추가에서 그 주소로 다시 로그인하세요.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name에 이 메시지가 이미 도착했을 수도 있습니다. 다시 보내기 전에 채팅을 다시 열어 확인하세요.';
+  String answerErrorMaybeSent(Object name) => '$name에 이 메시지가 이미 도착했을 수도 있습니다. 다시 보내기 전에 메시지를 복사한 다음 채팅을 다시 열어 확인하세요.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
@@ -9337,7 +9337,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Deze server neemt berichten, wijzigingen en bestanden alleen aan op zijn https-adres. Log daar opnieuw in via Instellingen › Accounts › Account toevoegen.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name heeft dit bericht misschien al. Open de chat opnieuw om te kijken voordat je het nog eens verstuurt.';
+  String answerErrorMaybeSent(Object name) => '$name heeft dit bericht misschien al. Kopieer het en open de chat dan opnieuw om te kijken voordat je het nog eens verstuurt.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
@@ -10211,7 +10211,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Ten serwer przyjmuje wiadomości, zmiany i pliki tylko pod swoim adresem https. Zaloguj się tam ponownie w Ustawienia › Konta › Dodaj konto.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name może już mieć tę wiadomość. Zanim wyślesz ją ponownie, otwórz czat jeszcze raz i sprawdź.';
+  String answerErrorMaybeSent(Object name) => '$name może już mieć tę wiadomość. Zanim wyślesz ją ponownie, skopiuj ją, a potem otwórz czat jeszcze raz i sprawdź.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
@@ -11085,7 +11085,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Этот сервер принимает сообщения, изменения и файлы только по своему адресу https. Войдите там ещё раз: Настройки › Аккаунты › Добавить аккаунт.';
 
   @override
-  String answerErrorMaybeSent(Object name) => 'Возможно, $name уже получил это сообщение. Прежде чем отправлять его снова, откройте чат ещё раз и проверьте.';
+  String answerErrorMaybeSent(Object name) => 'Возможно, $name уже получил это сообщение. Прежде чем отправлять его снова, скопируйте его, затем откройте чат ещё раз и проверьте.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
@@ -11959,7 +11959,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => 'Tento server prijíma správy, zmeny a súbory len na svojej adrese https. Prihláste sa tam znova v Nastavenia › Účty › Pridať účet.';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name už túto správu možno má. Skôr než ju pošlete znova, otvorte chat ešte raz a pozrite sa.';
+  String answerErrorMaybeSent(Object name) => '$name už túto správu možno má. Skôr než ju pošlete znova, skopírujte si ju a potom otvorte chat ešte raz a pozrite sa.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
@@ -12833,7 +12833,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => '此服务器只在其 https 地址接收消息、更改和文件。请在“设置 › 账户 › 添加账户”中用该地址重新登录。';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name 可能已经收到这条消息。再次发送前，请重新打开聊天查看。';
+  String answerErrorMaybeSent(Object name) => '$name 可能已经收到这条消息。再次发送前，请先复制它，再重新打开聊天查看。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
@@ -13707,7 +13707,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get answerErrorLibreChatHttpsOnly => '此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。';
 
   @override
-  String answerErrorMaybeSent(Object name) => '$name 可能已經收到這則訊息。再次傳送前，請重新開啟聊天查看。';
+  String answerErrorMaybeSent(Object name) => '$name 可能已經收到這則訊息。再次傳送前，請先複製它，再重新開啟聊天查看。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';

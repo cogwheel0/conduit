@@ -48,6 +48,9 @@ class _Web implements HttpClientAdapter {
   bool _sent = false;
   bool gone = false;
 
+  /// Its owner deleted every message in it.
+  bool emptied = false;
+
   /// Runs once the message is stored, before anything reads the chat again.
   void Function()? onStored;
   final sent = <Map<String, dynamic>>[];
@@ -112,7 +115,14 @@ class _Web implements HttpClientAdapter {
           'detail': 'We could not find what you\'re looking for :/',
         }, 401);
       }
-      return json(server.getChatById(_chat));
+      final chat = server.getChatById(_chat)!;
+      if (emptied) {
+        (chat['chat'] as Map)['history'] = {
+          'currentId': null,
+          'messages': <String, Object?>{},
+        };
+      }
+      return json(chat);
     }
     if (options.path == '/api/v1/users/user/settings') {
       return json({'ui': <String, Object?>{}});
@@ -286,6 +296,14 @@ void main() {
       'Any herons?', 'One.', 'And egrets?', 'None.', 'And storks?', 'Two.', //
     ]);
     check(app.container.read(isChatStreamingProvider)).isFalse();
+    await nothingKept();
+  });
+
+  test('a reply in a chat its owner has emptied starts it again', () async {
+    web.emptied = true;
+    check(await send('And storks?')).equals((taken: true, error: null));
+    check((web.sent.single['user_message'] as Map)['parentId']).isNull();
+    check(shown()).deepEquals(['And storks?', 'Two.']);
     await nothingKept();
   });
 

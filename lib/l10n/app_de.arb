@@ -5943,7 +5943,7 @@
   "answerErrorAccountBlocked": "{name} hat dein Konto vorerst gesperrt. Frag die Person, die den Server betreibt.",
   "answerErrorHermesReadOnly": "Dieser Chat gehört zu einer anderen Hermes-App, du kannst ihn hier nur lesen. Wähle „In einer Kopie fortsetzen“, um weiterzumachen.",
   "answerErrorHermesChatGone": "Hermes hat diesen Chat nicht mehr. Beginne einen neuen Chat, um weiterzumachen.",
-  "answerErrorMaybeSent": "{name} hat diese Nachricht vielleicht schon. Öffne den Chat noch einmal und sieh nach, bevor du sie erneut sendest.",
+  "answerErrorMaybeSent": "{name} hat diese Nachricht vielleicht schon. Kopiere sie, öffne dann den Chat noch einmal und sieh nach, bevor du sie erneut sendest.",
   "answerErrorHermesUnsure": "Hermes hat das vielleicht trotzdem erledigt. Sieh im Chat nach, bevor du es noch einmal sendest.",
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",

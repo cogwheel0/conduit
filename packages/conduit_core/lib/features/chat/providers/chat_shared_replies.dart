@@ -235,7 +235,11 @@ void _showSharedChat(dynamic ref, Conversation? copy, {bool follow = false}) {
   final messages =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   if (copy != null) {
-    messages._adoptServerMessages(copy.messages, source: 'shared chat');
+    messages._adoptServerMessages(
+      copy.messages,
+      source: 'shared chat',
+      justRead: true,
+    );
   }
   final mayWrite = copy?.metadata[kChatWriteAccessMetadataKey] == true;
   final shown = withChatWriteAccess(active, mayWrite).copyWith(

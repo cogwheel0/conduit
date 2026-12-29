@@ -11144,9 +11144,9 @@
   },
   "answerErrorHermesReadOnly": "Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.",
   "answerErrorHermesChatGone": "Hermes nie ma już tego czatu. Aby kontynuować, rozpocznij nowy czat.",
-  "answerErrorMaybeSent": "{name} może już mieć tę wiadomość. Zanim wyślesz ją ponownie, otwórz czat jeszcze raz i sprawdź.",
+  "answerErrorMaybeSent": "{name} może już mieć tę wiadomość. Zanim wyślesz ją ponownie, skopiuj ją, a potem otwórz czat jeszcze raz i sprawdź.",
   "@answerErrorMaybeSent": {
-    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived.",
+    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.",
     "placeholders": {
       "name": {
         "type": "String",
