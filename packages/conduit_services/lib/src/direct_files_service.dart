@@ -64,6 +64,9 @@ final class DirectFilesService {
 
   late final StreamSubscription<String> _purges;
 
+  /// Told of each chat that is gone, wherever it was deleted.
+  void Function(String chatId)? onReleased;
+
   final ProviderContainer _container;
 
   final HeldFilesFolders _folders;
@@ -731,6 +734,7 @@ final class DirectFilesService {
   /// ([TemporaryChats.now]), and refuses any still on its way to it: the chat is
   /// gone. An id it had before names it no more: it may be another account's.
   Future<void> releaseChat(String chatId) {
+    onReleased?.call(chatId);
     _deletedChats
       ..remove(chatId)
       ..add(chatId);

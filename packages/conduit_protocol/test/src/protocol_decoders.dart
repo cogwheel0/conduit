@@ -119,6 +119,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'chatFileLibrary': ChatFileDto.fromJson,
       'chatFileTerminal': ChatFileDto.fromJson,
       'chatFileTerminalRef': ChatFileTerminalDto.fromJson,
+      'chatFileInChat': ChatFileDto.fromJson,
+      'chatPicture': ChatPictureDto.fromJson,
       'chatUsage': ChatUsageDto.fromJson,
       'chatSource': ChatSourceDto.fromJson,
       'directConnectionSummary': DirectConnectionSummary.fromJson,

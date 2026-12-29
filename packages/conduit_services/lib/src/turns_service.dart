@@ -144,6 +144,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'answer_presentations.dart' show writtenAnswerNames;
 import 'apple_models_service.dart' show appleErrorType;
+import 'chat_pictures.dart';
 import 'chat_prompts_service.dart';
 import 'chats_service.dart' show ChatTurns;
 import 'composer_wire.dart';
@@ -381,6 +382,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// A Direct (or Apple) model's files held on this computer: read only for
   /// a turn whose files the core keeps on this device ([send]).
   final DirectFilesService? _directFiles;
+
+  /// Names the pictures of answers being written; null where they go inside.
+  ChatPictures? pictures;
 
   /// The model a message to [id] goes to, as [send] finds it.
   Future<Model> modelForTurn(String id) => _resolveModel(id);

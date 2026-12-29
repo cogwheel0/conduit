@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+
+import 'rpc_message_limit.dart';
 
 /// An in-process listener on the [EventBus] ([EventBus.tap]).
 typedef EventTap = void Function(
@@ -35,6 +38,11 @@ abstract interface class EventGate {
 /// shared counter could not do that, since every event another window
 /// wanted, or this one filtered out, looked like a gap here.
 class EventBus {
+  EventBus({this.longest = kLongestRpcMessage});
+
+  /// The most characters an event may have.
+  final int longest;
+
   final Map<String, _Subscriber> _subscribers = <String, _Subscriber>{};
 
   /// Number of attached clients. Used by tests and by the idle-shutdown check.
@@ -131,6 +139,8 @@ class EventBus {
     for (final listener in _taps.toList()) {
       listener(event, scope, payload);
     }
+    // A window's own limit: what listens in here has it whole.
+    if (_isTooLong(event, payload)) return 0;
     var reached = 0;
     // A copy: delivering can close a session, which detaches it.
     for (final subscriber in _subscribers.values.toList()) {
@@ -154,12 +164,35 @@ class EventBus {
     String? scope,
     Map<String, dynamic> payload = const <String, dynamic>{},
   }) {
-    if (_closed) return;
+    if (_closed || _isTooLong(event, payload)) return;
     final subscriber = _subscribers[sessionId];
     if (subscriber == null) return;
     subscriber.gate?.direct(event, scope, payload);
     subscriber.send(event, scope, payload);
   }
+
+  /// Whether [payload] is more than a window is sent in one message
+  /// ([withinRpcMessageLimit]). Left out before it has a number: a window that
+  /// misses one reads what it shows again, each time it misses one.
+  bool _isTooLong(String event, Map<String, dynamic> payload) {
+    if (_characters(payload) <= longest) return false;
+    DebugLogger.error(
+      'event-too-long',
+      scope: 'daemon/events',
+      data: {'event': event},
+    );
+    return true;
+  }
+
+  static int _characters(Object? value) => switch (value) {
+    final String text => text.length,
+    final Map<Object?, Object?> map => _characters(map.values),
+    final Iterable<Object?> list => list.fold(
+      0,
+      (sum, value) => sum + _characters(value),
+    ),
+    _ => 0,
+  };
 
   bool _closed = false;
 

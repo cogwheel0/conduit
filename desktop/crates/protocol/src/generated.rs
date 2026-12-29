@@ -6719,9 +6719,10 @@ pub struct ChatSourceDto {
 ///
 /// By id: the renderer loads it from the daemon's `/files/{server}/{id}`,
 /// which proxies it with the server's credentials, so the window never
-/// holds one. `dataUrl` is only for old conversations whose images were
-/// stored inline; a remote URL is deliberately not carried, because an
-/// image fetched from anywhere is a tracking pixel.
+/// holds one. A picture that the chat itself holds is `inChat`, or a small
+/// one, and any of a host that names none, its `dataUrl`. A remote URL is
+/// deliberately not carried, because an image fetched from anywhere is a
+/// tracking pixel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatFileDto {
@@ -6734,6 +6735,8 @@ pub struct ChatFileDto {
     pub content_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_chat: Option<ChatPictureDto>,
     /// An Open WebUI library item (`canvas`, `artifact`, `chat` or
     /// `collection`, the core's `LibraryAttachmentKind`) rather than a
     /// file: its `name` alone, with no `id` and nothing to open.
@@ -6744,6 +6747,17 @@ pub struct ChatFileDto {
     /// `/files` route holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<ChatFileTerminalDto>,
+}
+
+/// A picture that a chat holds itself: read by its `name` from
+/// `GET /chat-pictures/{name}`, for the chat its message is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPictureDto {
+    /// Made from what the picture is: another one has another.
+    pub name: String,
+    /// In bytes.
+    pub size: i64,
 }
 
 /// How an answer was produced, in the figures people read.
@@ -33399,6 +33413,7 @@ pub mod conformance {
         "ChatMessageDto",
         "ChatMessageVersionDto",
         "ChatOlderResult",
+        "ChatPictureDto",
         "ChatPromptAnswer",
         "ChatPromptAnswerItem",
         "ChatPromptDecision",
@@ -34315,6 +34330,7 @@ pub mod conformance {
             "ChatMessageDto" => roundtrip::<super::ChatMessageDto>(json),
             "ChatMessageVersionDto" => roundtrip::<super::ChatMessageVersionDto>(json),
             "ChatOlderResult" => roundtrip::<super::ChatOlderResult>(json),
+            "ChatPictureDto" => roundtrip::<super::ChatPictureDto>(json),
             "ChatPromptAnswer" => roundtrip::<super::ChatPromptAnswer>(json),
             "ChatPromptAnswerItem" => roundtrip::<super::ChatPromptAnswerItem>(json),
             "ChatPromptDecision" => roundtrip::<super::ChatPromptDecision>(json),
@@ -35232,7 +35248,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x181330a97e4f, // dto ChatElicitationFieldDto
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
-    0x57c733a6d73b, // dto ChatFileDto
+    0x4d269d09f75d, // dto ChatFileDto
     0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
@@ -35240,6 +35256,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xed6c6b26e195, // dto ChatMessageDto
     0xc481f948f081, // dto ChatMessageVersionDto
     0x7ed9e5f85103, // dto ChatOlderResult
+    0x65489d1927aa, // dto ChatPictureDto
     0x2b48781db083, // dto ChatPromptAnswer
     0x7eb2e271c557, // dto ChatPromptAnswerItem
     0x54727b11d9f6, // dto ChatPromptDecision
@@ -36775,6 +36792,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x615d48520d99, // name ConduitEvents.voiceChanged
     0xedde06183e6e, // name ConduitEvents.workspaceChanged
     0xd5bc3dca9e5e, // name ConduitFeatures.turnDeltaAppend
+    0xe4f605d23ad0, // name ConduitHttpRoutes.chatPictures
     0x4724d0fdf55d, // name ConduitHttpRoutes.directFiles
     0x5c237e737db4, // name ConduitHttpRoutes.draftFiles
     0x33b29dd7a96a, // name ConduitHttpRoutes.hermesFiles
