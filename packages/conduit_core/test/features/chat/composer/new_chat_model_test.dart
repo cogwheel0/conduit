@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
@@ -13,13 +16,25 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:test/test.dart';
 
 import '../../../support/draft_input.dart';
 import '../providers/lost_direct_model_test.dart'
-    show ModelsApp, hide, localId, mint, open, refused, selected, start;
+    show
+        ModelsApp,
+        hide,
+        holdFolders,
+        localId,
+        mint,
+        open,
+        profileOf,
+        refused,
+        selected,
+        start;
 
 final _chat = withChatStorageProvenance(
   Conversation(
@@ -31,10 +46,64 @@ final _chat = withChatStorageProvenance(
   ChatStorageKind.directLocal,
 );
 
+/// Direct connections that say who was asked.
+final class _Services implements DirectProviderAdapter {
+  final asked = <String>[];
+
+  List<Override> get overrides => [
+    directProviderAdapterRegistryProvider.overrideWithValue(
+      DirectProviderAdapterRegistry([this]),
+    ),
+    directConnectionProfilesProvider.overrideWith(_Profiles.new),
+  ];
+
+  @override
+  String get key => kOllamaAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(
+    DirectConnectionProfile profile,
+  ) async => const [];
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
+      const DirectConnectionProbe(reachable: true);
+
+  @override
+  DirectCompletionRun startCompletion(
+    DirectConnectionProfile profile,
+    DirectCompletionRequest request,
+  ) {
+    asked.add(profile.id);
+    return DirectCompletionRun(
+      id: 'run-${asked.length}',
+      profileId: profile.id,
+      remoteModelId: request.remoteModelId,
+      events: Stream.fromIterable(const [
+        DirectContentDelta('At six.'),
+        DirectStreamDone(),
+      ]),
+      cancelToken: CancelToken(),
+      done: Future.value(),
+    );
+  }
+}
+
+final class _Profiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => [
+    for (final id in ['cloud', 'local']) profileOf(id),
+  ];
+}
+
 /// What somebody wrote in New Chat goes to the model they picked for it, also
 /// after the app was started again; never to the usual one by itself.
 void main() {
-  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   late AppDatabase account;
   late AppDatabase device;
   setUp(() {
@@ -44,16 +113,26 @@ void main() {
     addTearDown(device.close);
   });
 
+  /// Where the drafts of this run are, and how often something changed on which one
+  /// is asked for again.
+  final stores = <ComposerDraftStore>{};
+  var asks = 0;
+
   for (final signedIn in [true, false]) {
     /// The app starts, and shows New Chat with its message box.
-    Future<({ModelsApp app, DraftInput box})> run() async {
+    Future<({ModelsApp app, DraftInput box})> run([
+      List<Override> overrides = const [],
+      List<Model> more = const [],
+    ]) async {
       final app = await start(
         signedIn: signedIn,
         database: account,
         accountStorage: signedIn,
         overrides: [
           directLocalDatabaseProvider.overrideWithValue(device),
+          ...overrides,
         ],
+        more: more,
       );
       final box = DraftInput();
       final boxes = app.container.read(messageBoxesProvider);
@@ -63,18 +142,40 @@ void main() {
         boxes: boxes,
       );
       addTearDown(binding.dispose);
+      stores.clear();
+      void changed() => asks++;
       app.container
         ..listen(newChatModelProvider, (_, _) {})
-        ..listen(
-          composerDraftContextProvider,
-          (_, context) => binding.bind(context),
-          fireImmediately: true,
-        );
+        ..listen(waitingModelProvider, (_, _) => changed())
+        ..listen(selectedModelProvider, (_, _) => changed())
+        ..listen(composerDraftContextProvider, (_, context) {
+          changed();
+          stores.addAll([?context.store]);
+          binding.bind(context);
+        }, fireImmediately: true);
       return (app: app, box: box);
     }
 
+    /// The account keeps the chat, and has nothing for its server to answer.
+    Future<void> noneForTheServer() async {
+      final kept = await account.select(account.messages).get();
+      check(kept.map((message) => message.model).toSet()).deepEquals({localId});
+      final waiting = await account.select(account.outboxOps).get();
+      check(
+        waiting.map((op) => op.kind),
+      ).not((it) => it.contains('requestCompletion'));
+    }
+
+    /// All that was asked of the drafts' storage has been answered, and what came
+    /// of that, too.
     Future<void> settle() async {
-      for (var i = 0; i < 10; i++) {
+      var before = -1;
+      while (before != asks) {
+        before = asks;
+        await pumpEventQueue();
+        for (final store in stores) {
+          await store.flush();
+        }
         await pumpEventQueue();
       }
     }
@@ -110,41 +211,45 @@ void main() {
         DirectConnectionProfile.appleOnDevice(),
         DirectConnectionProfile.applePrivateCloudCompute(),
       ]) {
-        test('no account: what is written on ${profile.name}, the one used last, '
-            'comes back on it', () async {
-          Model listed(ModelsApp app) => app.registry
-              .replaceProfileModels(profile, [DirectRemoteModel(id: 'sample')])
-              .single;
-          final (app: first, box: typed) = await run();
-          final last = listed(first);
-          first.discovery.list([mint(first, 'cloud'), last]);
-          await settle();
-          // A chat on it, whose model nobody picked here.
-          open(first, _chat.copyWith(model: last.id));
-          await settle();
-          check(selected(first)).identicalTo(last);
-          startNewChat(first.container);
-          await settle();
-          check(selected(first)).identicalTo(last);
-          typed.replacePlainText('When is it low?');
-          await settle();
-          first.container.dispose();
+        test(
+          'no account: what is written on ${profile.name}, the one used last, '
+          'comes back on it',
+          () async {
+            Model listed(ModelsApp app) => app.registry.replaceProfileModels(
+              profile,
+              [DirectRemoteModel(id: 'sample')],
+            ).single;
+            final (app: first, box: typed) = await run();
+            final last = listed(first);
+            first.discovery.list([mint(first, 'cloud'), last]);
+            await settle();
+            // A chat on it, whose model nobody picked here.
+            open(first, _chat.copyWith(model: last.id));
+            await settle();
+            check(selected(first)).identicalTo(last);
+            startNewChat(first.container);
+            await settle();
+            check(selected(first)).identicalTo(last);
+            typed.replacePlainText('When is it low?');
+            await settle();
+            first.container.dispose();
 
-          final (:app, :box) = await run();
-          final again = listed(app);
-          app.discovery.list([mint(app, 'cloud'), again]);
-          await settle();
-          check(box.text).equals('When is it low?');
-          check(selected(app)).identicalTo(again);
-          app.container.dispose();
+            final (:app, :box) = await run();
+            final again = listed(app);
+            app.discovery.list([mint(app, 'cloud'), again]);
+            await settle();
+            check(box.text).equals('When is it low?');
+            check(selected(app)).identicalTo(again);
+            app.container.dispose();
 
-          final (app: gone, box: left) = await run();
-          gone.discovery.list([mint(gone, 'cloud')]);
-          await settle();
-          check(selected(gone)).isNull();
-          check(left.text).equals('When is it low?');
-          await refused(gone);
-        });
+            final (app: gone, box: left) = await run();
+            gone.discovery.list([mint(gone, 'cloud')]);
+            await settle();
+            check(selected(gone)).isNull();
+            check(left.text).equals('When is it low?');
+            await refused(gone);
+          },
+        );
       }
     }
 
@@ -173,6 +278,115 @@ void main() {
           app.discovery.list([mint(app, 'cloud'), local]);
           check(await sent).identicalTo(local);
         });
+      }
+
+      // Whatever is shown by the time the connection has answered. Without an
+      // account the words are not shown before.
+      for (final (how, meanwhile) in <(String, void Function(ModelsApp app))>[
+        if (signedIn) ...[
+          (
+            'another one is picked',
+            (app) => chooseModelByHand(app.container, mint(app, 'cloud')),
+          ),
+          (
+            'the wait is over',
+            (app) => app.container.read(waitingModelProvider.notifier).picked(),
+          ),
+          (
+            'the page of a folder is opened',
+            (app) => app.container
+                .read(pendingFolderIdProvider.notifier)
+                .set('shore'),
+          ),
+        ],
+      ]) {
+        test(
+          'sent while it is looked for, they go to it, though $how',
+          () async {
+            await written('When is it low?');
+            final service = _Services();
+            final (:app, box: _) = await run(service.overrides);
+            await settle();
+            check(selected(app)?.id).equals('account-default');
+            final sending = durableSend(
+              app.container,
+              'When is it low?',
+              null,
+              askedBy: captureChatSendOwner(app.container),
+            );
+            await settle();
+            meanwhile(app);
+            await settle();
+            app.discovery.list([mint(app, 'cloud'), mint(app, 'local')]);
+            await sending;
+            await settle();
+
+            check(service.asked).deepEquals(['local']);
+            await noneForTheServer();
+          },
+        );
+      }
+
+      if (signedIn) {
+        for (final late in [true, false]) {
+          test('written in a folder that saves two models, they go to neither, '
+              'though the folder answers ${late ? 'late' : 'first'}', () async {
+            await account.foldersDao.replaceServerFolders([
+              {
+                'id': 'shore',
+                'name': 'Shore',
+                'created_at': 1,
+                'updated_at': 2,
+                'data': {
+                  'model_ids': ['account-default', 'tern'],
+                },
+              },
+            ]);
+            final (app: first, box: typed) = await run();
+            final local = mint(first, 'local');
+            first.discovery.list([local]);
+            first.container.read(pendingFolderIdProvider.notifier).set('shore');
+            await settle();
+            chooseModelByHand(first.container, local);
+            typed.replacePlainText('When is it low?');
+            await settle();
+            first.container.dispose();
+
+            final service = _Services();
+            final (:app, :box) = await run(service.overrides, const [
+              Model(id: 'tern', name: 'Tern'),
+            ]);
+            final again = mint(app, 'local');
+            app.discovery.list([again]);
+            await settle();
+            // It is the one selected as the folder's page opens.
+            chooseModelByHand(app.container, again);
+            check(
+              app.container.read(modelsProvider).value!.map((m) => m.id),
+            ).contains('tern');
+            final answer = Completer<void>();
+            holdFolders(answer.future);
+            if (!late) answer.complete();
+            // As the folder's page does.
+            app.container.read(pendingFolderIdProvider.notifier).set('shore');
+            final restored = restoreFolderDraftModel(app.container, 'shore');
+            await settle();
+            if (late) {
+              check(waitingModel(app.container.read)?.id).equals(localId);
+              answer.complete();
+            }
+            await restored;
+            await settle();
+            check(box.text).equals('When is it low?');
+
+            // As the message box sends it.
+            check(app.container.read(folderDraftComparisonModelsProvider))
+                .isNull();
+            await durableSend(app.container, box.text, null);
+            check(service.asked).deepEquals(['local']);
+            await noneForTheServer();
+          });
+        }
       }
 
       test('it is gone: the words stay, none is chosen, Send asks for one, and '
@@ -247,67 +461,73 @@ void main() {
         check(waitingModel(app.container.read)).isNull();
       });
 
-      test('a message that never got there comes back for the one it was sent to',
-          () async {
-        final (app: first, box: typed) = await run();
-        final local = mint(first, 'local');
-        first.discovery.list([mint(first, 'cloud'), local]);
-        await settle();
-        chooseModelByHand(first.container, local);
-        typed.replacePlainText('{"v":1,"text":"When is it low?"}');
-        await settle();
-        // Its connection never answers, and the app ends.
-        durableSend(first.container, 'When is it low?', null).ignore();
-        await settle();
-        first.container.dispose();
+      test(
+        'a message that never got there comes back for the one it was sent to',
+        () async {
+          final (app: first, box: typed) = await run();
+          final local = mint(first, 'local');
+          first.discovery.list([mint(first, 'cloud'), local]);
+          await settle();
+          chooseModelByHand(first.container, local);
+          typed.replacePlainText('{"v":1,"text":"When is it low?"}');
+          await settle();
+          // Its connection never answers, and the app ends.
+          durableSend(first.container, 'When is it low?', null).ignore();
+          await settle();
+          first.container.dispose();
 
-        final (:app, :box) = await run();
-        final again = mint(app, 'local');
-        app.discovery.list([mint(app, 'cloud'), again]);
-        await settle();
-        check(box.text).contains('When is it low?');
-        check(selected(app)).identicalTo(again);
-      });
+          final (:app, :box) = await run();
+          final again = mint(app, 'local');
+          app.discovery.list([mint(app, 'cloud'), again]);
+          await settle();
+          check(box.text).contains('When is it low?');
+          check(selected(app)).identicalTo(again);
+        },
+      );
 
       if (signedIn) {
         // Only the server can tell what became of a model its list leaves out.
         for (final hidden in [true, false]) {
-          test('one the list leaves out is ${hidden ? 'hidden: it is still for '
-                    'these words' : 'gone: Send asks, and does not wait'}',
-              () async {
-            const tern = Model(id: 'tern', name: 'Tern');
-            final (app: first, box: typed) = await run();
-            first.discovery.list(const []);
-            await settle();
-            chooseModelByHand(first.container, tern);
-            typed.replacePlainText('When is it low?');
-            await settle();
-            first.container.dispose();
+          test(
+            'one the list leaves out is ${hidden ? 'hidden: it is still for '
+                      'these words' : 'gone: Send asks, and does not wait'}',
+            () async {
+              const tern = Model(id: 'tern', name: 'Tern');
+              final (app: first, box: typed) = await run();
+              first.discovery.list(const []);
+              await settle();
+              chooseModelByHand(first.container, tern);
+              typed.replacePlainText('When is it low?');
+              await settle();
+              first.container.dispose();
 
-            final (:app, :box) = await run();
-            hide(hidden ? [tern] : const []);
-            app.discovery.list(const []);
-            await settle();
-            check(box.text).equals('When is it low?');
-            check(selected(app)?.id).equals(hidden ? 'tern' : null);
-            hidden
-                ? await prepareChatTurnBackend(app.container)
-                : await refused(app);
-          });
+              final (:app, :box) = await run();
+              hide(hidden ? [tern] : const []);
+              app.discovery.list(const []);
+              await settle();
+              check(box.text).equals('When is it low?');
+              check(selected(app)?.id).equals(hidden ? 'tern' : null);
+              hidden
+                  ? await prepareChatTurnBackend(app.container)
+                  : await refused(app);
+            },
+          );
         }
       }
 
-      test('nobody picked one: the usual one, whatever it is by then',
-          () async {
-        final (app: first, box: typed) = await run();
-        first.discovery.list([mint(first, 'cloud')]);
-        await settle();
-        typed.replacePlainText('When is it low?');
-        await settle();
-        first.container.dispose();
-        final database = signedIn ? account : device;
-        check(await database.composerItemsDao.everyPayload()).isEmpty();
-      });
+      test(
+        'nobody picked one: the usual one, whatever it is by then',
+        () async {
+          final (app: first, box: typed) = await run();
+          first.discovery.list([mint(first, 'cloud')]);
+          await settle();
+          typed.replacePlainText('When is it low?');
+          await settle();
+          first.container.dispose();
+          final database = signedIn ? account : device;
+          check(await database.composerItemsDao.everyPayload()).isEmpty();
+        },
+      );
 
       test('emptied, the next words are for the usual one', () async {
         await written('When is it low?');

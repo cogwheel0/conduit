@@ -128,6 +128,16 @@ bool _shows(String row, SentWords sent) {
       '\n${all.trim()}'.endsWith('\n${end.trim()}');
 }
 
+/// Whether nothing but [sent] is in the draft [row]: not a text it covers either.
+bool _isAllOf(String row, SentWords sent) {
+  if (sent.plain) return row.trim() == sent.text.trim();
+  final (:shown, :covered) = uncoverDraft(row);
+  final (all, one) = (_written(shown), _written(_draftOfMessage(sent.text)));
+  return covered?.draft == null &&
+      all != null &&
+      '${all['text']}'.trim() == '${one?['text']}'.trim();
+}
+
 Map<String, dynamic>? _written(String? stored) =>
     switch (_draftMap(stored ?? '')) {
       {'v': 1, 'text': final String text} && final draft when text.isNotEmpty =>
@@ -427,7 +437,7 @@ class ComposerDraftStore {
     // Still in the box of a message that is on its way, they are no more unsent.
     final row = await _database.composerDraftsDao.readDraft(scope, chatId);
     final onTheWay = await _database.sentWordsFrom(scope, chatId, ids: _going);
-    return onTheWay.any((words) => _shows(row?.content ?? '', words))
+    return onTheWay.any((words) => _isAllOf(row?.content ?? '', words))
         ? null
         : model;
   }

@@ -106,6 +106,18 @@ final class _Api extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async => _chat('shared', id: id).copyWith(metadata: const {});
 
+  /// It tells nothing of a folder beyond its list, once this is over.
+  static Future<void>? folders;
+
+  @override
+  Future<Map<String, dynamic>?> getFolderById(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    await folders;
+    return null;
+  }
+
   /// What the server offers beside its default.
   static List<Model> more = const [];
   static List<Model> hidden = const [];
@@ -171,7 +183,7 @@ final class _Discovery extends DirectModelDiscoveryController {
   }
 }
 
-DirectConnectionProfile _profile(String id) => DirectConnectionProfile(
+DirectConnectionProfile profileOf(String id) => DirectConnectionProfile(
   id: id,
   name: id,
   adapterKey: kOllamaAdapterKey,
@@ -278,7 +290,7 @@ final localId = DirectModelId.encode('local', 'sample');
 
 /// Mints [profile]'s one model, as reading its connection does.
 Model mint(ModelsApp app, String profile) => app.registry.replaceProfileModels(
-  _profile(profile),
+  profileOf(profile),
   [DirectRemoteModel(id: 'sample')],
 ).single;
 
@@ -289,8 +301,9 @@ Future<ModelsApp> start({
   AppDatabase? database,
   bool accountStorage = true,
   List<Override> overrides = const [],
+  List<Model> more = const [],
 }) async {
-  _Api.more = const [];
+  _Api.more = more;
   _Api.hidden = const [];
   final workers = WorkerManager();
   final api = signedIn ? _Api(workers) : null;
@@ -354,7 +367,17 @@ Future<ModelsApp> start({
 }
 
 /// What the server offers beside its list from now on.
-void hide(List<Model> models) => _Api.hidden = models;
+void hide(List<Model> models) {
+  final before = _Api.hidden;
+  addTearDown(() => _Api.hidden = before);
+  _Api.hidden = models;
+}
+
+/// A folder's own data is answered after [until].
+void holdFolders(Future<void> until) {
+  _Api.folders = until;
+  addTearDown(() => _Api.folders = null);
+}
 
 void open(ModelsApp app, Conversation chat) =>
     app.container.read(activeConversationProvider.notifier).set(chat);
@@ -526,7 +549,7 @@ void main() {
       open(app, _chat(localId));
       await pumpEventQueue();
       // Read again, unchanged but that it now takes pictures: the same binding.
-      final seeing = app.registry.replaceProfileModels(_profile('local'), [
+      final seeing = app.registry.replaceProfileModels(profileOf('local'), [
         DirectRemoteModel(id: 'sample', isMultimodal: true),
       ]).single;
       app.discovery.list([mint(app, 'cloud'), seeing]);
@@ -541,7 +564,7 @@ void main() {
     app.discovery.list([mint(app, 'cloud'), mint(app, 'local')]);
     await pumpEventQueue();
     pick(app, mint(app, 'local'));
-    final seeing = app.registry.replaceProfileModels(_profile('local'), [
+    final seeing = app.registry.replaceProfileModels(profileOf('local'), [
       DirectRemoteModel(id: 'sample', isMultimodal: true),
     ]).single;
     app.discovery.list([mint(app, 'cloud'), seeing]);
@@ -568,7 +591,7 @@ void main() {
         }}, default on $fallback: '
         '${taken ? 'it takes its place' : 'nothing is sent'}', () async {
       final app = await start(signedIn: true);
-      final other = app.registry.replaceProfileModels(_profile('local'), [
+      final other = app.registry.replaceProfileModels(profileOf('local'), [
         DirectRemoteModel(id: 'other'),
       ]).single;
       app.discovery.list([other]);
@@ -621,7 +644,7 @@ void main() {
       );
       _Api.more = const [Model(id: 'heron', name: 'Heron')];
       Model connection() => app.registry.replaceProfileModels(
-        _profile('local'),
+        profileOf('local'),
         [DirectRemoteModel(id: 'sample')],
         source: source!,
         openWebUiUrlIndex: source == DirectModelSource.openWebUi ? 0 : null,
@@ -842,7 +865,7 @@ void main() {
                 'applePcc' => direct(
                   DirectConnectionProfile.applePrivateCloudCompute(),
                 ),
-                'cloud' => direct(_profile('cloud')),
+                'cloud' => direct(profileOf('cloud')),
                 'hermes' => gatewayModels[own ? 1 : 0],
                 'libreChat' => libre[own ? 1 : 0],
                 _ =>
@@ -1213,7 +1236,7 @@ void main() {
     final app = await start(signedIn: true);
     final other = app.registry
         .replaceProfileModels(
-          _profile('other'),
+          profileOf('other'),
           [DirectRemoteModel(id: localId)],
           source: DirectModelSource.openWebUi,
           openWebUiUrlIndex: 0,
@@ -1231,7 +1254,7 @@ void main() {
     final app = await start(signedIn: true);
     Model kept(String profile, int index) => app.registry
         .replaceProfileModels(
-          _profile(profile),
+          profileOf(profile),
           [DirectRemoteModel(id: 'shared')],
           source: DirectModelSource.openWebUi,
           openWebUiUrlIndex: index,

@@ -29,7 +29,11 @@ const _gateways = StoredComposerModel(
 
 /// The model that a new chat's unsent words are for is stored with them.
 void main() {
-  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   late AppDatabase db;
   late ComposerDraftStore store;
   setUp(() {
@@ -95,6 +99,31 @@ void main() {
       check(await model()).isNull();
     });
   }
+
+  test('a message on its way takes the model along only where nothing else is in '
+      'the draft', () async {
+    for (final (draft, left) in [
+      ('{"v":1,"text":"When is it low?"}', false),
+      ('{"v":1,"text":"Pack the kite.\\n\\nWhen is it low?"}', true),
+      (
+        coverDraft('{"v":1,"text":"When is it low?"}', (
+          draft: '{"v":1,"text":"Pack the kite."}',
+          since: DateTime.utc(2026),
+        )),
+        true,
+      ),
+    ]) {
+      await store.save('new:', '', draft);
+      await store.saveModel('new:', '', hermes);
+      const id = '00000000-0000-4000-8000-000000000001';
+      await store.sending(id, 'new:', '', const SentWords('When is it low?'));
+      check(
+        (await store.readModel('new:', ''))?.encode(),
+        because: draft,
+      ).equals(left ? hermes.encode() : null);
+      await store.safe(id);
+    }
+  });
 
   test('nobody picked one: there is none', () async {
     await store.saveModel('new:', '', hermes);
