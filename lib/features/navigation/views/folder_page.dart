@@ -827,11 +827,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (!admissionConfirmed && pendingSend != null && !signalsTurnStart) {
         onDraftCommitted?.call(pendingSend!);
       }
-      if (!signalsTurnStart || admissionConfirmed) {
-        retireSentFilesOnce();
-      } else {
+      if (signalsTurnStart && !admissionConfirmed) {
         leaveFiles();
+        return null;
       }
+      retireSentFilesOnce();
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
       if (await _isBack() && mounted) {

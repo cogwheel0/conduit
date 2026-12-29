@@ -1662,7 +1662,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
-    final edits = _draftBinding?.draftEdits;
+    // A folder's page, and this box with it, gives way to the chat meanwhile.
+    final binding = _draftBinding;
+    final left = ref.read(leftInBoxProvider);
+    final edits = binding?.draftEdits;
     final recordings = _savedRecordingIds(originDraft);
     ChatSendPlaceholderHandle? prepared;
     final committed = await send(
@@ -1675,11 +1678,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       },
     );
     if (committed != null) {
-      await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
+      await binding?.markSent(originDraft, sentSnapshot, edits: edits);
       unawaited(_discardSentRecordings(originDraft, recordings));
-    } else if (prepared?.userMessageId case final id? when mounted) {
-      final binding = _draftBinding;
-      ref.read(leftInBoxProvider).left(id, () {
+    } else if (prepared?.userMessageId case final id?) {
+      left.left(id, () {
         unawaited(binding?.markSent(originDraft, sentSnapshot, edits: edits));
         unawaited(_discardSentRecordings(originDraft, recordings));
         if (mounted &&
