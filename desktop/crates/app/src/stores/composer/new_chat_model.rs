@@ -73,6 +73,8 @@ impl OwnModel {
 pub(super) struct NewChatModel {
     pub(super) own: OwnModel,
     folder: FolderModel,
+    /// Where new chats went as this one was filed.
+    usual: Option<String>,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -171,24 +173,32 @@ impl ComposerStore {
         }
     }
 
-    /// The new chat shown is to be made in `folder`: where new chats `usually`
-    /// go, on that folder's model unless one was picked by hand, or where this
-    /// one was put, on the model it has.
+    /// The new chat shown is to be made in `folder`: where new chats go,
+    /// `usually`, on that folder's model unless one was picked by hand, or where
+    /// this one was put, on the model it has: until new chats go elsewhere than
+    /// the `usual` folder.
     pub fn file_new_chat_in(
         &mut self,
         folder: Option<String>,
+        usual: Option<String>,
         usually: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.filed_in == folder {
+        let elsewhere = self.new_chat_model.usual != usual;
+        let same = self.filed_in == folder;
+        if same && !elsewhere {
             return;
         }
+        self.new_chat_model.usual = usual;
         self.filed_in = folder.clone();
-        if usually {
+        if usually || elsewhere {
             let own = std::mem::take(&mut self.new_chat_model.own);
             self.new_chat_model.own = own.if_chosen();
             self.aside_keeps_what_was_chosen();
-        } else if let FolderModel::Is(id) = &self.new_chat_model.folder
+        }
+        if !usually
+            && !same
+            && let FolderModel::Is(id) = &self.new_chat_model.folder
             && (self.models.as_ref()).is_some_and(|list| find_model(list, id).is_some())
         {
             // One that isn't offered is not the model shown.
@@ -201,7 +211,9 @@ impl ComposerStore {
                 self.new_chat_model.own = kept;
             }
         }
-        self.new_chat_model.folder = FolderModel::None;
+        if usually || !same {
+            self.new_chat_model.folder = FolderModel::None;
+        }
         if usually && let Some(folder) = folder {
             self.resolve_folder_model(folder, cx);
         }

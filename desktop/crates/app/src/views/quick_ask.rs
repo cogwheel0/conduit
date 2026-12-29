@@ -439,8 +439,9 @@ impl QuickAskView {
         }
         let folder = self.stores.navigation.read(cx).usual_folder();
         let folder = folder.map(str::to_string);
-        self.composer_store
-            .update(cx, |c, cx| c.file_new_chat_in(folder, true, cx));
+        self.composer_store.update(cx, |c, cx| {
+            c.file_new_chat_in(folder.clone(), folder, true, cx)
+        });
     }
 
     /// Another account: drops everything of the last one's, the composer's

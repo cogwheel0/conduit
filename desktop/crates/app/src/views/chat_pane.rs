@@ -1415,10 +1415,12 @@ impl ChatPane {
 
     /// The new chat shown is made in the folder the navigation says.
     fn file_new_chat(&mut self, cx: &mut Context<Self>) {
-        let (folder, usually) = self.stores.navigation.read(cx).filing_folder();
+        let navigation = self.stores.navigation.read(cx);
+        let (folder, usually) = navigation.filing_folder();
         let folder = folder.map(str::to_string);
+        let usual = navigation.usual_folder().map(str::to_string);
         self.composer_store
-            .update(cx, |c, cx| c.file_new_chat_in(folder, usually, cx));
+            .update(cx, |c, cx| c.file_new_chat_in(folder, usual, usually, cx));
     }
 
     /// Follows the navigation store's selection.
@@ -1439,8 +1441,18 @@ impl ChatPane {
     }
 
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
-        self.new_chat_shown = self.new_chat_selected(cx);
-        self.call_waits = false;
+        let selected = self.new_chat_selected(cx);
+        let before = std::mem::replace(&mut self.new_chat_shown, selected);
+        // Its switch was moved: the same new chat, where a call may wait.
+        let switched = match (&before, &self.new_chat_shown) {
+            (Some((_, before)), Some((temporary, folder))) => {
+                before == folder
+                    && self.chat.is_none()
+                    && self.composer_store.read(cx).asked_temporary() == *temporary
+            }
+            _ => false,
+        };
+        self.call_waits &= switched;
         let selection = self.stores.navigation.read(cx).selection().clone();
         // A Hermes session's chat opens in this pane as any chat does.
         let selection = match selection.chat_id() {
