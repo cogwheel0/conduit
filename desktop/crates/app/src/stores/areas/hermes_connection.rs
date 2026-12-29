@@ -18,7 +18,7 @@ use crate::stores::navigation::Area;
 /// while not known.
 #[derive(Default)]
 pub(super) struct Whose {
-    now: Option<String>,
+    pub(super) now: Option<String>,
     list: Option<String>,
     hidden: Option<String>,
     /// The saved connections could not be read: the next to name the one in use
@@ -60,13 +60,21 @@ impl AreasStore {
         let forget = whose.now.is_some()
             || (self.hermes.is_some() && others(&whose.list))
             || (!self.hermes_hidden_known.is_empty() && others(&whose.hidden));
+        // It may run with no list held: rooms are marked with it.
+        let mark = self.hermes_mark_all.as_ref();
+        let mark_goes = mark.is_some_and(|m| others(&m.of));
         let now = Some(now.to_string());
         self.hermes_whose = Whose {
             now: now.clone(),
             list: now.clone(),
-            hidden: now,
+            hidden: now.clone(),
             missed: false,
         };
+        if mark_goes {
+            self.hermes_mark_all = None;
+        } else if let Some(mark) = &mut self.hermes_mark_all {
+            mark.of = now;
+        }
         if forget {
             self.forget_hermes(cx);
         }
@@ -76,7 +84,6 @@ impl AreasStore {
     fn forget_hermes(&mut self, cx: &mut Context<Self>) {
         // Asked of the last one, or about its chats.
         self.fetches.remove(&Area::Hermes);
-        self.hermes_mark_all = None;
         self.hermes_signed_out = false;
         // Its pane is open: it asks for them only as it opens.
         let hidden_asked = self.hermes_hidden.is_some() || self.hidden_out;
@@ -127,7 +134,9 @@ pub(super) fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{HermesChanged, HermesConnections, HermesSessions, methods};
+    use conduit_protocol::{
+        HermesChanged, HermesConnections, HermesMarkedAllRead, HermesSessions, methods,
+    };
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -319,5 +328,133 @@ mod tests {
             let titles: Vec<_> = hidden.into_iter().flatten().map(|s| &s.title).collect();
             assert_eq!(titles, ["Hidden at Lantern"]);
         });
+    }
+
+    /// Mark All as Read on Skerry, then on Lantern, before Skerry has answered:
+    /// its answer, a list or a refusal, is told and changes nothing of Lantern's.
+    #[gpui_kit::test]
+    fn a_late_mark_all_of_another_connection_changes_nothing(cx: &mut TestAppContext) {
+        let marked = |title, not_marked| HermesMarkedAllRead {
+            sessions: list(title),
+            not_marked,
+        };
+        for late in [Ok(marked("Late from Skerry", 2)), Err(unreachable())] {
+            let case = format!("refused {}", late.is_err());
+            let said = late.as_ref().ok().map(|m| m.not_marked);
+            let daemon = FakeDaemon::new();
+            let (stores, _scratch) = at_skerry(&daemon, true, cx);
+            daemon.returns::<methods::HermesConnectionsList>(connections("lantern"));
+            daemon.returns::<methods::HermesSessions>(list("Of Lantern"));
+            daemon.once::<methods::HermesMarkAllRead>(late);
+            daemon.once::<methods::HermesMarkAllRead>(Ok(marked("Marked at Lantern", 0)));
+            let held = daemon.hold::<methods::HermesMarkAllRead>();
+            let mark_all = |cx: &mut TestAppContext| {
+                let task = stores.areas.update(cx, |a, cx| a.mark_all_hermes_read(cx));
+                cx.run_until_parked();
+                task.expect("a call")
+            };
+
+            let skerrys = mark_all(cx);
+            changed(&stores, "lantern", cx);
+            cx.run_until_parked();
+            let _lanterns = mark_all(cx);
+            let reads = daemon.calls::<methods::HermesSessions>().len();
+
+            held.release_one();
+            cx.run_until_parked();
+            let answer = cx.foreground_executor().block_test(skerrys);
+            assert_eq!(answer.ok().map(|m| m.not_marked), said, "{case}: told");
+            assert_eq!(shown(&stores, cx).as_deref(), Some("Of Lantern"), "{case}");
+            assert_eq!(
+                daemon.calls::<methods::HermesSessions>().len(),
+                reads,
+                "{case}"
+            );
+            assert!(
+                stores.areas.read_with(cx, |a, _| a.marking_all_hermes()),
+                "{case}: Lantern's is still out"
+            );
+
+            held.release();
+            cx.run_until_parked();
+            let after = shown(&stores, cx);
+            assert_eq!(after.as_deref(), Some("Marked at Lantern"), "{case}");
+        }
+    }
+
+    /// Mark All as Read on Skerry with no list held (its rooms were unread), and
+    /// events are lost before it answers. It ends as Lantern is named, also with
+    /// Lantern's list read by then, and leaves nothing there. Named Skerry again,
+    /// it runs on. `early`: it began before Skerry's name was known.
+    #[gpui_kit::test]
+    fn a_mark_all_without_a_list_ends_with_its_connection(cx: &mut TestAppContext) {
+        let each = [true, false];
+        let cases = ["skerry", "lantern"].into_iter().flat_map(|now| {
+            each.into_iter().flat_map(move |listed| {
+                each.into_iter().flat_map(move |by_event| {
+                    [false, true].map(|early| (now, listed, by_event, early))
+                })
+            })
+        });
+        for (now, listed, by_event, early) in cases {
+            let case = format!("{now}, listed {listed}, by event {by_event}, early {early}");
+            let daemon = FakeDaemon::new();
+            daemon.on::<methods::HermesSessions>(|_| Err(unreachable()));
+            daemon.on::<methods::HermesMarkAllRead>(|_| Err(unreachable()));
+            daemon.returns::<methods::HermesConnectionsList>(connections("skerry"));
+            let (stores, _scratch) = over_network(&daemon, cx);
+            cx.update(|cx| {
+                wire(&stores, cx);
+                crate::stores::hermes_admin::wire(&stores, cx);
+            });
+            let name = |cx: &mut TestAppContext| {
+                stores
+                    .hermes_admin
+                    .update(cx, |a, cx| a.refresh_connections(cx));
+                cx.run_until_parked();
+            };
+            if !early {
+                name(cx);
+            }
+            let mark = daemon.hold::<methods::HermesMarkAllRead>();
+            let _task = stores.areas.update(cx, |a, cx| {
+                a.set_wanted(&[Area::Hermes], cx);
+                a.hermes_marked_unread_here("s1", true);
+                a.mark_all_hermes_read(cx).expect("a call")
+            });
+            cx.run_until_parked();
+            if early {
+                name(cx);
+            }
+            assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+
+            let names = daemon.hold::<methods::HermesConnectionsList>();
+            daemon.returns::<methods::HermesConnectionsList>(connections(now));
+            if listed {
+                daemon.returns::<methods::HermesSessions>(list("Read since"));
+            }
+            stores
+                .connection
+                .update(cx, |_, cx| cx.emit(ConnectionEvent::Gap));
+            stores.areas.update(cx, |a, cx| a.refresh_all(cx));
+            cx.run_until_parked();
+            assert_eq!(shown(&stores, cx).is_some(), listed, "{case}");
+            if by_event {
+                changed(&stores, now, cx);
+                cx.run_until_parked();
+            }
+            names.release();
+            cx.run_until_parked();
+            let same = now == "skerry";
+            stores.areas.read_with(cx, |a, _| {
+                assert_eq!(a.marking_all_hermes(), same, "{case}, before it answers");
+            });
+            mark.release();
+            cx.run_until_parked();
+            stores.areas.read_with(cx, |a, _| {
+                assert!(!a.marking_all_hermes(), "{case}");
+                assert_eq!(a.hermes_unread_while_open("s1"), same, "{case}");
+            });
+        }
     }
 }
