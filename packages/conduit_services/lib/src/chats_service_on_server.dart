@@ -70,21 +70,6 @@ extension _ChatsServiceOnServer on ChatsService {
     }
   }
 
-  /// Chat [id] of somebody else, once it takes no replies any more. Open WebUI has
-  /// no chat under its id then for who isn't its owner, but still shows it at its
-  /// share address, to be read. Null where it isn't shared any more either.
-  Future<Conversation?> _stillShared(String id) async {
-    final was = _tookReplies[id];
-    if (was == null || !was.account.isCurrent) return null;
-    try {
-      final raw = await _api.getSharedChatRaw(was.shareId);
-      return parseFullConversationModel(raw).copyWith(id: id);
-    } on Object catch (error) {
-      if (ChatsService._notRead(error) case final notRead?) throw notRead;
-      return null;
-    }
-  }
-
   /// The account's client, for a request that does not wait for one.
   ApiService get _api {
     _refuseSignedOut();

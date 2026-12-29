@@ -118,6 +118,18 @@ void main() {
     check(owui.chats.lastSave).isNull();
   }
 
+  /// Shared by its link: once its replies ended, Open WebUI has no chat by its id
+  /// for Ada, and shows it at the link's address only.
+  Map<String, dynamic> shareByLink() {
+    final row = owui.chats.stored[_chat]!..['share_id'] = 'share-herons';
+    owui.chats.shares['share-herons'] = {
+      ...jsonDecode(jsonEncode(row)) as Map<String, dynamic>,
+      'id': 'share-herons',
+      'write_access': false,
+    };
+    return row;
+  }
+
   Future<RpcError> refused() async {
     try {
       await clock.during(
@@ -153,16 +165,27 @@ void main() {
 
   test('its replies ended while it is open, it is there to be read, and takes them '
       'again once they are allowed', () async {
-    final row = owui.chats.stored[_chat]!..['share_id'] = 'share-herons';
-    owui.chats.shares['share-herons'] = {
-      ...jsonDecode(jsonEncode(row)) as Map<String, dynamic>,
-      'id': 'share-herons',
-      'write_access': false,
-    };
+    final row = shareByLink();
     check((await chats.get(_chat))!.abilities.takesReplies).isTrue();
 
+    // It is on a model of its own, not the account's.
+    owui.models = const ['kettle-model', 'storm-model'];
+    (row['chat'] as Map)['models'] = ['storm-model'];
+    final models = ModelsService(runtime.container, scopeOf: turns.scopeOf);
+    addTearDown(models.dispose);
+    await models.refresh(const RefreshModels());
+    Future<String?> model() async =>
+        (await models.list(const ModelListQuery(chatId: _chat))).selectedId;
+    (owui.chats.shares['share-herons']!['chat'] as Map)['models'] = [
+      'storm-model',
+    ];
+    check(await model()).equals('storm-model');
     // As Open WebUI has it then: no such chat, by its id.
     row.remove('write_access');
+    await pumpEventQueue();
+    check(await model()).equals('storm-model');
+    check(owui.chats.shareReads).isNotEmpty();
+    await pumpEventQueue();
     final ended = (await chats.get(_chat))!;
     check(ended.summary.id).equals(_chat);
     check((ended.readOnly, ended.abilities.takesReplies)).equals((true, false));
@@ -205,6 +228,37 @@ void main() {
     check((await refused()).args).deepEquals({'reason': 'sharedReplies'});
     await notStored();
   });
+
+  for (final still in [true, false]) {
+    test('one to a chat whose replies ended since it was opened says so, '
+        '${still ? 'as it is there to be read' : 'though it is not shared any more'}',
+        () async {
+      final row = shareByLink();
+      await chats.get(_chat);
+      row.remove('write_access');
+      if (!still) owui.chats.shares.clear();
+      check((await refused()).args).deepEquals({'reason': 'sharedReplies'});
+      check((await chats.get(_chat)) != null).equals(still);
+      check(owui.chats.completions).isEmpty();
+
+      // Allowed again, and opened again.
+      row['write_access'] = true;
+      check((await chats.get(_chat))!.abilities.takesReplies).isTrue();
+      await clock.during(
+        turns
+            .send(
+              const SendTurn(
+                chatId: _chat,
+                model: 'kettle-model',
+                text: 'And storks?',
+              ),
+            )
+            .then((_) {}),
+      );
+      check(owui.chats.completions).length.equals(1);
+      await notStored();
+    });
+  }
 
   test('one that may have arrived waits in the chat, for every opening', () async {
     owui.chats

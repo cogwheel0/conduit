@@ -5639,6 +5639,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } on RpcError {
       rethrow;
     } on Object catch (error) {
+      if (repliesEnded(_container, chatId, error)) {
+        throw _sharedReplyRefusal(
+          SharedReplyNotSent(SharedReplyRefusal.notAllowed),
+        );
+      }
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         args: <String, String>{'chatId': chatId},

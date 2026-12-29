@@ -129,7 +129,7 @@ import 'package:conduit_core/services/chat_search.dart'
         TagSearchUnavailable,
         searchChats;
 import 'package:conduit_core/services/conversation_parsing.dart'
-    show kMessageRatingMetadataKey, parseFullConversationModel;
+    show kMessageRatingMetadataKey;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
@@ -832,9 +832,6 @@ final class ChatsService {
   /// its wait.
   AccountScope captureAccount() => AccountScope.capture(_container);
 
-  /// The share addresses of the chats read here that take this account's replies.
-  final _tookReplies = <String, ({AccountScope account, String shareId})>{};
-
   /// One conversation with its transcript.
   ///
   /// Returns null rather than throwing for an unknown id: a window restored
@@ -1059,8 +1056,6 @@ final class ChatsService {
       if (_notRead(error) case final notRead?) throw notRead;
       // Any other transcript that will not load is worth showing the envelope
       // for rather than pretending the conversation does not exist.
-      full = await _stillShared(id);
-      if (!account.isCurrent) return null;
     }
     final conversation = full ?? summary;
     if (conversation == null) return null;
@@ -1077,9 +1072,6 @@ final class ChatsService {
     final shareId = conversation.shareId;
     final outbox = await _queued?.forChat(id);
     var abilities = await _abilities(conversation, temporary: appTemporary);
-    if (abilities.takesReplies && shareId != null && shareId.isNotEmpty) {
-      _tookReplies[id] = (account: account, shareId: shareId);
-    }
     final parsedMessages = await _messages(
       conversation.messages,
       chatId: id,
@@ -1174,7 +1166,8 @@ final class ChatsService {
     // An Open WebUI chat, as Run tells it: a temporary one (no storage to
     // tell by) is one when no answer came to it as a Direct or Hermes one.
     final openWebUiChat = _runsCode(conversation, temporary: temporary);
-    // Whose it is says more: the account's too once it answered in it.
+    // Whose it is says more: the account's too once the account answered in it,
+    // whoever else did.
     final owner = _temporary.ownerNow(conversation, temporary: temporary);
     final openWebUi =
         _container.read(apiServiceProvider) != null &&

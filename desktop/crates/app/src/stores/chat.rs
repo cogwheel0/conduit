@@ -3231,6 +3231,12 @@ impl ChatStore {
         detail.is_some_and(|d| d.abilities.takes_replies)
     }
 
+    /// The chat was gone as it was opened. One that goes while it is open keeps its
+    /// message box: words being written there can still be copied.
+    pub fn never_there(&self) -> bool {
+        self.missing && self.detail.is_none()
+    }
+
     /// Edit, regenerate and rate apply: a stored chat of this account with
     /// nothing streaming (and not a Hermes session another Hermes app owns).
     pub fn can_branch(&self) -> bool {

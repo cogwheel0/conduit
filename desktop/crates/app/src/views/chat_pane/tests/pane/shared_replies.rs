@@ -66,6 +66,19 @@ fn a_chat_shared_with_replies_has_the_message_box(cx: &mut TestAppContext) {
     chat.update(vcx, |s, cx| s.fetch(cx));
     vcx.run_until_parked();
     assert!(!pane.read_with(vcx, |p, cx| p.composer_drawn(cx)));
+
+    // Nor as it is opened again.
+    for (id, there) in [("chat-b", true), ("chat-a", false)] {
+        daemon.returns::<methods::ChatsGet>(match there {
+            true => shared(true),
+            false => conduit_protocol::ChatResult { chat: None },
+        });
+        stores.navigation.update(vcx, |n, cx| n.open(id, cx));
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!((p.composer_drawn(cx), p.has_composer(cx)), (there, there));
+        });
+    }
 }
 
 /// Words nothing stores are the account's that wrote them: the next one on that

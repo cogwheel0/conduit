@@ -92,12 +92,13 @@ extension on ModelsService {
   /// false) does not wait for one on its way.
   Future<({core.Model? model, String? runs, RpcError? refusal})> _ownModel(
     String? chatId,
+    Conversation? chat,
     _ModelInputs read,
     core.Model? pick,
     AccountScope account,
     bool wait,
   ) async {
-    final id = pick?.id ?? read.chat!.model!.trim();
+    final id = pick?.id ?? chat!.model!.trim();
     final listed = read.listed ?? const <core.Model>[];
     // Looked for only once the chat's own model is gone, and each only once
     // the one before does not fit.
@@ -111,7 +112,7 @@ extension on ModelsService {
     for (var left = maxModelQuestions; left > 0; left--) {
       switch (chatModelOf(
         _container.read,
-        read.chat,
+        chat,
         known: pick,
         selected: read.selected,
         standIn: (model: standIn),
@@ -131,7 +132,7 @@ extension on ModelsService {
             model: null,
             runs: null,
             refusal: backendRefusal(
-              _backendOff(pick, read.chat) ?? whyModelIsGone(_container, id),
+              _backendOff(pick, chat) ?? whyModelIsGone(_container, id),
               model: id,
             ),
           );
@@ -154,8 +155,8 @@ extension on ModelsService {
       }
     }
     final reason =
-        _backendOff(pick, read.chat) ??
-        (_serviceOf(pick, read.chat).isLibreChat || whoIsUnread
+        _backendOff(pick, chat) ??
+        (_serviceOf(pick, chat).isLibreChat || whoIsUnread
             ? ChatBackendNotReady.modelsUnread
             : null);
     return (

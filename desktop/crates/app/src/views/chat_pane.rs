@@ -3005,6 +3005,9 @@ impl ChatPane {
             if s.read_only() && !s.takes_replies() {
                 return ComposerPlace::ReadOnlyNotice;
             }
+            if s.never_there() {
+                return ComposerPlace::Nothing;
+            }
         }
         if self.call_here(cx) && !self.stores.call.read(cx).collapsed {
             return ComposerPlace::CallStrip;
@@ -3031,7 +3034,7 @@ impl ChatPane {
     pub fn has_composer(&self, cx: &App) -> bool {
         !self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
-            s.read_only() && !s.takes_replies() || s.hermes_read_only()
+            s.read_only() && !s.takes_replies() || s.hermes_read_only() || s.never_there()
         })
     }
 
@@ -4751,6 +4754,8 @@ enum ComposerPlace {
     SharedLinkNotice,
     /// Another user's chat.
     ReadOnlyNotice,
+    /// The chat was gone as it was opened: the page says so.
+    Nothing,
 }
 
 impl Render for ChatPane {
@@ -5270,6 +5275,8 @@ impl Render for ChatPane {
                                     &t,
                                 )
                                 .into_any_element()
+                            } else if place == ComposerPlace::Nothing {
+                                gpui_kit::Empty.into_any_element()
                             } else {
                                 call_strip
                                     .take()
