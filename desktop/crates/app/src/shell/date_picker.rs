@@ -17,7 +17,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use chrono::{Datelike as _, NaiveDate};
+use chrono::{DateTime, Datelike as _, NaiveDate, TimeZone};
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::theme::with_alpha;
@@ -149,35 +149,38 @@ fn pick_in_window(
 /// The local instant `wall` names, in seconds since the epoch (the first one
 /// when a clock change makes it twice, the hour after when it skips it).
 pub fn seconds_of(wall: WallClock) -> Option<i64> {
-    use chrono::TimeZone as _;
-    let local = chrono::Local;
+    moment_in(&chrono::Local, wall).map(|t| t.timestamp())
+}
+
+/// [`seconds_of`] in any zone, as the moment itself.
+pub fn moment_in<Tz: TimeZone>(zone: &Tz, wall: WallClock) -> Option<DateTime<Tz>> {
     let naive = chrono::NaiveDate::from_ymd_opt(wall.year, wall.month, wall.day)?.and_hms_opt(
         wall.hour,
         wall.minute,
         0,
     )?;
-    local
-        .from_local_datetime(&naive)
-        .earliest()
-        .or_else(|| {
-            local
-                .from_local_datetime(&(naive + chrono::Duration::hours(1)))
-                .earliest()
-        })
-        .map(|t| t.timestamp())
+    zone.from_local_datetime(&naive).earliest().or_else(|| {
+        zone.from_local_datetime(&(naive + chrono::Duration::hours(1)))
+            .earliest()
+    })
 }
 
 /// The wall clock at `seconds` since the epoch, in the Mac's zone.
 pub fn wall_of(seconds: i64) -> Option<WallClock> {
-    use chrono::{Datelike as _, TimeZone as _, Timelike as _};
     let t = chrono::Local.timestamp_opt(seconds, 0).earliest()?;
-    Some(WallClock {
+    Some(wall_at(&t))
+}
+
+/// The wall clock at `t`, in its own zone.
+pub fn wall_at<Tz: TimeZone>(t: &DateTime<Tz>) -> WallClock {
+    use chrono::Timelike as _;
+    WallClock {
         year: t.year(),
         month: t.month(),
         day: t.day(),
         hour: t.hour(),
         minute: t.minute(),
-    })
+    }
 }
 
 /// Which part of a time of day the keys change.
