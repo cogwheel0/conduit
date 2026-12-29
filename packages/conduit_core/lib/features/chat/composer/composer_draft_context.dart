@@ -67,8 +67,12 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore(database),
+      (ref, database) =>
+          ComposerDraftStore(database, going: ref.watch(_goingProvider)),
     );
+
+/// The messages of this run that are on their way or wait, in every store.
+final _goingProvider = Provider<Set<String>>((_) => {});
 
 /// The store of the drafts in [database].
 ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>

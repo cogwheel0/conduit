@@ -529,6 +529,7 @@ extension TurnsQueue on TurnsService {
     void Function()? onCommitted,
     EarlierMessagesYes? agreed,
     ChatSendOwner? askedBy,
+    SentMessage? kept,
   }) {
     final account = AccountScope.capture(_container);
     final scope = session.scope.container;
@@ -594,6 +595,7 @@ extension TurnsQueue on TurnsService {
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
                 agreed: agreed,
                 askedBy: askedBy,
+                kept: kept,
                 onCommitted: onCommitted,
                 sent: sent,
               ),
@@ -652,6 +654,7 @@ extension TurnsQueue on TurnsService {
     required Completer<void> sent,
     EarlierMessagesYes? agreed,
     ChatSendOwner? askedBy,
+    SentMessage? kept,
   }) async {
     final pending = session.pending;
     final sending = durableSend(
@@ -660,6 +663,7 @@ extension TurnsQueue on TurnsService {
       queuedTextNow(scope, text, agreed: agreed),
       fileIds,
       agreed: agreed,
+      sent: kept,
       // The window's model may have been set since the queue asked.
       askedBy: askedBy == null
           ? null

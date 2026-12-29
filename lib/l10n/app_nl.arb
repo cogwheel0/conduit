@@ -4212,6 +4212,7 @@
   "queuedDraftsTitle": "Berichten in de wachtrij",
   "queuedDraftsCount": "{count, plural, one{{count} bericht in de wachtrij} other{{count} berichten in de wachtrij}}",
   "queuedDraftsSessionNote": "Berichten in de wachtrij blijven alleen bewaard zolang Conduit open is. Zodra het antwoord klaar is, worden ze samen als één bericht verzonden.",
+  "queuedDraftsKeptNote": "Zodra het antwoord klaar is, worden berichten in de wachtrij samen als één bericht verzonden. Sluit Conduit eerder, dan staan ze in het invoerveld van deze chat.",
   "queuedDraftSendNow": "Stoppen en verzenden",
   "queuedDraftUploading": "Wachten tot een bestand is geüpload",
   "queuedDraftFileFailed": "Een bestand is niet geüpload. Probeer het opnieuw of verwijder het.",

@@ -6,7 +6,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -16,7 +17,10 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady, ChatBackendNotReadyException;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
-    show chatDraftQueueSendProvider;
+    show
+        activeChatDraftQueueProvider,
+        chatDraftQueueProvider,
+        chatDraftQueueSendProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
@@ -71,6 +75,7 @@ void main() {
             onCommitted,
             agreed,
             askedBy,
+            kept,
           }) async {
             if (refuseQueue case final refusal?) throw refusal;
             await durableSend(
@@ -82,6 +87,7 @@ void main() {
               contextAttachments: contextAttachments,
               onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
               onCommitted: onCommitted,
+              sent: kept,
             );
           },
         ),
@@ -110,6 +116,8 @@ void main() {
       events,
       followsAppChat: true,
       now: () => now,
+      // The waits before a turn pass at once.
+      pause: (duration) async => now = now.add(duration),
     );
     addTearDown(turns.dispose);
     owui = await FakeOwuiAuthServer.start(
@@ -341,6 +349,75 @@ void main() {
     check(turns.queueGet(chatId).answering).isFalse();
   });
 
+  /// The words in the message box of [chatId] as the next run reads them, which
+  /// knows of nothing on its way.
+  Future<String> draftNextTime(String chatId) async =>
+      await ComposerDraftStore(
+        runtime.container.read(appDatabaseProvider)!,
+      ).read('chat', chatId) ??
+      '';
+
+  test('what waited in the app\'s open chat and was sent is not in its draft '
+      'after the next start', () async {
+    final chatId = await chatOpenInApp();
+    final stream = await answering(chatId);
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'And the glaze?'));
+    final queues = runtime.container.read(chatDraftQueueProvider.notifier);
+    final kept = await queues.keptOf(
+      runtime.container.read(activeChatDraftQueueProvider)!,
+    );
+    check(kept).length.equals(1);
+
+    final before = heard.length;
+    stream.complete();
+    await hears(
+      (e) =>
+          heard.indexOf(e) >= before &&
+          e.event == ConduitEvents.queueChanged &&
+          QueueState.fromJson(e.payload).drafts.isEmpty,
+    );
+    await appIdle(chatId);
+    check(
+      await draftNextTime(chatId),
+    ).not((it) => it.contains('And the glaze?'));
+  });
+
+  test('what waits in a chat that only a page shows is not kept, which is said, '
+      'and in no draft once it was sent', () async {
+    await chatOpenInApp();
+    const chatId = 'chat-glaze';
+    final app = runtime.container;
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze');
+    await app.read(syncEngineProvider.notifier).pullChatNow(chatId);
+    subscribeWindow(events, turns, 'window', <String>[chatId]);
+    final stream = owui.chats.holdStream = Completer<void>();
+    addTearDown(() {
+      if (!stream.isCompleted) stream.complete();
+    });
+    final first = await turns.send(
+      const SendTurn(
+        chatId: chatId,
+        text: 'How hot for bisque?',
+        model: 'harbor-model',
+      ),
+    );
+    check(
+      turns.queueAdd(const QueueAdd(chatId: chatId, text: 'And the glaze?')),
+    ).has((queue) => queue.firstInSession, 'said once').isTrue();
+
+    owui.chats.holdStream = null;
+    stream.complete();
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.turnFinished &&
+          e.payload['messageId'] != first.assistantMessageId,
+    );
+    await turns.settled(chatId);
+    check(
+      await draftNextTime(chatId),
+    ).not((it) => it.contains('And the glaze?'));
+  });
+
   test('the page queues what the app composer\'s tray holds as it showed it, '
       'a file still uploading included, and the tray empties', () async {
     final chatId = await chatOpenInApp();
@@ -505,7 +582,7 @@ void main() {
     await appIdle(chatId);
   });
 
-  test('the first message queued says so once', () async {
+  test('a queued message has its names as markup, and is not said to be lost', () async {
     final chatId = await chatOpenInApp();
     await answering(chatId);
 
@@ -532,7 +609,7 @@ void main() {
     check(first.drafts.single)
       ..has((d) => d.text, 'text').equals('First <@M:k|Kiln>')
       ..has((d) => d.shownText, 'as drawn').equals('First @Kiln');
-    check(first.firstInSession).isTrue();
+    check(first.firstInSession, because: 'the chat keeps it').isFalse();
     check(second.firstInSession).isFalse();
     emptyQueue(chatId);
   });

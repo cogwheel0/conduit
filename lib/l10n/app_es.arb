@@ -4213,6 +4213,7 @@
   "queuedDraftsTitle": "Mensajes en cola",
   "queuedDraftsCount": "{count, plural, one{{count} mensaje en cola} other{{count} mensajes en cola}}",
   "queuedDraftsSessionNote": "Los mensajes en cola solo se conservan mientras Conduit esté abierto. Cuando termine la respuesta, se envían juntos como un solo mensaje.",
+  "queuedDraftsKeptNote": "Cuando termine la respuesta, los mensajes en cola se envían juntos como un solo mensaje. Si Conduit se cierra antes, estarán en el cuadro de mensaje de este chat.",
   "queuedDraftSendNow": "Detener y enviar",
   "queuedDraftUploading": "Esperando a que termine de subirse un archivo",
   "queuedDraftFileFailed": "No se subió un archivo. Reinténtalo o quítalo.",
