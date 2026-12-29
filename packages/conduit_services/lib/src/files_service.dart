@@ -1,12 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/linked_file.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiAccountChangedException, OpenWebUiNotConnectedException;
+import 'package:conduit_core/features/chat/utils/file_utils.dart'
+    show isImageFileRecord;
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart'
@@ -51,8 +55,28 @@ final class FilesService {
   /// and goes when the process does.
   final Map<String, UploadedFile> _uploaded = <String, UploadedFile>{};
 
-  /// The file entry for [id], if this daemon uploaded it.
-  UploadedFile? describe(String id) => _uploaded[id];
+  /// Those of [ids] this daemon uploaded, as the core's own message box would
+  /// hold them: a message sent while the server is away has nobody else to ask
+  /// for their names. Null where it uploaded none.
+  List<FileUploadState>? states(List<String> ids) {
+    final known = [
+      for (final id in ids)
+        if (_uploaded[id] case final file?)
+          FileUploadState(
+            file: File('remote://$id'),
+            fileName: file.name,
+            fileSize: file.size,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: id,
+            isImage: isImageFileRecord({
+              'filename': file.name,
+              'content_type': file.contentType,
+            }),
+          ),
+    ];
+    return known.isEmpty ? null : known;
+  }
 
   /// The signed-in session, read when an upload's request begins: its
   /// body can take a while to arrive, and [upload] goes only to the account

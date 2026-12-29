@@ -639,6 +639,9 @@ final class FakeOwuiAuthServer {
       return json(<String, dynamic>{'status': true});
     }
     if (path == '/api/v1/folders/') return json(folders);
+    if (path == '/api/v1/files/' && request.method == 'POST') {
+      return json(<String, dynamic>{'id': 'file-${++_filesUploaded}'});
+    }
     if (path == '/api/v1/tools/' || path == '/api/v1/tools') {
       return json(tools);
     }
@@ -691,6 +694,8 @@ final class FakeOwuiAuthServer {
     }
     return json(request.method == 'GET' ? <Object>[] : <String, dynamic>{});
   }
+
+  var _filesUploaded = 0;
 
   Map<String, dynamic> _user(String email) {
     final user = _users[email]!;
