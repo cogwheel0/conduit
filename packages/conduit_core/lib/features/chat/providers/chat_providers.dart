@@ -364,6 +364,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
         windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
     show waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';

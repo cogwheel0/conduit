@@ -11,6 +11,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -260,6 +261,10 @@ final class _Device {
     await context.store!.save(context.scope, context.chatId, '');
     await durableSend(app, words, null);
   }
+
+  Future<void> untilTold(String words) => _until(
+    () => app.read(streamingContentProvider)?.contains(words) ?? false,
+  );
 
   Future<void> untilAsked(int times) => _until(() => asked == times);
 }
@@ -562,6 +567,32 @@ void main() {
     await device.startAgain();
 
     check(await device.draft()).contains('Which knot?');
+  });
+
+  test('what the message box kept of one that failed is out of it once that was '
+      'answered', () async {
+    device.chat.startAnswers.add(
+      (_) => FakeLibreChatResponse.json({'message': 'No.'}, statusCode: 403),
+    );
+    await check(device.press('Which knot?')).throws<Object>();
+    final sent = device.app
+        .read(chatMessagesProvider)
+        .firstWhere((message) => message.role == 'user');
+    var takes = 0;
+    device.app.read(leftInBoxProvider).left(sent.id, () => takes++);
+    unawaited(
+      regenerateHistoricalMessageById(
+        device.app,
+        device.app.read(chatMessagesProvider).last.id,
+      ).catchError((Object _) {}),
+    );
+    await device.untilStreamed();
+    check(takes).equals(0);
+    device.chat
+      ..created('u-1', 'Which knot?')
+      ..text('a-1', 'A bowline.');
+    await device.untilTold('A bowline.');
+    check(takes).equals(1);
   });
 
   test('sent once more from the chat it failed in, it is that one', () async {

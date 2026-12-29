@@ -73,6 +73,7 @@ import '../../terminal/widgets/computer_page.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
@@ -1933,6 +1934,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
 
     ChatSendPlaceholderHandle? pendingSend;
+    void Function()? retireFiles;
+    // The message is in its chat, failed, and its files are in the tray still.
+    void leaveFiles() {
+      final (id, retire) = (pendingSend?.userMessageId, retireFiles);
+      if (id == null || retire == null) return;
+      container.read(leftInBoxProvider).left(id, retire);
+    }
+
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
     EarlierMessagesYes? agreed;
@@ -1979,6 +1988,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ),
         );
       }
+      retireFiles = retireSentFilesOnce;
 
       final uploadedFileIds = attachedFiles
           .where(
@@ -2093,6 +2103,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // send awaited still belongs to the next composer turn.
       if (compareModels != null || !signalsTurnStart || admissionConfirmed) {
         retireSentFilesOnce();
+      } else {
+        leaveFiles();
       }
 
       if (wasOffline && (usesOutbox || compareModels != null) && mounted) {
@@ -2128,6 +2140,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         stackTrace: stackTrace,
       );
       recoverFailedChatSend(ref, e, pendingSend);
+      leaveFiles();
       for (final handle in pendingSends) {
         recoverFailedChatSend(ref, e, handle);
       }

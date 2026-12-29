@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
@@ -723,6 +724,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
+    void Function()? retireFiles;
+    // The message is in its chat, failed, and its files are in the tray still.
+    void leaveFiles() {
+      final (id, retire) = (pendingSend?.userMessageId, retireFiles);
+      if (id == null || retire == null) return;
+      container.read(leftInBoxProvider).left(id, retire);
+    }
+
     // The user may go elsewhere, begin opening a chat or start the draft again
     // while this waits. The message then stays in the field, unsent.
     bool stillSends() =>
@@ -750,6 +759,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         retiredSentFiles = true;
         _retireSentFiles(media, files);
       }
+      retireFiles = retireSentFilesOnce;
 
       final uploadedFileIds = _uploadedFileIds(files);
       final hermesTurn = await chat.prepareHermesTurn(
@@ -819,6 +829,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       }
       if (!signalsTurnStart || admissionConfirmed) {
         retireSentFilesOnce();
+      } else {
+        leaveFiles();
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
@@ -853,6 +865,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         stackTrace: stackTrace,
       );
       chat.recoverFailedChatSend(container, e, pendingSend);
+      leaveFiles();
       return null;
     } finally {
       unawaited(media.releaseSentAttachments(files));
