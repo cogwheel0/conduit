@@ -22,6 +22,7 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/shared_link_chat.dart' show isSharedLinkChatId;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -67,7 +68,9 @@ final class DraftsService {
     DraftItemsService? items,
     WaitingMessages? waiting,
     void Function()? modelsChanged,
+    Timer Function(Duration, void Function())? deadline,
   }) : _temporary = temporary,
+       _deadline = deadline ?? Timer.new,
        _modelsChanged = modelsChanged,
        _items = items,
        _waiting = waiting,
@@ -75,6 +78,9 @@ final class DraftsService {
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
+
+  /// Starts a read's time limit (a [Timer]; a test has its own).
+  final Timer Function(Duration, void Function()) _deadline;
 
   /// Reads a chat from its server, if it isn't open.
   Future<void> Function(String chatId)? readsChat;
@@ -354,9 +360,8 @@ final class DraftsService {
     String? chatId,
     String? folderId,
   ) async {
-    if (!_windowsPickModels || chatId != null) {
-      return _context(chatId, folderId);
-    }
+    if (!_windowsPickModels) return _context(chatId, folderId);
+    if (chatId != null) return _ofChat(chatId);
     final (:draft, :account) = await _newChat(folderId);
     void sameAccount() => _checkAccount(account);
     try {
@@ -373,6 +378,33 @@ final class DraftsService {
     return draft;
   }
 
+  /// Where the stored chat [chatId] keeps its draft. As a new chat's ([_newChat]), one
+  /// that the account has is waited for: a process just started would say that
+  /// nothing is stored.
+  Future<ComposerDraftContext> _ofChat(String chatId) {
+    if (chatId.startsWith('direct-local:') ||
+        hermesSessionOf(chatId) != null ||
+        isSharedLinkChatId(chatId) ||
+        ownerOfReplied(_container, chatId) != null ||
+        _temporary.contains(chatId)) {
+      return _context(chatId, null);
+    }
+    return _inTime((inTime) async {
+      final asked = _account();
+      await _signInSettled(inTime);
+      final account = _checkAccount(asked, settling: true);
+      await inTime(accountStoreForRead(_container) ?? Future<void>.value());
+      _checkAccount(account);
+      final draft = await _context(chatId, null);
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
+      return draft;
+    });
+  }
+
+  static final _notOpenYet = TimeoutException(
+    "the account's storage is not open yet",
+  );
+
   /// How long a read waits for the account: nobody can type in its box
   /// meanwhile. As long as a new chat waits for the account's rights.
   static const Duration _settling = kAccountRightsWait;
@@ -384,16 +416,9 @@ final class DraftsService {
   Future<({ComposerDraftContext draft, _Account account})> _newChat(
     String? folderId, {
     bool settled = true,
-  }) async {
+  }) {
     final asked = _account();
-    final late = Completer<void>();
-    late.future.ignore();
-    final limit = Timer(
-      _settling,
-      () => late.completeError(TimeoutException('the account is not settled')),
-    );
-    Future<void> inTime(Future<void> wait) => Future.any([wait, late.future]);
-    try {
+    return _inTime((inTime) async {
       var account = asked;
       if (settled) {
         await _signInSettled(inTime);
@@ -407,10 +432,23 @@ final class DraftsService {
       }
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
-      if (draft.store == null && _storageToCome()) {
-        throw TimeoutException("the account's storage is not open yet");
-      }
+      if (draft.store == null && _storageToCome()) throw _notOpenYet;
       return (draft: draft, account: account);
+    });
+  }
+
+  /// Runs [work], whose waits end after [_settling]: it fails then.
+  Future<T> _inTime<T>(
+    Future<T> Function(Future<void> Function(Future<void> wait) inTime) work,
+  ) async {
+    final late = Completer<void>();
+    late.future.ignore();
+    final limit = _deadline(
+      _settling,
+      () => late.completeError(TimeoutException('the account is not settled')),
+    );
+    try {
+      return await work((wait) => Future.any([wait, late.future]));
     } on TimeoutException {
       throw const RpcError(
         code: ConduitErrorCodes.timeout,
@@ -428,13 +466,14 @@ final class DraftsService {
       ? _container.read(libreChatDatabaseProvider) == null &&
             _container.read(libreChatAuthNavigationStateProvider) !=
                 AuthNavigationState.needsLogin
-      : _container.read(activeServerProvider).value != null &&
-                // Not said to be there while its sign-in is still read.
-                _container.read(authNavigationStateProvider) ==
-                    AuthNavigationState.loading ||
-            _container.read(openWebUiAccountAvailableProvider) &&
-                _container.read(openWebUiDatabaseAccessProvider) !=
-                    OpenWebUiDatabaseAccessPhase.closed;
+      : _container.read(appDatabaseProvider) == null &&
+            (_container.read(activeServerProvider).value != null &&
+                    // Not said to be there while its sign-in is still read.
+                    _container.read(authNavigationStateProvider) ==
+                        AuthNavigationState.loading ||
+                _container.read(openWebUiAccountAvailableProvider) &&
+                    _container.read(openWebUiDatabaseAccessProvider) !=
+                        OpenWebUiDatabaseAccessPhase.closed);
 
   Future<void> _serverKnown() async {
     try {
@@ -548,7 +587,8 @@ final class DraftsService {
 
   /// Enough of [chatId]'s conversation to place its draft: whose it is, and
   /// where its messages are kept. A Hermes session's transcript is not
-  /// fetched for that, nor a temporary chat's (which keeps no draft).
+  /// fetched for that, nor a temporary chat's or one opened by a shared link, which
+  /// keep no draft.
   Future<Conversation> _conversation(String chatId) async {
     final now = DateTime.now();
     final bare = Conversation(
@@ -568,7 +608,7 @@ final class DraftsService {
         ),
       );
     }
-    if (_temporary.contains(chatId)) return bare;
+    if (_temporary.contains(chatId) || isSharedLinkChatId(chatId)) return bare;
     // Never read from the server, which does not know such an id.
     if (TemporaryChats.isTemporary(chatId)) {
       return await _keptHere(chatId)
