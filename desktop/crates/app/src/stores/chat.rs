@@ -183,8 +183,8 @@ pub struct LiveTurn {
     /// It is over by what the daemon said of the chat: its own end was not
     /// heard.
     missed: bool,
-    /// The finished words that stood under its id as its turn started.
-    before: Option<String>,
+    /// The finished answer that stood under its id as its turn started.
+    before: Option<Stale>,
 }
 
 impl LiveTurn {
@@ -2003,7 +2003,7 @@ impl ChatStore {
                     .find(|m| m.id == e.message_id && !m.streaming && m.queued.is_none())
                     // An empty one that did not fail was no attempt.
                     .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
-                    .map(|m| m.content.clone());
+                    .map(Stale::of);
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
                 // Told again after a reconnect, it is the same attempt.
