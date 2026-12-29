@@ -24,6 +24,10 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'composer_wire.dart';
 
+/// A save under way, for [account]: the [names] of the copies that it is about
+/// to store, and of those [free] for it though no draft names them.
+typedef _Save = ({AccountScope account, Set<String> names, Set<String> free});
+
 /// What the windows' unsent messages hold beside their words, stored with
 /// their drafts, and the copies of their files. The phone's own interface does
 /// this itself (the core's `DraftItems`), so its host has none of these.
@@ -70,10 +74,7 @@ final class DraftItemsService {
   /// under: only a window of that one can name it.
   final _made = <String, AccountScope>{};
 
-  /// The saves under way: the copies that each is about to name, and those that
-  /// it may though no draft names them.
-  final _saving =
-      <({AccountScope account, Set<String> names, Set<String> free})>[];
+  final _saving = <_Save>[];
 
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
@@ -161,18 +162,17 @@ final class DraftItemsService {
     _saving.add(save);
     var stored = false;
     try {
-      return stored = await _save(draft, items, save.free, atWrite: atWrite);
+      return stored = await _save(draft, items, save, atWrite: atWrite);
     } finally {
       _saving.removeWhere((other) => identical(other.names, save.names));
       if (!stored) _look();
     }
   }
 
-  /// [free] are the copies that it may name though no draft does.
   Future<bool> _save(
     ComposerDraftContext draft,
     List<DraftItemDto> items,
-    Set<String> free, {
+    _Save save, {
     required void Function() atWrite,
   }) async {
     final store = draft.store!;
@@ -180,7 +180,7 @@ final class DraftItemsService {
     final had = {
       for (final payload in before) ?StoredComposerItem.keptName(payload),
     };
-    final known = {...had, ...await _namedIn(_inCharge), ...free};
+    final known = {...had, ...await _namedIn(_inCharge), ...save.free};
     final after = [
       for (final item in items) ?_stored(item, known)?.encode(),
       // Those a later version of the app stored: no window has seen them.
@@ -194,7 +194,9 @@ final class DraftItemsService {
       for (final payload in after) ?StoredComposerItem.keptName(payload),
     };
     for (final other in _saving) {
-      if (!other.account.isSameAccount) continue;
+      // Another account can be in charge by now: what this one let go of is not
+      // that one's.
+      if (!save.account.isSameAccount || !other.account.isSameAccount) continue;
       other.free.addAll(had.difference(names).where(other.names.contains));
     }
     // A sweep can have read this draft before, and the one a file comes from

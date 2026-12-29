@@ -549,6 +549,61 @@ void main() {
     check((await read(routes, kept)).status).equals(404);
   });
 
+  test('a file that an account takes out of its draft is not the next '
+      "account's to name, though that is stored after the change", () async {
+    final (services, routes) = run();
+    final container = runtime.container;
+    final database = container
+        .read(libreChatDatabaseManagerProvider)
+        .openForServerId('librechat-1');
+    void inCharge(bool libreChat) {
+      _parked
+        ..database = database
+        ..inCharge = libreChat;
+      container
+        ..invalidate(libreChatDatabaseProvider)
+        ..invalidate(primaryAccountKindProvider);
+    }
+
+    Future<bool> save(_HeldStore store, List<DraftItemDto> holding) async {
+      final draft = await services.drafts.contextFor(null, null);
+      return services.draftItems!.save(
+        (
+          owner: draft.owner,
+          scope: draft.scope,
+          chatId: draft.chatId,
+          store: store,
+          temporary: draft.temporary,
+        ),
+        holding,
+        atWrite: () {},
+      );
+    }
+
+    inCharge(true);
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final first = _HeldStore(database);
+    final takesOut = save(first, const []);
+    await first.asked.future;
+
+    inCharge(false);
+    final next = _HeldStore(
+      container.read(directLocalDatabaseProvider),
+      holdsRead: true,
+    );
+    final names = save(next, [file(kept)]);
+    await next.asked.future;
+    first.stores.complete(true);
+    check(await takesOut).isTrue();
+    next.stores.complete(true);
+    check(await names).isTrue();
+
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.items).isNotNull().deepEquals([file(null)]);
+    check((await read(routes, kept)).status).equals(404);
+  });
+
   test('a save ends with its account: what its draft holds stays as it '
       'is', () async {
     final (services, routes) = run();
