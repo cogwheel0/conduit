@@ -16,11 +16,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::stores::media::Tile;
 use conduit_daemon::http::HttpClient;
 use conduit_daemon::runtime;
 use conduit_protocol::NoticeLevel;
 use gpui_kit::{
-    App, Asset, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task, Window,
+    App, AppContext as _, Asset, Global, Image, ImageCacheError, ImageFormat, RenderImage, Task,
+    Window,
 };
 
 /// What file loads need: set by the connection store.
@@ -120,36 +122,54 @@ pub enum DaemonFileImage {}
 impl Asset for DaemonFileImage {
     /// The daemon's port (a new daemon refetches) and the file.
     type Source = (u16, FileRef);
-    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+    type Output = Result<Tile, ImageCacheError>;
 
     fn load(
         (_, file): Self::Source,
         cx: &mut App,
     ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
-        let http = cx.try_global::<FileAccess>().and_then(|a| a.http.clone());
-        let renderer = cx.svg_renderer();
-        async move {
-            let id = file.file_id.clone();
-            let fetched = async {
-                let http = http.ok_or_else(|| "the daemon is not running".to_string())?;
-                let (bytes, content_type) = fetch(http, file).await?;
-                let format = image_format(&content_type, &bytes)
-                    .ok_or_else(|| format!("not an image ({content_type})"))?;
-                Ok::<_, String>(Image::from_bytes(format, bytes))
-            }
-            .await;
-            // The decoder's own error is kept (an SVG from outside the app
-            // is told apart by it: the tile offers Open in Browser).
-            let result = match fetched {
-                Ok(image) => crate::stores::media::decode_picture(&image, renderer),
-                Err(m) => Err(anyhow::anyhow!(m)),
-            };
-            if let Err(e) = &result {
-                log::warn!("image {id}: {e}");
-            }
-            result.map_err(|e| ImageCacheError::Other(Arc::new(e)))
-        }
+        let tile = read_picture(file, crate::stores::media::decode_tile, cx);
+        async move { tile.await.map_err(|e| ImageCacheError::Other(Arc::new(e))) }
     }
+}
+
+/// `file` fetched and decoded by `decode`, off the main thread.
+fn read_picture<T: Send + 'static>(
+    file: FileRef,
+    decode: fn(&Image, gpui_kit::SvgRenderer) -> anyhow::Result<T>,
+    cx: &App,
+) -> impl std::future::Future<Output = anyhow::Result<T>> + Send + 'static {
+    let http = cx.try_global::<FileAccess>().and_then(|a| a.http.clone());
+    let renderer = cx.svg_renderer();
+    async move {
+        let id = file.file_id.clone();
+        let fetched = async {
+            let http = http.ok_or_else(|| "the daemon is not running".to_string())?;
+            let (bytes, content_type) = fetch(http, file).await?;
+            let format = image_format(&content_type, &bytes)
+                .ok_or_else(|| format!("not an image ({content_type})"))?;
+            Ok::<_, String>(Image::from_bytes(format, bytes))
+        }
+        .await;
+        // The decoder's own error is kept (an SVG from outside the app
+        // is told apart by it: the tile offers Open in Browser).
+        let result = match fetched {
+            Ok(image) => decode(&image, renderer),
+            Err(m) => Err(anyhow::anyhow!(m)),
+        };
+        if let Err(e) = &result {
+            log::warn!("image {id}: {e}");
+        }
+        result
+    }
+}
+
+/// The whole of `file`'s picture, for a view that lets go of it itself;
+/// `None` while the daemon is down.
+pub fn whole_picture(file: FileRef, cx: &App) -> Option<Task<anyhow::Result<Arc<RenderImage>>>> {
+    cx.try_global::<FileAccess>().and_then(|a| a.port)?;
+    let picture = read_picture(file, crate::stores::media::decode_picture, cx);
+    Some(cx.background_spawn(picture))
 }
 
 /// A model's profile image on the active account's server.
@@ -191,7 +211,8 @@ impl Asset for DaemonModelImage {
                     .unwrap_or_else(|_| Err("the download was dropped".into()))?;
                 let format = image_format(&content_type, &bytes)
                     .ok_or_else(|| format!("not an image ({content_type})"))?;
-                crate::stores::media::decode_picture(&Image::from_bytes(format, bytes), renderer)
+                crate::stores::media::decode_tile(&Image::from_bytes(format, bytes), renderer)
+                    .map(|tile| tile.render)
                     .map_err(|e| e.to_string())
             }
             .await;
@@ -224,13 +245,13 @@ pub fn forget_model_image(model: &ModelImageRef, cx: &mut App) {
 }
 
 /// Where `file`'s image is: `None` while it loads (or the daemon is down),
-/// then the decoded image or why it failed. Asking starts the load, and the
+/// then the picture as a chat draws it or why it failed. Asking starts the load, and the
 /// calling view is drawn again when it ends.
 pub fn file_image_state(
     file: &FileRef,
     window: &mut Window,
     cx: &mut App,
-) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+) -> Option<Result<Tile, ImageCacheError>> {
     let port = cx.try_global::<FileAccess>().and_then(|a| a.port)?;
     window.use_asset::<DaemonFileImage>(&(port, file.clone()), cx)
 }
