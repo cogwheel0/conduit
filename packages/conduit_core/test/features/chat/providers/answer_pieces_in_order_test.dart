@@ -273,6 +273,127 @@ void main() {
     });
   }
 
+  /// [server]'s answer paused, went on and wrote [lost] words, none of it heard.
+  void pauseUnheard(_Server server, int lost) {
+    server.earlier = server.at;
+    for (var i = 0; i < lost; i++) {
+      server.write(lost: true);
+    }
+  }
+
+  onTime('what comes while the chat is read after an unheard pause stays', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    pauseUnheard(server, 1);
+    final read = server.slow = Completer();
+    server.write();
+    await pumpEventQueue();
+    server.slow = null;
+    for (var i = 0; i < 3; i++) {
+      server.write();
+    }
+    read.complete();
+    await pumpEventQueue();
+    check(shown(log)).equals(45);
+    check(server.reads).equals(1);
+  });
+
+  onTime('an unheard pause is found out also after a read that told nothing '
+      'new', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 40; i++) {
+      server.write();
+    }
+    server.send(40);
+    await pumpEventQueue();
+    check(shown(log)).equals(40);
+    pauseUnheard(server, 12);
+    for (var i = 0; i < 3; i++) {
+      server.write();
+      await pumpEventQueue();
+    }
+    check(shown(log)).equals(55);
+    check(server.reads).equals(2);
+  });
+
+  onTime('two unheard pauses in a row are both found out', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 4; i++) {
+      server.write();
+    }
+    for (var run = 0; run < 2; run++) {
+      pauseUnheard(server, 0);
+      server.write();
+      await pumpEventQueue();
+      check(shown(log)).equals(server.at);
+    }
+  });
+
+  onTime('an unheard pause behind a lost word leaves nothing of the old run to '
+      'come twice', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    final read = server.slow = Completer();
+    server
+      ..write()
+      ..write(lost: true)
+      ..write()
+      ..write()
+      ..write(lost: true)
+      ..write();
+    await pumpEventQueue();
+    server.slow = null;
+    pauseUnheard(server, 0);
+    server.write();
+    read.complete();
+    await pumpEventQueue();
+    server.write();
+    await pumpEventQueue();
+    check(shown(log)).equals(server.at);
+  });
+
+  for (final (what, type, payload) in [
+    ('done', 'chat:completion', {'done': true}),
+    ('stopped', 'chat:runs:cancel', <String, dynamic>{}),
+    (
+      'failed',
+      'chat:message:error',
+      {
+        'done': true,
+        'error': {'content': 'Out of tides.'},
+      },
+    ),
+  ]) {
+    onTime('what waits is shown as the answer is $what without its words, in a '
+        'temporary chat', () async {
+      final server = _Server(chatId: 'local:sess-1:tides');
+      final log = follow(server, sent: true);
+      server
+        ..write()
+        ..write(lost: true);
+      final read = server.slow = Completer();
+      server
+        ..write()
+        ..write();
+      await pumpEventQueue();
+      server.socket.emitChatEvent(
+        type,
+        payload,
+        conversationId: server.chatId,
+        messageId: 'msg-1',
+      );
+      read.complete();
+      await pumpEventQueue();
+      check(shown(log)).equals(3);
+      check(log.messages.last.isStreaming).isFalse();
+    });
+  }
+
   onTime('a word that waited when the answer paused is not put into what '
       'follows', () async {
     final server = _Server();

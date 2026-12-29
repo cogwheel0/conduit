@@ -3783,13 +3783,12 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             allowBindingForeignMessage: true,
           );
           if (completionTargetId == null) return;
-          if ((payload['output'] is List || payload['done'] == true) &&
-              !pieces.whole(
-                payload['done'] == true
-                    ? null
-                    : _pieceNumber(payload['sequence']),
-              )) {
-            return;
+          final isDone = payload['done'] == true;
+          if (payload['output'] is List) {
+            final number = isDone ? null : _pieceNumber(payload['sequence']);
+            if (!pieces.whole(number)) return;
+          } else if (isDone) {
+            pieces.end();
           }
           // The provider's error that Open WebUI relays mid-answer (its own
           // web client shows it as the answer's error): the answer failed,
@@ -3969,6 +3968,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           return;
         }
         final cancelOutput = payload is Map ? payload['output'] : null;
+        if (cancelOutput is! List) pieces.end();
         if (cancelOutput is List) {
           latestResponseOutputItems = mergeOpenWebUIReasoningTiming(
             latestResponseOutputItems,
@@ -4288,6 +4288,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         // Tool setup can report a recoverable error and continue generation.
         // Only an explicit terminal error ends the response in Open WebUI.
         if (payload is Map && payload['done'] == true) {
+          pieces.end();
           if (activeConversationId != null && activeConversationId.isNotEmpty) {
             onChatActiveChanged?.call(activeConversationId, false);
           }
