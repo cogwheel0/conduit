@@ -112,3 +112,102 @@ fn a_picture_with_room_again_while_converting_goes_as_it_was(cx: &mut TestAppCon
     open_all_gates(&gates, cx);
     assert!(done(&store, "Egret.png", cx), "converted though it fits");
 }
+
+/// `disk`'s copies; the one of `name` is told of once the test says so.
+fn slow_copy(disk: &Disk, name: &'static str) -> (Copies, futures::channel::oneshot::Sender<()>) {
+    let (tx, rx) = futures::channel::oneshot::channel::<()>();
+    let (rx, copies) = (Mutex::new(Some(rx)), disk.copies());
+    let keep = copies.keep;
+    let keep = Box::new(
+        move |key, of: String, bytes| -> std::pin::Pin<Box<dyn Future<Output = _> + Send>> {
+            let wait = (of == name).then(|| rx.lock().unwrap().take().expect("copied once"));
+            let kept = keep(key, of, bytes);
+            Box::pin(async move {
+                if let Some(wait) = wait {
+                    let _ = wait.await;
+                }
+                kept.await
+            })
+        },
+    );
+    let read = copies.read;
+    (Copies { keep, read }, tx)
+}
+
+/// Egret as the draft has it: its name and what its copy holds.
+fn drafted(disk: &Disk) -> (String, Option<usize>) {
+    let egret = disk.items("c-direct").remove(1).file.unwrap();
+    let kept = disk.kept.lock().unwrap();
+    let size = egret.kept.map(|name| kept[&name].len());
+    (egret.name, size)
+}
+
+/// Adds two pictures over the budget: the second goes as a JPEG of 3 MB.
+fn add_two(store: &Entity<ComposerStore>, gates: &NamedGates, cx: &mut TestAppContext) {
+    let heron = a_picture("Heron.png", 12 * MIB);
+    let egret = a_picture("Egret.png", 12 * MIB);
+    store.update(cx, |s, cx| s.add_paths(&[heron, egret], cx));
+    cx.run_until_parked();
+    open_all_gates(gates, cx);
+    assert!(done(store, "Egret.jpg", cx), "not sent as a JPEG");
+}
+
+/// Whether Egret is back after a restart as `name`, `size` bytes long.
+fn back_as(disk: &Disk, name: &str, size: usize, cx: &mut TestAppContext) {
+    let (_daemon, store, gates) = budget_store_over(Some((disk, disk.copies())), None, cx);
+    open_all_gates(&gates, cx);
+    store.read_with(cx, |s, _| {
+        let egret = &s.attachments[1];
+        assert_eq!(egret.name, name);
+        assert_eq!(egret.bytes.as_ref().map(|b| b.len()), Some(size));
+    });
+}
+
+/// What the store gave back to the daemon that ends in `name`.
+fn given_back(daemon: &FakeDaemon, name: &str) -> usize {
+    let calls = daemon.calls::<methods::FilesReleaseHeld>();
+    let ids = calls.iter().flat_map(|c| c["ids"].as_array().unwrap());
+    ids.filter(|id| id.as_str().unwrap().ends_with(name))
+        .count()
+}
+
+/// The draft keeps the JPEG, not the picture it was made of.
+#[gpui_kit::test]
+fn a_restart_brings_back_the_jpeg(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (convert, _) = jpegs_of(3 * MIB);
+    let copies = Some((&disk, disk.copies()));
+    let (daemon, store, gates) = budget_store_over(copies, Some(convert), cx);
+    add_two(&store, &gates, cx);
+    assert_eq!(drafted(&disk), ("Egret.jpg".into(), Some(3 * MIB)));
+    assert_eq!(given_back(&daemon, "-Egret.png"), 1, "its copy stays");
+    back_as(&disk, "Egret.jpg", 3 * MIB, cx);
+}
+
+/// The copy of the picture as it was added is told of last: it is given back.
+#[gpui_kit::test]
+fn a_copy_from_before_that_ends_late_does_not_win(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (convert, _) = jpegs_of(3 * MIB);
+    let (copies, ends) = slow_copy(&disk, "Egret.png");
+    let (daemon, store, gates) = budget_store_over(Some((&disk, copies)), Some(convert), cx);
+    add_two(&store, &gates, cx);
+    let _ = ends.send(());
+    cx.run_until_parked();
+    assert_eq!(drafted(&disk), ("Egret.jpg".into(), Some(3 * MIB)));
+    assert_eq!(given_back(&daemon, "-Egret.png"), 1, "its copy stays");
+    back_as(&disk, "Egret.jpg", 3 * MIB, cx);
+}
+
+/// Until the JPEG has a copy, the draft has the picture as it was added, whole.
+#[gpui_kit::test]
+fn a_restart_before_the_jpeg_is_copied_brings_back_the_picture(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (convert, _) = jpegs_of(3 * MIB);
+    let (copies, _never) = slow_copy(&disk, "Egret.jpg");
+    let (daemon, store, gates) = budget_store_over(Some((&disk, copies)), Some(convert), cx);
+    add_two(&store, &gates, cx);
+    assert_eq!(drafted(&disk), ("Egret.png".into(), Some(12 * MIB)));
+    assert_eq!(given_back(&daemon, "-Egret.png"), 0);
+    back_as(&disk, "Egret.png", 12 * MIB, cx);
+}

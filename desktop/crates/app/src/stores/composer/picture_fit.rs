@@ -67,14 +67,17 @@ impl ComposerStore {
                 let smallest = jpeg.as_ref().map_or(whole, |j| j.len() as u64);
                 match jpeg {
                     Some(jpeg) if smallest <= limit.saturating_sub(s.pictures_before(id)) => {
+                        s.copy_outdated(id);
+                        let jpeg = Arc::new(jpeg);
                         if let Some(a) = s.get(id) {
                             a.converted = true;
                             a.name = jpeg_name(&a.name);
                             a.content_type = Some("image/jpeg".into());
                             a.image = None;
+                            a.bytes = Some(jpeg.clone());
                             a.attempt = 1;
                         }
-                        s.upload(id, Arc::new(jpeg), cx);
+                        s.upload(id, jpeg, cx);
                     }
                     _ => {
                         if !s.refuse_alone(id, &e, smallest, limit, cx) {

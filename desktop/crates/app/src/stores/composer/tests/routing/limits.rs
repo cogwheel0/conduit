@@ -2,6 +2,7 @@
 //! files beside each other, counted in the order added, and judged
 //! again when the files they were judged beside change.
 
+use super::super::lasting::Disk;
 use super::*;
 
 mod picture_fit;
@@ -99,15 +100,35 @@ fn budget_store_with(
     converter: Option<Converter>,
     cx: &mut TestAppContext,
 ) -> (FakeDaemon, Entity<ComposerStore>, NamedGates) {
+    budget_store_over(None, converter, cx)
+}
+
+/// [`budget_store_with`], over the drafts of `disk`, which copies files so.
+fn budget_store_over(
+    disk: Option<(&Disk, Copies)>,
+    converter: Option<Converter>,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerStore>, NamedGates) {
     const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT])];
     let daemon = FakeDaemon::new();
     core_verdicts(&daemon, true);
-    daemon.returns::<methods::DraftsGet>(Draft::default());
+    match &disk {
+        Some((disk, _)) => disk.answer_drafts(&daemon),
+        None => {
+            daemon.returns::<methods::DraftsGet>(Draft::default());
+        }
+    }
     models_by_chat(&daemon, LISTS);
     let gates: NamedGates = Arc::default();
     let rpc = daemon.rpc();
     let uploader = budget_uploader(gates.clone());
-    let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(converter));
+    let store = cx.new(|cx| {
+        let mut s = ComposerStore::new(rpc, Some(uploader)).with_converter(converter);
+        if let Some((_, copies)) = disk {
+            s.keep_items(copies, cx);
+        }
+        s
+    });
     open_chat(&store, "c-direct", cx);
     (daemon, store, gates)
 }

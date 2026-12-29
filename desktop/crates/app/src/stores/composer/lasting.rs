@@ -43,11 +43,21 @@ enum FileCopy {
     /// Also waited for as the app quits.
     Making(Making),
     Kept(String),
+    /// Of the picture as it was added, from when a smaller JPEG takes its place
+    /// until that has a copy of its own: the draft names the one before, whole.
+    Outdated(DraftFileDto, Option<Making>),
     /// Not to be had: the next start says that the file is gone.
     None,
     /// It is gone, as is the file. What is stored of it stays until the file is
     /// taken out.
     Gone(DraftFileDto),
+}
+
+impl FileCopy {
+    /// Whether `copy` is the one that is waited for.
+    fn is_made_by(&self, copy: &Making) -> bool {
+        matches!(self, Self::Making(now) | Self::Outdated(_, Some(now)) if now.ptr_eq(copy))
+    }
 }
 
 #[derive(Default)]
@@ -279,7 +289,7 @@ impl ComposerStore {
             return coming.clone();
         }
         match self.lasting.of.get(&file.local_id) {
-            Some(FileCopy::Gone(stored)) => stored.clone(),
+            Some(FileCopy::Gone(stored) | FileCopy::Outdated(stored, _)) => stored.clone(),
             Some(FileCopy::Kept(name)) => self.file_item_with(file, Some(name.clone())),
             _ => self.file_item_with(file, None),
         }
@@ -333,7 +343,7 @@ impl ComposerStore {
             let files = held.files.iter().map(|file| {
                 let file = self.by_now(file);
                 let coming = match self.lasting.of.get(&file.local_id) {
-                    Some(FileCopy::Making(copy)) => {
+                    Some(FileCopy::Making(copy) | FileCopy::Outdated(_, Some(copy))) => {
                         Some((copy.clone(), self.file_item_with(file, Some(String::new()))))
                     }
                     _ => None,
@@ -529,7 +539,10 @@ impl ComposerStore {
                 there.insert(file.local_id);
                 if let Some(bytes) = &self.by_now(file).bytes
                     && stores
-                    && !self.lasting.of.contains_key(&file.local_id)
+                    && matches!(
+                        self.lasting.of.get(&file.local_id),
+                        None | Some(FileCopy::Outdated(_, None))
+                    )
                 {
                     copied.push((key.clone(), file.local_id, file.name.clone(), bytes.clone()));
                 }
@@ -544,23 +557,54 @@ impl ComposerStore {
         for (key, id, name, bytes) in copied {
             use futures::FutureExt as _;
             let copy = (copies.keep)(key, name, bytes).shared();
-            self.lasting.of.insert(id, FileCopy::Making(copy.clone()));
+            match self.lasting.of.get_mut(&id) {
+                Some(FileCopy::Outdated(_, making)) => *making = Some(copy.clone()),
+                _ => drop(self.lasting.of.insert(id, FileCopy::Making(copy.clone()))),
+            }
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let name = copy.await;
+                let name = copy.clone().await;
                 let _ = this.update(cx, |s, cx| {
                     match (s.lasting.of.get_mut(&id), name) {
-                        (Some(copy @ FileCopy::Making(_)), Some(name)) => {
-                            *copy = FileCopy::Kept(name)
+                        (Some(of @ FileCopy::Making(_)), name) if of.is_made_by(&copy) => {
+                            *of = name.map_or(FileCopy::None, FileCopy::Kept)
                         }
-                        (Some(copy), None) => *copy = FileCopy::None,
-                        // The file was sent or taken out meanwhile.
+                        (Some(of @ FileCopy::Outdated(..)), Some(name)) if of.is_made_by(&copy) => {
+                            let before = std::mem::replace(of, FileCopy::Kept(name));
+                            if let FileCopy::Outdated(
+                                DraftFileDto {
+                                    kept: Some(old), ..
+                                },
+                                _,
+                            ) = before
+                            {
+                                // A draft that still names it keeps it until
+                                // it is stored anew.
+                                s.release_held_ids(vec![old], cx);
+                            }
+                        }
+                        // The file was sent or taken out meanwhile, or is
+                        // another now.
                         (_, Some(name)) => s.release_held_ids(vec![name], cx),
-                        (None, None) => {}
+                        (_, None) => {}
                     }
                     s.store_items(cx);
                 });
             })
             .detach();
+        }
+    }
+
+    /// Picture `id` is about to become a smaller JPEG: what is copied of it, or
+    /// is being, is no copy of that.
+    pub(super) fn copy_outdated(&mut self, id: u64) {
+        let Some(file) = self.attachments.iter().find(|a| a.local_id == id) else {
+            return;
+        };
+        if let Some(FileCopy::Kept(_)) = self.lasting.of.get(&id) {
+            let stored = self.file_item(file);
+            (self.lasting.of).insert(id, FileCopy::Outdated(stored, None));
+        } else {
+            self.lasting.of.remove(&id);
         }
     }
 
