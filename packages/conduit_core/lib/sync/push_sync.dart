@@ -722,20 +722,6 @@ class PushSync {
         _db.chatsDao.notePushLanded(chatId);
       }
 
-      // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
-      // what a turn wrote since is still to send, by the update it queued.
-      final here = await meanwhile.unchanged();
-      final sent = [
-        for (final id in capturedMessageIds)
-          if (here.ids.contains(id) &&
-              ![
-                stop.unsent,
-                kept,
-                waiting.below,
-                textUnread,
-              ].any((s) => s.contains(id)))
-            id,
-      ];
       final taken = {
         for (final message in rows.messages)
           if (_isTakenFromServer(message)) message.id,
@@ -758,6 +744,20 @@ class PushSync {
           });
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
+        // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
+        // what a turn wrote since is still to send, by the update it queued.
+        final here = await meanwhile.unchanged();
+        final sent = [
+          for (final id in capturedMessageIds)
+            if (here.ids.contains(id) &&
+                ![
+                  stop.unsent,
+                  kept,
+                  waiting.below,
+                  textUnread,
+                ].any((s) => s.contains(id)))
+              id,
+        ];
         await _afterSave(
           chatId,
           messages,

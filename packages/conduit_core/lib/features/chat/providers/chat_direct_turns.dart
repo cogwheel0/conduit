@@ -1894,6 +1894,7 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
       registry.discardFinalizedOutput(reservation);
       throw _DirectOpenWebUiAuthSessionChanged(partial: completed);
     }
+    // For a chat that is stored nowhere, too.
     registry.markDurablyPersisted(reservation);
     await _announceDirectRunCompletion(
       ref,

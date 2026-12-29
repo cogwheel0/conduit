@@ -166,9 +166,14 @@ class ChatLocks {
   /// Waits for [request], a request to the server by the action that holds
   /// [chatId]'s lock, and lets the writes of turns in meanwhile
   /// ([runTurnWrite]). The lock is the action's alone again when this ends: the
-  /// rows of the chat may say something else by then.
+  /// rows of the chat may say something else by then. One request at a time: the
+  /// action would go on after the shorter of two while a turn still writes.
   Future<T> lend<T>(String chatId, Future<T> request) async {
     final lockId = _canonicalKey(chatId);
+    if (_loans.containsKey(lockId)) {
+      request.ignore();
+      throw StateError('a lock can be lent for one request at a time');
+    }
     final loan = _loans[lockId] = _Loan();
     _letNextIn(lockId);
     try {

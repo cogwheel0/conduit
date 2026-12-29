@@ -153,6 +153,21 @@ void main() {
         },
       );
 
+      test('is lent for one request at a time', () async {
+        final saving = locks.runExclusive('chat-a', () async {
+          final first = locks.lend('chat-a', answer.future);
+          await check(locks.lend('chat-a', Future<void>.value()))
+              .throws<StateError>();
+          await first;
+          events.add('answered');
+          await locks.lend('chat-a', Future<void>.value());
+        });
+        await turn('turn');
+        answer.complete();
+        await saving;
+        check(events).deepEquals(['turn begins', 'turn ends', 'answered']);
+      });
+
       test('a request or a turn that fails holds up nobody', () async {
         final saving = save();
         final asked = locks.runTurnWrite<void>(

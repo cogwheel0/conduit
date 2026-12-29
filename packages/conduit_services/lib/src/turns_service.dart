@@ -6342,7 +6342,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _atMost(Future.any([settling, ?stored]), _settleTimeout);
         if (identical(session.settling, settling)) {
           session.holds++;
-          unawaited(settling.whenComplete(() => _release(session)));
+          unawaited(
+            settling
+                .then((_) {}, onError: (Object _) {})
+                .whenComplete(() => _release(session)),
+          );
         }
       }
       if (session.requestedChatId != null ||
