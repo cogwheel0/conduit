@@ -9,8 +9,6 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
-import 'package:conduit_core/services/connectivity_service.dart'
-    show isOnlineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
@@ -18,6 +16,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/online.dart';
 
 /// When Stop comes: as the message fails, as the app sees that it is offline
 /// and the message only waits, once the windows show it as queued, and of a
@@ -36,7 +35,10 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('server-away');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [onlineIsTheTests],
+    );
     addTearDown(runtime.dispose);
     owui = await FakeOwuiAuthServer.start(
       users: const {
@@ -176,15 +178,7 @@ void main() {
       )).isNotEmpty;
       final before = followUp ? await shown() : <String>[];
       final handedOff = Completer<void>();
-      Future<void> goOffline() async {
-        final offline = Completer<void>();
-        final watch = runtime.container.listen(isOnlineProvider, (_, online) {
-          if (!online && !offline.isCompleted) offline.complete();
-        });
-        runtime.reportNetwork(online: false);
-        await offline.future;
-        watch.close();
-      }
+      Future<void> goOffline() => runtime.container.setOnline(false);
 
       if (stop == _Stopped.onceQueued || stop == _Stopped.sentOffline) {
         // As the app has it: the service ends a turn that came to wait.
@@ -260,12 +254,7 @@ void main() {
     final sent = await turns.send(
       const SendTurn(text: 'And the tide?', model: 'kiln-model'),
     );
-    final offline = Completer<void>();
-    runtime.container.listen(isOnlineProvider, (_, online) {
-      if (!online && !offline.isCompleted) offline.complete();
-    });
-    runtime.reportNetwork(online: false);
-    await offline.future;
+    await runtime.container.setOnline(false);
     check(turns.isRunning(sent.chatId)).isTrue();
     await turns.dispose();
     check(await db.outboxDao.chatQueueWithCompletions(sent.chatId)).isNotEmpty();
