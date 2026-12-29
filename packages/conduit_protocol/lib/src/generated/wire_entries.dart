@@ -442,7 +442,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto HermesProcessKill': 0x21a81f657dfd,
   'dto HermesProcessRef': 0xebab55fa6f7c,
   'dto HermesProfiles': 0x0f8aba4dc58a,
-  'dto HermesProviderPlanDto': 0x97d1bb22b371,
+  'dto HermesProviderPlanDto': 0xd92deb9658df,
   'dto HermesQueueResult': 0xbe122f9cfb5f,
   'dto HermesQueuedTurnDto': 0x0b200e788230,
   'dto HermesQueuedTurnEdit': 0x9f9313ae485d,

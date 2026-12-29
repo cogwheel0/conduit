@@ -13199,9 +13199,18 @@ pub struct HermesProviderPlanDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limited_until_ms: Option<i64>,
     /// How much the chat's model draws on the plan: `free`, `low`,
-    /// `medium` or `top_tier`.
+    /// `medium` or `top_tier`. Hermes 0.23.6 and later say only `free`, and
+    /// give `usageMultiplier` for the others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_level: Option<String>,
+    /// How many times as much of the plan a request on the chat's model draws
+    /// as one on `usageBasis`, as Hermes rounds it: `3×`, one decimal at most,
+    /// `<0.1×` below that. Both are given or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_multiplier: Option<f64>,
+    /// Hermes's name for the model `usageMultiplier` is against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_basis: Option<String>,
 }
 
 /// Params for `hermes.context.compact`: summarize the chat's older
@@ -35304,7 +35313,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x21a81f657dfd, // dto HermesProcessKill
     0xebab55fa6f7c, // dto HermesProcessRef
     0x0f8aba4dc58a, // dto HermesProfiles
-    0x97d1bb22b371, // dto HermesProviderPlanDto
+    0xd92deb9658df, // dto HermesProviderPlanDto
     0xbe122f9cfb5f, // dto HermesQueueResult
     0x0b200e788230, // dto HermesQueuedTurnDto
     0x9f9313ae485d, // dto HermesQueuedTurnEdit

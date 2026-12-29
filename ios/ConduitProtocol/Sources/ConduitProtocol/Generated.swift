@@ -31050,8 +31050,15 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
   /// In milliseconds since the epoch.
   public var rateLimitedUntilMs: Int?
   /// How much the chat's model draws on the plan: `free`, `low`,
-  /// `medium` or `top_tier`.
+  /// `medium` or `top_tier`. Hermes 0.23.6 and later say only `free`, and
+  /// give [usageMultiplier] for the others.
   public var usageLevel: String?
+  /// How many times as much of the plan a request on the chat's model draws
+  /// as one on [usageBasis], as Hermes rounds it: `3×`, one decimal at most,
+  /// `<0.1×` below that. Both are given or neither.
+  public var usageMultiplier: Double?
+  /// Hermes's name for the model [usageMultiplier] is against.
+  public var usageBasis: String?
 
   public init(
     provider: String? = nil,
@@ -31059,7 +31066,9 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
     gauges: [HermesPlanGaugeDto] = [],
     rateLimited: Bool = false,
     rateLimitedUntilMs: Int? = nil,
-    usageLevel: String? = nil
+    usageLevel: String? = nil,
+    usageMultiplier: Double? = nil,
+    usageBasis: String? = nil
   ) {
     self.provider = provider
     self.planName = planName
@@ -31067,6 +31076,8 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
     self.rateLimited = rateLimited
     self.rateLimitedUntilMs = rateLimitedUntilMs
     self.usageLevel = usageLevel
+    self.usageMultiplier = usageMultiplier
+    self.usageBasis = usageBasis
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -31076,6 +31087,8 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
     case rateLimited
     case rateLimitedUntilMs
     case usageLevel
+    case usageMultiplier
+    case usageBasis
   }
 
   public init(from decoder: Decoder) throws {
@@ -31086,6 +31099,8 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
     self.rateLimited = try container.decodeIfPresent(Bool.self, forKey: .rateLimited) ?? false
     self.rateLimitedUntilMs = try container.decodeIfPresent(Int.self, forKey: .rateLimitedUntilMs)
     self.usageLevel = try container.decodeIfPresent(String.self, forKey: .usageLevel)
+    self.usageMultiplier = try container.decodeIfPresent(Double.self, forKey: .usageMultiplier)
+    self.usageBasis = try container.decodeIfPresent(String.self, forKey: .usageBasis)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -31096,6 +31111,8 @@ public struct HermesProviderPlanDto: Codable, Equatable, Sendable {
     try container.encode(self.rateLimited, forKey: .rateLimited)
     try container.encodeIfPresent(self.rateLimitedUntilMs, forKey: .rateLimitedUntilMs)
     try container.encodeIfPresent(self.usageLevel, forKey: .usageLevel)
+    try container.encodeIfPresent(self.usageMultiplier, forKey: .usageMultiplier)
+    try container.encodeIfPresent(self.usageBasis, forKey: .usageBasis)
   }
 }
 
@@ -61524,7 +61541,7 @@ let wireEntries: [UInt64] = [
   0x21a81f657dfd, // dto HermesProcessKill
   0xebab55fa6f7c, // dto HermesProcessRef
   0x0f8aba4dc58a, // dto HermesProfiles
-  0x97d1bb22b371, // dto HermesProviderPlanDto
+  0xd92deb9658df, // dto HermesProviderPlanDto
   0xbe122f9cfb5f, // dto HermesQueueResult
   0x0b200e788230, // dto HermesQueuedTurnDto
   0x9f9313ae485d, // dto HermesQueuedTurnEdit
