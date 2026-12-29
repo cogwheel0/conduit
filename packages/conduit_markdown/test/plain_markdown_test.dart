@@ -639,6 +639,19 @@ void main() {
         'After \\\$5 &lt;end>.',
       );
 
+      // The sections in a block's code are as the model wrote them. No code span
+      // or link has the mark.
+      const tag = '&#0060;details&gt;';
+      expect(
+        plain('1. a\n   ```html\n   $tag\n   ```\n\n# b\n    $tag\n\n`$tag`'),
+        '1. a\n   ```html\n   <details>\n   ```\n\n'
+        '# b\n    <details>\n\n`$tag`',
+      );
+      expect(
+        plain('`$tag\nb` <https://a.example/&#0060;details>'),
+        '`$tag\nb` <https://a.example/&#0060;details>',
+      );
+
       // Escaped backtick on the same line as an opening backtick that spans a
       // newline.
       const escapedBeforeMultiline =

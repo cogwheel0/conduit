@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
@@ -13,6 +14,7 @@ void main() {
       '1. So:\n   ```html\n${set('   ', code)}\n   ```\n',
       '```html\n$code```\n',
       '> ~~~\n${set('> ', code)}\n> ~~~\n',
+      'So:\n\n${set('\t', code)}\n\nEnd.',
     ]) {
       for (final stored in [
         // Stored in parts, which are escaped, and as plain text.
@@ -25,13 +27,13 @@ void main() {
         final codes = <String>[];
         void visit(CompiledMarkdownNode node) {
           if (node is! CompiledMarkdownElement) return;
-          expect(node.tag, isNot('details'));
+          check(node.tag).not((tag) => tag.equals('details'));
           if (node.tag == 'pre') codes.add(node.textContent);
           node.children.forEach(visit);
         }
 
         document.nodes.forEach(visit);
-        expect(codes, [code], reason: stored);
+        check(because: stored, codes).deepEquals([code]);
       }
     }
   });

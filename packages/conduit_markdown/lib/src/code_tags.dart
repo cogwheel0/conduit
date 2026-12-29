@@ -4,15 +4,16 @@ import 'escaped_text.dart' show unescapeStoredText;
 
 final _tag = RegExp(r'&lt;(/?details)(?![\w-])', caseSensitive: false);
 final _marked = RegExp(
-  r'&(?:amp;)*#60;/?details(?![\w-])',
+  r'&(?:amp;)*#0060;/?details(?![\w-])',
   caseSensitive: false,
 );
 
 /// Whether [line] of code is escaped, and by [markedCode].
 bool isMarkedCode(String line) =>
-    line.contains('#60;') && _marked.hasMatch(line);
+    line.contains('#0060;') && _marked.hasMatch(line);
 
-/// A line of code that was [escaped], with its section tags as `&#60;details`.
+/// A line of code that was [escaped], with its section tags as `&#0060;details`:
+/// every reader of entities takes that for a `<`, and nobody writes it so.
 ///
 /// Code is stored as it was written, and shown so. A line with a section's tag
 /// can't be: were it no code to the parser, the tag would open a section. The
@@ -20,18 +21,18 @@ bool isMarkedCode(String line) =>
 /// the mark as it was written is escaped, too, so that taking it off is right for
 /// every line that has it.
 String markedCode(String escaped) =>
-    escaped.replaceAllMapped(_tag, (match) => '&#60;${match[1]}');
+    escaped.replaceAllMapped(_tag, (match) => '&#0060;${match[1]}');
 
 /// [code] as the model wrote it: each line with the mark without its escapes.
 ///
 /// For the code that is shown, copied or run, and no Markdown any more: a tag
 /// that comes out of it must not be parsed again.
-String codeAsWritten(String code) => !code.contains('#60;')
+String codeAsWritten(String code) => !code.contains('#0060;')
     ? code
     : [
         for (final line in code.split('\n'))
           isMarkedCode(line)
-              ? unescapeStoredText(line.replaceAll('&#60;', '&lt;'))
+              ? unescapeStoredText(line.replaceAll('&#0060;', '&lt;'))
               : line,
       ].join('\n');
 
@@ -44,7 +45,7 @@ void showCodeAsWritten(Iterable<md.Node> nodes) {
     if (node.tag != 'pre') {
       showCodeAsWritten(children);
     } else if (children.firstOrNull case final md.Element code
-        when code.textContent.contains('#60;')) {
+        when code.textContent.contains('#0060;')) {
       final written = codeAsWritten(code.textContent);
       code.children!
         ..clear()

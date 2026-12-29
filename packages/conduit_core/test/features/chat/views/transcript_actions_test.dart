@@ -249,7 +249,7 @@ void main() {
         const SemanticTextBlock(codeTheParserMisses),
       ]);
       // Escaped, or it would be drawn as a section.
-      check(answer).contains('&#60;details');
+      check(answer).contains('&#0060;details');
       check(messageCopyText([answer])).equals(codeTheParserMisses);
       check(messageCopyTextWithThinking([answer])).equals(codeTheParserMisses);
       check(

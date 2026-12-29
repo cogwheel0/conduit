@@ -328,11 +328,11 @@ String _escape(String value) => _semanticHtmlEscape.convert(value);
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
 
 final _semanticTagStart = RegExp(
-  r'^\s*(?:<|&(?:amp;)*(?:lt|#60);)/?details(?![\w-])',
+  r'^\s*(?:<|&(?:amp;)*(?:lt|#0060);)/?details(?![\w-])',
   caseSensitive: false,
 );
 final _semanticDetailsBlockStart = RegExp(
-  r'^\s{0,3}(?:<|&(?:amp;)*(?:lt|#60);)details(?![\w-])',
+  r'^ {0,3}(?:<|&(?:amp;)*(?:lt|#0060);)details(?![\w-])',
   caseSensitive: false,
 );
 
@@ -696,7 +696,7 @@ String _withoutCarriageReturn(String line) =>
 /// A section's tag, however often it is escaped: undoing the escapes finds the
 /// same lines.
 final _sectionTag = RegExp(
-  r'(?:<|&(?:amp;)*(?:lt|#60);)/?details(?![\w-])',
+  r'(?:<|&(?:amp;)*(?:lt|#0060);)/?details(?![\w-])',
   caseSensitive: false,
 );
 final _detailsTag = RegExp(r'</?details(?![\w-])', caseSensitive: false);
