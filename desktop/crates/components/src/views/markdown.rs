@@ -681,7 +681,7 @@ impl RenderOnce for CodeBlock {
             .flex_col()
             // SPEC's Code Card: the code-card fill, radius 10, no border.
             .rounded(px(t.radii().code))
-            .bg(t.colors.card)
+            .bg(t.roles.code)
             .overflow_hidden()
             .child(
                 div()

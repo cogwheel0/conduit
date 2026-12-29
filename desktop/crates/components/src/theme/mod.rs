@@ -260,6 +260,8 @@ pub struct Roles {
     pub secondary_foreground: Hsla,
     /// User message bubble fill (`user=bubble`).
     pub bubble: Hsla,
+    /// Fill of the code and diagram cards.
+    pub code: Hsla,
     /// Destructive text and icons (AA on the content frame).
     pub danger: Hsla,
     /// Fill of a solid destructive button, and its label.
@@ -537,11 +539,20 @@ impl ConduitTheme {
         // (same hue and saturation). The palette files stay as they are.
         let raised = composite(raised_fill, s.panel);
         let primary = legible_fill(c.primary, c.primary_foreground, 4.5);
+        // Where a palette's cards are the page's own colour (Claude, T3 Chat in
+        // light), its muted tone stands in, or what it fills would vanish into
+        // the transcript.
+        let card_apart = if contrast_ratio(c.card, s.panel) < 1.05 {
+            c.muted
+        } else {
+            c.card
+        };
         let content_layers = [
             s.panel,
             s.window,
             s.menu,
             c.card,
+            card_apart,
             raised,
             composite(raised_hover, s.panel),
             composite(s.menu_hover, s.menu),
@@ -682,14 +693,9 @@ impl ConduitTheme {
             secondary: c.secondary,
             secondary_foreground: c.secondary_foreground,
             // The phone's user bubble: the card tone in light, the muted
-            // tone in dark. A palette whose light cards are the page's own
-            // colour (Clay, T3 Chat) takes its muted tone in light too, or
-            // the bubble would vanish into the transcript.
-            bubble: if dark || contrast_ratio(c.card, s.panel) < 1.05 {
-                c.muted
-            } else {
-                c.card
-            },
+            // tone in dark.
+            bubble: if dark { c.muted } else { card_apart },
+            code: card_apart,
             danger: legible_text(c.destructive, c.foreground, s.panel, 4.5),
             danger_fill: legible_fill(c.destructive, c.destructive_foreground, 4.5),
             danger_foreground: c.destructive_foreground,

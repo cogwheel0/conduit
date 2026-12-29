@@ -1285,7 +1285,7 @@ pub fn diagram_block(
         .flex_col()
         // The code card's frame (SPEC): its fill, radius 10, no border.
         .rounded(px(t.radii().code))
-        .bg(t.colors.card)
+        .bg(t.roles.code)
         .overflow_hidden()
         .child(header)
         .children(note)
