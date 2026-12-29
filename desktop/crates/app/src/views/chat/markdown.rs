@@ -404,6 +404,37 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod parser_tests {
+    use gpui_kit::component::text::TextViewState;
+    use gpui_kit::gpui::{self, AppContext as _, TestAppContext};
+
+    /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
+    /// words that are shown.
+    #[gpui::test]
+    fn a_text_view_reads_every_text(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for (text, shown) in [
+            ("1. Run:\n   ```sh\n   ls\n\n- then", &["ls", "then"][..]),
+            ("- ```sh\n  ls\n1. then", &["ls", "then"]),
+            ("1. Depth:\n   $$\n   d\n- then", &["Depth", "then"]),
+            ("- | depth |\n  |---|\n- <3 m", &["depth", "<3 m"]),
+            (
+                "See [the tides](https://a.example/ \"High  \nlow\") here",
+                &["the tides", "here"],
+            ),
+            ("![map](a.png \"harbour@a.example  \nlow\") here", &["here"]),
+        ] {
+            let state = cx.new(|cx| TextViewState::markdown(text, cx));
+            cx.run_until_parked();
+            let read = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+            for words in shown {
+                assert!(read.contains(words), "{text:?} gives {read:?}");
+            }
+        }
+    }
+}
+
 /// Text shorter than this is drawn as one TextView.
 pub const CHUNK_MIN: usize = 1_000;
 
