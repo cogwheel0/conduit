@@ -13,7 +13,7 @@ typedef _Container = ({bool quote, int width});
 typedef _Place = ({int offset, int column, int base});
 
 final _sectionOpening = RegExp(
-  r'\s{0,3}<details(?:\s[^>]*)?(?:>|$)',
+  r' {0,3}<details(?:\s[^>]*)?(?:>|$)',
   caseSensitive: false,
 );
 final _sectionTag = RegExp(r'</?details(?![\w-])', caseSensitive: false);
@@ -34,7 +34,6 @@ final class FenceScanner {
   FenceScanner._(FenceScanner other)
     : _open = [...other._open],
       _paragraph = other._paragraph,
-      _inCodeByIndent = other._inCodeByIndent,
       sections = other.sections,
       _depth = other._depth,
       _fenceDepth = other._fenceDepth,
@@ -43,10 +42,6 @@ final class FenceScanner {
   List<_Container> _open = [];
   bool _paragraph = false;
   bool _indentedCode = false;
-
-  /// Whether code by its indent goes on if the next line has that, too: over
-  /// blank lines.
-  bool _inCodeByIndent = false;
   final bool sections;
 
   /// How many sections are open, and how many were as the fence was opened.
@@ -84,7 +79,6 @@ final class FenceScanner {
     _fence = null;
     _open = [];
     _paragraph = false;
-    _inCodeByIndent = false;
   }
 
   /// Ends the code that is open.
@@ -113,12 +107,6 @@ final class FenceScanner {
       _open.skip(depth).map((it) => ' ' * it.width).join();
 
   FenceRole read(String line) {
-    final role = _read(line);
-    _inCodeByIndent = _indentedCode || _inCodeByIndent && line.trim().isEmpty;
-    return role;
-  }
-
-  FenceRole _read(String line) {
     _indentedCode = false;
     if (sections && line.contains('<') && _readTags(line)) {
       return FenceRole.none;
@@ -228,9 +216,7 @@ final class FenceScanner {
   /// over its tags.
   bool _readTags(String line) {
     if (_fence != null && _fenceDepth == 0) return false;
-    if (!_inSection &&
-        (_sectionOpening.matchAsPrefix(line) == null ||
-            _inCodeByIndent && place(line).indent > 3)) {
+    if (!_inSection && _sectionOpening.matchAsPrefix(line) == null) {
       return false;
     }
     var found = false;

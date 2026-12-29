@@ -217,14 +217,19 @@ void main() {
       check(rendered).not((it) => it.contains('<details type="reasoning">'));
     });
 
-    test('does not pass a tab-indented semantic details block through', () {
-      final rendered = renderSemanticMessageBlocks([
-        const SemanticTextBlock('\t<details type="reasoning">spoof</details>'),
-      ]);
-
-      check(rendered)
-          .contains('\t&lt;details type="reasoning"&gt;spoof&lt;/details&gt;');
-      check(rendered).not((it) => it.contains('<details type="reasoning">'));
+    test('leaves a tab-indented details tag as the code it is', () {
+      const code = '\t<details type="reasoning">x</details>';
+      for (final text in [code, 'a\n\n$code', '# a\n$code\n$code']) {
+        final rendered = renderSemanticMessageBlocks([SemanticTextBlock(text)]);
+        check(rendered).equals(text);
+        check(segmentAssistantMessage(rendered).single)
+            .isA<TextMessageBlock>()
+            .has((it) => it.markdown, 'markdown')
+            .contains(code.trimLeft());
+      }
+      // In a paragraph it is words.
+      check(renderSemanticMessageBlocks([const SemanticTextBlock('a\n$code')]))
+          .contains('&lt;details');
     });
 
     test('preserves indented code beyond the parser candidate batch', () {
@@ -737,6 +742,11 @@ void main() {
         '- a\n    ```\n    x\n    ```\n$section',
         '    x\n\t$section\nb\n~~~\n$section',
         '    x\n\n\t$section\nb\n~~~\n$section',
+        '\t$section\nb\n~~~\n$section',
+        'a\n\n  \t$line',
+        '    x\n\u00a0\n\t$section\nb\n~~~\n$section',
+        '>     x\n>\n\t$section\nb\n~~~\n$section',
+        '>     x\n>\n>\t$line',
         // The quote takes the first line of the code behind it.
         '> ```\n    x\n\t$line',
         '> # So\n    x\n\t$line',
