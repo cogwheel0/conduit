@@ -437,10 +437,9 @@ void main() {
   // waiting, uploading, done, failed, copyGone.
   const table = {
     _For.openWebUi: [ready, retry, ready, retry, takeOut],
-    // One that waits was on no server yet, as no model was chosen. An unsent
-    // file lives an hour on a LibreChat server, and one that is gone
+    // An unsent file lives an hour on a LibreChat server, and one that is gone
     // is left out of the message without a word: it goes up again.
-    _For.libreChat: [ready, retry, retry, retry, takeOut],
+    _For.libreChat: [ready, ready, ready, retry, takeOut],
     _For.direct: [ready, ready, ready, takeOut, takeOut],
     _For.apple: [ready, ready, ready, takeOut, takeOut],
     _For.hermes: [ready, ready, ready, takeOut, takeOut],
@@ -495,10 +494,12 @@ void main() {
           await rig.choose(to);
           await rig.decided();
           check(rig.back).equals(expected);
-          // Nothing that may be on a server goes there again unasked.
-          final goesUp =
-              state == _State.waiting &&
-              (to == _For.openWebUi || to == _For.libreChat);
+          // Nothing that may be on a server for good goes there again unasked.
+          final goesUp = switch (to) {
+            _For.openWebUi => state == _State.waiting,
+            _For.libreChat => expected == ready,
+            _ => false,
+          };
           check(rig.sent.length - before).equals(goesUp ? 1 : 0);
 
           // Nor is it forgotten the next time: what went up is done by now.
@@ -519,7 +520,7 @@ void main() {
       }
     }
 
-    if (to == _For.openWebUi || to == _For.libreChat) {
+    if (to == _For.openWebUi) {
       test('${to.name}: an interrupted upload, tried again with another model, '
           'still says that the server may have it', () async {
         final rig = await _Rig.open();
