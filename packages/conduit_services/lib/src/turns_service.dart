@@ -2885,10 +2885,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ///
   /// Not an error when nothing is running: a stop button pressed as the last
   /// token lands is the common case, not a mistake.
+  ///
+  /// This is a person's Stop. Where its answer's request waits to go out, or
+  /// came to wait as Stop was pressed, that is taken back as Cancel does: the
+  /// core's Stop leaves it alone, and it would go out once the server is there
+  /// again. Whatever else ends an answer (quitting, another account) leaves it
+  /// waiting.
   Future<void> stop(String chatId) async {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    final (session, answerId) = await _stopChat(chatId, account);
+    await _takeBackWaiting(session, answerId, account);
+  }
+
+  /// Stops what [chatId] is answering, and says in which session, and which
+  /// answer that was: the one that came to wait last where nothing runs.
+  Future<(_ChatSession?, String?)> _stopChat(
+    String chatId,
+    AccountScope account,
+  ) async {
     // A continuation still on its way to its turn: it sends nothing.
     _continueAsks[chatId]?.stopped = true;
     if (_moved(chatId) case final moved?) {
@@ -2897,7 +2913,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
-        return;
+        return (null, null);
       }
     }
     final session = _sessionOf(chatId);
@@ -2914,12 +2930,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
               pending.startsOnceTaken ||
               _stopDrops(session, pending))) {
         await _dropSend(session, pending);
-        return;
+        return (session, pending.assistantMessageId);
       }
+      final waiting = session?.cameToWait;
       await _stopStranded(chatId, session, account);
-      return;
+      return (session, waiting);
     }
     await _stopTurn(session, turn);
+    return (session, turn.messageId);
   }
 
   /// Stops [turn]'s answer as Stop does: its generation ends in the core,
@@ -3434,7 +3452,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final session in List<_ChatSession>.of(_sessions)) {
       // The app's own answer runs on without these services.
       if (session.turn case final turn? when !turn.finished && !session.root) {
-        await stop(turn.chatId);
+        await _stopChat(turn.chatId, AccountScope.capture(_container));
       }
       _close(session);
     }
@@ -3573,6 +3591,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
     session.pending = pending;
+    session.cameToWait = null;
 
     // A Hermes chat a restore or undo left stale is read again before any
     // turn starts on it, however it came (typed, said in a call, a queued
@@ -4045,6 +4064,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
     }
     session.turn = turn;
+    session.cameToWait = null;
     turn.announced = true;
     _remember(turn.messageId);
     _events.emit(
@@ -4135,6 +4155,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.linger?.cancel();
     session.ended = null;
     session.turn = turn;
+    session.cameToWait = null;
     turn.announced = true;
     _remember(turn.messageId);
     _events.emit(
@@ -4165,6 +4186,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final answerId = pending.assistantMessageId;
       if (answerId == null || !queued.isQueued(chatId, answerId)) return;
       _endQueuedBeforeStart(session, pending, answerId);
+      session.cameToWait = answerId;
       _announce(chatId);
       return;
     }
@@ -4177,6 +4199,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     _endWaitingCompanions(turn, queued: true);
     turn.finished = true;
+    session.cameToWait = turn.messageId;
     _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
     turn.ticker?.cancel();
@@ -4246,26 +4269,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await _stopAsItWent(session, ref);
         return const OkResult(ok: true);
       }
-      final removed = await _actOn(session)
-          .read(queuedCompletionActionsProvider)
-          .cancel(info);
-      // Nothing removed: the drain took the answer first, and it goes out as
-      // the queued turn still followed.
-      if (removed > 0) {
-        _queuedCompletions?.followed(
-          session.chatId ?? ref.chatId,
-          ref.messageId,
-        );
-        // Removed before its hand-off was seen: the send waiting for it ends.
-        final pending = session.pending;
-        if (pending != null &&
-            !pending.started.isCompleted &&
-            pending.assistantMessageId == ref.messageId) {
-          _endQueuedBeforeStart(session, pending, ref.messageId);
-        }
-      }
-      _announce(session.chatId ?? ref.chatId);
-      return OkResult(ok: removed > 0);
+      return OkResult(ok: await _removeWaiting(session, info));
     } finally {
       _release(session);
     }
