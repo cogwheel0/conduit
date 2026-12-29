@@ -8104,6 +8104,7 @@
   "answerErrorAccountBlocked": "{name} váš účet zatiaľ zablokoval. Obráťte sa na toho, kto server prevádzkuje.",
   "answerErrorHermesReadOnly": "Tento chat patrí inej aplikácii Hermes, takže ho tu môžete iba čítať. Ak chcete pokračovať, vyberte Pokračovať v kópii.",
   "answerErrorHermesChatGone": "Hermes už tento chat nemá. Ak chcete pokračovať, začnite nový chat.",
+  "answerErrorMaybeSent": "{name} už túto správu možno má. Skôr než ju pošlete znova, skopírujte si ju a potom otvorte chat ešte raz a pozrite sa.",
   "answerErrorHermesUnsure": "Hermes to možno aj tak dokončil. Skôr než to pošlete znova, pozrite sa do chatu.",
   "answerErrorHermesTooOld": "Tento Hermes je na to príliš starý. Aktualizujte Hermes a skúste to znova.",
   "answerErrorHermesSavedMessage": "Hermes vašu správu uložil a spracuje ju, keď bude späť. Neposielajte ju znova.",

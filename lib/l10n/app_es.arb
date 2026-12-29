@@ -5955,6 +5955,7 @@
   "answerErrorAccountBlocked": "{name} ha bloqueado tu cuenta por ahora. Pregunta a quien administra el servidor.",
   "answerErrorHermesReadOnly": "Este chat pertenece a otra app de Hermes, así que aquí solo puedes leerlo. Elige Continuar en una copia para seguir.",
   "answerErrorHermesChatGone": "Hermes ya no tiene este chat. Empieza un chat nuevo para seguir.",
+  "answerErrorMaybeSent": "Puede que {name} ya tenga este mensaje. Cópialo y abre el chat de nuevo para comprobarlo antes de volver a enviarlo.",
   "answerErrorHermesUnsure": "Puede que Hermes lo haya terminado de todos modos. Revisa el chat antes de volver a enviarlo.",
   "answerErrorHermesTooOld": "Este Hermes es demasiado antiguo para esto. Actualiza Hermes e inténtalo de nuevo.",
   "answerErrorHermesSavedMessage": "Hermes guardó tu mensaje y lo ejecutará cuando vuelva. No lo envíes de nuevo.",

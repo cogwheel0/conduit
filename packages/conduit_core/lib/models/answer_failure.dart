@@ -47,6 +47,10 @@ enum AnswerErrorCode {
   /// The same of a LibreChat server, whose address is no setting of its
   /// account: what is left is to sign in at the other one.
   libreChatHttpsOnly,
+
+  /// No answer came to a message, nor to the question whether it arrived: it
+  /// must not be sent again blindly.
+  maybeSent,
   hermesReadOnly,
   hermesChatGone,
 

@@ -14382,6 +14382,17 @@
   "@answerErrorHermesChatGone": {
     "description": "Shown under an answer that failed. The chat was deleted on the Hermes server. 'Hermes' is a product name; keep it."
   },
+  "answerErrorMaybeSent": "{name} may have this message already. Copy it, then open the chat again to see, before you send it once more.",
+  "@answerErrorMaybeSent": {
+    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "What the person calls the server.",
+        "example": "Harbour"
+      }
+    }
+  },
   "answerErrorHermesUnsure": "Hermes may have finished this anyway. Check the chat before you send it again.",
   "@answerErrorHermesUnsure": {
     "description": "Shown under an answer that failed. It is not known whether Hermes finished the work, so sending it again could do it twice. 'Hermes' is a product name; keep it."

@@ -11156,6 +11156,17 @@
   },
   "answerErrorHermesReadOnly": "Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.",
   "answerErrorHermesChatGone": "Hermes nie ma już tego czatu. Aby kontynuować, rozpocznij nowy czat.",
+  "answerErrorMaybeSent": "{name} może już mieć tę wiadomość. Zanim wyślesz ją ponownie, skopiuj ją, a potem otwórz czat jeszcze raz i sprawdź.",
+  "@answerErrorMaybeSent": {
+    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "What the person calls the server.",
+        "example": "Harbour"
+      }
+    }
+  },
   "answerErrorHermesUnsure": "Możliwe, że Hermes i tak to ukończył. Sprawdź czat, zanim wyślesz to ponownie.",
   "answerErrorHermesTooOld": "Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.",
   "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
