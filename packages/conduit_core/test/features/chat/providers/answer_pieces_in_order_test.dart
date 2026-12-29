@@ -460,9 +460,8 @@ void main() {
       ..write();
     // Nothing is heard for a while, so the chat is read beside that.
     final older = server.slow = Completer();
-    while (server.reads < 2) {
-      await Future<void>.delayed(const Duration(seconds: 1));
-    }
+    await Future<void>.delayed(const Duration(seconds: 11));
+    check(server.reads).equals(2);
     // The gap's read leaves the last word waiting, which is read for at once.
     server.slow = null;
     gap.complete();
