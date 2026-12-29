@@ -1,6 +1,6 @@
 import 'package:conduit_core/models/answer_unreadable.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
-import 'package:dio/dio.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 export 'package:conduit_core/utils/read_settled.dart';
 
@@ -17,10 +17,7 @@ Duration? daemonProviderRetry(int retryCount, Object error) {
   if (error is Error) return null;
   // Read again when Tailscale lets it go (`TailscaleRefusedReads`).
   if (tailscaleRefusalIn(error) != null) return null;
-  if (error is DioException) {
-    final status = error.response?.statusCode;
-    if (status != null && status >= 400 && status < 500) return null;
-  }
+  if (refusedByServer(error)) return null;
   if (error is AnswerUnreadable) return null;
   if (retryCount >= 10) return null;
   final ms = 200 * (1 << retryCount);

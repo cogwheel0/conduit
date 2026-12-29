@@ -363,8 +363,9 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
         resolveComposerDraftContext,
         windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
-import 'package:conduit_core/features/chat/composer/draft_model.dart'
-    show storedModel;
+import 'package:conduit_core/features/chat/composer/draft_model.dart';
+import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
+    show waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
     show StoredComposerModel;
@@ -387,6 +388,7 @@ import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 part 'chat_action_availability.dart';
 part 'chat_answer_landing.dart';
+part 'chat_answerer_notes.dart';
 part 'chat_attachments.dart';
 part 'chat_branch_controller.dart';
 part 'chat_capability_providers.dart';

@@ -38,6 +38,10 @@ class _ProjectApi extends ApiService {
   /// Requests, keyed `query|page`, that fail once.
   final knowledgeFailures = <String>{};
 
+  /// The account's files, which [_TestUserFiles] reads.
+  bool filesAway = false;
+  int fileReads = 0;
+
   @override
   Future<WorkspacePagedResponse<WorkspaceKnowledgeSummary>>
   getWorkspaceKnowledge({

@@ -29,7 +29,11 @@ const _gateways = StoredComposerModel(
 
 /// The model that a new chat's unsent words are for is stored with them.
 void main() {
-  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
   late AppDatabase db;
   late ComposerDraftStore store;
   setUp(() {
@@ -95,6 +99,61 @@ void main() {
       check(await model()).isNull();
     });
   }
+
+  test('a message on its way takes the model along only where nothing else is in '
+      'the draft', () async {
+    for (final (draft, left) in [
+      ('{"v":1,"text":"When is it low?"}', false),
+      ('{"v":1,"text":"Pack the kite.\\n\\nWhen is it low?"}', true),
+      (
+        coverDraft('{"v":1,"text":"When is it low?"}', (
+          draft: '{"v":1,"text":"Pack the kite."}',
+          since: DateTime.utc(2026),
+        )),
+        true,
+      ),
+    ]) {
+      await store.save('new:', '', draft);
+      await store.saveModel('new:', '', hermes);
+      const id = '00000000-0000-4000-8000-000000000001';
+      await store.sending(id, 'new:', '', const SentWords('When is it low?'));
+      check(
+        (await store.readModel('new:', ''))?.encode(),
+        because: draft,
+      ).equals(left ? hermes.encode() : null);
+      await store.safe(id);
+    }
+  });
+
+  test('nor where a file or a recording is beside the same words', () async {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const words = '{"v":1,"text":"When is it low?"}';
+    await store.save('new:', '', words);
+    await store.saveItems('new:', '', [file]);
+    await store.saveModel('new:', '', hermes);
+    Future<String?> left() async =>
+        (await store.readModel('new:', ''))?.encode();
+    await store.sending(id, 'new:', '', const SentWords('When is it low?'));
+    check(await left(), because: 'its own file').isNull();
+    final another = const StoredComposerFile(
+      id: 'file-2',
+      name: 'ropes.txt',
+      size: 5,
+    ).encode();
+    await store.saveItems('new:', '', [file, another]);
+    check(await left()).equals(hermes.encode());
+    await store.saveItems('new:', '', [file]);
+    check(await left()).isNull();
+    final writer = await store.recordings.begin(
+      id: 'recording-1',
+      scope: 'new:',
+      chatId: '',
+      onFailure: () {},
+    );
+    writer.add(Uint8List(3200));
+    await writer.close();
+    check(await left()).equals(hermes.encode());
+  });
 
   test('nobody picked one: there is none', () async {
     await store.saveModel('new:', '', hermes);

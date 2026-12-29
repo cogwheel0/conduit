@@ -660,6 +660,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
             takes_pasted_token: true,
             error_code: None,
             error_args: Default::default(),
+            behind_proxy: false,
         })
     });
     let speech = {

@@ -113,6 +113,7 @@ import '../../navigation/utils/chat_list_back.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/utils/user_display_name.dart'
     show deriveGreetingName;
 
@@ -2384,11 +2385,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     if (Platform.isIOS) {
       unawaited(() async {
-        final files = await ref.read(userFilesProvider.future);
-        if (!mounted || files.isEmpty) {
-          return;
-        }
         try {
+          final container = ProviderScope.containerOf(context, listen: false);
+          forgetFailure(container, userFilesProvider);
+          final files = await readFirstAnswer(container, userFilesProvider);
+          if (!mounted || files.isEmpty) {
+            return;
+          }
           // From the top view controller: over the native chat page too.
           final selectedId = await NativeSheetBridge.instance
               .presentOptionsSelector(
@@ -2421,7 +2424,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
         // This page's sheet would be drawn under the native chat page.
         if (_nativePage?.composerNotice(
-              AppLocalizations.of(context)!.errorMessage,
+              AppLocalizations.of(context)!.failedToLoadFiles,
             ) ??
             false) {
           return;

@@ -8,7 +8,7 @@ void _withNotes() {
       String profile, {
       List<String> ids = const ['shared'],
     }) => app.registry.replaceProfileModels(
-      _profile(profile),
+      profileOf(profile),
       [for (final id in ids) DirectRemoteModel(id: id)],
       source: DirectModelSource.openWebUi,
       openWebUiUrlIndex: 0,
@@ -18,7 +18,7 @@ void _withNotes() {
         withChatStorageProvenance(_chat(model), ChatStorageKind.openWebUi);
 
     String address(String profile) =>
-        ChatConnectionNote.hashAddress(_profile(profile).baseUrl);
+        ChatConnectionNote.hashAddress(profileOf(profile).baseUrl);
 
     /// An account whose database already holds [note] for the chat, as after a
     /// restart.
@@ -40,7 +40,7 @@ void _withNotes() {
         overrides: [
           backendConfigProvider.overrideWith(() => _Config(version)),
           openWebUiDirectConnectionsProvider.overrideWith(
-            () => _Connections([for (final id in connections) _profile(id)]),
+            () => _Connections([for (final id in connections) profileOf(id)]),
           ),
         ],
       );
@@ -296,7 +296,7 @@ void _withNotes() {
       () async {
         final id = DirectModelId.encode('second', 'shared');
         final app = await noted(on('first', model: id));
-        final second = app.registry.replaceProfileModels(_profile('second'), [
+        final second = app.registry.replaceProfileModels(profileOf('second'), [
           DirectRemoteModel(id: 'shared'),
         ]).single;
         check(second.id).equals(id);

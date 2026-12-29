@@ -334,6 +334,14 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
     daemon.once::<methods::HermesSessions>(Err(unreachable()));
     again(AreaHint::ArchivedFailed, vcx);
     assert_eq!(hints(vcx), [AreaHint::Failed]);
+    let mut signed_out = conduit_daemon::protocol::error("rpc.unauthorized", "");
+    signed_out.args.insert("reason".into(), "signedOut".into());
+    daemon.once::<methods::HermesSessions>(Err(signed_out));
+    again(AreaHint::Failed, vcx);
+    assert_eq!(hints(vcx), [AreaHint::SignedOut]);
+    daemon.once::<methods::HermesSessions>(Err(unreachable()));
+    again(AreaHint::SignedOut, vcx);
+    assert_eq!(hints(vcx), [AreaHint::Failed]);
 
     // Both failed.
     let held = daemon.hold::<methods::HermesSessions>();

@@ -407,6 +407,20 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
+  // Another person's, stored as the account's once: it is read from its server.
+  // Not once the account has changed, to which every chat read here is another's.
+  if (located != null &&
+      located.location.storage == ChatStorageKind.openWebUi &&
+      openWebUiOwnership != null &&
+      openWebUiConversationReadIsCurrent(ref, openWebUiOwnership) &&
+      await located.location.database.dropIfOthers(
+        ref.read(chatLocksProvider),
+        rawConversationId,
+            reader: ref.read(currentUserProvider2)?.id,
+          ) ==
+          OthersChat.dropped) {
+    located = null;
+  }
   if (located != null) {
     if (located.location.storage == ChatStorageKind.openWebUi &&
         (openWebUiOwnership == null ||

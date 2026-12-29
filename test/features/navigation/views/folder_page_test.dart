@@ -2072,6 +2072,19 @@ void main() {
         expect(asked(), [('', 1), ('', 1), ('', 2), ('', 2)]);
       });
 
+      testWidgets('Retry reads the files that failed once', (tester) async {
+        await openWithServerKnowledge(tester);
+        api.filesAway = true;
+        await openPicker(tester);
+        expect(key('folder-project-option-$notesFile'), findsNothing);
+
+        api.filesAway = false;
+        api.fileReads = 0;
+        await tapAndSettle(tester, 'folder-project-picker-retry');
+        expect(key('folder-project-option-$notesFile'), findsOneWidget);
+        expect(api.fileReads, 1);
+      });
+
       testWidgets('a sign-in change while a page is held publishes nothing '
           'from it', (tester) async {
         await openWithServerKnowledge(tester);
@@ -3257,7 +3270,14 @@ class _TestUserFiles extends UserFiles {
   final List<FileInfo> files;
 
   @override
-  Future<List<FileInfo>> build() async => files;
+  Future<List<FileInfo>> build() async {
+    final api = ref.read(apiServiceProvider);
+    if (api is _ProjectApi) {
+      api.fileReads++;
+      if (api.filesAway) throw StateError('offline');
+    }
+    return files;
+  }
 }
 
 class _QuietAdapter implements HttpClientAdapter {

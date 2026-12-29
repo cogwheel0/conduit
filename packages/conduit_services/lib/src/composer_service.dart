@@ -568,10 +568,13 @@ final class ComposerService {
     }
     List<TerminalServerInfo>? servers;
     try {
-      servers = await readSettled(
-        _container,
-        terminalAvailableServersProvider.future,
-      );
+      // A list that failed is tried again meanwhile: nothing to wait for.
+      if (!_container.read(terminalAvailableServersProvider).retrying) {
+        servers = await readFirstAnswer(
+          _container,
+          terminalAvailableServersProvider,
+        );
+      }
     } on Object {
       // Unknown: the folder's machine is taken as usable.
     }

@@ -2918,8 +2918,8 @@ void main() {
     });
 
     // Qodo #1206: an older shared chat, stored with no owner, lost its pin.
-    test("another user's chat keeps its owner's pin, its owner stored or "
-        'not', () async {
+    test("another user's chat keeps its owner's pin while its owner isn't "
+        'stored, and goes once it is', () async {
       await seedOlderAndNewer();
       // Reached through folders their owner shared; 'theirs-older' was
       // stored before rows kept their owner.
@@ -2946,7 +2946,7 @@ void main() {
 
       await pull.run();
 
-      check((await db.chatsDao.getChat('theirs'))!.pinned).isTrue();
+      check(await db.chatsDao.getChat('theirs')).isNull();
       check((await db.chatsDao.getChat('theirs-older'))!.pinned).isTrue();
     });
 

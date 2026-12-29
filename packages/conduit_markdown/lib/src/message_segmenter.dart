@@ -201,6 +201,31 @@ _parseSections(String prepared) {
   return (tokenizer: tokenizer, lines: lines, records: recorder.records);
 }
 
+/// How many sections the app draws in [content], an answer as it is stored:
+/// those in list items and quotes, too.
+int drawnSectionCount(String content) {
+  final tokenized = tokenizeMathOutsideDetailsTags(
+    MathTokenizer(),
+    prepareAssistantMarkdown(content, streaming: false),
+  );
+  final nodes = md.BlockParser(
+    LineSplitter.split(tokenized).map(md.Line.new).toList(growable: false),
+    md.Document(
+      extensionSet: conduitGitHubWebExtensionSet,
+      blockSyntaxes: const <md.BlockSyntax>[DetailsBlockSyntax()],
+      encodeHtml: false,
+    ),
+  ).parseLines();
+  int count(Iterable<md.Node> nodes) => nodes.whereType<md.Element>().fold(
+    0,
+    (sum, node) =>
+        sum +
+        (node.tag == 'details' ? 1 : 0) +
+        count(node.children ?? const []),
+  );
+  return count(nodes);
+}
+
 /// [content] as stored, cut into its top-level `<details>` sections and the
 /// text around them, in order; joined, the pieces are [content] exactly.
 ///

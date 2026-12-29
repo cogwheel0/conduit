@@ -40773,6 +40773,10 @@ public struct ServerStatus: Codable, Equatable, Sendable {
   /// `net.tailscaleNotConnected`, the refusal's `reason`, and `routing:
   /// always` when the server is set to Always use Tailscale.
   public var errorArgs: [String: String]
+  /// A sign-in proxy answered in the server's place ([reachability] is
+  /// `notOpenWebUi` then). For an account being added, its sign-in goes
+  /// first: what that captures goes to `auth.completeExternal`.
+  public var behindProxy: Bool
 
   public init(
     activeServerId: String? = nil,
@@ -40784,7 +40788,8 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     maxSupportedVersion: String,
     takesPastedToken: Bool = true,
     errorCode: String? = nil,
-    errorArgs: [String: String] = [:]
+    errorArgs: [String: String] = [:],
+    behindProxy: Bool = false
   ) {
     self.activeServerId = activeServerId
     self.capabilities = capabilities
@@ -40796,6 +40801,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.takesPastedToken = takesPastedToken
     self.errorCode = errorCode
     self.errorArgs = errorArgs
+    self.behindProxy = behindProxy
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -40809,6 +40815,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     case takesPastedToken
     case errorCode
     case errorArgs
+    case behindProxy
   }
 
   public init(from decoder: Decoder) throws {
@@ -40823,6 +40830,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     self.takesPastedToken = try container.decodeIfPresent(Bool.self, forKey: .takesPastedToken) ?? true
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.errorArgs = try container.decodeIfPresent([String: String].self, forKey: .errorArgs) ?? [:]
+    self.behindProxy = try container.decodeIfPresent(Bool.self, forKey: .behindProxy) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -40837,6 +40845,7 @@ public struct ServerStatus: Codable, Equatable, Sendable {
     try container.encode(self.takesPastedToken, forKey: .takesPastedToken)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.errorArgs, forKey: .errorArgs)
+    try container.encode(self.behindProxy, forKey: .behindProxy)
   }
 }
 
@@ -61708,7 +61717,7 @@ let wireEntries: [UInt64] = [
   0x185c5f308f1f, // dto ServerHttpsOfferRequest
   0x4dd05af60b7d, // dto ServerRef
   0x9783b750a5cc, // dto ServerSaidDto
-  0xc658b646802c, // dto ServerStatus
+  0x933376c30d27, // dto ServerStatus
   0x127930320db4, // dto ServerSummary
   0x811b8fabe2bc, // dto ServerUseHttpsRequest
   0x52d8c5a35582, // dto ServerVersionRef

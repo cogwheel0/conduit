@@ -208,6 +208,31 @@ extension SentWordsRows on AppDatabase {
     return taken;
   });
 
+  /// Those of the messages [ids] that were sent from the draft [scope]/[chatId].
+  Future<List<({SentWords words, List<String> items})>> sentWordsFrom(
+    String scope,
+    String chatId, {
+    required Set<String> ids,
+  }) async {
+    if (ids.isEmpty) return const [];
+    final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
+    final rows =
+        await (select(composerDrafts)..where(
+              (row) =>
+                  row.chatId.equals(resolved) & _sentFrom(row.scope, scope),
+            ))
+            .get();
+    return [
+      for (final row in rows)
+        if (ids.contains(_idIn(row.scope)))
+          if (SentWords._decode(row.content) case final words?)
+            (
+              words: words,
+              items: await composerItemsDao.read(row.scope, resolved),
+            ),
+    ];
+  }
+
   Future<bool> _isSafe(SentWords words, String chatId) async {
     if (words.startsChat case final chat?
         when await chatsDao.getChat(chat) != null) {

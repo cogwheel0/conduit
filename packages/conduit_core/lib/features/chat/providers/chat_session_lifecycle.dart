@@ -54,7 +54,13 @@ List<String> selectedFilterIdsForModel(dynamic ref, Model model) {
 }
 
 /// Start a new chat (unified function for both "New Chat" button and home screen)
-void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
+///
+/// On [modelForNewConversation], if given: [pickedFor] says for what.
+void startNewChat(
+  dynamic ref, {
+  Model? modelForNewConversation,
+  PickedFor pickedFor = PickedFor.words,
+}) {
   (ref.read(launchHoldProvider) as LaunchHold).end();
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
@@ -73,7 +79,9 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
     // Voice startup admits a concrete transport before this reset. Keep that
     // exact model pinned so the asynchronous default restore cannot switch the
     // first voice turn to a different, potentially unauthenticated backend.
-    ref.read(isManualModelSelectionProvider.notifier).set(true);
+    ref
+        .read(isManualModelSelectionProvider.notifier)
+        .set(true, pickedFor: pickedFor);
     ref
         .read(selectedModelProvider.notifier)
         .set(modelForNewConversation, allowHidden: true);
@@ -89,10 +97,15 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
 }
 
 /// [startNewChat] by the app itself, for something asked for from outside it:
-/// what waits for the front takes that for no choice of the user's.
+/// what waits for the front takes that for no choice of the user's, and a model it
+/// starts on, a call's, is not for the words waiting in New Chat.
 void startNewChatUnchosen(Ref ref, {Model? modelForNewConversation}) {
   final moved = ref.read(frontRequestsProvider).moving();
-  startNewChat(ref, modelForNewConversation: modelForNewConversation);
+  startNewChat(
+    ref,
+    modelForNewConversation: modelForNewConversation,
+    pickedFor: PickedFor.chatAlone,
+  );
   moved();
 }
 
@@ -150,6 +163,7 @@ Future<void> takeNewChatFolderModel(
   if (saved == null ||
       container.read(activeConversationProvider) != null ||
       container.read(pendingFolderIdProvider) != folderId ||
+      waitingModel(container.read) != null ||
       !identical(container.read(selectedModelProvider), over)) {
     return;
   }
@@ -188,7 +202,8 @@ List<Model> folderDefaultModelCandidates(Iterable<Model> models) => [
 /// it was saved for: same account, still this folder's unopened draft, the first
 /// model still selected, and a comparison still possible. A pick made in the
 /// model picker, an opened chat, another folder or another account therefore
-/// ends it without anything having to clear it.
+/// ends it without anything having to clear it. So do words that are there already,
+/// for a model of their own.
 final folderDraftComparisonModelsProvider = Provider<List<Model>?>((ref) {
   final selection = ref.watch(folderDraftComparisonProvider);
   if (selection == null) return null;
@@ -197,7 +212,10 @@ final folderDraftComparisonModelsProvider = Provider<List<Model>?>((ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
   ref.watch(openWebUiSessionKeyProvider);
   ref.watch(currentUserProvider2);
+  ref.watch(chatPicksSessionProvider);
   if (ref.watch(activeConversationProvider) != null ||
+      ref.watch(waitingModelProvider) != null &&
+          waitingModel(ref.read) != null ||
       ref.watch(pendingFolderIdProvider) != selection.folderId ||
       ref.watch(selectedModelProvider)?.id != selection.models.first.id ||
       !ref.watch(comparisonRuntimeAvailableProvider) ||
@@ -317,6 +335,8 @@ Future<void> restoreFolderDraftModel(
     if (!sameDraft() || ref.read(isManualModelSelectionProvider) as bool) {
       return false;
     }
+    // What is written there already is for a model of its own.
+    if (waitingModel(ref.read) != null) return false;
     // Cleared with nothing picked is no edit of the user's: the default's own
     // resolution drops the last chat's model so.
     final selected = ref.read(selectedModelProvider);

@@ -46,5 +46,6 @@
   "maxSupportedVersion": "0.11.3",
   "takesPastedToken": true,
   "errorCode": "net.connectionFailed",
-  "errorArgs": {}
+  "errorArgs": {},
+  "behindProxy": false
 }

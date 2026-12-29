@@ -58,7 +58,9 @@ class LatexPreprocessor {
   /// nothing after this decodes the TeX, so that is done here, once.
   String extract(String content) {
     final known = _tokenizer.spans.length;
-    final result = tokenizeMathOutsideDetailsTags(_tokenizer, content);
+    final result = _tokenizer.restoreAddresses(
+      tokenizeMathOutsideDetailsTags(_tokenizer, content),
+    );
     if (_tokenizer.spans.length != known) _pattern = null;
     for (final entry in _tokenizer.spans.entries.skip(known)) {
       final expressions = entry.value.isDisplay
@@ -74,21 +76,27 @@ class LatexPreprocessor {
   /// space in a code span, as markdown has it.
   ///
   /// The same goes for a section's title and body: the title is no markdown, and
-  /// the body is drawn and copied on its own, without the maps of this text. The
-  /// title was unescaped without its formulas, so they are here; the body, with
-  /// all a section has, is unescaped later.
+  /// the body is drawn and copied on its own, without the maps of this text. And
+  /// for all that is no text of its own, such as what a picture shows. The parser
+  /// has unescaped all this without its formulas, so they are here; what a
+  /// section has is unescaped later.
+  ///
+  /// The words of a link come from the parser in pieces, cut at each `_`, those
+  /// of a placeholder too. They are joined again.
   List<md.Node> withCode(List<md.Node> nodes, {bool inBlock = false}) {
+    if (!hasLatex) return nodes;
+    for (var index = nodes.length - 1; index > 0; index--) {
+      final (before, after) = (nodes[index - 1], nodes[index]);
+      if (before is! md.Text || after is! md.Text) continue;
+      nodes[index - 1] = md.Text(before.text + after.text);
+      nodes.removeAt(index);
+    }
     for (final node in nodes) {
-      if (!hasLatex || node is! md.Element) continue;
-      if (node.tag == 'details') {
-        node.attributes.updateAll((_, value) => _tokenizer.restore(value));
-      }
+      if (node is! md.Element) continue;
+      final restore = node.tag == 'details' ? _tokenizer.restore : _unescaped;
+      node.attributes.updateAll((_, value) => restore(value));
       if (node.tag == 'summary') {
-        final title = _tokenizer.replaceTokens(
-          node.textContent,
-          (_, span, {required wrapped}) =>
-              unescapeStoredText(_tokenizer.restore(span.source)),
-        );
+        final title = _unescaped(node.textContent);
         node.children!
           ..clear()
           ..add(md.Text(title));
@@ -104,11 +112,22 @@ class LatexPreprocessor {
     return nodes;
   }
 
+  /// [text], unescaped already, with its formulas as the model wrote them.
+  String _unescaped(String text) => _tokenizer.replaceTokens(
+    text,
+    (_, span, {required wrapped}) =>
+        unescapeStoredText(_tokenizer.restore(span.source)),
+  );
+
   /// Returns `true` if [text] contains any placeholder token.
   ///
   /// A quick check to decide whether [splitOnPlaceholders]
   /// needs to be called.
   bool containsPlaceholder(String text) => MathTokenizer.containsToken(text);
+
+  /// [text] with the TeX of its formulas, for where none can be drawn.
+  String inWords(String text) =>
+      [for (final segment in splitOnPlaceholders(text)) segment.content].join();
 
   /// Splits [text] on LaTeX placeholders into segments.
   ///
