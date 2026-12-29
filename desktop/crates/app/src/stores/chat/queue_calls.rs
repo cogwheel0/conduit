@@ -11,21 +11,57 @@ pub const UNDO_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemovedDraft {
     pub draft: QueuedDraftDto,
-    /// Where it stood.
-    pub index: usize,
+    /// The rows shown as it was removed, its own included: it stands beside
+    /// its neighbours there, whichever leave or come back since.
+    pub seen: Vec<String>,
     /// This removal's own: a message removed again has another.
     removal: u64,
 }
 
 #[cfg(test)]
 impl RemovedDraft {
-    pub fn for_test(draft: QueuedDraftDto, index: usize) -> Self {
+    pub fn for_test(draft: QueuedDraftDto, seen: &[&str]) -> Self {
         Self {
             draft,
-            index,
+            seen: seen.iter().map(ToString::to_string).collect(),
             removal: 0,
         }
     }
+}
+
+/// A row of the queue card.
+#[derive(Clone, Copy)]
+pub enum QueueRow<'a> {
+    Queued(&'a QueuedDraftDto),
+    Removed(&'a QueuedDraftDto),
+}
+
+impl<'a> QueueRow<'a> {
+    pub fn draft(self) -> &'a QueuedDraftDto {
+        match self {
+            Self::Queued(draft) | Self::Removed(draft) => draft,
+        }
+    }
+}
+
+/// The messages of `queue` and, in the order they were removed, those just
+/// `removed`: each behind the nearest one that stood before it, else before the
+/// nearest behind it, as the daemon puts it back (`chatDraftRestoreIndex`).
+pub fn queue_rows<'a>(
+    queue: &'a QueueState,
+    removed: impl IntoIterator<Item = &'a RemovedDraft>,
+) -> Vec<QueueRow<'a>> {
+    let mut rows: Vec<_> = queue.drafts.iter().map(QueueRow::Queued).collect();
+    for r in removed {
+        let at = |id: &String| rows.iter().position(|row| row.draft().id == *id);
+        let own = r.seen.iter().position(|id| *id == r.draft.id);
+        let (before, behind) = r.seen.split_at(own.unwrap_or(r.seen.len()));
+        let index = (before.iter().rev().find_map(at).map(|i| i + 1))
+            .or_else(|| behind.iter().find_map(at))
+            .unwrap_or(rows.len());
+        rows.insert(index, QueueRow::Removed(&r.draft));
+    }
+    rows
 }
 
 /// The queue card's own state.
@@ -104,13 +140,17 @@ impl ChatStore {
         }
         let draft = self.queue.drafts[index].clone();
         let id = draft.id.clone();
+        let seen = queue_rows(&self.queue, self.queue_card.undo_offered(&self.queue))
+            .into_iter()
+            .map(|row| row.draft().id.clone())
+            .collect();
         self.queue_card.removals += 1;
         let removal = self.queue_card.removals;
         let undo = (draft.attachments.iter()).all(|f| f.status == QueuedAttachmentStatus::Ready);
         if undo {
             self.queue_card.removed.push(RemovedDraft {
                 draft,
-                index,
+                seen,
                 removal,
             });
             cx.spawn(async move |this, cx| {
@@ -190,10 +230,23 @@ impl ChatStore {
         .detach();
     }
 
-    /// Takes one file out of a queued message, by its key.
-    pub fn queue_remove_file(&mut self, draft_id: &str, key: &str, cx: &mut Context<Self>) {
+    /// Takes one file out of a queued message, by its key. The message goes
+    /// with the last one when it has no words, as the core has it: that is
+    /// [`Self::queue_remove`], and the task says so.
+    pub fn queue_remove_file(
+        &mut self,
+        draft_id: &str,
+        key: &str,
+        cx: &mut Context<Self>,
+    ) -> Task<Option<QueueRemoved>> {
+        let draft = self.queue.drafts.iter().find(|d| d.id == draft_id);
+        if draft.is_some_and(|d| {
+            d.text.trim().is_empty() && d.attachments.iter().all(|file| file.key == key)
+        }) {
+            return self.queue_remove(draft_id, cx);
+        }
         if !self.queue_card.busy.insert(draft_id.to_string()) {
-            return;
+            return Task::ready(None);
         }
         let file = QueueFileRef {
             chat_id: self.chat_id.clone(),
@@ -211,6 +264,7 @@ impl ChatStore {
             });
         })
         .detach();
+        Task::ready(None)
     }
 
     /// A message that is queued has no Undo: put back, here or in another

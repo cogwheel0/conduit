@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Zaradiť správu",
   "desktopQueuedMessageField": "Správa vo fronte",
   "desktopReadingPage": "Číta sa stránka…",
+  "desktopQueuedFileFailed": "Súbor sa nenahral. Odstráňte ho alebo celú správu.",
   "desktopRemoveFromQueue": "Odstrániť z frontu",
   "desktopEditQueuedMessage": "Upraviť {message}",
   "desktopSavedAsNote": "Uložené ako poznámka.",

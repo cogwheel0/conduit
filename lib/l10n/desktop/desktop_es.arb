@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Poner mensaje en cola",
   "desktopQueuedMessageField": "Mensaje en cola",
   "desktopReadingPage": "Leyendo la página…",
+  "desktopQueuedFileFailed": "No se subió un archivo. Quítalo o quita el mensaje.",
   "desktopRemoveFromQueue": "Quitar de la cola",
   "desktopEditQueuedMessage": "Editar {message}",
   "desktopSavedAsNote": "Guardado como nota.",

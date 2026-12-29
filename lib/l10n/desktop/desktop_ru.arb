@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Поставить сообщение в очередь",
   "desktopQueuedMessageField": "Сообщение в очереди",
   "desktopReadingPage": "Чтение страницы…",
+  "desktopQueuedFileFailed": "Файл не загрузился. Удалите его или сообщение.",
   "desktopRemoveFromQueue": "Удалить из очереди",
   "desktopEditQueuedMessage": "Изменить {message}",
   "desktopSavedAsNote": "Сохранено как заметка.",

@@ -5,13 +5,14 @@ use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{App, Context, Entity, Task, Window};
 
 use super::ChatPane;
 use super::earlier::Asker;
 use super::send_refusal::queue_refusal_text;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::EarlierMessages;
+use crate::stores::chat::queue_calls::QueueRemoved;
 use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
 
 impl ChatPane {
@@ -106,6 +107,11 @@ impl ChatPane {
             return;
         };
         let task = chat.store.update(cx, |s, cx| s.queue_remove(draft_id, cx));
+        Self::say_removed(task, cx);
+    }
+
+    /// Says that a message is out of the queue, once it is.
+    fn say_removed(task: Task<Option<QueueRemoved>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let Some(removed) = task.await else {
                 return;
@@ -133,7 +139,8 @@ impl ChatPane {
     /// Takes one file out of a queued message.
     pub fn remove_queued_file(&mut self, draft_id: &str, key: &str, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
-            (chat.store).update(cx, |s, cx| s.queue_remove_file(draft_id, key, cx));
+            let task = (chat.store).update(cx, |s, cx| s.queue_remove_file(draft_id, key, cx));
+            Self::say_removed(task, cx);
         }
     }
 

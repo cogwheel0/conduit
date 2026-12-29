@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::chat::ChatStore;
-use crate::stores::chat::queue_calls::RemovedDraft;
+use crate::stores::chat::queue_calls::{QueueRow, RemovedDraft, queue_rows};
 use crate::views::chat_pane::ChatPane;
 use crate::views::chat_pane::send_refusal::queue_refusal_text;
 
@@ -66,19 +66,9 @@ impl QueueShown {
     }
 
     /// The card's rows: the messages, each removed one where it stood.
-    fn rows(&self) -> Vec<Row<'_>> {
-        let mut rows: Vec<Row> = self.queue.drafts.iter().map(Row::Queued).collect();
-        // The last one's index counts none of those removed before it.
-        for removed in self.removed.iter().rev() {
-            rows.insert(removed.index.min(rows.len()), Row::Removed(&removed.draft));
-        }
-        rows
+    fn rows(&self) -> Vec<QueueRow<'_>> {
+        queue_rows(&self.queue, &self.removed)
     }
-}
-
-enum Row<'a> {
-    Queued(&'a QueuedDraftDto),
-    Removed(&'a QueuedDraftDto),
 }
 
 /// What a row says, and its actions beside it; in a card too narrow for both,
@@ -230,7 +220,7 @@ fn draft_files(
     });
     let holds = match draft.readiness {
         QueueDraftReadiness::Uploading => Some((l10n.queued_draft_uploading(), r.text_subtle)),
-        QueueDraftReadiness::Failed => Some((l10n.queued_draft_file_failed(), r.danger)),
+        QueueDraftReadiness::Failed => Some((l10n.desktop_queued_file_failed(), r.danger)),
         _ => None,
     };
     Some(
@@ -300,8 +290,8 @@ pub fn queue_panel(
         .enumerate()
         .map(|(i, row)| {
             let draft = match row {
-                Row::Queued(draft) => draft,
-                Row::Removed(draft) => {
+                QueueRow::Queued(draft) => draft,
+                QueueRow::Removed(draft) => {
                     let busy = card.busy.contains(&draft.id);
                     return removed_row(draft, (i, row_count), busy, pane.clone(), &l10n, t);
                 }
@@ -848,6 +838,15 @@ mod tests {
         .expect("a held queue")
     }
 
+    /// [`held`], each message with its words as its id.
+    fn named(ids: &[&str]) -> QueueState {
+        let mut queue = held(ids);
+        for draft in &mut queue.drafts {
+            draft.id = draft.text.clone();
+        }
+        queue
+    }
+
     /// The card drawn alone in a window `width` wide, and its accessible nodes.
     fn nodes(cx: &mut TestAppContext, queue: QueueState, width: f32) -> Vec<Node> {
         let shown = QueueShown {
@@ -933,7 +932,7 @@ mod tests {
                 "uploading",
                 Some(l10n.queued_draft_uploading()),
             ),
-            ("failed", "failed", Some(l10n.queued_draft_file_failed())),
+            ("failed", "failed", Some(l10n.desktop_queued_file_failed())),
         ] {
             let mut queue = held(&["Read these"]);
             queue.held = false;
@@ -957,7 +956,7 @@ mod tests {
             }
             for text in [
                 l10n.queued_draft_uploading(),
-                l10n.queued_draft_file_failed(),
+                l10n.desktop_queued_file_failed(),
             ] {
                 assert_eq!(
                     nodes.iter().any(|n| n.label == text),
@@ -1001,29 +1000,35 @@ mod tests {
         }
     }
 
-    /// Each index is of the queue at that moment, without those removed before.
+    /// Whichever were removed, sent or put back since, a removed message stands
+    /// beside the neighbours it had.
     #[test]
     fn messages_removed_one_after_another_stand_where_they_stood() {
-        for (removed, left) in [
-            (vec![("A", 0), ("B", 0)], &["C"][..]),
-            (vec![("B", 1), ("A", 0)], &["C"]),
-            (vec![("B", 1), ("C", 1), ("A", 0)], &[]),
+        for (removed, left, rows) in [
+            (&["A", "B"][..], &["C"][..], &["A", "B", "C"][..]),
+            (&["B", "A"], &["C"], &["A", "B", "C"]),
+            (&["B", "C", "A"], &[], &["A", "B", "C"]),
+            // The first was sent, or is back.
+            (&["B"], &["C"], &["B", "C"]),
+            (&["C"], &["B", "D"], &["B", "C", "D"]),
+            (&["B"], &["A", "C"], &["A", "B", "C"]),
         ] {
             let card = QueueShown {
-                queue: held(left),
+                queue: named(left),
                 removed: (removed.iter())
-                    .map(|(text, index)| {
-                        RemovedDraft::for_test(held(&[*text]).drafts.remove(0), *index)
+                    .map(|name| {
+                        RemovedDraft::for_test(
+                            named(&[*name]).drafts.remove(0),
+                            &["A", "B", "C", "D"],
+                        )
                     })
                     .collect(),
                 busy: Default::default(),
             };
-            let rows: Vec<&str> = (card.rows().iter())
-                .map(|row| match row {
-                    Row::Queued(draft) | Row::Removed(draft) => draft.text.as_str(),
-                })
+            let shown: Vec<&str> = (card.rows().iter())
+                .map(|row| row.draft().id.as_str())
                 .collect();
-            assert_eq!(rows, ["A", "B", "C"], "removed: {removed:?}");
+            assert_eq!(shown, rows, "removed: {removed:?}, left: {left:?}");
         }
     }
 
@@ -1039,8 +1044,8 @@ mod tests {
             let shown = QueueShown {
                 queue: held(others),
                 removed: vec![RemovedDraft::for_test(
-                    held(&["How hot?"]).drafts.remove(0),
-                    1,
+                    named(&["hot"]).drafts.remove(0),
+                    &["d0", "hot", "d1"],
                 )],
                 busy: Default::default(),
             };
@@ -1048,8 +1053,8 @@ mod tests {
                 .rows()
                 .iter()
                 .map(|row| match row {
-                    Row::Queued(draft) => draft.text.clone(),
-                    Row::Removed(_) => "undo".into(),
+                    QueueRow::Queued(draft) => draft.text.clone(),
+                    QueueRow::Removed(_) => "undo".into(),
                 })
                 .collect();
             let nodes = nodes_of(cx, shown, 720.);

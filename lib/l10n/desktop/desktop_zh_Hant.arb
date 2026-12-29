@@ -769,6 +769,7 @@
   "desktopQueueMessage": "將訊息加入佇列",
   "desktopQueuedMessageField": "佇列中的訊息",
   "desktopReadingPage": "正在讀取頁面…",
+  "desktopQueuedFileFailed": "有檔案未能上傳。請移除該檔案或這則訊息。",
   "desktopRemoveFromQueue": "從佇列中移除",
   "desktopEditQueuedMessage": "編輯 {message}",
   "desktopSavedAsNote": "已存為筆記。",

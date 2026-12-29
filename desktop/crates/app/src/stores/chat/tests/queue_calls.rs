@@ -1,6 +1,6 @@
 //! Taking a message or one of its files out of the queue, and Undo.
 
-use super::super::queue_calls::{QueueRemoved, UNDO_WINDOW};
+use super::super::queue_calls::{QueueRemoved, QueueRow, UNDO_WINDOW, queue_rows};
 use super::*;
 use conduit_daemon::protocol::error;
 
@@ -28,10 +28,14 @@ fn opened(daemon: &FakeDaemon, queue: QueueState, cx: &mut TestAppContext) -> En
 /// What is queued, and what Undo is offered for with where it stood.
 fn shown(store: &Entity<ChatStore>, cx: &TestAppContext) -> (Vec<String>, Vec<(String, usize)>) {
     store.read_with(cx, |s, _| {
-        let removed = s.queue_card.undo_offered(&s.queue);
+        let rows = queue_rows(&s.queue, s.queue_card.undo_offered(&s.queue));
+        let removed = rows.iter().enumerate().filter_map(|(at, row)| match row {
+            QueueRow::Removed(draft) => Some((draft.id.clone(), at)),
+            QueueRow::Queued(_) => None,
+        });
         (
             s.queue.drafts.iter().map(|d| d.id.clone()).collect(),
-            removed.map(|r| (r.draft.id.clone(), r.index)).collect(),
+            removed.collect(),
         )
     })
 }
@@ -110,6 +114,49 @@ fn a_message_with_a_file_not_uploaded_offers_no_undo(cx: &mut TestAppContext) {
     }
 }
 
+/// Undo stands beside the message it stood behind when an earlier one is sent
+/// meanwhile, and when one comes back.
+#[gpui_kit::test]
+fn undo_stays_beside_its_neighbours(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = opened(&daemon, queued(&["d1", "d2", "d3", "d4"], "ready"), cx);
+    daemon.returns::<methods::QueueRemove>(queued(&["d1", "d2", "d4"], "ready"));
+    remove(&store, "d3", cx);
+    daemon.returns::<methods::QueueRemove>(queued(&["d2", "d4"], "ready"));
+    remove(&store, "d1", cx);
+    let undo = |ids: &[(&str, usize)]| -> Vec<(String, usize)> {
+        ids.iter().map(|(id, at)| (id.to_string(), *at)).collect()
+    };
+    for (left, offered) in [
+        (&["d2", "d4"][..], undo(&[("d1", 0), ("d3", 2)])),
+        (&["d4"], undo(&[("d1", 0), ("d3", 1)])),
+        (&["d1", "d2", "d4"], undo(&[("d3", 2)])),
+    ] {
+        let queue = queued(left, "ready");
+        store.update(cx, |s, cx| s.on_event(&Event::QueueChanged(queue), cx));
+        assert_eq!(shown(&store, cx).1, offered, "left: {left:?}");
+    }
+}
+
+/// A message of files alone goes with its last one, as Remove has it: with Undo
+/// where that had finished uploading.
+#[gpui_kit::test]
+fn the_last_file_of_a_message_without_words_takes_it_along(cx: &mut TestAppContext) {
+    for (status, undo) in [("ready", true), ("failed", false)] {
+        let daemon = FakeDaemon::new();
+        let mut queue = queued(&["d1"], status);
+        queue.drafts[0].text = " ".into();
+        let store = opened(&daemon, queue, cx);
+        daemon.returns::<methods::QueueRemove>(queued(&[], status));
+        let task = store.update(cx, |s, cx| s.queue_remove_file("d1", "d1-file", cx));
+        cx.run_until_parked();
+        let said = cx.foreground_executor().block_test(task);
+        assert_eq!(said, Some(QueueRemoved { undo }), "{status}");
+        assert_eq!(shown(&store, cx).1.len(), usize::from(undo), "{status}");
+        assert!(daemon.calls::<methods::QueueRemoveFile>().is_empty());
+    }
+}
+
 /// Refused, the message is still queued and nothing says it is out. Undo goes
 /// when the daemon says it cannot put the message back, and stays when it was
 /// not asked.
@@ -142,8 +189,9 @@ fn one_file_is_taken_out_once(cx: &mut TestAppContext) {
     daemon.returns::<methods::QueueRemoveFile>(without.clone());
     let held = daemon.hold::<methods::QueueRemoveFile>();
     for _ in 0..2 {
-        store.update(cx, |s, cx| s.queue_remove_file("d1", "d1-file", cx));
+        let task = store.update(cx, |s, cx| s.queue_remove_file("d1", "d1-file", cx));
         cx.run_until_parked();
+        assert_eq!(cx.foreground_executor().block_test(task), None);
     }
     assert_eq!(remove(&store, "d1", cx), None);
     held.release();

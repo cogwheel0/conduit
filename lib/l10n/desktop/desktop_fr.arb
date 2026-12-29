@@ -769,6 +769,7 @@
   "desktopQueueMessage": "Mettre le message en file",
   "desktopQueuedMessageField": "Message en file",
   "desktopReadingPage": "Lecture de la page…",
+  "desktopQueuedFileFailed": "Un fichier n’a pas été téléversé. Supprimez-le ou supprimez le message.",
   "desktopRemoveFromQueue": "Retirer de la file",
   "desktopEditQueuedMessage": "Modifier {message}",
   "desktopSavedAsNote": "Enregistré comme note.",

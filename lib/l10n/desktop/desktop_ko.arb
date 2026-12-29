@@ -769,6 +769,7 @@
   "desktopQueueMessage": "메시지 대기열에 추가",
   "desktopQueuedMessageField": "대기 중인 메시지",
   "desktopReadingPage": "페이지를 읽는 중…",
+  "desktopQueuedFileFailed": "업로드하지 못한 파일이 있습니다. 파일이나 메시지를 제거하세요.",
   "desktopRemoveFromQueue": "대기열에서 제거",
   "desktopEditQueuedMessage": "{message} 편집",
   "desktopSavedAsNote": "메모로 저장했습니다.",

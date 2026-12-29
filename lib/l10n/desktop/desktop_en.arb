@@ -1958,6 +1958,10 @@
   "@desktopReadingPage": {
     "description": "The Web Page panel while the server reads the page (or the video's transcript)."
   },
+  "desktopQueuedFileFailed": "A file didn't upload. Remove it or the message.",
+  "@desktopQueuedFileFailed": {
+    "description": "Under a queued message, one of whose files could not be uploaded, so that it is not sent. The Mac can't upload it again there: the file or the whole message can be removed, each with a button."
+  },
   "desktopRemoveFromQueue": "Remove from Queue",
   "@desktopRemoveFromQueue": {
     "description": "Button and tooltip on a queued message that takes it out of the queue, in Title Case."
