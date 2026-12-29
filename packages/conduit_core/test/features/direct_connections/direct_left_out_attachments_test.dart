@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:test/test.dart';
 
@@ -107,6 +108,33 @@ void main() {
       message('user', files: [picture(2)]),
     ]);
     check(said?.description).equals(words.attachmentLeftOut('heron.png'));
+
+    // As Open WebUI stores the chat, and it is read from there.
+    final question = {
+      'id': 'u1',
+      'parentId': null,
+      'childrenIds': <String>[],
+      'role': 'user',
+      'content': 'Which bird?',
+      'timestamp': 1,
+      'files': [heron],
+    };
+    final read = parseFullConversationModel({
+      'id': 'c1',
+      'title': 'Birds',
+      'updated_at': 1,
+      'created_at': 1,
+      'chat': {
+        'history': {
+          'messages': {'u1': question},
+          'currentId': 'u1',
+        },
+        'messages': [question],
+      },
+    }).messages;
+    check(read.single.files).isNotNull().length.equals(1);
+    check(read.single.attachmentIds).isNull();
+    check(await left(read)).isNull();
   });
 
   test('says each once: an earlier answer has said the ones before', () async {
