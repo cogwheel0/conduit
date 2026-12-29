@@ -125,6 +125,67 @@ void main() {
     return container;
   }
 
+  test('a listed name goes to the machine as it is, and a typed one without '
+      'the spaces round it', () async {
+    final container = openTerminal();
+    final asked = <Object?>[];
+    when(
+      () => before.moveEntry(
+        box,
+        any(),
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((i) async => asked.addAll(i.positionalArguments.skip(1)));
+    when(
+      () => before.deleteEntry(
+        box,
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((i) async => asked.add(i.positionalArguments[1]));
+    when(
+      () => before.createDirectory(
+        box,
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((i) async => asked.add(i.positionalArguments[1]));
+    await pumpEventQueue();
+    final here = terminal.captureOperationContext()!;
+    const file = TerminalFileEntry(
+      name: 'notes.txt ',
+      path: '/work/notes.txt ',
+      isDirectory: false,
+    );
+    const folder = TerminalFileEntry(
+      name: 'tides ',
+      path: '/work/tides /',
+      isDirectory: true,
+    );
+
+    await terminal.renameEntry(here, file, ' neap.txt ');
+    await terminal.renameEntry(here, folder, 'springs ');
+    await terminal.deleteEntry(here, folder);
+    await terminal.createFolder(here, ' logs ');
+    check(asked).deepEquals([
+      '/work/notes.txt ',
+      '/work/neap.txt',
+      '/work/tides ',
+      '/work/springs',
+      '/work/tides ',
+      '/work/logs',
+    ]);
+
+    final events = container.read(terminalDisplayFileProvider.notifier);
+    events.handleEvent('terminal:display_file', {'path': '/work/notes.txt '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+    events.handleEvent('terminal:display_file', {'path': ' '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+  });
+
   test('opening another chat, which has a terminal of its own, reads each '
       'thing of it once', () async {
     final container = openTerminal();

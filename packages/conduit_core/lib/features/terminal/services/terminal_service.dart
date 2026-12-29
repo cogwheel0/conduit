@@ -223,10 +223,10 @@ bool _isConfigEnabled(Map<String, dynamic> server) {
   );
 }
 
-/// [value], a path as typed, in the form paths are compared and sent in.
-String normalizeTerminalPath(String value) => _terminalPathOf(value.trim());
-
-String _terminalPathOf(String value) {
+/// [value], a path as the machine names it, in the form paths are compared and
+/// sent in. A space at either end is part of a name: without it the path may be
+/// another file's. Only a name a person types is trimmed, where it is typed.
+String normalizeTerminalPath(String value) {
   // Under a root of `/` the machine is no Windows, and a `\` is part of a name.
   var normalized = value.startsWith('/') ? value : value.replaceAll('\\', '/');
   normalized = normalized.replaceAll(RegExp(r'/+'), '/');
@@ -238,7 +238,7 @@ String _terminalPathOf(String value) {
 
 /// [value], a folder as the machine names it, ending in a `/`.
 String ensureTerminalDirectoryPath(String value) {
-  final normalized = _terminalPathOf(value);
+  final normalized = normalizeTerminalPath(value);
   return normalized.endsWith('/') ? normalized : '$normalized/';
 }
 
@@ -248,7 +248,7 @@ String joinTerminalPath(
   bool directoryResult = false,
 }) {
   final base = ensureTerminalDirectoryPath(directory);
-  final combined = _terminalPathOf('$base${name.trim()}');
+  final combined = normalizeTerminalPath('$base$name');
   return directoryResult ? ensureTerminalDirectoryPath(combined) : combined;
 }
 
@@ -829,7 +829,7 @@ class TerminalService with _TerminalShellsApi {
     final data = _coerceStringKeyedMap(response.data);
     // As the machine names it: a space at either end is part of the name.
     final cwd = data['cwd']?.toString() ?? '';
-    return cwd.trim().isEmpty ? null : _terminalPathOf(cwd);
+    return cwd.trim().isEmpty ? null : normalizeTerminalPath(cwd);
   }
 
   Future<void> setCwd(
@@ -891,7 +891,7 @@ class TerminalService with _TerminalShellsApi {
     final entries = <TerminalFileEntry>[];
     for (final rawEntry in rawEntries) {
       final entry = _coerceStringKeyedMap(rawEntry);
-      final name = _stringValue(entry['name']);
+      final name = entry['name']?.toString() ?? '';
       if (name.isEmpty) {
         continue;
       }
@@ -984,7 +984,7 @@ class TerminalService with _TerminalShellsApi {
   /// The file a terminal says it read, by its full path.
   static String? _fullPath(Object? path) =>
       path is String && path.startsWith(RegExp(r'/|[A-Za-z]:[/\\]'))
-      ? _terminalPathOf(path)
+      ? normalizeTerminalPath(path)
       : null;
 
   /// A PDF names itself near its start.
@@ -1002,7 +1002,7 @@ class TerminalService with _TerminalShellsApi {
     // As a listing or a tool names it, not as typed: a space at either end
     // is part of the name.
     if (path.startsWith(RegExp(r'/|[A-Za-z]:[/\\]'))) {
-      return (path: _terminalPathOf(path), full: true);
+      return (path: normalizeTerminalPath(path), full: true);
     }
     final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
     // As it is, then: a machine knows what a `\` is in its own names.
@@ -1013,10 +1013,13 @@ class TerminalService with _TerminalShellsApi {
       final onDrive =
           !path.startsWith(r'\\') && cwd.startsWith(RegExp('[A-Za-z]:'));
       return onDrive
-          ? (path: _terminalPathOf('${cwd.substring(0, 2)}$path'), full: true)
-          : (path: _terminalPathOf(path), full: false);
+          ? (
+              path: normalizeTerminalPath('${cwd.substring(0, 2)}$path'),
+              full: true,
+            )
+          : (path: normalizeTerminalPath(path), full: false);
     }
-    return (path: _terminalPathOf('$cwd/$path'), full: true);
+    return (path: normalizeTerminalPath('$cwd/$path'), full: true);
   }
 
   /// What `/files/[route]` has at [filePath], without its bytes when no viewer
