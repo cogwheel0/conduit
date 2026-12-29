@@ -458,6 +458,25 @@ void main() {
             .deepEquals(structuredOutput);
       });
 
+      test('direct payload holds a picture once', () {
+        const picture = 'data:image/png;base64,aGVyb24=';
+        final payload = directPersistedMessagePayloadForTest(
+          ChatMessage(
+            id: 'user-1',
+            role: 'user',
+            content: 'What is this?',
+            timestamp: DateTime.utc(2026, 7, 13),
+            attachmentIds: const [picture],
+            files: const [
+              {'type': 'image', 'url': picture},
+            ],
+          ),
+        );
+
+        check(picture.allMatches(jsonEncode(payload))).length.equals(1);
+        check((payload['files'] as List).single as Map)['url'].equals(picture);
+      });
+
       test('direct payload keeps the rendered content for a replay mirror', () {
         // On load the direct replay mirror short-circuits the structured
         // output re-synthesis, so the rendered content is the only copy of
