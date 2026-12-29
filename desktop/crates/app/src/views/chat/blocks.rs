@@ -567,7 +567,7 @@ impl AssistantRow {
                 }),
                 "signInToGateway" if self.flags.hermes_sign_in => {
                     let (store, pane, key) = (store.clone(), pane.clone(), key.clone());
-                    std::rc::Rc::new(move |window, cx| {
+                    std::rc::Rc::new(move |_, cx| {
                         let Some(stores) = pane.stores(cx) else {
                             return;
                         };
@@ -576,7 +576,7 @@ impl AssistantRow {
                             pane: pane.clone(),
                             key: key.clone(),
                         };
-                        crate::views::hermes_sign_in::again(&stores, Some(card), window, cx)
+                        crate::views::hermes_sign_in::again(&stores, Some(card), cx)
                     })
                 }
                 "signInToGateway" => {

@@ -453,7 +453,7 @@ fn failed_bots_and_room_are_read_again_when_the_network_returns(cx: &mut TestApp
     cx.run_until_parked();
     store.read_with(cx, |s, _| {
         assert!(s.bots.is_none());
-        assert!(s.room.as_ref().unwrap().failed);
+        assert_eq!(s.room.as_ref().unwrap().failed, Some(Failure::Other));
     });
 
     offline_then_online(&stores, cx);

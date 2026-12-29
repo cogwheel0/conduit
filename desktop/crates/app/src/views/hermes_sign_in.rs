@@ -8,9 +8,10 @@ use std::rc::Rc;
 use conduit_components::views::kit::Button;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    HermesConnections, HermesDashboardStart, HermesSignInRequest, NoParams, NoticeLevel, methods,
+    HermesConnectionDto, HermesConnections, HermesDashboardStart, HermesSignInRequest, NoParams,
+    NoticeLevel, methods,
 };
-use gpui_kit::{App, AsyncApp, ElementId, Global, WeakEntity, Window};
+use gpui_kit::{App, AsyncApp, ElementId, Global, WeakEntity};
 
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sso::attempt::{Attempt, InCharge};
@@ -20,6 +21,7 @@ use crate::stores::chat::ChatStore;
 use crate::stores::hermes_admin::{HermesAdminEvent, HermesAdminStore, Loaded};
 use crate::stores::navigation::Area;
 use crate::stores::rpc::Rpc;
+use crate::stores::toasts::Retry;
 use crate::views::chat::rows::RowSink;
 use crate::views::hermes_connection::Auth;
 use crate::views::words;
@@ -142,12 +144,12 @@ impl Global for OpenDashboard {}
 
 /// Sign In Again: signs in to the connection in use, and reads what its ended
 /// sign-in kept back. With `card`, sends that message again, if the sign-in was
-/// for the connection still in use. Opens the settings where [`way`] is none.
-pub fn again(stores: &Stores, card: Option<Card>, window: &mut Window, cx: &mut App) {
+/// for the connection still in use. Where somebody is signed in again already, no
+/// sign-in opens for it. Opens the settings where [`way`] is none.
+pub fn again(stores: &Stores, card: Option<Card>, cx: &mut App) {
     let admin = stores.hermes_admin.read(cx);
     let (Some(way), Some(id)) = (way(admin), admin.active().map(|c| c.id.clone())) else {
-        window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx);
-        return;
+        return crate::open_settings(Some(crate::views::settings::Tab::Hermes), cx);
     };
     let connection = admin.connection();
     let rpc = stores.connection.read(cx).rpc();
@@ -167,15 +169,14 @@ pub fn again(stores: &Stores, card: Option<Card>, window: &mut Window, cx: &mut 
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let _accounts = accounts;
+        let before = connections(&rpc).await;
         let signed_in = match way {
+            _ if is_signed_in(before.as_ref(), &id) => Ok(()),
             Auth::Dashboard => dashboard(&rpc, id.clone(), connection, attempt.clone(), cx).await,
             _ => browser(&rpc, connection, cx).await,
         };
         let in_use = match signed_in {
-            Ok(()) => rpc
-                .call::<methods::HermesConnectionsList>(&NoParams)
-                .await
-                .ok(),
+            Ok(()) => connections(&rpc).await,
             Err(_) => None,
         };
         cx.update(|cx| {
@@ -201,17 +202,58 @@ pub fn again(stores: &Stores, card: Option<Card>, window: &mut Window, cx: &mut 
     .detach();
 }
 
-/// Sign In Again, or Open Settings where it can't be done from here.
-pub fn button(id: impl Into<ElementId>, stores: &Stores, cx: &App) -> Button {
+/// What [`again`] is called: Sign In Again, or Open Settings where it can't be
+/// done from here.
+fn label(stores: &Stores, cx: &App) -> String {
     let l = cx.l10n();
-    let label = match way(stores.hermes_admin.read(cx)) {
+    match way(stores.hermes_admin.read(cx)) {
         Some(_) => l.hermes_gateway_sign_in_again(),
         None => l.open_settings(),
-    };
+    }
+}
+
+pub fn button(id: impl Into<ElementId>, stores: &Stores, cx: &App) -> Button {
+    let label = label(stores, cx);
     let stores = stores.clone();
-    Button::new(id, label).on_click(Rc::new(move |_, window, cx| {
-        again(&stores, None, window, cx);
-    }))
+    Button::new(id, label).on_click(Rc::new(move |_, _, cx| again(&stores, None, cx)))
+}
+
+/// Says that what somebody asked for needs the sign-in, and offers it.
+pub fn tell(stores: &Stores, cx: &mut App) {
+    let (words, label) = (cx.l10n().hermes_error_gateway_sign_in(), label(stores, cx));
+    let run = Retry::new({
+        let stores = stores.clone();
+        move |cx| again(&stores, None, cx)
+    });
+    stores.toasts.update(cx, |t, cx| {
+        t.show_with_action(
+            NoticeLevel::Warning,
+            words,
+            label,
+            run,
+            "hermes-sign-in",
+            cx,
+        )
+    });
+}
+
+async fn connections(rpc: &Rpc) -> Option<HermesConnections> {
+    rpc.call::<methods::HermesConnectionsList>(&NoParams)
+        .await
+        .ok()
+}
+
+/// Whether connection `id` is in use and has a sign-in Hermes hasn't refused.
+fn is_signed_in(connections: Option<&HermesConnections>, id: &str) -> bool {
+    is_in_use(connections, id)
+        && connections.is_some_and(|list| {
+            let signed_in = |c: &HermesConnectionDto| match Auth::from_kind(&c.desktop_auth_kind) {
+                Auth::Native => c.desktop_signed_in,
+                Auth::Dashboard => c.dashboard_signed_in,
+                Auth::Token => false,
+            };
+            list.connections.iter().any(|c| c.id == id && signed_in(c))
+        })
 }
 
 fn is_in_use(connections: Option<&HermesConnections>, id: &str) -> bool {
@@ -260,6 +302,9 @@ pub fn signed_in_again(stores: &Stores, cx: &mut App) {
         cx.emit(HermesAdminEvent::SignedIn);
     });
     stores.look_at_hermes(cx);
+    stores
+        .hermes_rooms
+        .update(cx, |h, cx| h.read_failed_room_again(cx));
 }
 
 #[cfg(test)]

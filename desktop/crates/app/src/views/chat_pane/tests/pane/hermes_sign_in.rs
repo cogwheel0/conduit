@@ -93,7 +93,7 @@ fn only_the_cards_own_sign_in_sends_its_message_again(cx: &mut TestAppContext) {
         let asking = daemon.hold::<methods::HermesSignIn>();
         let _answering = daemon.hold::<methods::TurnsRegenerate>();
         let from = (case != Case::Sidebar).then(|| card(&pane, vcx));
-        vcx.update(|window, cx| hermes_sign_in::again(&stores, from, window, cx));
+        vcx.update(|_, cx| hermes_sign_in::again(&stores, from, cx));
         vcx.run_until_parked();
         assert_eq!(
             daemon.calls::<methods::HermesSignIn>()[0]["connection"],
@@ -136,7 +136,7 @@ fn a_card_sends_its_message_once(cx: &mut TestAppContext) {
     let _answering = daemon.hold::<methods::TurnsRegenerate>();
     for _ in 0..2 {
         let from = card(&pane, vcx);
-        vcx.update(|window, cx| hermes_sign_in::again(&stores, Some(from), window, cx));
+        vcx.update(|_, cx| hermes_sign_in::again(&stores, Some(from), cx));
     }
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::HermesSignIn>().len(), 2);
@@ -162,8 +162,80 @@ fn a_chat_kept_back_is_read_after_the_sign_in(cx: &mut TestAppContext) {
     };
     assert!(kept_back(vcx));
     daemon.on::<methods::HermesSignIn>(|_| Ok(serde_json::json!({})));
-    vcx.update(|window, cx| hermes_sign_in::again(&stores, None, window, cx));
+    vcx.update(|_, cx| hermes_sign_in::again(&stores, None, cx));
     vcx.run_until_parked();
     assert!(!kept_back(vcx));
     assert!(daemon.calls::<methods::TurnsRegenerate>().is_empty());
+}
+
+/// Signed in again elsewhere, a card sends at once; with another connection in use
+/// by then it doesn't.
+#[gpui_kit::test]
+fn a_card_sends_at_once_where_somebody_is_signed_in(cx: &mut TestAppContext) {
+    for (id, sent) in [("quay", 1), ("mill", 0)] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        open_chat(&daemon, &stores, vcx);
+        let mut list = in_use(id);
+        for c in &mut list.connections {
+            c.desktop_signed_in = true;
+        }
+        daemon.returns::<methods::HermesConnectionsList>(list);
+        // The daemon signs in to no connection but the one in use.
+        daemon.on::<methods::HermesSignIn>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "auth.sessionExpired",
+                "another",
+            ))
+        });
+        let _answering = daemon.hold::<methods::TurnsRegenerate>();
+        let from = card(&pane, vcx);
+        vcx.update(|_, cx| hermes_sign_in::again(&stores, Some(from), cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSignIn>().len(),
+            1 - sent,
+            "{id}"
+        );
+        assert_eq!(
+            daemon.calls::<methods::TurnsRegenerate>().len(),
+            sent,
+            "{id}"
+        );
+    }
+}
+
+/// A bot that can't be opened offers the sign-in, and a room is read again after
+/// it.
+#[gpui_kit::test]
+fn a_bot_and_a_room_offer_the_sign_in(cx: &mut TestAppContext) {
+    let (daemon, stores, _pane, vcx) = bench(cx);
+    open_chat(&daemon, &stores, vcx);
+    daemon.on::<methods::HermesSignIn>(|_| Ok(serde_json::json!({})));
+    daemon.once::<methods::HermesRoomsWatch>(Err(signed_out()));
+    daemon.once::<methods::HermesBotsOpen>(Err(signed_out()));
+    let failed = |vcx: &VisualTestContext| {
+        (stores.hermes_rooms).read_with(vcx, |h, _| h.room.as_ref().unwrap().failed)
+    };
+    stores
+        .hermes_rooms
+        .update(vcx, |h, cx| h.show(Some("room-1"), cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        failed(vcx),
+        Some(crate::stores::hermes_rooms::Failure::SignedOut)
+    );
+    vcx.update(|_, cx| crate::views::hermes_rooms::open_bot(&stores, "fern", cx));
+    vcx.run_until_parked();
+    let offered = stores.toasts.read_with(vcx, |t, _| {
+        assert_eq!(t.toasts.len(), 1);
+        t.toasts[0].retry.clone().unwrap()
+    });
+
+    daemon.on::<methods::HermesRoomsWatch>(|_| {
+        Ok(serde_json::json!({"roomId": "room-1", "loaded": true}))
+    });
+    vcx.update(|_, cx| (offered.0)(cx));
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::HermesSignIn>().len(), 1);
+    assert_eq!(failed(vcx), None);
 }

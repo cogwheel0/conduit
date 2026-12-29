@@ -103,7 +103,24 @@ pub struct OpenRoom {
     /// When `view` arrived: a working bot's time counts on from there.
     pub received: Instant,
     /// The watch itself failed (the daemon or the connection).
-    pub failed: bool,
+    pub failed: Option<Failure>,
+}
+
+/// Why a read failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The sign-in at Hermes has ended.
+    SignedOut,
+    Other,
+}
+
+impl Failure {
+    fn of(error: &conduit_daemon::RpcError) -> Option<Self> {
+        Some(match super::hermes_signed_out(error) {
+            true => Self::SignedOut,
+            false => Self::Other,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -153,11 +170,8 @@ pub struct HermesRoomsStore {
     /// The last read of each list failed (an error, or rooms the daemon
     /// says it could not read): it is read again when the network comes
     /// back ([`HermesRoomsStore::read_failed_again`]).
-    bots_failed: bool,
-    rooms_failed: bool,
-    /// Each failed as the sign-in at Hermes has ended.
-    bots_signed_out: bool,
-    rooms_signed_out: bool,
+    bots_failed: Option<Failure>,
+    rooms_failed: Option<Failure>,
     /// A read of each list is out.
     bots_out: bool,
     rooms_out: bool,
@@ -413,7 +427,7 @@ impl HermesRoomsStore {
         self.watch_out = false;
         if let Some(room) = &mut self.room {
             room.view = None;
-            room.failed = false;
+            room.failed = None;
             room.received = Instant::now();
         }
         self.refresh(cx);
@@ -651,8 +665,8 @@ impl HermesRoomsStore {
     fn forget_list_reads(&mut self) {
         self.bots_fetch = None;
         self.rooms_fetch = None;
-        self.bots_failed = false;
-        self.rooms_failed = false;
+        self.bots_failed = None;
+        self.rooms_failed = None;
         self.bots_out = false;
         self.rooms_out = false;
         self.bots_asked = false;
@@ -675,10 +689,13 @@ impl HermesRoomsStore {
     /// or is still being read, is left alone.
     pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
         self.read_failed_lists_again(false, cx);
-        let room_failed = self
-            .room
-            .as_ref()
-            .is_some_and(|r| r.failed || r.view.as_ref().is_some_and(|v| v.read_failed));
+        self.read_failed_room_again(cx);
+    }
+
+    /// The open room alone.
+    pub fn read_failed_room_again(&mut self, cx: &mut Context<Self>) {
+        let room_failed = (self.room.as_ref())
+            .is_some_and(|r| r.failed.is_some() || r.view.as_ref().is_some_and(|v| v.read_failed));
         if room_failed && !self.watch_out {
             self.watch_open(cx);
         }
@@ -686,13 +703,13 @@ impl HermesRoomsStore {
 
     /// Whether [`Self::read_failed_lists_again`] has something to read.
     pub fn lists_failed(&self) -> bool {
-        self.bots_failed || self.rooms_failed
+        self.bots_failed.is_some() || self.rooms_failed.is_some()
     }
 
     /// The lists alone. `asked`: by somebody, who then waits for a read that
     /// is out too.
     pub fn read_failed_lists_again(&mut self, asked: bool, cx: &mut Context<Self>) {
-        if self.bots_failed {
+        if self.bots_failed.is_some() {
             if !self.bots_out {
                 self.read_bots(cx);
             }
@@ -701,7 +718,7 @@ impl HermesRoomsStore {
                 self.changed(cx);
             }
         }
-        if self.rooms_failed {
+        if self.rooms_failed.is_some() {
             if !self.rooms_out {
                 self.read_rooms(cx);
             }
@@ -716,19 +733,21 @@ impl HermesRoomsStore {
     /// answer to that. Not while somebody waits for the next read; one made
     /// by itself leaves the message on screen.
     pub fn bots_missing(&self) -> bool {
-        self.bots_failed && !(self.bots_out && self.bots_asked)
+        self.bots_failed.is_some() && !(self.bots_out && self.bots_asked)
     }
 
     /// Whether the rooms could not be read, as [`Self::bots_missing`].
     pub fn rooms_missing(&self) -> bool {
-        self.rooms.as_ref().map_or(self.rooms_failed, |r| r.failed)
+        (self.rooms.as_ref()).map_or(self.rooms_failed.is_some(), |r| r.failed)
             && !(self.rooms_out && self.rooms_asked)
     }
 
     /// Whether one of the two could not be read as the sign-in at Hermes has
     /// ended.
     pub fn signed_out(&self) -> bool {
-        self.bots_signed_out && self.bots_missing() || self.rooms_signed_out && self.rooms_missing()
+        let ended = Some(Failure::SignedOut);
+        self.bots_failed == ended && self.bots_missing()
+            || self.rooms_failed == ended && self.rooms_missing()
     }
 
     fn read_bots(&mut self, cx: &mut Context<Self>) {
@@ -759,12 +778,11 @@ impl HermesRoomsStore {
                                 bots.bots.iter().any(|b| b.name == *name && b.has_avatar)
                             });
                             s.bots = Some(bots);
-                            s.bots_failed = false;
+                            s.bots_failed = None;
                         }
                         Err(e) => {
                             log::warn!("hermes.bots.list: {e}");
-                            s.bots_failed = true;
-                            s.bots_signed_out = super::hermes_signed_out(&e);
+                            s.bots_failed = Failure::of(&e);
                         }
                     }
                     s.changed(cx);
@@ -798,15 +816,13 @@ impl HermesRoomsStore {
                         Ok(mut rooms) => {
                             // Out of reach, the daemon answers with the
                             // list it had, marked failed.
-                            s.rooms_failed = rooms.failed;
-                            s.rooms_signed_out = false;
+                            s.rooms_failed = rooms.failed.then_some(Failure::Other);
                             s.held_read(&mut rooms);
                             s.rooms = Some(rooms);
                         }
                         Err(e) => {
                             log::warn!("hermes.rooms.list: {e}");
-                            s.rooms_failed = true;
-                            s.rooms_signed_out = super::hermes_signed_out(&e);
+                            s.rooms_failed = Failure::of(&e);
                             if let Some(rooms) = &mut s.rooms {
                                 rooms.failed = true;
                             }
@@ -838,7 +854,7 @@ impl HermesRoomsStore {
             room_id: id.to_string(),
             view: None,
             received: Instant::now(),
-            failed: false,
+            failed: None,
         });
         self.watch_open(cx);
         self.changed(cx);
@@ -878,11 +894,11 @@ impl HermesRoomsStore {
                         Ok(view) => {
                             open.view = Some(view);
                             open.received = Instant::now();
-                            open.failed = false;
+                            open.failed = None;
                         }
                         Err(e) => {
                             log::warn!("hermes.rooms.watch: {e}");
-                            open.failed = true;
+                            open.failed = Failure::of(&e);
                         }
                     }
                     s.changed(cx);
@@ -924,13 +940,13 @@ impl HermesRoomsStore {
                 if let Some(open) = self.room.as_mut().filter(|r| r.room_id == view.room_id) {
                     open.view = Some(view.clone());
                     open.received = Instant::now();
-                    open.failed = false;
+                    open.failed = None;
                     self.changed(cx);
                 }
             }
             Event::HermesRoomsListChanged(rooms) => {
                 if self.wanted && self.belongs(rooms.connection.as_deref(), cx) {
-                    self.rooms_failed = rooms.failed;
+                    self.rooms_failed = rooms.failed.then_some(Failure::Other);
                     let mut rooms = rooms.clone();
                     self.held_read(&mut rooms);
                     self.rooms = Some(rooms);
