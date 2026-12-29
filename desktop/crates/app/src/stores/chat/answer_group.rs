@@ -122,6 +122,23 @@ fn joined<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 }
 
 impl ChatStore {
+    /// The stored comparison `l` writes one answer of anew, and the answer
+    /// whose column shows its words: the one it replaces, or itself once the
+    /// stored copy has it, with the old one among its versions.
+    pub(super) fn column_written<'a>(
+        &'a self,
+        l: &'a LiveTurn,
+    ) -> Option<(&'a ChatMessageDto, &'a str)> {
+        if !self.companions.is_empty() {
+            return None;
+        }
+        [Some(l.message_id.as_str()), l.replaces.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(|id| Some((self.messages().iter().find(|m| m.id == id)?, id)))
+            .filter(|(m, _)| m.comparison.len() > 1)
+    }
+
     /// Where row `row` sits in its answer: a stored row as the daemon
     /// placed it, the live row as [`Self::live_goes_on_in`] says.
     pub(super) fn answer_group(&self, row: Row) -> AnswerGroup {

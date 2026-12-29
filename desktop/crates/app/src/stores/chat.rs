@@ -1919,16 +1919,11 @@ impl ChatStore {
                     // One answer of a stored comparison run again: its column
                     // shows the answer being written, the others stay as
                     // they are (as the row draws them).
-                    let regenerated = l
-                        .replaces
-                        .as_deref()
-                        .and_then(|id| messages.iter().find(|m| m.id == id))
-                        .filter(|m| m.comparison.len() > 1 && self.companions.is_empty());
-                    match regenerated {
-                        Some(m) => compare_columns(m)
+                    match self.column_written(l) {
+                        Some((m, written)) => compare_columns(m)
                             .into_iter()
                             .map(|c| {
-                                if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                                if c.answer_id == written {
                                     (l.message_id.clone(), l.artifacts.clone())
                                 } else {
                                     let artifacts = answer_artifacts(m, &c.answer_id);
@@ -3100,16 +3095,11 @@ impl ChatStore {
                 // overlays, side by side.
                 // One answer of a stored comparison run again: its column
                 // shows the new words, the others stay as they are.
-                let regenerated = l
-                    .replaces
-                    .as_deref()
-                    .and_then(|id| self.messages().iter().find(|m| m.id == id))
-                    .filter(|m| m.comparison.len() > 1);
-                let columns = if let (true, Some(m)) = (self.companions.is_empty(), regenerated) {
+                let columns = if let Some((m, written)) = self.column_written(l) {
                     compare_columns(m)
                         .into_iter()
                         .map(|c| {
-                            if l.replaces.as_deref() == Some(c.answer_id.as_str()) {
+                            if c.answer_id == written {
                                 // Its words are the model's that answers now.
                                 let (model, model_name) = match &l.model {
                                     Some(model) => (Some(model.clone()), l.model_name.clone()),

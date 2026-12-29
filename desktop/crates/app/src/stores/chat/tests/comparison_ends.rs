@@ -163,3 +163,62 @@ fn wrote(id: &str, text: &str) -> Event {
         append: None,
     })
 }
+
+/// The columns shown while one of them is written anew, and their words.
+fn written_beside(store: &Entity<ChatStore>, cx: &mut TestAppContext) -> Vec<(String, String)> {
+    store.read_with(cx, |s, _| {
+        let columns = s.item(Row::Live).expect("the answer's row").columns;
+        (columns.into_iter())
+            .map(|c| (c.answer_id, c.text))
+            .collect()
+    })
+}
+
+/// A copy fetched while the answer is written ends with it already, and has
+/// the one it replaces among its versions: the other column stays beside it.
+#[gpui_kit::test]
+fn a_column_written_anew_keeps_the_others_once_the_stored_chat_has_it(cx: &mut TestAppContext) {
+    let comparison = |second: &[&str]| -> Vec<conduit_protocol::ComparisonSlotDto> {
+        serde_json::from_value(json!([
+            {"index": 0, "answerIds": ["a0"]}, {"index": 1, "answerIds": second},
+        ]))
+        .unwrap()
+    };
+    let stored = |id: &str, text: &str, second: &[&str], versions: Vec<ChatMessageVersionDto>| {
+        let mut answer = message(id, "assistant", text);
+        answer.comparison = comparison(second);
+        answer.sibling_ids = ["a0", "b0", "b1"].map(String::from).to_vec();
+        answer.versions = versions;
+        chat("c1", vec![message("u1", "user", "q"), answer])
+    };
+    let daemon = FakeDaemon::new();
+    let first = column_version("a0", 0, "m");
+    daemon.returns::<methods::ChatsGet>(stored("b0", "b0 text", &["b0"], vec![first.clone()]));
+    let _held = daemon.hold::<methods::TurnsRegenerate>();
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.regenerate("b0", None, cx);
+        s.on_event(&turn_started("b1", &[]), cx);
+        s.on_event(&wrote("b1", "New words"), cx);
+        s.on_event(
+            &Event::TurnBlocks(TurnBlocks {
+                open_web_ui_links: None,
+                artifacts: vec![],
+                chat_id: "c1".into(),
+                message_id: "b1".into(),
+                blocks: vec![text_block("New words")],
+                tasks: None,
+                change: None,
+            }),
+            cx,
+        );
+    });
+    let both = [("a0", "a0 text"), ("b1", "New words")].map(|(a, b)| (a.into(), b.into()));
+    assert_eq!(written_beside(&store, cx), both, "over the old answer");
+
+    let old = column_version("b0", 1, "n");
+    daemon.returns::<methods::ChatsGet>(stored("b1", "", &["b0", "b1"], vec![first, old]));
+    store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    assert_eq!(written_beside(&store, cx), both, "once it is stored");
+}
