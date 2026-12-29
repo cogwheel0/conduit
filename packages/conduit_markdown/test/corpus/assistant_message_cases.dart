@@ -399,4 +399,10 @@ const List<CorpusCase> assistantMessageCases = [
     'Look:\n\n<details>\n<summary>Open me</summary>\nstill going',
     streaming: true,
   ),
+  CorpusCase(
+    'a section indented by a tab is code',
+    'Write:\n\n\t<details type="reasoning" done="true">\n\t<summary>Tides</summary>\n'
+        '\thigh\n\t</details>\n\n```\n\t<details>\n```\n\n'
+        'So\n\t<details>\n\tis none.',
+  ),
 ];
