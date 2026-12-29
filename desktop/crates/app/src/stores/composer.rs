@@ -859,6 +859,8 @@ pub enum ComposerEvent {
     /// Several models were chosen where only one may answer now: the message
     /// went to `answers`, the first of them.
     ComparisonOff { answers: String },
+    /// An MCP item's text was given up: the field holds too much for it.
+    ContentTooLarge,
     /// The message may not be queued ([`ComposerStore::queueable`]) and stays
     /// in the box until the answer ends, or (`waits`) has been sent.
     KeptForAnswer { waits: bool },

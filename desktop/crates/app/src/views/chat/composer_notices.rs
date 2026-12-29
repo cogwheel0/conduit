@@ -29,6 +29,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
             "refused-message"
         }
         ComposerEvent::HeldFilesNotCompared | ComposerEvent::ComparisonOff { .. } => "not-compared",
+        ComposerEvent::ContentTooLarge => "content-too-large",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_)
@@ -78,6 +79,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::FilesRefusedForTemporaryChat => l10n.temporary_chat_not_allowed(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
         ComposerEvent::ComparisonOff { answers } => l10n.desktop_comparison_off(answers),
+        ComposerEvent::ContentTooLarge => l10n.direct_mcp_content_composer_too_large(),
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),

@@ -900,14 +900,17 @@ async fn mcp_content(cx: &mut AsyncApp) -> bool {
             })
             .unwrap_or(0)
     };
-    let listed = wait_until(cx, Duration::from_secs(20), move |cx| items(cx) == 2).await;
-    let mut pass = ok("MCP Content lists the server's prompt and resource", listed);
+    let listed = wait_until(cx, Duration::from_secs(20), move |cx| items(cx) == 3).await;
+    let mut pass = ok(
+        "MCP Content lists the server's prompts and resource",
+        listed,
+    );
     in_pane(cx, |p, _, cx| {
         p.composer.update(cx, |c, cx| {
             if let Some(Panel::Mcp(m)) = &mut c.panel
                 && let Some(item) = m.items(cx).first().cloned()
             {
-                m.read(item, cx);
+                m.read(item, Default::default(), cx);
             }
         })
     });

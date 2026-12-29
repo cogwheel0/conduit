@@ -5,6 +5,7 @@
 //! resources (MCP Content…). Each is a card above the field, Esc closes it,
 //! and its rows are keyboard-driven.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use conduit_components::announce::Says as _;
@@ -13,20 +14,23 @@ use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, overlay_shadow};
 use conduit_components::views::overlays::card_marker;
 use conduit_protocol::{
-    McpContent, McpContentPreview, McpGetPrompt, McpReadResource, McpRef, McpServerSummary,
-    NoParams, methods,
+    McpContent, McpContentPreview, McpGetPrompt, McpPromptArgument, McpReadResource, McpRef,
+    McpServerSummary, NoParams, methods,
 };
-use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
-    Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, FocusHandle, FontWeight, Role, SharedString,
+    Subscription, Window, div, px,
 };
+use gpui_kit::{EntityInputHandler as _, Focusable as _};
 
+use self::insertion::ArgumentsForm;
 use super::composer::{ChatComposer, Panel};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::rpc::Rpc;
+
+pub(crate) mod insertion;
 
 /// Whether `url` is a YouTube video: its transcript is what the server reads,
 /// and what an empty answer means is said that way. The daemon decides (the
@@ -111,6 +115,7 @@ pub enum McpItem {
         name: String,
         title: String,
         detail: String,
+        arguments: Vec<McpPromptArgument>,
     },
     Resource {
         uri: String,
@@ -135,6 +140,10 @@ pub struct McpPanel {
     pub error: Option<String>,
     /// The text to insert, and its preview, once an item is read.
     pub preview: Option<(String, McpContentPreview)>,
+    /// The chosen prompt's arguments, behind its preview once that is read.
+    pub form: Option<ArgumentsForm>,
+    /// The preview, which has the keys in place of the field it hides.
+    reading: FocusHandle,
     _subscription: Subscription,
 }
 
@@ -196,6 +205,8 @@ impl McpPanel {
             loading: true,
             error: None,
             preview: None,
+            form: None,
+            reading: cx.focus_handle(),
             _subscription: subscription,
         }
     }
@@ -208,6 +219,7 @@ impl McpPanel {
     pub fn choose_server(&mut self, server: McpServerSummary, cx: &mut Context<ChatComposer>) {
         self.content = None;
         self.preview = None;
+        self.form = None;
         self.error = None;
         self.loading = true;
         self.highlighted = 0;
@@ -250,10 +262,77 @@ impl McpPanel {
         }
     }
 
+    /// Reads `item`, or asks for a prompt's arguments first.
+    pub fn choose(&mut self, item: McpItem, window: &mut Window, cx: &mut Context<ChatComposer>) {
+        match &item {
+            McpItem::Prompt {
+                title, arguments, ..
+            } if !arguments.is_empty() => {
+                // A read of the last item is not this one's.
+                self.reads += 1;
+                self.loading = false;
+                self.error = None;
+                let (title, arguments) = (title.clone(), arguments.clone());
+                self.form = Some(ArgumentsForm::new(item, title, arguments, window, cx));
+                cx.notify();
+            }
+            _ => self.read(item, BTreeMap::new(), cx),
+        }
+    }
+
+    /// Continue: reads the prompt with the values typed, once they pass.
+    pub fn submit_arguments(&mut self, window: &mut Window, cx: &mut Context<ChatComposer>) {
+        let l10n = cx.l10n().clone();
+        let Some(form) = self.form.as_mut().filter(|_| !self.loading) else {
+            return;
+        };
+        let values = form.take(&l10n, window, cx);
+        let item = form.item.clone();
+        match values {
+            Some(values) => self.read(item, values, cx),
+            None => cx.notify(),
+        }
+    }
+
+    /// One step back, from the preview or the arguments. False on the list.
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<ChatComposer>) -> bool {
+        self.error = None;
+        if self.preview.take().is_none() {
+            if self.form.take().is_none() {
+                return false;
+            }
+            self.reads += 1;
+            self.loading = false;
+        }
+        let field = match &self.form {
+            Some(form) => form.fields.first().map(|(_, state)| state),
+            None => Some(&self.search),
+        };
+        if let Some(field) = field {
+            field.update(cx, |s, cx| s.focus(window, cx));
+        }
+        cx.notify();
+        true
+    }
+
+    /// The field that has the keys.
+    fn focused(&self, window: &Window, cx: &App) -> Option<Entity<InputState>> {
+        if let Some((state, _)) = self.form.as_ref().and_then(|f| f.focused(window, cx)) {
+            return Some(state.clone());
+        }
+        let search = self.search.read(cx).focus_handle(cx);
+        search.is_focused(window).then(|| self.search.clone())
+    }
+
     /// Reads `item` for its preview and the text to insert, formatted as the
     /// core's `formatDirectMcp…Insertion` does (a heading, then each message
-    /// under its role).
-    pub fn read(&mut self, item: McpItem, cx: &mut Context<ChatComposer>) {
+    /// under its role). `arguments` are a prompt's.
+    pub fn read(
+        &mut self,
+        item: McpItem,
+        arguments: BTreeMap<String, String>,
+        cx: &mut Context<ChatComposer>,
+    ) {
         let (Some(server), Some(content)) = (self.server.clone(), self.content.clone()) else {
             return;
         };
@@ -269,7 +348,7 @@ impl McpPanel {
                     &McpGetPrompt {
                         server_id: server.id.clone(),
                         name: name.clone(),
-                        arguments: Default::default(),
+                        arguments,
                     },
                 )),
                 l10n.direct_mcp_content_prompt_heading(&content.server_name, title),
@@ -300,7 +379,11 @@ impl McpPanel {
                 match result {
                     Ok(preview) => {
                         let text = insertion_text(&heading, &preview, is_prompt, &l10n);
-                        p.preview = Some((text, preview));
+                        if insertion::too_large(&text) {
+                            p.error = Some(l10n.direct_mcp_content_too_large());
+                        } else {
+                            p.preview = Some((text, preview));
+                        }
                     }
                     Err(e) => {
                         log::warn!("mcp read: {e}");
@@ -335,6 +418,7 @@ fn mcp_items(content: &McpContent, query: &str) -> Vec<McpItem> {
                 name: p.name.clone(),
                 title: p.display_name.clone(),
                 detail: p.description.clone(),
+                arguments: p.arguments.clone(),
             });
         }
     }
@@ -535,6 +619,15 @@ pub(crate) fn when_size(size: Option<i64>) -> String {
 }
 
 impl ChatComposer {
+    /// The keyboard back from a control that went: to an open preview, which
+    /// Enter and Esc act on, else to the message field.
+    pub(super) fn take_keyboard_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.panel {
+            Some(Panel::Mcp(p)) if p.preview.is_some() => p.reading.focus(window, cx),
+            _ => self.focus_input(window, cx),
+        }
+    }
+
     /// A key while a panel is open (↑ ↓ Enter Esc). True when it was used.
     pub(crate) fn panel_key(
         &mut self,
@@ -546,7 +639,20 @@ impl ChatComposer {
         let field = match &self.panel {
             Some(Panel::ServerFiles(p)) => p.picker.read(cx).focus_handle(cx),
             Some(Panel::WebPage(p)) => p.url.read(cx).focus_handle(cx),
-            Some(Panel::Mcp(p)) => p.search.read(cx).focus_handle(cx),
+            Some(Panel::Mcp(p)) if p.reading.is_focused(window) => p.reading.clone(),
+            Some(Panel::Mcp(p)) => {
+                let Some(field) = p.focused(window, cx) else {
+                    return false;
+                };
+                // The input method's own keys while it composes a value.
+                if field
+                    .update(cx, |s, cx| s.marked_text_range(window, cx))
+                    .is_some()
+                {
+                    return false;
+                }
+                field.read(cx).focus_handle(cx)
+            }
             None => return false,
         };
         if !field.is_focused(window) {
@@ -554,17 +660,15 @@ impl ChatComposer {
         }
         let len = match &self.panel {
             Some(Panel::ServerFiles(p)) => p.picker.read(cx).files().len(),
-            Some(Panel::Mcp(p)) if p.preview.is_none() => p.items(cx).len(),
+            Some(Panel::Mcp(p)) if p.preview.is_none() && p.form.is_none() => p.items(cx).len(),
             Some(_) => 0,
             None => return false,
         };
         match key {
             "escape" => {
                 if let Some(Panel::Mcp(p)) = &mut self.panel
-                    && p.preview.is_some()
+                    && p.back(window, cx)
                 {
-                    p.preview = None;
-                    cx.notify();
                     return true;
                 }
                 self.close_panel(window, cx);
@@ -575,7 +679,7 @@ impl ChatComposer {
                     Some(Panel::ServerFiles(p)) => {
                         p.picker.update(cx, |p, cx| p.step(key, cx));
                     }
-                    Some(Panel::Mcp(p)) => {
+                    Some(Panel::Mcp(p)) if len > 0 => {
                         p.highlighted = step(p.highlighted);
                         let items = p.items(cx);
                         if let Some(item) = items.get(p.highlighted) {
@@ -601,8 +705,10 @@ impl ChatComposer {
                 Some(Panel::Mcp(p)) => {
                     if let Some((text, _)) = p.preview.clone() {
                         self.insert_text(&text, window, cx);
+                    } else if p.form.is_some() {
+                        p.submit_arguments(window, cx);
                     } else if let Some(item) = p.items(cx).get(p.highlighted).cloned() {
-                        p.read(item, cx);
+                        p.choose(item, window, cx);
                     }
                 }
                 Some(Panel::WebPage(_)) => self.fetch_web_page(window, cx),
@@ -636,7 +742,6 @@ impl ChatComposer {
                 .child(cancel)
                 .children(primary)
         };
-        let _ = window;
         Some(match self.panel.as_ref()? {
             Panel::ServerFiles(p) => card("server-files", l10n.composer_attach_server_files(), t)
                 .child(p.picker.clone())
@@ -726,6 +831,7 @@ impl ChatComposer {
                 let body: AnyElement = if let Some((text, _)) = &p.preview {
                     div()
                         .id("mcp-preview")
+                        .track_focus(&p.reading)
                         .role(Role::Document)
                         .aria_label(SharedString::from(l10n.direct_mcp_content_preview_title()))
                         .max_h(px(260.))
@@ -737,6 +843,8 @@ impl ChatComposer {
                         .text_color(r.text)
                         .child(SharedString::from(text.clone()))
                         .into_any_element()
+                } else if let Some(form) = &p.form {
+                    form.view(p.loading, window, cx)
                 } else {
                     let items = p.items(cx);
                     let total = items.len();
@@ -787,9 +895,9 @@ impl ChatComposer {
                                         t,
                                     )
                                     .on_click(cx.listener(
-                                        move |this, _, _, cx| {
+                                        move |this, _, window, cx| {
                                             if let Some(Panel::Mcp(p)) = &mut this.panel {
-                                                p.read(item.clone(), cx);
+                                                p.choose(item.clone(), window, cx);
                                             }
                                         },
                                     ))
@@ -807,11 +915,28 @@ impl ChatComposer {
                         }))
                         .into_any_element()
                 });
+                let primary = insert.or_else(|| {
+                    p.form.as_ref()?;
+                    let weak = weak.clone();
+                    Some(
+                        Button::new("mcp-continue", l10n.continue_action())
+                            .primary()
+                            .disabled(p.loading)
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let _ = weak.update(cx, |c, cx| {
+                                    if let Some(Panel::Mcp(p)) = &mut c.panel {
+                                        p.submit_arguments(window, cx);
+                                    }
+                                });
+                            }))
+                            .into_any_element(),
+                    )
+                });
                 card("mcp-content", l10n.direct_mcp_content_title(), t)
                     .children(picker)
                     .child(body)
                     .when_some(p.error.clone(), |d, e| d.child(note(e, t, true)))
-                    .child(footer(insert))
+                    .child(footer(primary))
                     .into_any_element()
             }
         })
@@ -819,10 +944,9 @@ impl ChatComposer {
 }
 
 /// The core's shared cases (`direct_mcp_content/insertion.json`) against
-/// the desktop's copies: the insertion text and the search filter. Where
-/// the text lands is the message field's own caret, too large an item is
-/// the daemon's answer (`tooLarge`), and the field has no byte limit of its
-/// own: those parts of the file have no copy here.
+/// the desktop's copies: the insertion text, the byte limits and the search
+/// filter. Where the text lands is the message field's own caret: that part
+/// of the file has no copy here.
 #[cfg(test)]
 mod shared_case_tests {
     use super::*;
@@ -852,6 +976,52 @@ mod shared_case_tests {
                 )
             })
             .collect();
+        verdict(FILE, results, &[]);
+    }
+
+    /// A text, or one written as a piece and how often it is repeated.
+    fn text_of(value: &serde_json::Value) -> String {
+        match value.as_str() {
+            Some(text) => text.to_string(),
+            None => value["repeat"]
+                .as_str()
+                .unwrap()
+                .repeat(value["count"].as_u64().unwrap() as usize),
+        }
+    }
+
+    #[test]
+    fn the_core_shared_byte_limit_cases() {
+        let limits = &crate::shared_cases::file(FILE)["limits"];
+        assert_eq!(limits["insertionBytes"], insertion::MAX_INSERTION);
+        assert_eq!(limits["argumentBytes"], insertion::MAX_ARGUMENT);
+        let mut results: Vec<_> = cases_at(FILE, "fits")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["text", "start", "end", "content", "expect"]);
+                let text = text_of(&f["text"]);
+                // These texts are ASCII wherever an offset is given.
+                let at = |v: &serde_json::Value| v.as_u64().map_or(text.len(), |n| n as usize);
+                let selected = at(&f["start"])..at(&f["end"]);
+                let got = insertion::fits(&text, selected, &text_of(&f["content"]));
+                (case.name.clone(), same(got, f["expect"] == true))
+            })
+            .collect();
+        type Rule = fn(&str) -> bool;
+        let rules: [(&str, Rule); 2] = [
+            ("insertionTooLarge", insertion::too_large),
+            ("argumentTooLarge", insertion::argument_too_large),
+        ];
+        for (key, rule) in rules {
+            results.extend(cases_at(FILE, key).iter().map(|case| {
+                let f = case.take(&["text", "expect"]);
+                let got = rule(&text_of(&f["text"]));
+                (
+                    format!("{key}: {}", case.name),
+                    same(got, f["expect"] == true),
+                )
+            }));
+        }
         verdict(FILE, results, &[]);
     }
 
