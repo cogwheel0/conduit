@@ -69,21 +69,32 @@ String _withoutReferences(String text, Set<String> used, {required bool all}) {
   lines.removeWhere((found) => inCode.contains(bracket(found)));
   if (lines.isEmpty) return text;
   final linked = _linked(text, lines);
+  lines.removeWhere((found) => linked.contains(_label(found.line[2]!)));
+  final rest = _without(text, lines);
+  // A pipe's marker goes in any case, also where it is shown.
+  final unmarked = _without(text, [
+    for (final found in lines)
+      if (isPipeMarker(found.line[0]!)) found,
+  ]);
+  // Without its line, the next one can be read as another thing.
+  return _words(rest) == _words(unmarked) ? rest : unmarked;
+}
+
+/// [text] without [lines].
+String _without(String text, List<_Definition> lines) {
+  if (lines.isEmpty) return text;
   final out = StringBuffer();
   var cursor = 0;
   for (final (:line, :end) in lines) {
-    if (linked.contains(_label(line[2]!)) || line.start < cursor) continue;
-    final before = text.substring(cursor, line.start);
-    out.write(before);
+    if (line.start < cursor) continue;
+    out.write(text.substring(cursor, line.start));
     final after = _blankAfter.matchAsPrefix(text, end)![0]!;
     final onItsOwn = _blankBefore.hasMatch(text.substring(0, line.start));
     // With its line goes the space after it, where there is space before it.
     cursor = end + (onItsOwn || after.isEmpty ? after.length : 1);
   }
   out.write(text.substring(cursor));
-  // Without its line, the next one can be read as another thing.
-  final rest = out.toString();
-  return _words(rest) == _words(text) ? rest : text;
+  return out.toString();
 }
 
 /// What is shown of [text], or null where the parser fails on it.

@@ -32,7 +32,7 @@ Iterable<({RegExpMatch line, int end})> definitionsToHide(
         ? null
         : _definitionIn(written, asWritten ?? (part) => part);
     above = (line.end, length != written.length);
-    if (length != null || _marker.hasMatch(written)) {
+    if (length != null || isPipeMarker(written)) {
       yield (line: line, end: line.start + (length ?? written.length));
     }
   }
@@ -63,6 +63,11 @@ int? _definitionIn(String line, String Function(String part) asWritten) {
 }
 
 final _containers = RegExp(r'^[ \t>]+');
+
+/// Whether [line] is what an Open WebUI pipe marks an answer with: hidden wherever
+/// it stands.
+bool isPipeMarker(String line) => _marker.hasMatch(line);
+
 final _marker = RegExp(r'\]:[ \t]*#[ \t]*$');
 
 /// Whether the line that begins at [start] stands right under a line of a

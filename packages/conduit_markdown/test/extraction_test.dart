@@ -110,6 +110,14 @@ void main() {
         ),
         contains('more`'),
       );
+      // A pipe's marker goes, though it stands under a paragraph.
+      expect(
+        picturesByName(
+          'Hi.\n[x:v2:reasoning:AB]: #\n\nBye.\n\n[a]: /x\n',
+          hidesUnused: true,
+        ).trim(),
+        'Hi.\n\nBye.',
+      );
       // Without its first line, this quote would hide its last one.
       const quoted = '> [a]: /x\n"b" c\n> [d]: /y';
       expect(picturesByName(quoted, hidesUnused: true), quoted);
