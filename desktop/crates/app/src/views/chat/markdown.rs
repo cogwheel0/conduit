@@ -23,8 +23,8 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::markdown::{BlockMath, CITE_SCHEME, InlineMath};
 use gpui_kit::base::text::{
-    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-    TextViewMotion, markdown_ast as mdast,
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin, TextViewMotion, markdown_ast as mdast,
 };
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
@@ -35,25 +35,30 @@ use gpui_kit::{
 
 use super::CitationTarget;
 use super::fence::{Fences, Line};
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::views::channels::link;
 
 /// The TextView for one message's markdown. `key` names the message, so a
 /// citation knows whose sources it points into.
-pub fn chat_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_live(state, key, false)
+pub fn chat_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_live(state, key, false, l10n)
 }
 
 /// [`chat_text`] for words Open WebUI holds (a channel's, an app's, a report
 /// its server wrote): a link in them to a channel there opens here.
-pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    chat_text_of(state, key, true)
+pub fn server_text(state: &Entity<TextViewState>, key: SharedString, l10n: &L10n) -> TextView {
+    chat_text_of(state, key, true, l10n)
 }
 
 /// [`chat_text`] whose links are Open WebUI's when `server` says so, as an
 /// answer carries it.
-pub fn chat_text_of(state: &Entity<TextViewState>, key: SharedString, server: bool) -> TextView {
-    chat_text_in(state, key, server, None, false, false)
+pub fn chat_text_of(
+    state: &Entity<TextViewState>,
+    key: SharedString,
+    server: bool,
+    l10n: &L10n,
+) -> TextView {
+    chat_text_in(state, key, server, None, false, false, l10n)
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -62,8 +67,9 @@ pub fn chat_text_live(
     state: &Entity<TextViewState>,
     key: SharedString,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, false, None, streaming, false)
+    chat_text_in(state, key, false, None, streaming, false, l10n)
 }
 
 /// [`chat_text_live`] for one stretch of an answer's text, whose Python
@@ -75,8 +81,9 @@ pub fn chat_answer_text(
     server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, server, part, streaming, false)
+    chat_text_in(state, key, server, part, streaming, false, l10n)
 }
 
 /// [`chat_text`] of one's own message, `in_bubble` where it stands in one.
@@ -84,8 +91,9 @@ pub fn chat_question_text(
     state: &Entity<TextViewState>,
     key: SharedString,
     in_bubble: bool,
+    l10n: &L10n,
 ) -> TextView {
-    chat_text_in(state, key, false, None, false, in_bubble)
+    chat_text_in(state, key, false, None, false, in_bubble, l10n)
 }
 
 fn chat_text_in(
@@ -95,10 +103,16 @@ fn chat_text_in(
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
     in_bubble: bool,
+    l10n: &L10n,
 ) -> TextView {
     let link_key = key.clone();
     TextView::new(state)
+        // A note's title is read in the app's language: read again in another.
+        .markdown_extensions(
+            MarkdownExtensions::default().parser_revision(super::note_title::revision(l10n)),
+        )
         .motion(stream_motion())
+        .plugin(super::note_title::NoteQuotePlugin)
         .plugin(InlineMath)
         .plugin(BlockMath)
         .plugin(super::diagrams::ChatCodePlugin {
@@ -110,7 +124,9 @@ fn chat_text_in(
         .plugin(super::remote_image::MediaBlockPlugin { server })
         .plugin(super::pdf_card::PdfLinkPlugin { server })
         .plugin(super::remote_image::ImagePlugin)
-        .plugin(super::note_title::NoteTitlePlugin)
+        .plugin(super::note_title::NoteTitlePlugin {
+            locale: l10n.locale(),
+        })
         .plugin(CitePlugin { key })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
@@ -428,9 +444,11 @@ mod parser_tests {
 
     impl Render for Drawn {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .child(super::chat_text(&self.0, "deep".into()))
+            div().size_full().child(super::chat_text(
+                &self.0,
+                "deep".into(),
+                &crate::l10n::L10n::new("en"),
+            ))
         }
     }
 

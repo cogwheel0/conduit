@@ -1509,7 +1509,7 @@ impl AssistantRow {
                     .text_size(px(m.body))
                     .line_height(relative(m.leading))
                     .text_color(r.text)
-                    .child(chat_text_of(&state, key.clone().into(), server))
+                    .child(chat_text_of(&state, key.clone().into(), server, &l10n))
             }))
             .into_any_element()
     }
@@ -3386,7 +3386,7 @@ impl Render for UserRow {
             if interface.render_markdown_in_user_messages && self.find.is_empty() {
                 let state = self.markdown_state(&shown, cx);
                 let key = SharedString::from(format!("user-{key}"));
-                super::markdown::chat_question_text(&state, key, bubbles).into_any_element()
+                super::markdown::chat_question_text(&state, key, bubbles, &l10n).into_any_element()
             } else {
                 gpui_kit::StyledText::new(SharedString::from(shown.clone()))
                     .with_highlights(self.find.iter().map(|(range, fill)| {

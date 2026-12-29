@@ -1,7 +1,14 @@
 //! A note's title in the text itself: `> [!NOTE]` in a list item or in another
 //! quote. The core lifts one out only at the top level of an answer, as a card
 //! ([`super::blocks::alert_style`]); here its words stay the quote's, and the
-//! marker is drawn as the title. The quote's own look is one for the whole text.
+//! marker is the title, drawn and read out. The quote's own look is one for the
+//! whole text.
+//!
+//! The parser gives an inline plugin the text alone, not what it stands in. So
+//! [`NoteQuotePlugin`] sees each quote first, and [`NoteTitlePlugin`] the text it
+//! found: a quote's first paragraph is read right after the quote, on one thread.
+
+use std::cell::Cell;
 
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
@@ -14,7 +21,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::icon;
 
 use super::blocks::alert_style;
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 
 const KINDS: [&str; 5] = ["note", "tip", "important", "warning", "caution"];
 
@@ -25,7 +32,58 @@ struct Title {
     at: usize,
 }
 
-pub struct NoteTitlePlugin;
+thread_local! {
+    /// Where in the whole text the marker begins that opens the quote being read.
+    static OPENS: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Changes with the app's language, in which a title is read.
+pub fn revision(l10n: &L10n) -> u64 {
+    (l10n.locale().bytes()).fold(0, |all, byte| all << 8 | u64::from(byte))
+}
+
+/// Finds the quotes that a marker opens. It draws nothing.
+pub struct NoteQuotePlugin;
+
+impl MarkdownPlugin for NoteQuotePlugin {
+    fn is_block(&self) -> bool {
+        true
+    }
+
+    fn name(&self) -> &str {
+        "conduit-note-quote"
+    }
+
+    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        // The quote's first paragraph comes next, and its marker then.
+        if !matches!(node, mdast::Node::Paragraph(_)) {
+            OPENS.set(marker_of(node).map(|start| cx.offset() + start));
+        }
+        None
+    }
+}
+
+/// Where the marker begins that is all of the first line of the quote `node`.
+fn marker_of(node: &mdast::Node) -> Option<usize> {
+    let mdast::Node::Blockquote(quote) = node else {
+        return None;
+    };
+    let mdast::Node::Paragraph(first) = quote.children.first()? else {
+        return None;
+    };
+    let mdast::Node::Text(text) = first.children.first()? else {
+        return None;
+    };
+    kind_of(&text.value)?;
+    let alone = matches!(first.children.get(1), None | Some(mdast::Node::Break(_)));
+    let position = text.position.as_ref().filter(|_| alone)?;
+    Some(position.start.offset)
+}
+
+pub struct NoteTitlePlugin {
+    /// The app's language ([`revision`]).
+    pub locale: &'static str,
+}
 
 impl MarkdownPlugin for NoteTitlePlugin {
     fn name(&self) -> &str {
@@ -37,14 +95,13 @@ impl MarkdownPlugin for NoteTitlePlugin {
             return None;
         };
         let kind = kind_of(&text.value)?;
-        let position = node.position()?;
-        let (start, end) = (position.start.offset, position.end.offset);
-        if !opens_a_quote(cx.source(), start, end) {
+        let at = cx.offset() + node.position()?.start.offset;
+        if OPENS.take() != Some(at) {
             return None;
         }
-        let at = cx.offset() + start;
-        // Copied as it was written.
-        Some(MarkdownNode::new("conduit-note-title", Title { kind, at }).text(text.value.clone()))
+        // The title is all there is of the marker: read out, found and copied too.
+        let label = label(kind, &L10n::new(self.locale));
+        Some(MarkdownNode::new("conduit-note-title", Title { kind, at }).text(label))
     }
 
     fn render_inline(
@@ -79,43 +136,22 @@ impl MarkdownPlugin for NoteTitlePlugin {
     }
 }
 
+/// What a note of `kind` is called.
+pub fn label(kind: &str, l10n: &L10n) -> String {
+    match kind {
+        "tip" => l10n.alert_tip(),
+        "important" => l10n.alert_important(),
+        "warning" => l10n.alert_warning(),
+        "caution" => l10n.alert_caution(),
+        _ => l10n.alert_note(),
+    }
+}
+
 fn kind_of(text: &str) -> Option<&'static str> {
     let name = text.trim().strip_prefix("[!")?.strip_suffix(']')?;
     KINDS
         .into_iter()
         .find(|kind| kind.eq_ignore_ascii_case(name))
-}
-
-/// Whether the text from `start` to `end` is all that stands on the first line of
-/// a quote in `source`.
-fn opens_a_quote(source: &str, start: usize, end: usize) -> bool {
-    let (Some(before), Some(after)) = (source.get(..start), source.get(end..)) else {
-        return false;
-    };
-    let from = before.rfind('\n').map_or(0, |at| at + 1);
-    let lead = &before[from..];
-    let rest = after.split('\n').next().unwrap_or_default().trim();
-    // The text of an escaped marker (`\[!NOTE\]`) begins behind its backslash.
-    let lead = lead.strip_suffix('\\').unwrap_or(lead);
-    let Some(quote) = lead.rfind('>') else {
-        return false;
-    };
-    if !lead[quote + 1..].trim().is_empty() || !is_lead(lead) || !(rest.is_empty() || rest == "\\")
-    {
-        return false;
-    }
-    // The line above goes on in the same quote.
-    let above = before[..from].trim_end_matches('\n').rsplit('\n').next();
-    let above = above.filter(|_| from > 0 && !before[..from].ends_with("\n\n"));
-    !above.is_some_and(|line| {
-        line.as_bytes().get(quote) == Some(&b'>') && line.get(..quote).is_some_and(is_lead)
-    })
-}
-
-/// Only what quotes and list items put before a line's words.
-fn is_lead(text: &str) -> bool {
-    text.chars()
-        .all(|c| matches!(c, ' ' | '\t' | '>' | '-' | '+' | '*' | '.' | ')') || c.is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -128,8 +164,8 @@ mod tests {
     struct Page(Entity<TextViewState>);
 
     impl Render for Page {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let text = super::super::markdown::chat_text(&self.0, "a1".into());
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let text = super::super::markdown::chat_text(&self.0, "a1".into(), cx.l10n());
             div()
                 .flex()
                 .flex_col()
@@ -177,7 +213,14 @@ mod tests {
                 "- > [!NOTE]  \n  > a\n\n  > [!TIP]  \n  > b",
                 vec!["Note", "Tip"],
             ),
+            // Each item's quote is one of its own.
+            ("- > First  \n- > [!NOTE]", vec!["Note"]),
+            ("> First\n\n- > [!NOTE]", vec!["Note"]),
             // No marker of a note's.
+            ("- > Words  \n  > [!NOTE]", vec![]),
+            ("- > Words  \n   > [!NOTE]", vec![]),
+            ("- > Words\n  >\n  > [!NOTE]", vec![]),
+            ("- a\n  > [!NOTE] **More**", vec![]),
             ("- a\n  > Quote  \n  > [!NOTE]  \n  > More", vec![]),
             ("- a\n  > [!NOTE] More", vec![]),
             ("- a\n  > [!DANGER]  \n  > Body", vec![]),
@@ -203,5 +246,29 @@ mod tests {
             below("- a\n  > [!NOTE]  \n  > Body"),
             below("- a\n  > Plain  \n  > Body")
         );
+    }
+
+    /// The marker has one name for VoiceOver, the title in the app's language, and
+    /// is that in the text that an answer is read out by.
+    #[gpui_kit::test]
+    fn a_title_is_read_as_the_title_alone(cx: &mut TestAppContext) {
+        let (state, vcx) = page(cx);
+        state.update(vcx, |s, cx| s.set_text("- a\n  > [!NOTE]  \n  > Body", cx));
+        for locale in ["en", "de"] {
+            let title = L10n::new(locale).alert_note();
+            vcx.update(|window, cx| {
+                cx.set_global(L10n::new(locale));
+                window.refresh();
+            });
+            vcx.run_until_parked();
+            let nodes = crate::views::test_nodes(vcx);
+            assert!(nodes.contains(&("Note".into(), title.clone())), "{nodes:?}");
+            assert!(
+                !nodes.iter().any(|(_, name)| name.contains("[!")),
+                "{nodes:?}"
+            );
+            let read = state.read_with(vcx, |s, _| s.rendered_text().as_str().to_string());
+            assert!(read.contains(&title) && !read.contains("[!"), "{read}");
+        }
     }
 }
