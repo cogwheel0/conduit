@@ -30,9 +30,9 @@ extension HermesServiceSessionChanges on HermesService {
     final generation = _generationNow;
     final deletes = _deletes;
     _container.invalidate(hermesHiddenSessionsProvider);
-    final hidden = await readSettled(
+    final hidden = await readFirstAnswer(
       _container,
-      hermesHiddenSessionsProvider.future,
+      hermesHiddenSessionsProvider,
     );
     if (generation != _generationNow) _stillServer(generation);
     return HermesSessions(

@@ -364,9 +364,9 @@ final class FilesService {
     }
     String? imageUrl;
     try {
-      final model = await readSettled(
+      final model = await readFirstAnswer(
         _container,
-        workspaceModelDetailProvider(modelId).future,
+        workspaceModelDetailProvider(modelId),
       );
       if (model != null) {
         imageUrl = WorkspaceModelDraft.fromSummary(model).profileImageUrl;
