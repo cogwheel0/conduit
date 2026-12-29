@@ -48,6 +48,9 @@ StoredComposerModel? waitingModel(ChatModelRead read) {
 /// has that chat wait for it when the words are shown again: after a start, on a
 /// folder's page, or back from another chat.
 ///
+/// Without an account New Chat goes on with the model used last, and that counts as
+/// picked: there is no usual one that everything goes to, but other connections.
+///
 /// The host's start holds it. Hermes' words have a place of their own, which says
 /// whose they are. Where each window has a model of its own, the windows do this.
 final newChatModelProvider = Provider<void>((ref) {
@@ -60,6 +63,7 @@ final newChatModelProvider = Provider<void>((ref) {
     container.listen(chatPicksSessionProvider, (_, _) => keeper.look()),
     container.listen(selectedModelProvider, (_, _) => keeper.keep()),
     container.listen(isManualModelSelectionProvider, (_, _) => keeper.keep()),
+    container.listen(activeConversationProvider, (_, _) => keeper.used()),
   ];
   ref.onDispose(() {
     for (final one in listening) {
@@ -74,6 +78,9 @@ final class _Keeper {
 
   final Ref _ref;
   ({ComposerDraftKey place, Object conversation})? _shown;
+
+  /// The model used last in this run: picked, or that of the last chat shown.
+  String? _used;
 
   T _read<T>(ProviderListenable<T> provider) => _ref.container.read(provider);
 
@@ -92,6 +99,18 @@ final class _Keeper {
   Model? get _picked => _read(isManualModelSelectionProvider)
       ? _read(selectedModelProvider)
       : null;
+
+  /// [_picked], or the one used last where that goes on ([newChatModelProvider]).
+  Model? _chosenFor(ComposerDraftContext place) {
+    if (_picked case final picked?) return picked;
+    final shown = _read(selectedModelProvider);
+    return place.owner.account == 'local' && shown?.id == _used ? shown : null;
+  }
+
+  void used() {
+    if (_read(activeConversationProvider) == null) return;
+    _used = _read(selectedModelProvider)?.id ?? _used;
+  }
 
   void look() {
     final place = _place;
@@ -125,16 +144,20 @@ final class _Keeper {
     if (model == null) {
       // The last place's, of the same new chat.
       if (waitingModel(_read) != null) waiting.picked();
-      return;
+      return keep();
     }
     if (_read(reviewerModeProvider)) return;
     waiting.wait(model);
+    _used = model.id;
     showChatModel(_ref);
   }
 
   void keep() {
-    final (place, model) = (_place, _picked);
-    if (place == null || model == null) return;
+    used();
+    if (_picked case final picked?) _used = picked.id;
+    final place = _place;
+    final model = place == null ? null : _chosenFor(place);
+    if (place == null || model == null || waitingModel(_read) != null) return;
     final stored = storedModel(_read, model);
     unawaited(
       _quietly(() => place.store!.saveModel(place.scope, place.chatId, stored)),

@@ -9,7 +9,9 @@ import 'package:conduit_core/features/chat/composer/new_chat_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -90,6 +92,60 @@ void main() {
       box.replacePlainText(words);
       await settle();
       app.container.dispose();
+    }
+
+    if (!signedIn) {
+      for (final profile in [
+        for (final (id, adapter, url) in [
+          ('shed', kOllamaAdapterKey, 'http://shed.example'),
+          ('pier', kOpenAiCompatibleAdapterKey, 'https://pier.example/v1'),
+          ('router', kOpenAiCompatibleAdapterKey, kOpenRouterApiBaseUrl),
+        ])
+          DirectConnectionProfile(
+            id: id,
+            name: id,
+            adapterKey: adapter,
+            baseUrl: url,
+          ),
+        DirectConnectionProfile.appleOnDevice(),
+        DirectConnectionProfile.applePrivateCloudCompute(),
+      ]) {
+        test('no account: what is written on ${profile.name}, the one used last, '
+            'comes back on it', () async {
+          Model listed(ModelsApp app) => app.registry
+              .replaceProfileModels(profile, [DirectRemoteModel(id: 'sample')])
+              .single;
+          final (app: first, box: typed) = await run();
+          final last = listed(first);
+          first.discovery.list([mint(first, 'cloud'), last]);
+          await settle();
+          // A chat on it, whose model nobody picked here.
+          open(first, _chat.copyWith(model: last.id));
+          await settle();
+          check(selected(first)).identicalTo(last);
+          startNewChat(first.container);
+          await settle();
+          check(selected(first)).identicalTo(last);
+          typed.replacePlainText('When is it low?');
+          await settle();
+          first.container.dispose();
+
+          final (:app, :box) = await run();
+          final again = listed(app);
+          app.discovery.list([mint(app, 'cloud'), again]);
+          await settle();
+          check(box.text).equals('When is it low?');
+          check(selected(app)).identicalTo(again);
+          app.container.dispose();
+
+          final (app: gone, box: left) = await run();
+          gone.discovery.list([mint(gone, 'cloud')]);
+          await settle();
+          check(selected(gone)).isNull();
+          check(left.text).equals('When is it low?');
+          await refused(gone);
+        });
+      }
     }
 
     group(signedIn ? 'signed in:' : 'no account:', () {
@@ -269,7 +325,8 @@ void main() {
         app.discovery.list([mint(app, 'cloud'), mint(app, 'local')]);
         await settle();
         check(box.text).equals('And high?');
-        check(selected(app)?.id).not((it) => it.equals(localId));
+        // Without an account New Chat goes on with the one used last.
+        check(selected(app)?.id == localId).equals(!signedIn);
       });
     });
   }
