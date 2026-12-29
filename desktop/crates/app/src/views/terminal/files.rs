@@ -119,11 +119,24 @@ struct Editing {
     input: Entity<InputState>,
 }
 
+/// What something was asked for in: its answer is for there, or for nowhere.
+#[derive(Clone, PartialEq)]
+struct Place {
+    handle: Option<String>,
+    folder: String,
+}
+
 pub struct FilesView {
     stores: Stores,
     handle: Option<String>,
+    /// The daemon has no such [`Self::handle`] any more: who asks next has the
+    /// terminal attached first.
+    handle_gone: bool,
     /// Where the shell started: Home.
     home: String,
+    /// Whether a terminal was shown before: attached again, it stays at
+    /// [`Self::path`].
+    opened: bool,
     path: String,
     entries: Vec<TerminalEntry>,
     loading: bool,
@@ -158,7 +171,9 @@ impl FilesView {
         Self {
             stores,
             handle: None,
+            handle_gone: false,
             home: "/".into(),
+            opened: false,
             path: "/".into(),
             entries: vec![],
             loading: false,
@@ -194,11 +209,31 @@ impl FilesView {
         window.focus(&self.focus, cx);
     }
 
-    /// Starts on `cwd` of the terminal `handle` names.
+    /// Starts on `cwd` of the terminal `handle` names, or goes on in the folder
+    /// shown where the page's terminal was attached again.
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
         self.handle = Some(handle);
+        self.handle_gone = false;
         self.home = as_dir(&cwd);
-        self.go(self.home.clone(), false, cx);
+        let folder = if self.opened { &self.path } else { &self.home }.clone();
+        self.opened = true;
+        self.go(folder, false, cx);
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            handle: self.handle.clone(),
+            folder: self.path.clone(),
+        }
+    }
+
+    pub fn is_handle_gone(&self) -> bool {
+        self.handle_gone
+    }
+
+    /// Somebody asked with the handle and heard that it is gone.
+    pub fn handle_went(&mut self) {
+        self.handle_gone = true;
     }
 
     /// There is no terminal to show the files of.
@@ -256,6 +291,9 @@ impl FilesView {
             }
             return;
         };
+        if self.handle_gone && asked {
+            return cx.emit(NeedsTerminal { asked });
+        }
         self.generation += 1;
         let generation = self.generation;
         let began = InSession::now(&self.stores.accounts, cx);
@@ -290,7 +328,8 @@ impl FilesView {
                         if e.code.as_str() == super::viewer::SESSION_ENDED {
                             cx.emit(NeedsTerminal { asked });
                         }
-                        if !over(&began, &e, cx) {
+                        f.handle_gone |= super::viewer::handle_is_missing(&e);
+                        if !f.says_failed() && !over(&began, &e, cx) {
                             let text = cx.l10n().terminal_failed_to_load_files();
                             f.toast(text, cx);
                         }
@@ -300,6 +339,12 @@ impl FilesView {
             })
             .ok();
         }));
+    }
+
+    /// Whether the list itself says that the files could not be read, in their
+    /// place.
+    fn says_failed(&self) -> bool {
+        self.failed && self.entries.is_empty()
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {
@@ -367,14 +412,19 @@ impl FilesView {
             prompt: None,
         });
         let began = InSession::now(&self.stores.accounts, cx);
+        let place = self.place();
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
             this.update(cx, |f, cx| {
-                if began.lasts(cx) {
-                    f.upload(paths, cx);
+                if !began.lasts(cx) {
+                    return;
                 }
+                if f.place() != place {
+                    return f.toast(cx.l10n().terminal_upload_failed(), cx);
+                }
+                f.upload(paths, cx);
             })
             .ok();
         })
@@ -588,6 +638,7 @@ impl FilesView {
         .destructive();
         let answer = present_sheet(window, spec, cx);
         let began = InSession::now(&self.stores.accounts, cx);
+        let place = self.place();
         cx.spawn(async move |this, cx| {
             if !answer.await {
                 return;
@@ -597,6 +648,9 @@ impl FilesView {
                     return;
                 }
                 let failed = cx.l10n().terminal_delete_failed();
+                if f.place() != place {
+                    return f.toast(failed, cx);
+                }
                 f.file_action(
                     TerminalFileOp::Delete,
                     entry.path.trim_end_matches('/').to_string(),
@@ -1032,7 +1086,9 @@ impl Render for FilesView {
         .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
-        let empty = if self.entries.is_empty() && self.editing.is_none() {
+        // A new folder being named is the first row, and the failure below it.
+        let naming = self.editing.is_some();
+        let empty = if self.entries.is_empty() && (!naming || self.failed) {
             let text = if (!ready && !self.failed) || self.loading {
                 Some(l.desktop_loading())
             } else if self.failed {
@@ -1043,10 +1099,12 @@ impl Render for FilesView {
             text.map(|text| {
                 div()
                     .id("terminal-files-empty")
+                    .debug_selector(|| "terminal-files-empty".into())
                     .role(Role::Status)
                     .aria_label(SharedString::from(text.clone()))
                     .absolute()
                     .inset_0()
+                    .when(naming, |d| d.top(px(ROW_HEIGHT)))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1098,6 +1156,8 @@ impl Render for FilesView {
             )
     }
 }
+
+const ROW_HEIGHT: f32 = 30.;
 
 enum RowData {
     New(Entity<InputState>),
@@ -1158,7 +1218,7 @@ fn file_row(
         .role(Role::ListBoxOption)
         .aria_label(SharedString::from(label))
         .aria_selected(is_selected)
-        .h(px(30.))
+        .h(px(ROW_HEIGHT))
         .mx(px(6.))
         .px(px(10.))
         .flex()
