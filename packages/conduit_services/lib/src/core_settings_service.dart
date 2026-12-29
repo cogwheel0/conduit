@@ -443,8 +443,10 @@ final class CoreSettingsService {
 
   // ---- The account's Interface settings on its server ----
 
-  /// The Interface settings of each account whose server said them in this run.
-  final _said = <String, InterfaceSettings>{};
+  /// The Interface settings of each account whose server said them in this run, and
+  /// the number they were asked for under.
+  final _said = <String, ({InterfaceSettings settings, int asked})>{};
+  int _asked = 0;
 
   /// `settings.interface`: what applies to the account in use (its own
   /// values, else the server's defaults, else Open WebUI's). Until its server
@@ -453,20 +455,19 @@ final class CoreSettingsService {
     final api = _container.read(apiServiceProvider);
     if (api == null) return const InterfaceSettingsDto();
     final account = api.serverConfig.id;
-    final known = _said[account] ?? lastInterfaceSettings(account);
-    final read = _readInterface(api);
+    final known = _said[account]?.settings ?? lastInterfaceSettings(account);
+    final read = _readInterface(api, api.captureAuthSnapshot());
     if (known == null) return interfaceDto(await read);
     // A server that is away can take its time to say so.
-    unawaited(
-      read.then<void>((now) {
-        if (now != known) _tellInterfaceChanged();
-      }, onError: (Object _) {}),
-    );
+    read.ignore();
     return interfaceDto(known);
   }
 
-  Future<InterfaceSettings> _readInterface(ApiService api) async {
-    final snapshot = api.captureAuthSnapshot();
+  Future<InterfaceSettings> _readInterface(
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    final asked = ++_asked;
     final defaults = interfaceDefaultsOf(
       api.serverConfig.id,
       await api.getServerInterfaceDefaults(),
@@ -475,14 +476,27 @@ final class CoreSettingsService {
       await api.getUserSettings(authSnapshot: snapshot),
       serverDefaults: defaults,
     );
-    if (defaults != null) await _serverSaid(api, settings);
-    return settings;
+    return _serverSaid(api, settings, asked, whole: defaults != null);
   }
 
-  Future<void> _serverSaid(ApiService api, InterfaceSettings settings) {
+  /// Takes [settings], unless something asked for later than [asked] is here, and
+  /// tells the windows if that changes them. What holds then. Only the [whole] of
+  /// them, the server's defaults included, is kept for the next start.
+  Future<InterfaceSettings> _serverSaid(
+    ApiService api,
+    InterfaceSettings settings,
+    int asked, {
+    required bool whole,
+  }) async {
     final account = api.serverConfig.id;
-    _said[account] = settings;
-    return keepInterfaceSettings(account, settings);
+    final last = _said[account];
+    if (last != null && last.asked > asked) return last.settings;
+    _said[account] = (settings: settings, asked: asked);
+    if (settings != (last?.settings ?? lastInterfaceSettings(account))) {
+      _tellInterfaceChanged();
+    }
+    if (whole) await keepInterfaceSettings(account, settings);
+    return settings;
   }
 
   void _tellInterfaceChanged() {
@@ -523,22 +537,18 @@ final class CoreSettingsService {
     InterfaceSettingsPatch patch,
   ) async {
     final change = interfaceChange(patch);
+    if (change.isEmpty) return interfaceDto(await _readInterface(api, snapshot));
     final defaults = interfaceDefaultsOf(
       api.serverConfig.id,
       await api.getServerInterfaceDefaults(),
     );
-    final saved = change.isEmpty
-        ? InterfaceSettings.fromUserSettings(
-            await api.getUserSettings(authSnapshot: snapshot),
-            serverDefaults: defaults,
-          )
-        : await api.updateUserInterfaceSettings(
-            change,
-            serverDefaults: defaults ?? const {},
-            authSnapshot: snapshot,
-          );
-    if (defaults != null) await _serverSaid(api, saved);
-    if (!change.isEmpty) _tellInterfaceChanged();
+    final saved = await api.updateUserInterfaceSettings(
+      change,
+      serverDefaults: defaults ?? const {},
+      authSnapshot: snapshot,
+    );
+    // A read from before its end may not have seen it.
+    await _serverSaid(api, saved, ++_asked, whole: defaults != null);
     return interfaceDto(saved);
   }
 

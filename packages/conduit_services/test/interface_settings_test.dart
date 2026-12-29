@@ -6,7 +6,9 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart' show InMemoryKeyValueStore;
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/last_interface_settings.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -46,6 +48,9 @@ final class _MayBeAway implements HttpClientAdapter {
     reachable?.call(!value);
   }
 
+  /// Holds back the answer to the next request for the settings, as they are then.
+  Completer<void> Function()? holdNext;
+
   /// Only its `/api/config` can't be read.
   bool configAway = false;
 
@@ -65,7 +70,13 @@ final class _MayBeAway implements HttpClientAdapter {
         reason: 'away',
       );
     }
-    if (!config) return _server.fetch(options, requestStream, cancelFuture);
+    if (!config) {
+      final held = holdNext?.call();
+      holdNext = null;
+      final answer = await _server.fetch(options, requestStream, cancelFuture);
+      await held?.future;
+      return answer;
+    }
     return ResponseBody.fromString(
       '{"ui": {"default_interface_settings": {"widescreenMode": true}}}',
       200,
@@ -369,6 +380,105 @@ void main() {
     );
     server.away = false;
     await off.future;
+  });
+
+  group('what was asked for last holds:', () {
+    late _MayBeAway server;
+    late CoreSettingsService settings;
+    late List<bool> shown;
+
+    void bubble(bool on) => server.settings = <String, dynamic>{
+      'ui': <String, dynamic>{'chatBubble': on},
+    };
+
+    setUp(() {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      server = _MayBeAway(const {});
+      bubble(false);
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'harbour',
+          name: 'Interface',
+          url: 'https://example.test',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      );
+      api.dio.httpClientAdapter = server;
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWith((ref) => api)],
+      );
+      addTearDown(container.dispose);
+      final events = EventBus();
+      settings = CoreSettingsService(container, events: events);
+      addTearDown(settings.dispose);
+      shown = [];
+      // As a window does at each word of a change.
+      events.attach('window', (_) async {
+        shown.add((await settings.interface()).chatBubble);
+      });
+    });
+
+    /// Begins a read whose answer is on its way until the result is completed.
+    Future<Completer<void>> begin() async {
+      final (asked, answer) = (Completer<void>(), Completer<void>());
+      server.holdNext = () {
+        asked.complete();
+        return answer;
+      };
+      unawaited(settings.interface());
+      await asked.future;
+      await pumpEventQueue();
+      return answer;
+    }
+
+    test('a change, over a read from before it', () async {
+      await settings.interface();
+      final read = await begin();
+      await settings.setInterface(
+        const InterfaceSettingsPatch(chatBubble: true),
+      );
+      server.away = true;
+      read.complete();
+      await pumpEventQueue();
+      check((await settings.interface()).chatBubble).isTrue();
+      check(shown).last.isTrue();
+      check(lastInterfaceSettings('harbour')![InterfaceSwitch.chatBubble])
+          .isTrue();
+    });
+
+    for (final crossed in [false, true]) {
+      test('the later of two reads, ${crossed ? 'also if it ends first' : 'back '
+              'to what was there'}', () async {
+        await settings.interface();
+        await pumpEventQueue();
+        bubble(true);
+        final first = await begin();
+        bubble(false);
+        final second = await begin();
+        server.away = true;
+        for (final read in crossed ? [second, first] : [first, second]) {
+          read.complete();
+          await pumpEventQueue();
+        }
+        check((await settings.interface()).chatBubble).isFalse();
+        check(shown).last.isFalse();
+        check(lastInterfaceSettings('harbour')![InterfaceSwitch.chatBubble])
+            .isFalse();
+      });
+    }
+
+    test('also where the server\'s defaults were never read', () async {
+      server.configAway = true;
+      check((await settings.interface()).chatBubble).isFalse();
+      await settings.setInterface(
+        const InterfaceSettingsPatch(chatBubble: true),
+      );
+      server.away = true;
+      check((await settings.interface()).chatBubble).isTrue();
+      check(lastInterfaceSettings('harbour')).isNull();
+    });
   });
 
   test('without an Open WebUI account they do not apply, and a change is '
