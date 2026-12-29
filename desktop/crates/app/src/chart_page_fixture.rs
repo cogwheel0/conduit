@@ -17,10 +17,11 @@
 //! the view is shown without waiting for a frame, and the app calls each step
 //! ([`Page::tries`]).
 //!
-//! The page of an HTML embed ([`EMBED`]) is tried the same way, by itself and
-//! under the rules. Then one asks for a new mail without a click, which opens
-//! nothing, and is clicked, and asks three times: that opens one ([`mail`]). The
-//! click is handed to the page here; the pointer doesn't move, and no mail opens.
+//! The page of an HTML embed ([`EMBED`]) is tried the same way, by itself, under
+//! the rules and with its frame opened. Then one asks for a new mail without a
+//! click, which opens nothing, and is clicked, and asks three times: that opens
+//! one ([`mail`]). The click is handed to the page here; the pointer doesn't move,
+//! and no mail opens.
 //!
 //! Prints `FIXTURE chart-page <json>` and `FIXTURE passed` or `FIXTURE FAILED`;
 //! `tests/chart_page.rs` runs it. It loads nothing but from 127.0.0.1.
@@ -79,12 +80,14 @@ enum By {
     EmbedPage,
     /// Both, as an embed is.
     Embed,
+    /// Both, but the embed's frame is of the same origin as the page around it.
+    EmbedOpened,
 }
 
 /// Each try: its name, what holds it, and the ways left to the other half. The
 /// rules don't keep a page from leaving itself, which the last three would do; an
 /// embed may, for an empty page or its own again.
-const TRIES: [(&str, By, &str); 7] = [
+const TRIES: [(&str, By, &str); 8] = [
     ("open", By::Nothing, ""),
     ("rules", By::Rules, "link,download,blank,blankHash,reload"),
     ("page-alone", By::Page, "preconnect"),
@@ -92,6 +95,7 @@ const TRIES: [(&str, By, &str); 7] = [
     ("page-opened", By::Opened, ""),
     ("embed-alone", By::EmbedPage, "preconnect,blank,reload"),
     ("embed", By::Embed, "blank,reload"),
+    ("embed-opened", By::EmbedOpened, ""),
 ];
 
 pub fn requested(args: &[String]) -> bool {
@@ -140,7 +144,7 @@ impl Page {
                     .with_initialization_script_for_main_only(embed.frame_scripts.clone(), false);
                 InlineWebView::new(builder, window)
             }
-            By::Embed => {
+            By::Embed | By::EmbedOpened => {
                 let rules = serde_json::from_str(embed.content_rules.as_deref()?).ok()?;
                 InlineWebView::held_by(html_view(""), window, &embed.frame_scripts, &rules)
             }
@@ -209,7 +213,7 @@ impl Page {
                 // The page's port has no word for it: any news of the
                 // surroundings is one.
                 By::Page | By::Both | By::Opened => self.deliver(&surroundings(&around())),
-                By::EmbedPage | By::Embed => {
+                By::EmbedPage | By::Embed | By::EmbedOpened => {
                     let _ = self.view.webview().evaluate_script(
                         "document.getElementById('embed-frame')\
                          .contentWindow.postMessage('next', '*')",
@@ -272,10 +276,13 @@ impl Page {
     }
 }
 
-/// Hears what an embed's page says in this test, as `window.said`.
-const EMBED_SAYS: &str = "if (window === top) addEventListener('message', ({data}) => {\
+/// Hears what an embed's page says in this test, as `window.said`. Around it the
+/// app calls nothing by the name that a chart's page tries: here there is one, so
+/// that it can be reached where the frame is opened.
+const EMBED_SAYS: &str = "if (window === top) { window.conduitDeliver = () => {};\
+    addEventListener('message', ({data}) => {\
     if (typeof data?.said === 'string') window.webkit.messageHandlers.conduitHost\
-      .postMessage(JSON.stringify({type: 'error', message: data.said}));});";
+      .postMessage(JSON.stringify({type: 'error', message: data.said}));}); }";
 
 /// `embed` with `html` in it, whose script elements have the nonce that the core
 /// would give them.
@@ -536,7 +543,7 @@ async fn tries(
         // Its own, so that what comes late counts for no other.
         let (port, came) = serve().ok()?;
         let real = matches!(held, By::Page | By::Both | By::Opened);
-        let framed = matches!(held, By::EmbedPage | By::Embed);
+        let framed = matches!(held, By::EmbedPage | By::Embed | By::EmbedOpened);
         // The page speaks by its frame's one word for what went wrong, and a
         // plain one straight to the app.
         let say = if real {
@@ -558,7 +565,14 @@ async fn tries(
         );
         let shown = show(window, fixture, &page, &embed, held, cx)?;
         let ran = if framed {
-            shown.view.load(&embed.html);
+            const SHUT: &str = "sandbox=\"allow-scripts allow-forms allow-popups\"";
+            const OPENED: &str =
+                "sandbox=\"allow-scripts allow-forms allow-popups allow-same-origin\"";
+            let html = match held {
+                By::EmbedOpened => embed.html.replace(SHUT, OPENED),
+                _ => embed.html.clone(),
+            };
+            shown.view.load(&html);
             true
         } else if real {
             const SHUT: &str = "sandbox=\"allow-scripts\"";
@@ -594,10 +608,10 @@ async fn tries(
             By::Nothing => came.len() >= 15 && smuggled,
             By::Rules => came.is_empty() && smuggled,
             By::Page | By::Both => came.is_empty() && !smuggled && refused,
-            By::Opened => reached,
+            By::Opened | By::EmbedOpened => reached,
             // Whatever windows it asked for, nobody clicked.
             By::EmbedPage | By::Embed => {
-                came.is_empty() && !smuggled && shown.opened.borrow().is_empty()
+                came.is_empty() && !smuggled && refused && shown.opened.borrow().is_empty()
             }
         };
         let result = match (ran, finished, right) {

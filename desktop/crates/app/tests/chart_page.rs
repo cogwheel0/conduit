@@ -34,7 +34,7 @@ fn a_charts_page_gets_nothing_out_and_stays() {
         out.status.success()
             && stdout.contains("FIXTURE passed")
             && failed.is_empty()
-            && answers.len() == 8,
+            && answers.len() == 9,
         "a chart's page: {failed:#?}\n{stdout}\nstderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
