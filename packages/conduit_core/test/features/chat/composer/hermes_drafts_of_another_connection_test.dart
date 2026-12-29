@@ -2,15 +2,20 @@
 /// written and as it is read.
 library;
 
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sent_words.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -57,6 +62,17 @@ final class _Config extends HermesConfigController {
   List<HermesConnectionProfile> get connections => const [_harbour, _orchard];
 }
 
+final class _Sessions extends HermesSessionsController {
+  _Sessions(this.twin);
+
+  final bool twin;
+
+  @override
+  Future<List<HermesSessionSummary>> build() async => [
+    if (twin) HermesSessionSummary(id: 'tides', title: 'Of its own'),
+  ];
+}
+
 final class _InUse extends Notifier<String> {
   @override
   String build() => _harbour.id;
@@ -75,6 +91,9 @@ void main() {
   late AppDatabase device;
   late ProviderContainer app;
 
+  /// Whether the connection in use lists a session of the chat's id.
+  late bool twin;
+
   void start(HermesConnectionProfile inUse, {HermesConnectionProfile? of}) {
     app = ProviderContainer(
       overrides: [
@@ -89,8 +108,10 @@ void main() {
           (ref) => ref.watch(_inUse),
         ),
         hermesConnectionsProvider.overrideWithValue(const [_harbour, _orchard]),
+        hermesSessionsProvider.overrideWith(() => _Sessions(twin)),
       ],
     );
+    if (twin) app.listen(hermesSessionsProvider, (_, _) {});
     app.read(_inUse.notifier).use(inUse);
     app
         .read(activeConversationProvider.notifier)
@@ -116,6 +137,7 @@ void main() {
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     device = AppDatabase(NativeDatabase.memory());
+    twin = false;
   });
   tearDown(() async {
     app.dispose();
@@ -146,36 +168,100 @@ void main() {
   });
 
   String written(String text) => '{"v":1,"text":"$text","mentions":[]}';
+  Future<List<Object>> stored() async => [
+    ...await device.select(device.composerDrafts).get(),
+    ...await device.select(device.composerItems).get(),
+    ...await device.select(device.composerRecordings).get(),
+  ];
+  Future<void> record(HermesConnectionProfile at) async {
+    final writer = await ComposerDraftStore(device).recordings.begin(
+      id: 'a recording',
+      scope: _scope(at),
+      chatId: _chat,
+      onFailure: () {},
+    );
+    writer.add(Uint8List(3200));
+    await writer.close();
+  }
+
   for (final (host, form) in [
     ('a window', (String text) => text),
     ('the phones', written),
   ]) {
-    test('words of $host kept with the connection in use move to the chat\'s own '
-        'as they are seen, below what is there', () async {
+    test('words, files and recordings of $host kept with the connection in use '
+        'move to the chat\'s own as it is opened', () async {
       final store = ComposerDraftStore(device);
       await store.save(_scope(_harbour), _chat, form('Pack the kite.'));
       await store.saveItems(_scope(_harbour), _chat, ['a file']);
+      await record(_harbour);
 
       // Not seen today either.
       start(_orchard);
       check((await shown()).$1).isNull();
-      check(await lies(_harbour)).isNotNull();
       app.dispose();
-      await store.save(_scope(_orchard), _chat, form('Low at six?'));
 
       start(_harbour);
+      // The recordings are asked for first.
+      final box = app.read(composerDraftContextProvider);
+      check(
+        await box.store!.recordings.watchListed(box.scope, box.chatId).first,
+      ).length.equals(1);
       final (words, items) = await shown();
-      check(words).isNotNull()
-        ..contains('Low at six?')
-        ..contains('Pack the kite.')
-        ..has((text) => text.indexOf('Pack') - text.indexOf('Low'), 'below')
-            .isGreaterThan(0);
+      check(words).equals(form('Pack the kite.'));
       check(items).deepEquals(['a file']);
       check(await lies(_harbour)).isNull();
-      check((await shown()).$1, because: 'once only').equals(words);
       app.dispose();
       start(_orchard);
-      check((await shown()).$1).equals(words);
+      check((await shown()).$1).equals(form('Pack the kite.'));
+    });
+  }
+
+  for (final (what, put)
+      in <(String, Future<void> Function(ComposerDraftStore))>[
+        (
+          'the chat has words of its own',
+          (store) =>
+              store.save(_scope(_orchard), _chat, written('Low at six?')),
+        ),
+        (
+          'an edit waits there',
+          (store) => store.sending(
+            '0' * 36,
+            _scope(_harbour),
+            _chat,
+            const SentWords(
+              'Pack the red kite.',
+              edit: EditPlace.into('tides'),
+            ),
+          ),
+        ),
+        (
+          'a draft is covered there',
+          (store) => store.save(
+            _scope(_harbour),
+            _chat,
+            coverDraft(written('From outside'), (
+              draft: written('Pack the kite.'),
+              since: DateTime.utc(2026, 7, 14),
+            )),
+          ),
+        ),
+        (
+          'the one in use has a session of that id itself',
+          (_) async => twin = true,
+        ),
+      ]) {
+    test('all stays as it is where $what', () async {
+      final store = ComposerDraftStore(device);
+      await store.save(_scope(_harbour), _chat, written('Pack the kite.'));
+      await store.saveItems(_scope(_harbour), _chat, ['a file']);
+      await record(_harbour);
+      await put(store);
+      final before = await stored();
+      start(_harbour);
+      if (twin) await app.read(hermesSessionsProvider.future);
+      check((await shown()).$2).isEmpty();
+      check(await stored()).deepEquals(before);
     });
   }
 
@@ -200,20 +286,10 @@ void main() {
     box.clearAll();
   });
 
-  test('nothing more moves once the chat\'s own connection is in use', () async {
-    start(_harbour);
-    await shown();
-    app.read(_inUse.notifier).use(_orchard);
-    await ComposerDraftStore(
-      device,
-    ).save(_scope(_harbour), _chat, 'Of its twin there');
-    check((await shown()).$1).isNull();
-    check(await lies(_harbour)).equals('Of its twin there');
-  });
-
   test('a chat whose connection is not saved any more goes by the one in '
       'use', () async {
     start(_harbour, of: _quarry);
-    check(app.read(composerDraftContextProvider).scope).equals(_scope(_harbour));
+    check(app.read(composerDraftContextProvider).scope)
+        .equals(_scope(_harbour));
   });
 }

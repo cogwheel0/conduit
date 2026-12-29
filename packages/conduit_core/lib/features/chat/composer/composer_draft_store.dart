@@ -229,52 +229,43 @@ class ComposerDraftStore {
   /// Those that waited and are in a draft now, in place of what was kept of them.
   final _inDraft = <String>{};
 
-  /// The place where the draft of a chat may still lie, by its own.
-  final _elsewhere = <(String scope, String chatId), String?>{};
+  final _lookedAt = <(String from, String scope, String chatId)>{};
 
-  /// What lies at [from] for [chatId] is its draft at [scope]: the next read puts it
-  /// there, below what is there by then. Null for nowhere, from now on.
-  void takesFrom(String? from, String scope, String chatId) =>
-      _elsewhere[(scope, chatId)] = from;
+  /// What is unsent in [chatId] was kept at [from] once, and belongs to [scope].
+  /// Looked at once in a run, before anything asked for after this.
+  void takesFrom(String from, String scope, String chatId) {
+    if (!_lookedAt.add((from, scope, chatId))) return;
+    recordings.moving = _queue(() => _bringOwn(from, scope, chatId)).then(
+      (_) {},
+      onError: (Object error) => DebugLogger.warning(
+        'draft-not-moved',
+        scope: 'chat/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      ),
+    );
+  }
 
-  /// Moves what [takesFrom] told of. With what came back of messages there.
-  Future<void> _bringOwn(String scope, String chatId) =>
+  /// Only the plain case: nothing is at [scope] yet, and at [from] no edit waits,
+  /// no message is on its way and no draft is covered. Anything else stays where it
+  /// is, as it is. Nothing goes that wasn't moved in the same write.
+  Future<void> _bringOwn(String from, String scope, String chatId) =>
       _database.transaction(() async {
-        final from = _elsewhere[(scope, chatId)];
-        if (from == null) return;
-        await _putBack(from, chatId);
+        final dao = _database.composerItemsDao;
         final drafts = _database.composerDraftsDao;
-        final row = await drafts.readDraft(from, chatId);
-        final items = await _database.composerItemsDao.read(from, chatId);
-        if (row == null &&
-            items.isEmpty &&
-            !await recordings.listsAny(from, chatId)) {
+        if (await _database.keepsSentWords(scope, chatId) ||
+            !await _isIdle(scope, chatId, await dao.read(scope, chatId)) ||
+            await _database.keepsSentWords(from, chatId, but: _going)) {
           return;
         }
-        final there = await drafts.readDraft(scope, chatId);
-        await drafts.saveDraft(
-          scope: scope,
-          chatId: chatId,
-          content: _joined(there?.content ?? '', row?.content ?? ''),
-          updatedAt: _stamp(),
-        );
-        await _database.composerItemsDao.move(from, chatId, scope, chatId);
+        final row = await drafts.readDraft(from, chatId);
+        if (uncoverDraft(row?.content ?? '').covered != null) return;
+        await _putBack(from, chatId);
+        if (await _isIdle(from, chatId, await dao.read(from, chatId))) return;
+        await dao.replace(scope, chatId, const []);
+        await dao.move(from, chatId, scope, chatId);
         await _database.composerRecordingsDao.moveChat(from, chatId, scope);
-        await _database.moveSentWords(from, chatId, scope, chatId);
-        await drafts.deleteDraft(from, chatId);
+        await drafts.moveDraft(from, chatId, scope, updatedAt: _stamp());
       });
-
-  /// Two drafts of one chat, in either of the hosts' forms.
-  static String _joined(String above, String below) {
-    if (draftIsBlank(above)) return below;
-    if (draftIsBlank(below)) return above;
-    final (upper, lower) = (uncoverDraft(above), uncoverDraft(below));
-    if (_written(upper.shown) == null) return '$above\n\n$below';
-    final all = [upper.shown, lower.shown, ?lower.covered?.draft].reduce(
-      (above, below) => joinDrafts(above, below, between: '\n\n')!,
-    );
-    return coverDraft(all, upper.covered);
-  }
 
   /// [words] are sent from the draft [scope]/[chatId] as message [id], with what
   /// is stored beside its words, unless not [withItems]; with [takes] that draft
@@ -387,7 +378,6 @@ class ComposerDraftStore {
     try {
       return await _queue(
         () => _database.transaction(() async {
-          await _bringOwn(scope, chatId);
           await _putBack(scope, chatId);
           return read();
         }),

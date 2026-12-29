@@ -199,13 +199,12 @@ ComposerDraftContext resolveComposerDraftContext(
   final store = database == null
       ? null
       : read(_composerDraftStoreProvider(database));
-  if (connection != null && inUse != null) {
-    // They were once kept with the connection in use, and seen while it was.
-    store?.takesFrom(
-      inUse == hermesOwner ? null : 'hermes:$inUse',
-      scope,
-      active!.id,
-    );
+  if (connection != null &&
+      inUse != null &&
+      inUse != hermesOwner &&
+      !_isListedHere(read, active!.id)) {
+    // Once kept with the connection in use, and seen while it was.
+    store?.takesFrom('hermes:$inUse', scope, active.id);
   }
   return (
     owner: owner,
@@ -215,6 +214,23 @@ ComposerDraftContext resolveComposerDraftContext(
     temporary: temporary,
   );
 }
+
+/// Whether the Hermes in use is known to have a session of the chat [chatId]'s id
+/// itself: what is kept with it is that one's then.
+bool _isListedHere(ComposerDraftRead read, String chatId) =>
+    read(hermesSessionsProvider.exists) &&
+    read(
+      hermesSessionsProvider.select(
+        (listed) =>
+            !listed.isLoading &&
+            (listed.value?.any(
+                  (session) =>
+                      chatId ==
+                      '$kHermesSessionConversationIdPrefix${session.id}',
+                ) ??
+                false),
+      ),
+    );
 
 /// Whether the host's windows keep their drafts: as plain texts, and one for a new
 /// chat, whatever model it is for ([newChatDraftOfAnyModel]).

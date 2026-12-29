@@ -375,6 +375,22 @@ void main() {
     expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
   });
 
+  test('it is known whose it is after its connection came and went again, with '
+      'nothing of it read meanwhile', () async {
+    final bench = await _Bench.start(scopeGone: true);
+    bench.answered.ignore();
+    final ref = DraftRef(chatId: bench.chatId);
+    await bench.admin.activate(bench.harbourId);
+    await bench.admin.activate(bench.orchardId);
+    await bench.drafts.save(
+      DraftSave(chatId: bench.chatId, text: 'And the last ferry?'),
+    );
+    await bench.renewHarbour();
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
+    await bench.admin.activate(bench.harbourId);
+    expect((await bench.drafts.get(ref)).text, 'And the last ferry?');
+  });
+
   test('typing in it is its connection\'s, also after its key is renewed, and '
       'not another\'s', () async {
     final bench = await _Bench.start();
