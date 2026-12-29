@@ -216,6 +216,24 @@ void main() {
       }
     });
 
+    test("an answer with a placeholder's own text is as it was written", () {
+      String words(int index) =>
+          '${MathTokenizer.blockTokenPrefix}$index${MathTokenizer.tokenSuffix}';
+      // Each formula has the text of a placeholder twice.
+      final text = [
+        for (var index = 0; index < 12; index++)
+          '\$\$${words(index)}${words(index)}\$\$',
+        '```\n${words(12)}\n```',
+        r'$$x$$',
+      ].join('\n\n');
+      final math = MathTokenizer();
+      final tokens = tokenizeMathOutsideDetailsTags(math, text);
+      final restored = math.restore(tokens);
+      expect(restored.length, text.length);
+      expect(restored, text);
+      expect(math.spans, hasLength(13));
+    });
+
     test('a backslash span holds at least one character', () {
       expect(mathIn(r'\[\]x\] \(\)y\)'), [r'\]x', r'\)y']);
       expect(mathIn(r'a \[\] b \(\) c \['), isEmpty);

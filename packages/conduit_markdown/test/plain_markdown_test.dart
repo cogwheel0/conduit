@@ -109,6 +109,12 @@ void main() {
       expect(plain('\\(a +\n  b\\)'), r'$a + b$');
     });
 
+    test("leaves a placeholder's own text as it is", () {
+      const words =
+          '${MathTokenizer.inlineTokenPrefix}0${MathTokenizer.tokenSuffix}';
+      expect(plain('$words and \\(x\\)'), '$words and \$x\$');
+    });
+
     test('uses a longer delimiter when the TeX holds a dollar', () {
       expect(plain(r'\(\$5\)'), r'$$\$5$$');
       expect(plain(r'\(5\$\)'), r'$$ 5\$ $$');

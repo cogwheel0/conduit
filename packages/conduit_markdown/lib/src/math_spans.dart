@@ -203,7 +203,18 @@ final class MathTokenizer {
   /// What sets a display token apart, where that is not [_atTheMargin].
   final Map<String, FormulaPlace> _places = {};
 
-  /// The number the next token will carry.
+  /// The numbers that the text has in words like a token's, its `_` escaped or
+  /// not. No token takes one, so those words are never replaced.
+  final _written = <String>{};
+
+  static final _likeToken = RegExp(r'LATEX\\?_(?:BLOCK|INLINE)\\?_(\d+)');
+
+  void _keepWritten(String text) {
+    if (!text.contains('LATEX')) return;
+    _written.addAll(_likeToken.allMatches(text).map((match) => match[1]!));
+  }
+
+  /// The number the next token will carry, or one before it.
   int get nextIndex => _next;
 
   /// Every span found so far, keyed by its token, in the order found.
@@ -218,6 +229,7 @@ final class MathTokenizer {
   /// [spans]. Display tokens are returned as `'\n\n<token>\n\n'`.
   String tokenize(String content) {
     if (!mayContainMath(content)) return content;
+    _keepWritten(content);
     var result = content;
 
     if (result.contains(r'\[')) {
@@ -347,6 +359,9 @@ final class MathTokenizer {
     final display =
         delimiter == MathDelimiter.bracket ||
         delimiter == MathDelimiter.doubleDollar;
+    while (_written.contains('$_next')) {
+      _next++;
+    }
     final key =
         '${display ? blockTokenPrefix : inlineTokenPrefix}${_next++}'
         '$tokenSuffix';
@@ -595,6 +610,8 @@ String tokenizeMathOutsideDetailsTags(
   String Function(String line)? written,
 }) {
   if (!MathTokenizer.mayContainMath(text)) return text;
+  // The code, too, which no formula is taken from.
+  tokenizer._keepWritten(text);
   final lines = text.split('\n');
   final fenced = fencedLines(lines);
   if (!fenced.contains(true)) {

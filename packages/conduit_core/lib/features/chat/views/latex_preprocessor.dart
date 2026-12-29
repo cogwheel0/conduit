@@ -66,7 +66,9 @@ class LatexPreprocessor {
       final expressions = entry.value.isDisplay
           ? _blockExpressions
           : _inlineExpressions;
-      expressions[entry.key] = unescapeStoredText(entry.value.tex);
+      expressions[entry.key] = unescapeStoredText(
+        _tokenizer.restore(entry.value.tex),
+      );
     }
     return result;
   }
