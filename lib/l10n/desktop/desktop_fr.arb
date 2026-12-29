@@ -2165,6 +2165,7 @@
   "desktopAutoSendElsewhereDescription": "Envoie votre message dès la fin de la dictée, dans les discussions qui n’utilisent pas de compte Open WebUI.",
   "desktopFolderAutomationBy": "Par {name}",
   "desktopContinueResponse": "Continuer la réponse",
+  "desktopHttpsThenSendAgain": "Ce serveur n'accepte les messages qu'à son adresse https. Choisissez Utiliser https, puis envoyez à nouveau votre message.",
   "desktopCloneChat": "Dupliquer la conversation",
   "desktopSharedLinkNoAccountTitle": "Aucun compte sur {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit n’ouvre une conversation partagée que depuis un serveur auquel vous êtes connecté. Vous pouvez ouvrir celle-ci dans votre navigateur.",

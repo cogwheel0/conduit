@@ -2165,6 +2165,7 @@
   "desktopAutoSendElsewhereDescription": "Envía tu mensaje en cuanto termina el dictado, en los chats que no usan una cuenta de Open WebUI.",
   "desktopFolderAutomationBy": "De {name}",
   "desktopContinueResponse": "Continuar respuesta",
+  "desktopHttpsThenSendAgain": "Este servidor solo acepta mensajes en su dirección https. Elige Usar https y luego envía de nuevo tu mensaje.",
   "desktopCloneChat": "Clonar chat",
   "desktopSharedLinkNoAccountTitle": "Sin cuenta en {server}",
   "desktopSharedLinkNoAccountMessage": "Conduit solo abre un chat compartido desde un servidor en el que has iniciado sesión. Puedes abrir este en tu navegador.",

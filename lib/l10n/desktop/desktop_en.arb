@@ -7412,6 +7412,10 @@
   "@desktopContinueResponse": {
     "description": "Item in an answer's More menu on the desktop: the model keeps writing the chat's last answer in that same message (Open WebUI's Continue Response)."
   },
+  "desktopHttpsThenSendAgain": "This server only takes messages at its https address. Choose Use https, then send your message again.",
+  "@desktopHttpsThenSendAgain": {
+    "description": "On an answer that failed in a temporary chat, beside the button serverHttpsOfferAccept (Use https), which moves the server to its https:// address and sends nothing: such an answer has no Retry, so the message is to be sent again. The first sentence is queuedNeedsHttps. Name the button as serverHttpsOfferAccept does, and keep https in lower case."
+  },
   "desktopCloneChat": "Clone Chat",
   "@desktopCloneChat": {
     "description": "Button under a shared chat opened from its link on the desktop: copies it into the user's own chats (Open WebUI's Clone Chat)."

@@ -6,6 +6,7 @@ use conduit_protocol::MessageBlockDto;
 use gpui_kit::App;
 
 use super::{AssistantRow, ColumnOffer};
+use crate::l10n::ActiveL10n as _;
 use crate::views::chat::hermes_blocks::Run;
 
 impl AssistantRow {
@@ -33,25 +34,36 @@ impl AssistantRow {
         }))
     }
 
-    /// Whether the error `block` offers Use https: its server's `http` address is
-    /// why, that is in use still, and the answer can be asked for again after it.
-    pub(in crate::views::chat) fn uses_https(&self, block: &MessageBlockDto, cx: &App) -> bool {
-        block.r#type.as_deref() == Some("failure.httpsOnly")
-            && self.run_again().is_some()
-            && super::queued::https_can_help(cx)
+    /// What the error `block` says beside Use https, where it offers that: its
+    /// server's `http` address is why, that is in use still, and the chat is one
+    /// this account writes in. Retry stands there again after it; without one, as
+    /// in a temporary chat, the message is to be sent again.
+    pub(in crate::views::chat) fn https_words(
+        &self,
+        block: &MessageBlockDto,
+        cx: &App,
+    ) -> Option<String> {
+        let offered = block.r#type.as_deref() == Some("failure.httpsOnly")
+            && !self.item.streaming
+            && self.flags.can_follow_up
+            && super::queued::https_can_help(cx);
+        offered.then(|| match self.run_again() {
+            Some(_) => cx.l10n().queued_needs_https(),
+            None => cx.l10n().desktop_https_then_send_again(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::methods;
+    use conduit_protocol::{SendTurnAccepted, methods};
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::super::{RowFlags, RowHost, RowSink};
     use super::*;
-    use crate::l10n::ActiveL10n as _;
-    use crate::stores::chat::{ChatStore, Row};
+    use crate::stores::chat::{ChatStore, PendingMessage, Row};
     use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::chat::transcript::Transcript;
 
     /// An answer of several messages is run again whole, from its first one,
     /// whichever of them failed and however the error offers it. A report the
@@ -155,20 +167,37 @@ mod tests {
     }
 
     /// Use https stands where the server's `http` address is why, only while that
-    /// is in use, and where the answer may be asked for again.
+    /// is in use, and not in a chat that is only read. What it says depends on
+    /// whether the answer can be asked for again there.
     #[gpui_kit::test]
     fn an_answer_that_failed_for_http_offers_https(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
-        for (url, failure, again, offered) in [
-            ("http://chat.example", "failure.httpsOnly", true, true),
-            ("https://chat.example", "failure.httpsOnly", true, false),
-            ("http://chat.example", "failure.unreachable", true, false),
-            ("http://chat.example", "failure.httpsOnly", false, false),
+        let l10n = crate::l10n::L10n::new("en");
+        let moves = Some(l10n.queued_needs_https());
+        let sends = Some(l10n.desktop_https_then_send_again());
+        for (url, failure, chat, offered) in [
+            ("http://chat.example", "failure.httpsOnly", "own", moves),
+            (
+                "http://chat.example",
+                "failure.httpsOnly",
+                "temporary",
+                sends,
+            ),
+            ("http://chat.example", "failure.httpsOnly", "read", None),
+            ("https://chat.example", "failure.httpsOnly", "own", None),
+            (
+                "https://chat.example",
+                "failure.httpsOnly",
+                "temporary",
+                None,
+            ),
+            ("http://chat.example", "failure.unreachable", "own", None),
         ] {
             let daemon = FakeDaemon::new();
             daemon.on::<methods::ChatsGet>(move |_| {
                 Ok(serde_json::json!({"chat": {
                     "summary": {"id": "c1", "title": "Tide", "updatedAtMs": 1},
+                    "readOnly": chat == "read",
                     "messages": [
                         {"id": "u1", "role": "user", "content": "Low?", "timestampMs": 1},
                         {"id": "a1", "role": "assistant", "content": "", "timestampMs": 2,
@@ -191,6 +220,20 @@ mod tests {
             let rpc = daemon.rpc();
             let store = cx.new(|cx| ChatStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
             let vcx = cx.add_empty_window();
+            // As the pane does with the chat a message has just started.
+            store.update(vcx, |s, cx| {
+                let accepted = SendTurnAccepted {
+                    chat_id: "c1".into(),
+                    user_message_id: "u1".into(),
+                    assistant_message_id: "a1".into(),
+                };
+                s.started(
+                    PendingMessage::new("Low?"),
+                    &accepted,
+                    chat == "temporary",
+                    cx,
+                )
+            });
             vcx.run_until_parked();
             let item = store.read_with(vcx, |s, _| s.item(Row::Stored(1)).unwrap());
             let block = item.blocks[0].clone();
@@ -200,13 +243,14 @@ mod tests {
                 server_id: None,
                 composer: None,
             };
-            let flags = RowFlags {
-                can_branch: again,
-                ..Default::default()
-            };
+            // The flags every row of the window has.
+            let transcript =
+                vcx.update(|_, cx| cx.new(|cx| Transcript::new(store.clone(), host.clone(), cx)));
+            let flags = transcript.read_with(vcx, |t, cx| t.flags(cx));
             let row = vcx.update(|_, cx| cx.new(|_| AssistantRow::new(host, item, flags)));
             row.read_with(vcx, |r, cx| {
-                assert_eq!(r.uses_https(&block, cx), offered, "{url} {failure} {again}")
+                assert_eq!(r.https_words(&block, cx), offered, "{url} {failure} {chat}");
+                assert_eq!(r.run_again().is_some(), chat == "own", "{chat}");
             });
         }
     }
