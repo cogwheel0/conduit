@@ -271,8 +271,13 @@ final class HermesDashboardRestSession implements HermesDashboardBridge {
             // One deadline for the whole reload: starting it and waiting for
             // the document, so neither can hold the queue forever.
             await Future<void>(() async {
+              // The page being left still says that it is complete. A request
+              // begun on it goes with it, and its answer is lost.
+              await page.evaluateJavaScript('window.conduitLeft = true');
               await page.reload();
-              while (await page.evaluateJavaScript('document.readyState') !=
+              while (await page.evaluateJavaScript(
+                    'window.conduitLeft ? null : document.readyState',
+                  ) !=
                   'complete') {
                 await Future<void>.delayed(readyStatePoll);
               }

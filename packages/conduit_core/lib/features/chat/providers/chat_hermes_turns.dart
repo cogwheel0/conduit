@@ -1852,9 +1852,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     ChatMessage updater(ChatMessage message) => hermesFailedMessage(
       message,
       chatMessageErrorFor(error, _hermesSource(ref)),
-      surface: error is HermesGatewaySignInRequired
-          ? hermesApiErrorSurface(error)
-          : null,
+      surface: hermesSignedOut(error) ? hermesApiErrorSurface(error) : null,
     );
     projectionStore.update(projection, updater);
     if (owner.isActive(ref)) {

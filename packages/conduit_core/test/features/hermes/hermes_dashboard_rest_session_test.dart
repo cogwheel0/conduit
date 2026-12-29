@@ -52,7 +52,8 @@ final class _FakePage implements HermesDashboardPage {
 
   @override
   Future<Object?> evaluateJavaScript(String source) async {
-    check(source).equals('document.readyState');
+    if (source == 'window.conduitLeft = true') return true;
+    check(source).equals('window.conduitLeft ? null : document.readyState');
     return readyStates.length > 1 ? readyStates.removeAt(0) : readyStates.first;
   }
 

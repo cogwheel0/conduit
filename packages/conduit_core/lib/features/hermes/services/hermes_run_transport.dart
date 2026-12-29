@@ -12,7 +12,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart'
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show hermesSentSecrets;
+    show hermesSentSecrets, hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
@@ -2338,7 +2338,7 @@ HermesErrorSurface? hermesErrorSurfaceOf(ChatMessage message) {
 /// The card for an API server refusal Conduit can classify, or null when
 /// the plain explanation is all there is to say.
 HermesErrorSurface? hermesApiErrorSurface(Object error) {
-  if (error is HermesGatewaySignInRequired) {
+  if (hermesSignedOut(error)) {
     return const HermesErrorSurface(
       layer: HermesErrorLayer.gateway,
       code: kHermesGatewaySignInRequiredCode,
