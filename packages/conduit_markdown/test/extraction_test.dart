@@ -1,4 +1,5 @@
 import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:test/test.dart';
 
 /// Guards the extraction itself.
@@ -24,6 +25,42 @@ void main() {
       );
       expect(stripped, isNot(contains('https://example.com')));
       expect(stripped, contains('text'));
+    });
+
+    test('a definition is hidden only where the parser reads one', () {
+      for (final (definition, read) in [
+        ('[m]: https://a.example/x', true),
+        ('[m]: https://a.example/a(b)c (tide)', true),
+        ('[m]: <https://a.example/x> "tide"', true),
+        ('[m]: #', true),
+        ('[m]: https://a.example/a(b', false),
+        ('[m]: https://a.example/a)b', false),
+        ('[m]: https://a.example/x (a (b)', false),
+        ('[m]: <https://a.example/x>"tide"', false),
+        ('[${'l' * 999}]: https://a.example/x', true),
+        ('[${'l' * 1000}]: https://a.example/x', false),
+      ]) {
+        final text = 'Tide.\n\n$definition';
+        final document = md.Document(extensionSet: md.ExtensionSet.gitHubWeb)
+          ..parse(text);
+        expect(document.linkReferences.isNotEmpty, read, reason: definition);
+        for (final (name, shown) in [
+          (
+            'the text',
+            ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(text),
+          ),
+          ('its pictures', picturesByName(text, hidesUnused: true).trimRight()),
+        ]) {
+          expect(shown, read ? 'Tide.' : text, reason: '$name, $definition');
+        }
+      }
+      // What isn't one is text, and what is right under it, too.
+      const log =
+          'Tide.\n\n[a]: https://a.example/a(b\n[c]: https://a.example/x';
+      expect(
+        ConduitMarkdownPreprocessor.stripLinkReferenceDefinitions(log),
+        log,
+      );
     });
 
     test('leaves a footnote where it is, also one shaped like a link reference '
