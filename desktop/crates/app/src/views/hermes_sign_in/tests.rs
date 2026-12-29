@@ -45,8 +45,8 @@ fn only_a_way_that_works_from_here_is_offered() {
     }
 }
 
-/// A list that says the sign-in has ended has the connection and its status read
-/// again, once; Hermes out of reach, the connection alone.
+/// A list that says the sign-in has ended has the connection read again, once, and
+/// its status with it, once; Hermes out of reach, the connection.
 #[gpui_kit::test]
 fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
     use crate::stores::rpc::fake::FakeDaemon;
@@ -59,15 +59,33 @@ fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
         wire(&stores, cx);
         stores
     });
-    daemon
-        .on::<methods::HermesConnectionsList>(|_| Ok(json!({"enabled": true, "connections": []})));
-    daemon.on::<methods::HermesStatus>(|_| Ok(json!({"configured": true, "reachable": true})));
+    let quay = |signed_in: bool| {
+        json!({
+            "enabled": true, "activeId": "a", "connection": "0a1b2c3d:1",
+            "connections": [{
+                "id": "a", "name": "Quay", "baseUrl": "http://127.0.0.1:20402",
+                "mode": "desktop", "desktopAuthKind": "dashboardCookie", "active": true,
+                "dashboardSignedIn": signed_in,
+            }]
+        })
+    };
+    let status = |reachable: bool| {
+        daemon.on::<methods::HermesStatus>(move |_| {
+            Ok(json!({"configured": true, "reachable": reachable}))
+        });
+    };
+    stores.hermes_admin.update(cx, |a, cx| {
+        a.adopt_connections(serde_json::from_value(quay(true)).unwrap(), cx)
+    });
+    let gone = quay(false);
+    daemon.on::<methods::HermesConnectionsList>(move |_| Ok(gone.clone()));
     let read = || {
         (
             daemon.calls::<methods::HermesConnectionsList>().len(),
             daemon.calls::<methods::HermesStatus>().len(),
         )
     };
+    status(true);
     stores.hermes_admin.update(cx, |a, cx| a.refresh_status(cx));
     cx.run_until_parked();
     assert_eq!(read(), (0, 1));
@@ -84,7 +102,7 @@ fn settings_follow_an_ended_sign_in(cx: &mut gpui_kit::TestAppContext) {
     ended(cx);
     assert_eq!(read(), (1, 2), "read again though nothing changed");
 
-    daemon.on::<methods::HermesStatus>(|_| Ok(json!({"configured": true, "reachable": false})));
+    status(false);
     stores.hermes_admin.update(cx, |a, cx| a.refresh_status(cx));
     cx.run_until_parked();
     assert_eq!(read(), (2, 3));

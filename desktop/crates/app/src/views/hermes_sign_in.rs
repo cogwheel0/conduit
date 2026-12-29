@@ -229,12 +229,10 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         if was.replace(now) || !now {
             return;
         }
-        stores.hermes_admin.update(cx, |a, cx| {
-            a.refresh_connections(cx);
-            if a.status.is_some() {
-                a.refresh_status(cx);
-            }
-        });
+        // With its sign-in gone, the store reads its status again as well.
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_connections(cx));
     }
     let was = Rc::new(Cell::new(false));
     let (s, w) = (stores.clone(), was.clone());

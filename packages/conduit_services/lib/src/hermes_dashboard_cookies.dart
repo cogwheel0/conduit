@@ -349,6 +349,8 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
       final replaced = {
         for (final cookie in jar.cookies) cookie.identity: cookie,
       };
+      final session = _sessionOf(origin);
+      session.signIns++;
       for (final cookie in taken) {
         jar.put(cookie);
       }
@@ -363,22 +365,23 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
         }
         rethrow;
       }
-      _refused.remove(_originKey(origin));
+      session.refused = false;
       return taken.any((cookie) => _isSessionCookie(cookie.name));
     });
   }
 
-  /// The dashboards, by origin key, whose own sign-in gate refused the session
-  /// held for them last.
-  final Set<String> _refused = {};
+  /// What Hermes says of the sessions held, per origin key.
+  final Map<String, _Session> _sessions = {};
+
+  _Session _sessionOf(String origin) =>
+      _sessions.putIfAbsent(_originKey(origin), _Session.new);
 
   /// Whether a dashboard session for [baseUrl]'s dashboard is held, in its
   /// own jar, and Hermes still takes it, as far as its last answer says.
   bool hasSession(String baseUrl) {
     final root = hermesDashboardRoot(baseUrl);
-    final origin = _originKey(root.toString());
-    final jar = _jars[origin];
-    if (jar == null || _refused.contains(origin)) return false;
+    final jar = _jars[_originKey(root.toString())];
+    if (jar == null || _sessionOf(root.toString()).refused) return false;
     final held = jar.identitiesFor(root.host);
     return jar.cookies.any(
       (cookie) =>
@@ -400,9 +403,8 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
       beginExchange: () => _intake(root),
       httpClient: httpClient,
     ),
-    _refused,
-    root: root,
-    origin: _originKey(root.toString()),
+    _sessionOf(root.toString()),
+    root,
   );
 
   /// Signs [root]'s dashboard session out on the server
@@ -585,38 +587,49 @@ HermesDashboardHttpClientFactory? hermesDashboardHttpClientFor(
   return () => hermesTlsHttpClient(config) ?? HttpClient();
 }
 
-/// Notes in [_refused] whether Hermes takes the session [_origin]'s requests
+/// A dashboard's session as Hermes answers for it.
+final class _Session {
+  /// Its sign-in gate refused it last.
+  bool refused = false;
+
+  /// How often somebody signed in here.
+  int signIns = 0;
+}
+
+/// Notes in [_session] whether Hermes takes the session the requests to [_root]
 /// carry.
 final class _WatchedBridge implements HermesDashboardBridge {
-  _WatchedBridge(
-    this._bridge,
-    this._refused, {
-    required Uri root,
-    required String origin,
-  }) : _origin = origin,
-       _guarded = [
-         for (final path in _guardedPaths) hermesDashboardUrl(root, path).path,
-       ];
-
-  /// What the app asks for often and Hermes answers only to somebody signed in.
-  /// Others say nothing of the session: some it answers to anybody, such as
-  /// `/api/status` (`hermes_cli/dashboard_auth/public_paths.py`).
-  static const _guardedPaths = [
-    '/api/auth/me',
-    '/api/auth/ws-ticket',
-    '/api/cron/jobs',
-    '/api/profiles',
-    '/api/sessions',
-  ];
+  _WatchedBridge(this._bridge, this._session, this._root);
 
   final HermesDashboardBridge _bridge;
-  final Set<String> _refused;
-  final String _origin;
-  final List<String> _guarded;
+  final _Session _session;
+  final Uri _root;
 
-  bool _isGuarded(String path) => _guarded.any(
-    (guarded) => path == guarded || path.startsWith('$guarded/'),
-  );
+  /// What Hermes answers to anybody, so that it says nothing of the session: its
+  /// `PUBLIC_API_PATHS` (`hermes_cli/dashboard_auth/public_paths.py`), then those
+  /// of `_GATE_PUBLIC_PREFIXES` (`middleware.py` there) under `/api/`.
+  static const _publicPaths = {
+    '/api/health',
+    '/api/status',
+    '/api/config/defaults',
+    '/api/config/schema',
+    '/api/model/info',
+    '/api/dashboard/themes',
+    '/api/dashboard/plugins',
+    '/api/cron/fire',
+  };
+  static const _publicPrefixes = [
+    '/api/auth/providers',
+    '/api/mcp/oauth/callback/',
+  ];
+
+  bool _isGuarded(Uri url) {
+    final base = hermesDashboardUrl(_root, '').path;
+    final path = url.path.substring(base.length);
+    return path.startsWith('/api/') &&
+        !_publicPaths.contains(path) &&
+        !_publicPrefixes.any(path.startsWith);
+  }
 
   @override
   Future<({int status, String body})> request(
@@ -626,19 +639,24 @@ final class _WatchedBridge implements HermesDashboardBridge {
     bool urgent = false,
     bool Function()? beforeSend,
   }) async {
+    int? signIn;
     final answer = await _bridge.request(
       method,
       url,
       body: body,
       urgent: urgent,
-      beforeSend: beforeSend,
+      // Right before it reads its cookies.
+      beforeSend: () {
+        signIn = _session.signIns;
+        return beforeSend?.call() ?? true;
+      },
     );
+    // Of the session before this one, it says nothing of this one.
+    if (signIn != _session.signIns) return answer;
     if (answer.status == 401 && hermesGateRefuses(answer.body)) {
-      _refused.add(_origin);
-    } else if (answer.status >= 200 &&
-        answer.status < 300 &&
-        _isGuarded(url.path)) {
-      _refused.remove(_origin);
+      _session.refused = true;
+    } else if (answer.status >= 200 && answer.status < 300 && _isGuarded(url)) {
+      _session.refused = false;
     }
     return answer;
   }
