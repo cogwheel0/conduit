@@ -855,6 +855,9 @@ abstract final class ConduitMethods {
   /// A file's text as a page: HTML a model wrote, say.
   static const String embedsHtmlFile = 'embeds.htmlFile';
 
+  // artifacts.* -- those the account's server keeps; embeds.artifact opens one.
+  static const String artifactsList = 'artifacts.list';
+  static const String artifactsDelete = 'artifacts.delete';
   static const String embedsArtifact = 'embeds.artifact';
   static const String embedsArtifactMessage = 'embeds.artifactMessage';
   static const String embedsVisualization = 'embeds.visualization';

@@ -60,6 +60,7 @@ final class CoreServices {
     this.handoff,
     this.calendar,
     this.automations,
+    this.artifacts,
     this.hermesRooms,
   });
 
@@ -155,6 +156,9 @@ final class CoreServices {
 
   /// `automations.*`: the account's scheduled tasks.
   final AutomationsService? automations;
+
+  /// `artifacts.*`: the artifacts the account's server keeps.
+  final SavedArtifactsService? artifacts;
 
   /// `hermes.rooms.*` and `hermes.bots.*`: Bot Chats and Group Chats.
   final HermesRoomsService? hermesRooms;

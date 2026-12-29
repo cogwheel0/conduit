@@ -134,6 +134,7 @@ class BackendConfig {
     this.codeExecutionEngine,
     this.enableAutomations,
     this.enableCalendar,
+    this.enableArtifacts,
     this.enableContextCompaction,
     this.enableMemories,
     this.enableAudioInput,
@@ -234,6 +235,11 @@ class BackendConfig {
   /// treat only `true` as enabled.
   final bool? enableCalendar;
 
+  /// Mirrors `features.enable_artifacts` (Open WebUI 0.14.1), which the server
+  /// reports only to a signed-in account. Null, as from an older server, means
+  /// off.
+  final bool? enableArtifacts;
+
   /// Mirrors `features.enable_context_compaction`: the server can compact a
   /// long chat (`POST /api/v1/chats/{id}/compact`). Only `true` enables it.
   final bool? enableContextCompaction;
@@ -324,6 +330,7 @@ class BackendConfig {
     String? codeExecutionEngine,
     bool? enableAutomations,
     bool? enableCalendar,
+    bool? enableArtifacts,
     bool? enableContextCompaction,
     bool? enableMemories,
     bool? enableAudioInput,
@@ -367,6 +374,7 @@ class BackendConfig {
       codeExecutionEngine: codeExecutionEngine ?? this.codeExecutionEngine,
       enableAutomations: enableAutomations ?? this.enableAutomations,
       enableCalendar: enableCalendar ?? this.enableCalendar,
+      enableArtifacts: enableArtifacts ?? this.enableArtifacts,
       enableContextCompaction:
           enableContextCompaction ?? this.enableContextCompaction,
       enableMemories: enableMemories ?? this.enableMemories,
@@ -428,6 +436,7 @@ class BackendConfig {
       'code_execution_engine': codeExecutionEngine,
       'enable_automations': enableAutomations,
       'enable_calendar': enableCalendar,
+      'enable_artifacts': enableArtifacts,
       'enable_context_compaction': enableContextCompaction,
       'enable_memories': enableMemories,
       'enable_audio_input': enableAudioInput,
@@ -485,6 +494,7 @@ class BackendConfig {
     String? codeExecutionEngine;
     bool? enableAutomations;
     bool? enableCalendar;
+    bool? enableArtifacts;
     bool? enableContextCompaction;
     bool? enableMemories;
     bool? enableAudioInput;
@@ -563,6 +573,8 @@ class BackendConfig {
     if (calendarValue is bool) {
       enableCalendar = calendarValue;
     }
+    final artifactsValue = json['enable_artifacts'];
+    if (artifactsValue is bool) enableArtifacts = artifactsValue;
     final compactionValue = json['enable_context_compaction'];
     if (compactionValue is bool) {
       enableContextCompaction = compactionValue;
@@ -709,6 +721,8 @@ class BackendConfig {
       if (nestedCalendar is bool && enableCalendar == null) {
         enableCalendar = nestedCalendar;
       }
+      final nestedArtifacts = features['enable_artifacts'];
+      if (nestedArtifacts is bool) enableArtifacts ??= nestedArtifacts;
       final nestedCompaction = features['enable_context_compaction'];
       if (nestedCompaction is bool && enableContextCompaction == null) {
         enableContextCompaction = nestedCompaction;
@@ -800,6 +814,7 @@ class BackendConfig {
       codeExecutionEngine: codeExecutionEngine,
       enableAutomations: enableAutomations,
       enableCalendar: enableCalendar,
+      enableArtifacts: enableArtifacts,
       enableContextCompaction: enableContextCompaction,
       enableMemories: enableMemories,
       enableAudioInput: enableAudioInput,

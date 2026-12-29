@@ -62,6 +62,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/features/artifacts/artifact_page.dart'
     show kArtifactPageMaxLength;
 import 'package:conduit_core/features/artifacts/made_artifact.dart';
+import 'package:conduit_core/features/artifacts/saved_artifact.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/notifications/models/notification_target.dart';

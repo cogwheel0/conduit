@@ -6,6 +6,7 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| The list of saved artifacts, of an Open WebUI from 0.14.1 on (`artifacts.list`, `artifacts.delete`, `Capabilities.artifacts`) | `artifacts.list` | A row below Notes and the list, with search, All, Mine and Shared, more pages, and nothing, nothing found, offline and not allowed each said. A row has the title, when it was changed, and whose it is when it isn't the account's own. It opens the page an answer's chip opens. Delete is for the account's own alone, with a question first: it goes for everybody it is shared with. The page needs a place of its own there: the side pane goes with the open chat. Windows and Linux open it in the browser. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | A folder's saved comparison | `folders.draftModel` | The composer takes only the first default. Show both models and send to both when `compare` is true, even with Advanced off. Explain a partial fallback when `comparisonFallback` is true. |
 | An answer's footer actions (`assistantFooterActions`) | #1486 | The current answer carries `answer.footerActions`. The desktop still uses `AnswerActions::offered` in `views/chat/rows.rs`: it hides actions while an answer streams where the core disables them, and keeps Retry in the error banner |

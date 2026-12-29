@@ -61,6 +61,7 @@ import 'queued_completions_service.dart';
 import 'recordings_service.dart';
 import 'release_notes_rpc_service.dart';
 import 'rpc_session.dart';
+import 'saved_artifacts_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
@@ -384,6 +385,7 @@ final class ProtocolServices {
     );
     _calendar = CalendarService(container, events: events);
     _automations = AutomationsService(container, events: events);
+    _artifacts = SavedArtifactsService(container);
     _releaseNotes = ReleaseNotesRpcService(container);
     _data = DataService(container, events: events, files: ports.chatDataFiles);
     _chatSettings = ChatSettingsService(
@@ -542,6 +544,7 @@ final class ProtocolServices {
   LibreChatService get libreChat => _libreChat!;
   CalendarService? _calendar;
   CalendarService get calendar => _calendar!;
+  SavedArtifactsService? _artifacts;
   AutomationsService? _automations;
   AutomationsService get automations => _automations!;
   ReleaseNotesRpcService? _releaseNotes;
@@ -639,6 +642,7 @@ final class ProtocolServices {
     handoff: _handoff,
     calendar: _calendar,
     automations: _automations,
+    artifacts: _artifacts,
     hermesRooms: _hermesRooms,
   );
 

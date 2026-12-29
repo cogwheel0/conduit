@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
+import 'package:conduit_core/features/artifacts/saved_artifacts.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show codeInterpreterAvailableProvider, directChatsReachOpenWebUiProvider;
@@ -86,6 +87,7 @@ void main() {
           ),
           foldersAvailableProvider.overrideWithValue(on('folders')),
           calendarAvailableProvider.overrideWithValue(on('calendar')),
+          artifactsAvailableProvider.overrideWithValue(on('artifacts')),
           automationsAvailableProvider.overrideWithValue(on('automations')),
           notificationTargetsAvailableProvider.overrideWithValue(
             on('webhooks'),

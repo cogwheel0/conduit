@@ -17,6 +17,7 @@ final class AccountFeatures {
     this.sidebar = noSidebar,
     this.folders = false,
     this.calendar = false,
+    this.artifacts = false,
     this.automations = false,
     this.scheduledTasks = false,
     this.webhooks = false,
@@ -47,6 +48,9 @@ final class AccountFeatures {
 
   /// The calendar, on a server and account that allow it.
   final bool calendar;
+
+  /// Saved artifacts, on a server and account that have them.
+  final bool artifacts;
 
   /// Scheduled tasks, on a server and account that allow them.
   final bool automations;
@@ -97,6 +101,7 @@ final class AccountFeatures {
       other.sidebar == sidebar &&
       other.folders == folders &&
       other.calendar == calendar &&
+      other.artifacts == artifacts &&
       other.automations == automations &&
       other.scheduledTasks == scheduledTasks &&
       other.webhooks == webhooks &&
@@ -114,6 +119,7 @@ final class AccountFeatures {
     sidebar,
     folders,
     calendar,
+    artifacts,
     automations,
     scheduledTasks,
     webhooks,
@@ -141,7 +147,7 @@ final class AccountFeatures {
   @override
   String toString() =>
       'AccountFeatures(tabs: ${sidebarTabs.map((t) => t.name).join(',')}, '
-      'folders: $folders, calendar: $calendar, automations: $automations, '
+      'folders: $folders, calendar: $calendar, artifacts: $artifacts, automations: $automations, '
       'scheduledTasks: $scheduledTasks, '
       'webhooks: $webhooks, memories: $memories, '
       'codeInterpreter: $codeInterpreter, codeExecution: $codeExecution, '

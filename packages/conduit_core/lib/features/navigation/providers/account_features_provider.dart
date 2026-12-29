@@ -1,6 +1,8 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/features/artifacts/saved_artifacts.dart'
+    show artifactsAvailableProvider;
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -30,6 +32,7 @@ final accountFeaturesProvider = Provider<AccountFeatures>((ref) {
     sidebar: sidebar,
     folders: ref.watch(foldersAvailableProvider),
     calendar: openWebUi && ref.watch(calendarAvailableProvider),
+    artifacts: openWebUi && ref.watch(artifactsAvailableProvider),
     automations: openWebUi && ref.watch(automationsAvailableProvider),
     scheduledTasks: openWebUi && ref.watch(scheduledTasksEntryVisibleProvider),
     webhooks: ref.watch(notificationTargetsAvailableProvider),

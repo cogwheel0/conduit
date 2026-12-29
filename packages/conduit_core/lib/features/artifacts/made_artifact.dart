@@ -4,7 +4,7 @@ import '../../utils/undisguised_name.dart';
 import '../../utils/utf16_sanitizer.dart';
 
 /// An artifact a model made or changed in an answer with Open WebUI's
-/// `manage_artifact` tool (0.14): a page its server keeps.
+/// `manage_artifact` tool (0.14.1): a page its server keeps.
 @immutable
 final class MadeArtifact {
   const MadeArtifact({required this.id, required this.title});
@@ -48,7 +48,8 @@ enum ArtifactRefusal {
   /// The user has to sign in first.
   signedOut,
 
-  /// The user may not open it, or artifacts are switched off for them.
+  /// The user may not open it, or artifacts are switched off for them, or their
+  /// server has none yet.
   notAllowed,
 
   /// It was deleted, or has no page.
