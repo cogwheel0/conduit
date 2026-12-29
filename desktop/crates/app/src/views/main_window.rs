@@ -435,6 +435,9 @@ impl MainWindow {
             self.stores.look_at_hermes(cx);
         }
         self.shows_hermes = shows;
+        self.stores
+            .hermes_admin
+            .update(cx, |a, _| a.lists_shown = shows);
     }
 
     /// New Chat (⌘N, File › New Chat, the sidebar's button, the palette):

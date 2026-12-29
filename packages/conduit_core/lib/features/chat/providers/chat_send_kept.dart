@@ -2,17 +2,17 @@ part of 'chat_providers.dart';
 
 /// Keeps [message], which is sent from the chat on show, until it is safe
 /// ([SentMessages]). [fromBox] says that it takes what is attached in the message
-/// box. Null where this chat keeps no drafts, and for all but LibreChat: Open WebUI
-/// and Direct messages are stored in their chat before they are sent.
-SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
+/// box. [model] is the one it goes to, if that is known. Null where this chat keeps
+/// no drafts.
+SentMessage? _keepSent(
+  dynamic ref,
+  String message, {
+  required bool fromBox,
+  required Model? model,
+}) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
     final active = ref.read(activeConversationProvider) as Conversation?;
-    final model = ref.read(selectedModelProvider) as Model?;
-    if (!isLibreChatConversation(active) &&
-        (model == null || !isLibreChatModel(model))) {
-      return null;
-    }
     final folderId = ref.read(newChatDraftFolderProvider) as String?;
     final temporary = openChatIsTemporary(ref.read);
     final windows = ref.read(windowsKeepDraftsProvider) as bool;
@@ -21,13 +21,20 @@ SentMessage? _keepSent(dynamic ref, String message, {required bool fromBox}) {
         : resolveComposerDraftContext(
             ref.read,
             active: active,
-            selected: model,
+            selected: ref.read(selectedModelProvider) as Model?,
             pendingFolderId: folderId,
             temporaryEnabled: temporary,
           );
     return messages.keep(
       from,
       message,
+      model: model == null
+          ? StoredComposerModel.undecided
+          : storedModel(
+              ref.read,
+              model,
+              usual: !(ref.read(isManualModelSelectionProvider) as bool),
+            ),
       plain: windows,
       withItems: fromBox,
       boxHasIt: fromBox && !windows,
@@ -70,7 +77,8 @@ Future<void> _whileKept(
     if (own && sent != null) {
       final placed = handle;
       // Not placed in the chat, it is still where it was sent from. So is one
-      // that the message box lets go of once it is taken.
+      // that the message box lets go of once it is taken; a Hermes or Direct run
+      // can have taken it, and nobody that run's.
       if (placed == null || sent.boxHasIt && !placed.taken || placed.accepted) {
         sent.refused();
       } else {

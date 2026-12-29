@@ -186,12 +186,26 @@ class DraftItems implements DraftBoxesWatcher {
     });
   }
 
-  static BoxDraft _draftOf(String chat) =>
-      (chat: chat, newChat: '', temporary: false);
+  static BoxDraft _draftOf(String chat, ComposerDraftContext context) => (
+    chat: chat,
+    newChat: '',
+    temporary: false,
+    owner: context.owner.backend == 'hermes' ? context.owner.principal : '',
+  );
+
+  /// The drafts here, or on their way, of the chat [scopedId].
+  List<BoxDraft> _draftsOf(String scopedId) => [
+    for (final box in {..._drafts.keys, ..._reading.keys})
+      if (box.chat == scopedId) box,
+  ];
 
   @override
   void moved(String from, String to) {
-    if (_drafts.remove(_draftOf(from)) case final draft?) {
+    for (final box in _draftsOf(from)) {
+      // Read again under its new id.
+      _reading.remove(box)?.over = true;
+      final draft = _drafts.remove(box);
+      if (draft == null) continue;
       final context = draft.context;
       draft.context = (
         owner: context.owner,
@@ -200,10 +214,8 @@ class DraftItems implements DraftBoxesWatcher {
         store: context.store,
         temporary: context.temporary,
       );
-      _drafts[_draftOf(to)] = draft;
+      _drafts[_draftOf(to, context)] = draft;
     }
-    // Read again under its new id.
-    _reading.remove(_draftOf(from))?.over = true;
     changed();
   }
 
@@ -225,18 +237,23 @@ class DraftItems implements DraftBoxesWatcher {
   }
 
   @override
-  void forgotten(String scopedId) {
-    final box = _draftOf(scopedId);
-    final draft = _drafts.remove(box)?..gone = true;
-    final reading = _reading.remove(box)?..over = true;
-    // Its own place, as a Hermes session's is its connection's: what was on its
-    // way there by now goes, too.
-    if (draft?.context ?? reading?.context case final context?) {
+  void forgotten(String scopedId, {String? owner}) {
+    final boxes = [
+      for (final box in _draftsOf(scopedId))
+        if (box.owner == (owner ?? box.owner)) box,
+    ];
+    for (final box in boxes) {
+      final draft = _drafts.remove(box)?..gone = true;
+      final reading = _reading.remove(box)?..over = true;
+      // Its own place, as a Hermes session's is its connection's: what was on
+      // its way there by now goes, too.
+      final context = (draft?.context ?? reading?.context)!;
       _whileOpen(
         context.store!,
         () => context.store!.putItems(context.scope, context.chatId, const []),
       );
-    } else {
+    }
+    if (boxes.isEmpty) {
       final identity = ChatStorageIdentity.parse(scopedId);
       final database = switch (identity.storage) {
         ChatStorageKind.openWebUi => _ref.read(appDatabaseProvider),
@@ -257,6 +274,14 @@ class DraftItems implements DraftBoxesWatcher {
   }
 
   @override
+  void clearedHermes(bool Function(BoxDraft draft) went) {
+    for (final box in {..._drafts.keys, ..._reading.keys}.where(went)) {
+      _drafts.remove(box)?.gone = true;
+      _reading.remove(box)?.over = true;
+    }
+  }
+
+  @override
   bool keeps(String filePath) => [..._drafts.keys, ..._reading.keys].any(
     (draft) => _heldBy(draft).files.any((file) => file.file.path == filePath),
   );
@@ -264,7 +289,7 @@ class DraftItems implements DraftBoxesWatcher {
   /// Has the draft of the stored chat [scopedId], which lies at [context], here
   /// for [append], though no box has shown it since its account is in use.
   void readFor(String scopedId, ComposerDraftContext context) {
-    final box = _draftOf(scopedId);
+    final box = _draftOf(scopedId, context);
     final store = context.store;
     if (store == null ||
         _drafts.containsKey(box) ||
@@ -287,10 +312,10 @@ class DraftItems implements DraftBoxesWatcher {
     required List<FileUploadState> files,
     required List<ChatContextAttachment> beside,
   }) async {
-    final box = _draftOf(scopedId);
+    final box = _draftsOf(scopedId).firstOrNull;
     final context = (_drafts[box]?.context ?? _reading[box]?.context);
     final store = context?.store;
-    if (context == null || store == null) {
+    if (box == null || context == null || store == null) {
       throw StateError('The chat has no draft here.');
     }
     final boxes = _ref.read(messageBoxesProvider);
@@ -347,6 +372,7 @@ class DraftItems implements DraftBoxesWatcher {
 
   /// Deletes the kept files that no draft needs any more: a deleted chat's, or
   /// those of an account that signed out.
+  @override
   Future<void> sweep() => _sweeps = _sweeps
       .then((_) => _work)
       .then((_) => _sweep())

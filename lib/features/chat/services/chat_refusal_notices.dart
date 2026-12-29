@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show uiRequestPortProvider;
@@ -94,7 +95,7 @@ class ChatRefusalNotices {
     ChatRefusal refusal,
     String title,
   ) {
-    final whole = title.trim().isEmpty ? l10n.untitled : title.trim();
+    final whole = chatTitleText(l10n, title).trim();
     final characters = whole.characters;
     final name = characters.length <= _titleLength
         ? whole

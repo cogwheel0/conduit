@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
+import 'package:conduit_core/models/chat_title.dart';
 
 /// The parent id LibreChat gives the first message of a conversation.
 const String kLibreChatRootParentId = '00000000-0000-0000-0000-000000000000';
@@ -152,7 +153,7 @@ final class LibreChatConversation {
 
   String get title {
     final value = raw['title'];
-    return value is String && value.trim().isNotEmpty ? value : 'New Chat';
+    return value is String && value.trim().isNotEmpty ? value : kNewChatTitle;
   }
 
   String? get endpoint => _string('endpoint');

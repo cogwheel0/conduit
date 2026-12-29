@@ -466,6 +466,8 @@ fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
     discard(&pane, vcx);
     assert_eq!(bench::text(&pane, vcx).trim(), "Ridge at dawn");
     assert!(pane.read_with(vcx, |p, _| p.refused.is_none()));
+    let asked = daemon.calls::<methods::NotesDiscardDraft>();
+    assert_eq!(asked.last().unwrap()["pageId"], "main", "this page's alone");
 
     // The right comes back while such words are shown: they are the note's.
     {
@@ -485,4 +487,52 @@ fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
     assert!(pane.read_with(vcx, |p, cx| {
         p.refused.is_none() && !p.editor.read(cx).is_read_only()
     }));
+}
+
+/// Unsent words on two pages, and the right to edit gone: each page can be
+/// gone to, with its words and what to do with them. Words that no page has
+/// stored yet keep their page.
+#[gpui_kit::test]
+fn each_page_with_unsent_words_can_be_gone_to(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let go = |page: &str, vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| p.show_page(page.into(), window, cx));
+        vcx.run_until_parked();
+    };
+    let offered = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            assert!(p.editor.read(cx).is_read_only());
+            p.refused == Some(Refusal::ReadOnly)
+        })
+    };
+
+    // Typed just now, and refused before anything stored it.
+    let mut refused = conduit_daemon::protocol::error("notes.refused", "no right to edit");
+    refused.args.insert("reason".into(), "readOnly".into());
+    daemon.once::<methods::NotesSave>(Err(refused));
+    write(&pane, "Cairn ", vcx);
+    go("p2", vcx);
+    assert!(bench::text(&pane, vcx).contains("Cairn"));
+    assert!(offered(vcx));
+
+    // Stored, as the note is read again: p3 holds nothing unsent.
+    daemon.on::<methods::NotesGet>(|p| {
+        let page = p["pageId"].as_str().unwrap_or("main");
+        let mut note = bench::detail("n1", page, &format!("Unsent on {page}"));
+        note.summary.can_edit = false;
+        note.unsent_draft = page != "p3";
+        Ok(serde_json::to_value(NoteResult { note: Some(note) }).unwrap())
+    });
+    pane.update_in(vcx, |p, window, cx| {
+        p.open_page(Some("main".into()), window, cx)
+    });
+    vcx.run_until_parked();
+    let saves = daemon.calls::<methods::NotesSave>().len();
+    for (page, unsent) in [("p2", true), ("p3", false), ("main", true)] {
+        go(page, vcx);
+        assert_eq!(bench::text(&pane, vcx), format!("Unsent on {page}"));
+        assert_eq!(offered(vcx), unsent, "{page}");
+    }
+    assert_eq!(daemon.calls::<methods::NotesSave>().len(), saves);
 }

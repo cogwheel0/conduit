@@ -42,8 +42,11 @@ enum Scene {
     Laid(Rc<Laid>),
     /// The core will not draw it: not Mermaid it can read, too large, too slow.
     Refused,
-    /// It could not be asked: its code shows until it is asked again.
-    Unanswered,
+    /// It could not be asked: its code shows until there is an answer, also
+    /// while it is asked again, which is once it is `due` and on screen.
+    Unanswered {
+        due: bool,
+    },
 }
 
 /// How many scenes are kept: a picture drawn from one stays longer, in the
@@ -70,7 +73,7 @@ impl Scenes {
         let (order, cap) = match scene {
             Scene::Laid(_) => (&mut self.laid, KEPT),
             Scene::Refused => (&mut self.refused, KEPT_REFUSALS),
-            Scene::Asked | Scene::Unanswered => {
+            Scene::Asked | Scene::Unanswered { .. } => {
                 self.all.insert(key, scene);
                 return;
             }
@@ -94,28 +97,37 @@ pub struct DiagramDaemon(pub Rpc);
 
 impl gpui_kit::Global for DiagramDaemon {}
 
-/// `code`'s scene, asked of the core the first time.
+/// `code`'s scene, asked of the core the first time and where it is due again.
 fn scene(code: &str, dark: bool, cx: &mut App) -> Scene {
     let key = (hash_of(code), dark);
-    if let Some(known) = SCENES.with(|s| s.borrow().all.get(&key).cloned()) {
+    let known = SCENES.with(|s| s.borrow().all.get(&key).cloned());
+    if let Some(known) = known.filter(|s| !matches!(s, Scene::Unanswered { due: true })) {
         return known;
     }
     let app = cx
         .try_global::<crate::AppState>()
         .map(|s| s.stores.connection.read(cx).rpc());
     let Some(rpc) = app.or_else(|| cx.try_global::<DiagramDaemon>().map(|d| d.0.clone())) else {
-        return Scene::Unanswered;
+        return Scene::Unanswered { due: true };
     };
-    ask(key, code, rpc, cx);
-    Scene::Asked
+    ask(key, code, rpc, cx)
 }
 
-fn ask(key: SceneKey, code: &str, rpc: Rpc, cx: &mut App) {
+/// Asks the core for `code`, and says what it shows meanwhile.
+fn ask(key: SceneKey, code: &str, rpc: Rpc, cx: &mut App) -> Scene {
     let answer = rpc.call::<methods::DiagramsRender>(&DiagramQuery {
         code: code.to_string(),
         dark: key.1,
     });
-    SCENES.with(|s| s.borrow_mut().put(key, Scene::Asked));
+    let meanwhile = SCENES.with(|s| {
+        let mut s = s.borrow_mut();
+        let scene = match s.all.get(&key) {
+            Some(Scene::Unanswered { .. }) => Scene::Unanswered { due: false },
+            _ => Scene::Asked,
+        };
+        s.put(key, scene.clone());
+        scene
+    });
     cx.spawn(async move |cx| {
         let scene = match answer.await {
             Ok(scene) => match Laid::from_scene(&scene, key.1) {
@@ -127,10 +139,10 @@ fn ask(key: SceneKey, code: &str, rpc: Rpc, cx: &mut App) {
             }
             Err(e) => {
                 log::warn!("diagram: not laid out: {}", e.code);
-                Scene::Unanswered
+                Scene::Unanswered { due: false }
             }
         };
-        let again = matches!(scene, Scene::Unanswered);
+        let again = matches!(scene, Scene::Unanswered { .. });
         cx.update(|cx| {
             SCENES.with(|s| s.borrow_mut().put(key, scene));
             cx.refresh_windows();
@@ -138,12 +150,13 @@ fn ask(key: SceneKey, code: &str, rpc: Rpc, cx: &mut App) {
         if again {
             cx.background_executor().timer(ASK_AGAIN).await;
             cx.update(|cx| {
-                SCENES.with(|s| s.borrow_mut().all.remove(&key));
+                SCENES.with(|s| s.borrow_mut().put(key, Scene::Unanswered { due: true }));
                 cx.refresh_windows();
             });
         }
     })
     .detach();
+    meanwhile
 }
 
 /// `code`'s picture for this window: laid out by the core and painted the
@@ -162,7 +175,7 @@ pub(super) fn drawn(code: &str, window: &mut Window, cx: &mut App) -> Drawn {
     }
     let laid = match scene(code, dark, cx) {
         Scene::Asked => return Drawn::Pending,
-        Scene::Unanswered => return Drawn::Failed,
+        Scene::Unanswered { .. } => return Drawn::Failed,
         Scene::Refused => {
             CACHE.with(|c| c.borrow_mut().put(key, Drawn::Failed, Instant::now()));
             return Drawn::Failed;
@@ -221,18 +234,30 @@ fn pixels(width: f32, height: f32, scale: f32) -> Size<DevicePixels> {
 // ── In a page ───────────────────────────────────────────────────────────
 
 /// How far `code` is, for a page of `kind`: a page built at another stage is
-/// built again ([`document`]).
-pub fn stage(kind: PreviewKind, code: &str, dark: bool) -> u8 {
+/// built again ([`document`]). A page that stands asks again here.
+pub fn stage(kind: PreviewKind, code: &str, dark: bool, cx: &mut App) -> u8 {
     if kind != PreviewKind::Mermaid {
         return 0;
     }
     let key = (hash_of(code), dark);
+    if SCENES.with(|s| {
+        let s = s.borrow();
+        matches!(s.all.get(&key), Some(Scene::Unanswered { due: true }))
+    }) {
+        scene(code, dark, cx);
+    }
     SCENES.with(|s| match s.borrow().all.get(&key) {
         None => 1,
         Some(Scene::Asked) => 2,
         Some(Scene::Laid(_)) => 3,
-        Some(Scene::Refused | Scene::Unanswered) => 4,
+        Some(Scene::Refused | Scene::Unanswered { .. }) => 4,
     })
+}
+
+/// Whether [`document`] is `code`'s own page by now, its code among that, and
+/// not an empty one: a page saved for the browser stays as it is.
+pub fn settled(kind: PreviewKind, code: &str, dark: bool, cx: &mut App) -> bool {
+    !matches!(stage(kind, code, dark, cx), 1 | 2)
 }
 
 /// The page that previews `code` as `kind`, under `rule` where it is somebody
@@ -251,7 +276,7 @@ pub fn document(
     match scene(code, theme.dark, cx) {
         Scene::Asked => preview::diagram_document("", theme),
         Scene::Laid(laid) => preview::diagram_document(&laid.in_page(), theme),
-        Scene::Refused | Scene::Unanswered => {
+        Scene::Refused | Scene::Unanswered { .. } => {
             let said = cx.l10n().desktop_diagram_failed();
             let body = format!("<div><p>{}</p><pre>{}</pre></div>", text(&said), text(code));
             preview::diagram_document(&body, theme)
@@ -274,7 +299,7 @@ pub fn once_known(
     }
     let code = code.to_string();
     cx.spawn(async move |cx| {
-        while stage(PreviewKind::Mermaid, &code, dark) == 2 {
+        while !cx.update(|cx| settled(PreviewKind::Mermaid, &code, dark, cx)) {
             cx.background_executor()
                 .timer(Duration::from_millis(50))
                 .await;

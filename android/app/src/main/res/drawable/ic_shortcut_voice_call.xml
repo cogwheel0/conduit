@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Before Android 8, which has no adaptive icons. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="oval">
-            <size
-                android:width="48dp"
-                android:height="48dp" />
-            <solid android:color="@color/shortcut_background" />
-        </shape>
-    </item>
-    <item android:drawable="@drawable/ic_shortcut_voice_call_foreground" />
-</layer-list>
+<!-- Before Android 8, which has no adaptive icons. One picture, so that the
+     sign keeps its share of the circle at whatever size a launcher draws it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="@color/shortcut_background"
+        android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <group
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M4,10.5v3M8,7.5v9M12,4.5v15M16,8v8M20,10.5v3"
+            android:strokeWidth="1.8"
+            android:strokeColor="@color/shortcut_icon"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

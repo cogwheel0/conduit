@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "Beim Abmelden werden App-Einstellungen, Konten sowie Direct- und Hermes-Verbindungen von diesem Gerät gelöscht. Chats und Daten auf deinen Servern bleiben erhalten.",
   "signOutDeletesChatsHere": "Chats, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
   "signOutDeletesChatsAndNotesHere": "Chats und Notizen, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
+  "signOutDeletesNotesHere": "Notizen, die nur auf diesem Gerät gespeichert sind, werden gelöscht. Sie können nicht wiederhergestellt werden.",
   "keepServerDetails": "Serverdetails behalten",
   "keepServerDetailsDescription": "Serveradresse und nicht vertrauliche Verbindungseinstellungen; Tokens und Cookie-Header werden gelöscht",
   "defaultModel": "Standardmodell",
@@ -868,6 +869,14 @@
   "themePaletteTangerineDescription": "Warmes Orange-Schiefer-Farbschema.",
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
+  },
+  "themePaletteDeviceLabel": "Gerätefarben",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Die Farben des Designs deines Geräts.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
   },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
@@ -5850,6 +5859,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Diese Seite möchte etwas aus dem Internet laden. Mit „Vorschau öffnen“ darf sie alles laden, was sie anfordert.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Eingebetteter Inhalt konnte nicht geladen werden.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5943,6 +5956,7 @@
   "answerErrorAccountBlocked": "{name} hat dein Konto vorerst gesperrt. Frag die Person, die den Server betreibt.",
   "answerErrorHermesReadOnly": "Dieser Chat gehört zu einer anderen Hermes-App, du kannst ihn hier nur lesen. Wähle „In einer Kopie fortsetzen“, um weiterzumachen.",
   "answerErrorHermesChatGone": "Hermes hat diesen Chat nicht mehr. Beginne einen neuen Chat, um weiterzumachen.",
+  "answerErrorMaybeSent": "{name} hat diese Nachricht vielleicht schon. Kopiere sie, öffne dann den Chat noch einmal und sieh nach, bevor du sie erneut sendest.",
   "answerErrorHermesUnsure": "Hermes hat das vielleicht trotzdem erledigt. Sieh im Chat nach, bevor du es noch einmal sendest.",
   "answerErrorHermesTooOld": "Dieses Hermes ist dafür zu alt. Aktualisiere Hermes und versuche es erneut.",
   "answerErrorHermesSavedMessage": "Hermes hat deine Nachricht gespeichert und führt sie aus, sobald es wieder da ist. Sende sie nicht noch einmal.",
@@ -6063,7 +6077,7 @@
   "visualizationInvalidArguments": "Die Argumente der Visualisierung sind unvollständig oder ungültig.",
   "visualizationCouldNotStart": "Die Visualisierung konnte nicht starten.",
   "visualizationLibrariesUnavailable": "Die Diagrammbibliotheken konnten nicht geladen werden, daher kann diese Visualisierung nicht gezeichnet werden.",
-  "visualizationSendMessageTitle": "Diese Nachricht aus der Visualisierung senden?",
+  "answerSendMessageTitle": "Diese Nachricht aus der Antwort senden?",
   "subAgentFinished": "Sub-Agent fertig",
   "subAgentStopped": "Sub-Agent gestoppt",
   "subAgentFailed": "Sub-Agent fehlgeschlagen",

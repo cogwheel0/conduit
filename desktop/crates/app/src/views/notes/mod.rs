@@ -298,7 +298,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         cx.update(|cx| match result {
             // Answered after another account took charge: the note made
             // under the last one opens in nobody's window.
-            Ok(_) if stores.accounts.read(cx).scope_key() != asked_under => {}
+            Ok(_) if stores.accounts.read(cx).is_another(&asked_under) => {}
             Ok(detail) => {
                 area::focus_body_next(cx);
                 stores.navigation.update(cx, |n, cx| {

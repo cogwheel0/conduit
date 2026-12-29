@@ -270,35 +270,18 @@ void main() {
     check(argumentsScript).not((it) => it.contains('postMessage'));
   });
 
-  test(
-    'requires positive activation evidence when gesture data is present',
-    () {
+  test('only a gesture the web view reports is one', () {
+    for (final (hasGesture, counts) in [
+      (true, true),
+      (false, false),
+      // WebKit reports none.
+      (null, false),
+    ]) {
       check(
-        WebContentEmbed.debugHasUserActivationEvidence(
-          hasGesture: true,
-          linkActivated: false,
-        ),
-      ).isTrue();
-      check(
-        WebContentEmbed.debugHasUserActivationEvidence(
-          hasGesture: false,
-          linkActivated: true,
-        ),
-      ).isFalse();
-      check(
-        WebContentEmbed.debugHasUserActivationEvidence(
-          hasGesture: null,
-          linkActivated: true,
-        ),
-      ).isTrue();
-      check(
-        WebContentEmbed.debugHasUserActivationEvidence(
-          hasGesture: null,
-          linkActivated: false,
-        ),
-      ).isFalse();
-    },
-  );
+        WebContentEmbed.debugHasUserActivationEvidence(hasGesture: hasGesture),
+      ).equals(counts);
+    }
+  });
 
   test('automatic embed navigation is limited to web redirects', () {
     check(

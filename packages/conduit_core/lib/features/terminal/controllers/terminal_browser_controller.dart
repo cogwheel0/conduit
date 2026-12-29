@@ -541,7 +541,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
         _pathWithoutTrailingSlash(
           joinTerminalPath(
             operationContext.currentPath,
-            newName,
+            newName.trim(),
             directoryResult: entry.isDirectory,
           ),
         ),
@@ -603,7 +603,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
       requestRefresh: true,
       mutate: () => operationContext.service.createDirectory(
         operationContext.server,
-        joinTerminalPath(operationContext.currentPath, folderName),
+        joinTerminalPath(operationContext.currentPath, folderName.trim()),
         sessionScopeId: operationContext.sessionScopeId,
       ),
     );

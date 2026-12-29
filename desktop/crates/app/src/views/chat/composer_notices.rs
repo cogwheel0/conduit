@@ -1,7 +1,7 @@
 //! What the composer says about a file or the next message's files, and
 //! what each notice is about, so a newer one replaces it.
 
-use crate::stores::composer::{ComposerEvent, ComposerStore};
+use crate::stores::composer::{ComposerEvent, ComposerStore, HttpsOnly};
 use crate::views::chat::composer::approval_mode_label;
 use crate::views::chat_pane::send_refusal::{attached_file_refusal_text, or_by_code};
 
@@ -55,8 +55,12 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
     let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
     Some(match event {
         ComposerEvent::AttachmentFailed {
-            https_only: true, ..
-        } => l10n.server_takes_files_https_only(),
+            https_only: Some(whose),
+            ..
+        } => match whose {
+            HttpsOnly::OpenWebUi => l10n.server_takes_files_https_only(),
+            HttpsOnly::LibreChat => l10n.answer_error_libre_chat_https_only(),
+        },
         ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
         ComposerEvent::LeftOutForAnotherModel { name, .. } => {
             l10n.desktop_attachment_left_out(name)

@@ -79,7 +79,10 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
         .set(modelForNewConversation, allowHidden: true);
   } else {
     // Reset to default model for new conversations (fixes #296)
-    unawaited(restoreNewChatModel(ref));
+    final settled = restoreNewChatModel(ref);
+    unawaited(settled);
+    (ref.read(chatPicksSessionProvider.notifier) as ChatPicksSession)
+        .modelSettled = settled.then((_) {}, onError: (Object _) {});
   }
 
   ref.read(temporaryChatEnabledProvider.notifier).startNewChat();

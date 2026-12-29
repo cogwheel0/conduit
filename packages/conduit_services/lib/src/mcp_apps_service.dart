@@ -26,6 +26,7 @@ import 'event_bus.dart';
 import 'html_file_pages.dart';
 import 'open_artifact_page.dart';
 import 'ui_requests_service.dart';
+import 'visualization_pages.dart';
 
 /// MCP Apps in Open WebUI chats, hosted here with the core's [McpAppHost],
 /// as the mobile app hosts them (`McpAppEmbed`); the window only draws the
@@ -94,15 +95,14 @@ final class McpAppsService {
 
   final Map<String, ({String window, OpenArtifactPage page})> _artifacts = {};
 
+  /// `embeds.visualization*`.
+  late final visualizations = VisualizationPages(_container, _serverRule);
+
   static const Uuid _uuid = Uuid();
 
   /// How many pages one window has open: its next takes the place of its
   /// oldest, and of no other window's.
   static const int _maxArtifacts = 20;
-
-  static const String _pageToHost =
-      '(m) => window.webkit.messageHandlers.conduitHost.postMessage(m)';
-  static const String _deliverName = 'conduitDeliver';
 
   /// The most an app's page may ask to be, in points.
   static const double maxHeight = 1600;
@@ -248,8 +248,8 @@ final class McpAppsService {
   }) => mcpAppHostPage(
     resource,
     title: app.toolName,
-    bridge: _pageToHost,
-    deliverName: _deliverName,
+    bridge: pageToHost,
+    deliverName: pageDeliverName,
     dark: dark,
   );
 
@@ -331,10 +331,17 @@ final class McpAppsService {
     return EmbedDocument(
       html: page,
       baseUrl: webEmbedBaseUrl(source),
-      pageScript: tailscalePageScript(
-        _container.read(tailscaleRouterProvider),
-        page: remote,
-      ),
+      pageScript: [
+        // A tapped link asks for a window: only the browser knows of the touch.
+        webEmbedLinksScript(
+          held: embedNetwork == WebEmbedNetwork.blocked,
+          android: false,
+        ),
+        tailscalePageScript(
+          _container.read(tailscaleRouterProvider),
+          page: remote,
+        ),
+      ].where((script) => script.isNotEmpty).join('\n;'),
     );
   }
 
@@ -401,8 +408,8 @@ final class McpAppsService {
         language: request.locale,
         bridge: request.saves
             ? const ArtifactBridge(
-                toHost: _pageToHost,
-                deliverName: _deliverName,
+                toHost: pageToHost,
+                deliverName: pageDeliverName,
               )
             : null,
       );

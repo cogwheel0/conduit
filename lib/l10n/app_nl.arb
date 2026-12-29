@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "Bij afmelden worden appvoorkeuren, accounts en Direct- en Hermes-verbindingen van dit apparaat gewist. Chats en gegevens op je servers blijven behouden.",
   "signOutDeletesChatsHere": "Chats die alleen op dit apparaat staan, worden verwijderd. Ze kunnen niet worden hersteld.",
   "signOutDeletesChatsAndNotesHere": "Chats en notities die alleen op dit apparaat staan, worden verwijderd. Ze kunnen niet worden hersteld.",
+  "signOutDeletesNotesHere": "Notities die alleen op dit apparaat staan, worden verwijderd. Ze kunnen niet worden hersteld.",
   "keepServerDetails": "Servergegevens bewaren",
   "keepServerDetailsDescription": "Serveradres en niet-gevoelige verbindingsinstellingen; tokens en Cookie-headers worden verwijderd",
   "defaultModel": "Standaardmodel",
@@ -866,6 +867,14 @@
   "themePaletteTangerineDescription": "Warm oranje-en-leisteenpalet.",
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
+  },
+  "themePaletteDeviceLabel": "Apparaatkleuren",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "De kleuren van het thema van je apparaat.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
   },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
@@ -5849,6 +5858,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Deze pagina wil iets van internet laden. Met ‘Voorvertoning openen’ mag de pagina alles laden waar ze om vraagt.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Kan ingesloten inhoud niet laden.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5942,6 +5955,7 @@
   "answerErrorAccountBlocked": "{name} heeft je account voorlopig geblokkeerd. Vraag het aan degene die de server beheert.",
   "answerErrorHermesReadOnly": "Deze chat hoort bij een andere Hermes-app, dus je kunt hem hier alleen lezen. Kies Doorgaan in een kopie om verder te gaan.",
   "answerErrorHermesChatGone": "Hermes heeft deze chat niet meer. Begin een nieuwe chat om verder te gaan.",
+  "answerErrorMaybeSent": "{name} heeft dit bericht misschien al. Kopieer het en open de chat dan opnieuw om te kijken voordat je het nog eens verstuurt.",
   "answerErrorHermesUnsure": "Misschien heeft Hermes dit toch afgemaakt. Kijk in de chat voordat je het opnieuw verstuurt.",
   "answerErrorHermesTooOld": "Deze Hermes is hier te oud voor. Werk Hermes bij en probeer het opnieuw.",
   "answerErrorHermesSavedMessage": "Hermes heeft je bericht bewaard en voert het uit zodra het terug is. Verstuur het niet opnieuw.",
@@ -6062,7 +6076,7 @@
   "visualizationInvalidArguments": "De argumenten van de visualisatie zijn onvolledig of ongeldig.",
   "visualizationCouldNotStart": "De visualisatie kon niet starten.",
   "visualizationLibrariesUnavailable": "De grafiekbibliotheken konden niet worden geladen, dus deze visualisatie kan niet worden getekend.",
-  "visualizationSendMessageTitle": "Dit bericht vanuit de visualisatie versturen?",
+  "answerSendMessageTitle": "Dit bericht vanuit het antwoord versturen?",
   "subAgentFinished": "Subagent klaar",
   "subAgentStopped": "Subagent gestopt",
   "subAgentFailed": "Subagent mislukt",

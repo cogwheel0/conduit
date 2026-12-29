@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:conduit_markdown/conduit_markdown.dart'
-    show ConduitMarkdownPreprocessor;
+import 'package:conduit_core/features/chat/views/transcript_actions.dart'
+    show messageCopyText;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'chats_service.dart';
@@ -189,8 +189,7 @@ final class IntentsService {
 
   /// The answer as the Copy action copies it (the phone's and the
   /// desktop's): no reasoning, no tool-call blocks, entities decoded.
-  static String _copyable(String text) =>
-      ConduitMarkdownPreprocessor.sanitizeForClipboard(text);
+  static String _copyable(String text) => messageCopyText([text]);
 }
 
 /// How one answer ended, from `turn.finished`.
@@ -247,7 +246,11 @@ final class _AnswerWatch {
       case ConduitEvents.turnFinished:
         final finished = TurnFinished.fromJson(payload);
         progress(finished.messageId).chatId = finished.chatId;
-        final end = _AnswerEnd(ok: finished.ok, queued: finished.queued);
+        // One stopped before anything of it came has no answer to give.
+        final end = _AnswerEnd(
+          ok: finished.ok && !finished.stoppedEmpty,
+          queued: finished.queued,
+        );
         _ends[finished.messageId] = end;
         _waiting.remove(finished.messageId)?.complete(end);
     }

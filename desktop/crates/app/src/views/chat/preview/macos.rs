@@ -17,6 +17,7 @@ use gpui_webview::WebView;
 
 use super::super::diagrams::mermaid;
 use super::super::held_page::{self, HeldPage};
+use super::super::web_guard;
 use super::PreviewKind;
 use crate::l10n::ActiveL10n as _;
 
@@ -38,6 +39,8 @@ pub struct Opened {
 struct PreviewWindow {
     opened: Opened,
     webview: Entity<WebView>,
+    /// The page says nothing to the app, and gets no file picker.
+    _guard: Option<web_guard::Guard>,
     page: HeldPage<held_page::Web>,
     /// Its content rules can't be set: no page is shown.
     refused: bool,
@@ -62,8 +65,8 @@ struct PreviewWindow {
 }
 
 impl PreviewWindow {
-    fn stage(&self, theme: &super::PreviewTheme) -> u8 {
-        mermaid::stage(self.opened.kind, &self.opened.code, theme.dark)
+    fn stage(&self, theme: &super::PreviewTheme, cx: &mut App) -> u8 {
+        mermaid::stage(self.opened.kind, &self.opened.code, theme.dark, cx)
     }
 
     fn document(&self, theme: &super::PreviewTheme, cx: &mut App) -> String {
@@ -133,10 +136,17 @@ impl PreviewWindow {
         );
     }
 
+    /// Whether there is a page yet: the browser's would stay without one.
+    fn has_page(&self, cx: &mut App) -> bool {
+        let Opened {
+            page, kind, code, ..
+        } = &self.opened;
+        page.rule().is_some() && mermaid::settled(*kind, code, self.drawn_in.dark, cx)
+    }
+
     /// Open in Browser: the same sandboxed, network-less page.
     fn open_in_browser(&mut self, cx: &mut Context<Self>) {
-        // There is no page yet, and the browser's would stay without one.
-        if self.opened.page.rule().is_none() {
+        if !self.has_page(cx) {
             return;
         }
         self.browser_failed = !super::open_in_browser(&self.opened.title, &self.opened.html, cx);
@@ -150,9 +160,9 @@ impl Render for PreviewWindow {
             true => super::PreviewTheme::from_theme(cx.conduit()),
             false => self.drawn_in.clone(),
         };
-        if now != self.drawn_in || self.stage(&now) != self.stage {
+        if now != self.drawn_in || self.stage(&now, cx) != self.stage {
             let html = self.document(&now, cx);
-            self.stage = self.stage(&now);
+            self.stage = self.stage(&now, cx);
             self.page.load(&html);
             self.opened.html = html;
             self.drawn_in = now;
@@ -255,7 +265,7 @@ impl Render for PreviewWindow {
                 )
                 .size(30., 16.)
                 .round()
-                .disabled(self.opened.page.rule().is_none())
+                .disabled(!self.has_page(cx))
                 .on_click(act(Self::open_in_browser)),
             );
         div()
@@ -314,7 +324,7 @@ pub fn open(
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.window_min_size = Some(size(px(360.), px(280.)));
     let drawn_in = theme.clone();
-    let stage = mermaid::stage(opened.kind, &opened.code, theme.dark);
+    let stage = mermaid::stage(opened.kind, &opened.code, theme.dark, cx);
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let builder = wry::WebViewBuilder::new()
             .with_incognito(true)
@@ -324,12 +334,14 @@ pub fn open(
             // Only the document itself (and its about:srcdoc frame).
             .with_navigation_handler(|url: String| super::own_document(&url))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+        let builder = crate::views::chat::dropped_files::keep_from_page(builder);
         let webview = cx.new(|cx| {
             let webview =
                 WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
             crate::shell::web_media::guard(webview.raw());
             webview
         });
+        let guard = web_guard::guard(webview.read(cx).raw(), |_| {});
         let page = held_page::hold(webview.read(cx).raw(), &held_page::host_rules(&[], &[]));
         page.load(&html);
         let refused = page.refused();
@@ -361,6 +373,7 @@ pub fn open(
             stage,
             opened,
             webview,
+            _guard: guard,
             page,
             refused: false,
             _held: refused.map(|refused| {

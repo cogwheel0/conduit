@@ -721,10 +721,53 @@ extension _QueuedAnswers on TurnsService {
     queuedCompletionInfoByMessageProvider.future,
   ))[messageId];
 
-  Future<QueuedCompletionInfo> _queuedInfo(
+  /// Removes the queued answer that shows [info], and says whether it did.
+  Future<bool> _removeWaiting(
     _ChatSession session,
-    String messageId,
-  ) async => await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
+    QueuedCompletionInfo info,
+  ) async {
+    final messageId = info.assistantMessageId;
+    final removed = await _actOn(session)
+        .read(queuedCompletionActionsProvider)
+        .cancel(info);
+    // Nothing removed: the drain took the answer first, and it goes out as
+    // the queued turn still followed.
+    if (removed > 0) {
+      _queuedCompletions?.followed(session.chatId ?? info.chatId, messageId);
+      // Removed before its hand-off was seen: the send waiting for it ends.
+      final pending = session.pending;
+      if (pending != null &&
+          !pending.started.isCompleted &&
+          pending.assistantMessageId == messageId) {
+        _endQueuedBeforeStart(session, pending, messageId);
+      }
+    }
+    _announce(session.chatId ?? info.chatId);
+    return removed > 0;
+  }
+
+  /// [_removeWaiting] for the stopped answer [messageId], where it waits.
+  Future<void> _takeBackWaiting(
+    _ChatSession? session,
+    String? messageId,
+    AccountScope account,
+  ) async {
+    if (session == null || messageId == null || session.scope.isDisposed) {
+      return;
+    }
+    try {
+      final info = await _queuedInfoOrNull(session, messageId);
+      if (info == null || !account.isCurrent) return;
+      await _removeWaiting(session, info);
+    } on Object catch (error, stackTrace) {
+      DebugLogger.error(
+        'turn-stop-waiting-failed',
+        scope: 'daemon/turns',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   Never _throwNotQueued() => throw const RpcError(
     code: ConduitErrorCodes.notFound,

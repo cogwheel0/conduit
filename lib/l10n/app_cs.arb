@@ -77,6 +77,7 @@
   "signOutOptionsDescription": "Odhlášení z tohoto zařízení vymaže předvolby aplikace, účty a připojení Direct a Hermes. Chaty a data na vašich serverech zůstanou beze změny.",
   "signOutDeletesChatsHere": "Chaty uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
   "signOutDeletesChatsAndNotesHere": "Chaty a poznámky uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
+  "signOutDeletesNotesHere": "Poznámky uložené jen v tomto zařízení budou smazány. Nelze je obnovit.",
   "keepServerDetails": "Zachovat údaje serveru",
   "keepServerDetailsDescription": "Adresa serveru a necitlivá nastavení připojení; tokeny a hlavičky Cookie budou odstraněny",
   "defaultModel": "Výchozí model",
@@ -1479,6 +1480,14 @@
   "themePaletteTangerineDescription": "Teplá oranžovo-břidlicová paleta.",
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
+  },
+  "themePaletteDeviceLabel": "Barvy zařízení",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "Barvy motivu vašeho zařízení.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
   },
   "themeLight": "Světlý",
   "@themeLight": {
@@ -7999,6 +8008,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "Tato stránka chce něco načíst z internetu. Tlačítko Otevřít náhled jí dovolí načíst vše, o co požádá.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Vložený obsah se nepodařilo načíst.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -8092,6 +8105,7 @@
   "answerErrorAccountBlocked": "{name} váš účet prozatím zablokoval. Obraťte se na toho, kdo server provozuje.",
   "answerErrorHermesReadOnly": "Tento chat patří jiné aplikaci Hermes, takže ho tu můžete jen číst. Chcete-li pokračovat, zvolte Pokračovat v kopii.",
   "answerErrorHermesChatGone": "Hermes už tento chat nemá. Chcete-li pokračovat, začněte nový chat.",
+  "answerErrorMaybeSent": "{name} už tuto zprávu možná má. Než ji pošlete znovu, zkopírujte si ji a pak otevřete chat ještě jednou a podívejte se.",
   "answerErrorHermesUnsure": "Hermes to možná přesto dokončil. Než to pošlete znovu, podívejte se do chatu.",
   "answerErrorHermesTooOld": "Tento Hermes je na to příliš starý. Aktualizujte Hermes a zkuste to znovu.",
   "answerErrorHermesSavedMessage": "Hermes vaši zprávu uložil a zpracuje ji, až bude zpět. Neposílejte ji znovu.",
@@ -8212,7 +8226,7 @@
   "visualizationInvalidArguments": "Argumenty vizualizace jsou neúplné nebo neplatné.",
   "visualizationCouldNotStart": "Vizualizaci se nepodařilo spustit.",
   "visualizationLibrariesUnavailable": "Knihovny grafů se nepodařilo načíst, takže tuto vizualizaci nelze vykreslit.",
-  "visualizationSendMessageTitle": "Odeslat tuto zprávu z vizualizace?",
+  "answerSendMessageTitle": "Odeslat tuto zprávu z odpovědi?",
   "subAgentFinished": "Podagent skončil",
   "subAgentStopped": "Podagent zastaven",
   "subAgentFailed": "Podagent selhal",

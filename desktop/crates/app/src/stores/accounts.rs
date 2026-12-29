@@ -13,13 +13,14 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AccountChangeOutcome, AccountChangeResult, AccountList, AccountRef, AccountSignOut,
-    AccountSummary, AddAccount, ErrorCode, LibreChatAccountSummary, LibreChatSessionPhase,
-    NoParams, PrimaryAccount, ServerDraft, methods,
+    AccountChangeOutcome, AccountChangeResult, AccountList, AccountRef, AccountSummary, AddAccount,
+    ErrorCode, LibreChatAccountSummary, LibreChatSessionPhase, NoParams, PrimaryAccount,
+    ServerDraft, methods,
 };
 use futures::channel::oneshot;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
@@ -43,12 +44,11 @@ pub enum AccountChange {
     Switch {
         account_id: String,
     },
-    /// Sign out of the account and remove it with its local data.
+    /// Sign out of the account and remove it with its local data. When it is in
+    /// charge, the next one takes over.
     Remove {
         account_id: String,
     },
-    /// Sign out of the active account; the next one takes over.
-    SignOut,
 }
 
 impl AccountChange {
@@ -62,7 +62,7 @@ impl AccountChange {
 
     /// Whether it signs out of an account (rather than switching to one).
     pub fn signs_out(&self) -> bool {
-        matches!(self, Self::Remove { .. } | Self::SignOut)
+        matches!(self, Self::Remove { .. })
     }
 }
 
@@ -191,16 +191,10 @@ pub fn describe(
     use AccountChangeOutcome as O;
     let after = &result.accounts;
     let active_after = in_charge(after);
-    let target_before = change
-        .account_id()
-        .map(str::to_string)
-        .or_else(|| match change {
-            AccountChange::SignOut => before.and_then(in_charge).map(str::to_string),
-            _ => None,
-        });
+    let target_before = change.account_id();
     let name = before
-        .and_then(|b| name_of(b, target_before.as_deref()))
-        .or_else(|| name_of(after, target_before.as_deref()))
+        .and_then(|b| name_of(b, target_before))
+        .or_else(|| name_of(after, target_before))
         .unwrap_or_default();
     let next = name_of(after, active_after);
     // Leaving an account nobody signed in to (a server that failed its
@@ -209,13 +203,12 @@ pub fn describe(
         .and_then(|b| {
             b.accounts
                 .iter()
-                .find(|a| Some(a.id.as_str()) == target_before.as_deref())
+                .find(|a| Some(a.id.as_str()) == target_before)
         })
         .is_some_and(|a| a.user.is_none() && !a.has_session);
     // So does removing one that couldn't be read.
     let unread = before.is_some_and(|b| {
-        (b.unread_libre_chat_accounts.iter())
-            .any(|a| Some(a.id.as_str()) == target_before.as_deref())
+        (b.unread_libre_chat_accounts.iter()).any(|a| Some(a.id.as_str()) == target_before)
     });
     Some(match (change, result.outcome) {
         (_, O::BlockedByActiveReply) => return None,
@@ -234,16 +227,14 @@ pub fn describe(
             AccountNotice::SwitchedNeedsSignIn { name }
         }
         (AccountChange::Switch { .. }, _) => AccountNotice::SwitchedTo { name },
-        (AccountChange::Remove { .. } | AccountChange::SignOut, _) if never_signed_in || unread => {
+        (AccountChange::Remove { .. }, _) if never_signed_in || unread => {
             AccountNotice::AddCancelled { name: next }
         }
-        (AccountChange::Remove { .. } | AccountChange::SignOut, O::NeedsSignIn) => match next {
+        (AccountChange::Remove { .. }, O::NeedsSignIn) => match next {
             Some(next) => AccountNotice::SignedOutNextNeedsSignIn { name, next },
             None => AccountNotice::SignedOut { name, next: None },
         },
-        (AccountChange::Remove { .. } | AccountChange::SignOut, _) => {
-            AccountNotice::SignedOut { name, next }
-        }
+        (AccountChange::Remove { .. }, _) => AccountNotice::SignedOut { name, next },
     })
 }
 
@@ -281,6 +272,8 @@ pub struct AccountsStore {
     change_unread: bool,
     /// Who waits for the change in flight ([`Self::settled`]).
     settling: Vec<oneshot::Sender<()>>,
+    /// Held while a sign-out's question is on its way or up ([`Self::ask_once`]).
+    question: Weak<()>,
 }
 
 type SessionOf = (Option<String>, bool, Option<String>);
@@ -333,7 +326,20 @@ impl AccountsStore {
             _fetch: None,
             change_unread: false,
             settling: vec![],
+            question: Weak::new(),
         }
+    }
+
+    /// Leave to ask before a sign-out, held until the answer: what it deletes is
+    /// looked up first, and a second press meanwhile asks nothing. None while
+    /// another holds it.
+    pub fn ask_once(&mut self) -> Option<Rc<()>> {
+        if self.question.strong_count() > 0 {
+            return None;
+        }
+        let leave = Rc::new(());
+        self.question = Rc::downgrade(&leave);
+        Some(leave)
     }
 
     fn session_is(&mut self, of: SessionOf) {
@@ -363,6 +369,15 @@ impl AccountsStore {
         self.list.as_ref().map_or(&[], |l| l.accounts.as_slice())
     }
 
+    /// Every saved account, LibreChat's and those that can't be read too.
+    pub fn count(&self) -> usize {
+        self.list.as_ref().map_or(0, |list| {
+            list.accounts.len()
+                + list.libre_chat_accounts.len()
+                + list.unread_libre_chat_accounts.len()
+        })
+    }
+
     pub fn active(&self) -> Option<&AccountSummary> {
         let list = self.list.as_ref()?;
         let id = list.active_account_id.as_deref()?;
@@ -387,6 +402,12 @@ impl AccountsStore {
     /// to be in charge or not.
     pub fn known_scope(&self) -> Option<Option<String>> {
         self.list.as_ref().map(|_| self.scope_key())
+    }
+
+    /// Whether another scope than `mine` is in charge now, or none. Not while that
+    /// is not known: what is held for `mine` stays until then.
+    pub fn is_another(&self, mine: &Option<String>) -> bool {
+        self.known_scope().is_some_and(|now| now != *mine)
     }
 
     /// Server `server_id` as every list names it, which tells two at one host
@@ -703,9 +724,6 @@ impl AccountsStore {
                     asked_over: None,
                 }))
             }
-            AccountChange::SignOut => {
-                Box::pin(rpc.call::<methods::AccountsSignOut>(&AccountSignOut { force }))
-            }
         }
     }
 
@@ -868,6 +886,11 @@ pub(crate) mod tests {
         l.active_libre_chat_account_id = Some("a".into());
         store.list = Some(l.clone());
         assert_eq!(store.scope_key().as_deref(), Some("librechat:a"));
+        let mine = store.scope_key();
+        assert!(!store.is_another(&mine) && store.is_another(&Some("a".into())));
+        let list = store.list.take();
+        assert!(!store.is_another(&mine), "nobody is known to be in charge");
+        store.list = list;
         l.active_libre_chat_account_id = None;
         store.list = Some(l);
         assert_eq!(store.scope_key(), None);
@@ -992,6 +1015,12 @@ pub(crate) mod tests {
         );
     }
 
+    fn signs_out_of_a() -> AccountChange {
+        AccountChange::Remove {
+            account_id: "a".into(),
+        }
+    }
+
     #[test]
     fn signing_out_names_the_hand_over() {
         use AccountChangeOutcome as O;
@@ -999,7 +1028,7 @@ pub(crate) mod tests {
         let next_signed_in = list(vec![account("b", "Blake", true, true)]);
         assert_eq!(
             describe(
-                &AccountChange::SignOut,
+                &signs_out_of_a(),
                 Some(&before),
                 &result(O::Done, next_signed_in)
             ),
@@ -1011,7 +1040,7 @@ pub(crate) mod tests {
         let next_signed_out = list(vec![account("b", "Blake", true, false)]);
         assert_eq!(
             describe(
-                &AccountChange::SignOut,
+                &signs_out_of_a(),
                 Some(&before),
                 &result(O::NeedsSignIn, next_signed_out)
             ),
@@ -1146,11 +1175,11 @@ pub(crate) mod tests {
     fn a_blocked_change_waits_for_force(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::AccountsList>(two());
-        daemon.once::<methods::AccountsSignOut>(Ok(result(
+        daemon.once::<methods::AccountsRemove>(Ok(result(
             AccountChangeOutcome::BlockedByActiveReply,
             two(),
         )));
-        daemon.once::<methods::AccountsSignOut>(Ok(result(
+        daemon.once::<methods::AccountsRemove>(Ok(result(
             AccountChangeOutcome::Done,
             list(vec![account("b", "Blake", true, true)]),
         )));
@@ -1158,12 +1187,12 @@ pub(crate) mod tests {
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
         store
-            .update(cx, |s, cx| s.change(AccountChange::SignOut, false, cx))
+            .update(cx, |s, cx| s.change(signs_out_of_a(), false, cx))
             .detach();
         cx.run_until_parked();
         assert_eq!(
             store.read_with(cx, |s, _| s.blocked.clone()),
-            Some(AccountChange::SignOut)
+            Some(signs_out_of_a())
         );
         store
             .update(cx, |s, cx| s.confirm_blocked(cx))
@@ -1171,8 +1200,11 @@ pub(crate) mod tests {
             .detach();
         cx.run_until_parked();
         assert_eq!(
-            daemon.calls::<methods::AccountsSignOut>(),
-            vec![json!({"force": false}), json!({"force": true})]
+            daemon.calls::<methods::AccountsRemove>(),
+            vec![
+                json!({"accountId": "a", "force": false}),
+                json!({"accountId": "a", "force": true})
+            ]
         );
         store.read_with(cx, |s, _| {
             assert_eq!(s.blocked, None);
@@ -1192,11 +1224,11 @@ pub(crate) mod tests {
         let after = list(vec![account("b", "Blake", true, true)]);
         daemon.returns::<methods::AccountsList>(two());
         daemon
-            .returns::<methods::AccountsSignOut>(result(AccountChangeOutcome::Done, after.clone()));
+            .returns::<methods::AccountsRemove>(result(AccountChangeOutcome::Done, after.clone()));
         let store = cx.new(|_| AccountsStore::new(daemon.rpc()));
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
-        let task = store.update(cx, |s, cx| s.change(AccountChange::SignOut, false, cx));
+        let task = store.update(cx, |s, cx| s.change(signs_out_of_a(), false, cx));
         // accounts.changed lands before the reply: the list no longer has
         // the account signed out of.
         daemon.returns::<methods::AccountsList>(after);

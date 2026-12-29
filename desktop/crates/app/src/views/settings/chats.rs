@@ -33,7 +33,7 @@ use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::session::SessionEvent;
 
-use super::controls::{self, checkbox};
+use super::controls::{self, Choice, checkbox, popup};
 use tool_sign_ins::ToolSignInsSection;
 
 /// What Settings search finds this page by.
@@ -56,8 +56,12 @@ pub fn search_terms(l: &L10n) -> Vec<String> {
         l.citation_show_titles(),
         l.show_model_name_in_composer(),
         l.temporary_chat_by_default(),
+        l.new_chat_folder(),
     ]
 }
+
+/// The New Chats Go To menu, whose choice is a folder's id, or empty for none.
+pub const NEW_CHAT_FOLDER_MENU: &str = "new-chat-folder";
 
 /// A model's prompt open for editing under Prompt Overrides.
 pub struct PromptEditor {
@@ -93,6 +97,9 @@ impl ChatsPane {
         cx.observe(&stores.app_settings, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&stores.interface, |_, _, cx| cx.notify())
+            .detach();
+        // The folders New Chats Go To offers.
+        cx.observe(&stores.chat_list, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&stores.session, |_, _, cx| cx.notify()).detach();
         // A change made on the web or the phone since the last fetch.
@@ -414,6 +421,58 @@ impl ChatsPane {
             },
         )
         .detach();
+    }
+
+    /// New Chats Go To, for an account that has folders.
+    fn folder_group(
+        &self,
+        s: &AppSettingsDto,
+        l10n: &L10n,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (choices, chosen) = self.folder_choices(s, l10n, cx)?;
+        let title = l10n.new_chat_folder();
+        let row = settings_row(
+            chat_icon("new-chat-folder"),
+            title.clone(),
+            None,
+            popup(
+                NEW_CHAT_FOLDER_MENU,
+                &title,
+                choices,
+                &chosen,
+                false,
+                window,
+                cx,
+            ),
+            cx,
+        )
+        .into_any_element();
+        let footer = Some(l10n.new_chat_folder_description().into());
+        Some(settings_section(SharedString::default(), footer, vec![row], cx).into_any_element())
+    }
+
+    /// What New Chats Go To offers, and which of it is chosen.
+    fn folder_choices(
+        &self,
+        s: &AppSettingsDto,
+        l10n: &L10n,
+        cx: &App,
+    ) -> Option<(Vec<Choice>, String)> {
+        let list = self.stores.chat_list.read(cx);
+        let folders = list.folders_for_new_chats();
+        // Also with none left that takes chats: it says No Folder then.
+        if folders.is_empty() && !list.has_folders() {
+            return None;
+        }
+        // One that is gone, or takes none any more, is none.
+        let chosen = (s.new_chat_folder.clone())
+            .filter(|id| folders.iter().any(|(folder, _)| folder == id))
+            .unwrap_or_default();
+        let mut choices = vec![Choice::new("", l10n.no_folder())];
+        choices.extend(folders.into_iter().map(|(id, path)| Choice::new(id, path)));
+        Some((choices, chosen))
     }
 
     fn composer_group(
@@ -839,6 +898,7 @@ impl Render for ChatsPane {
         let s = self.store().read(cx).settings().clone();
         let signed_in = self.signed_in(cx);
         let mut sections = vec![self.composer_group(&s, &l10n, cx)];
+        sections.extend(self.folder_group(&s, &l10n, window, cx));
         if signed_in && let Some(pills) = self.pills_group(&s, &l10n, window, cx) {
             sections.push(pills);
         }
@@ -974,6 +1034,7 @@ fn chat_icon(id: &str) -> Option<IconName> {
         "composer-notes-button" => IconName::NotebookPen,
         "model-name-in-composer" => IconName::Cpu,
         "temporary-by-default" => IconName::ClockFading,
+        "new-chat-folder" => IconName::Folder,
         "citation-titles" => IconName::Link,
         "computer-enabled" => IconName::Monitor,
         "advanced-features" => IconName::FlaskConical,
@@ -1158,5 +1219,63 @@ mod tests {
             );
             assert_eq!(p.prompt_input.read(cx).value(), "Prompt of beta");
         });
+    }
+
+    /// New Chats Go To follows the sidebar's folders. One that is gone, or takes
+    /// no new chat any more, reads No Folder, which stays to be seen when no
+    /// other folder is left.
+    #[gpui_kit::test]
+    fn the_folder_of_new_chats_follows_the_folders(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let folders = |folders: serde_json::Value| {
+            serde_json::from_value(serde_json::json!({
+                "chats": [], "folders": folders, "foldersEnabled": false
+            }))
+            .unwrap()
+        };
+        let boats = |can_write: bool| serde_json::json!({"id": "f-1", "name": "Boats", "canWrite": can_write});
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| ChatsPane::new(s, window, cx));
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = drawn.clone();
+        let _watch = vcx.update(|_, cx| cx.observe(&view, move |_, _| count.set(count.get() + 1)));
+        let settings = AppSettingsDto {
+            new_chat_folder: Some("f-1".into()),
+            ..Default::default()
+        };
+        for (listed, shown) in [
+            (serde_json::json!([]), None),
+            (
+                serde_json::json!([boats(true)]),
+                Some((vec!["No Folder", "Boats"], "f-1")),
+            ),
+            (
+                serde_json::json!([boats(false)]),
+                Some((vec!["No Folder"], "")),
+            ),
+        ] {
+            daemon.returns::<methods::ChatsList>(folders(listed.clone()));
+            let before = drawn.get();
+            stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+            vcx.run_until_parked();
+            assert!(drawn.get() > before, "{listed}: not drawn anew");
+            let found = view.read_with(vcx, |v, cx| {
+                v.folder_choices(&settings, cx.l10n(), cx)
+                    .map(|(choices, chosen)| {
+                        (
+                            choices.into_iter().map(|c| c.label).collect::<Vec<_>>(),
+                            chosen,
+                        )
+                    })
+            });
+            let shown = shown
+                .map(|(labels, id)| (labels.iter().map(|l| l.to_string()).collect(), id.into()));
+            assert_eq!(found, shown, "{listed}");
+        }
     }
 }

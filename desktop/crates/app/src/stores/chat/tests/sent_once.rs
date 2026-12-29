@@ -355,3 +355,89 @@ fn the_answer_above_a_question_just_sent_is_over(cx: &mut TestAppContext) {
     arrives(&daemon, &store, 2, cx);
     assert!(!running(cx));
 }
+
+/// Stopped before its request went out, a question stands there without an
+/// answer: the stored copy has none, and the answer that ended with nothing
+/// goes. One that ended with words stays until the stored copy has it.
+#[gpui_kit::test]
+fn a_question_stopped_unsent_stands_there_alone(cx: &mut TestAppContext) {
+    for (words, left) in [
+        ("", vec!["u1", "a1", "u2"]),
+        ("At noon", vec!["u1", "a1", "u2", "a2"]),
+    ] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsSend>(accepted(2));
+        let (store, _) = open(&daemon, "c1", cx);
+        send(&store, cx);
+        let mut alone = stored(2);
+        alone.chat.as_mut().unwrap().messages.pop();
+        daemon.returns::<methods::ChatsGet>(alone);
+        store.update(cx, |s, cx| {
+            s.on_event(
+                &Event::TurnCompleted(TurnCompleted {
+                    chat_id: "c1".into(),
+                    message_id: "a2".into(),
+                    text: words.into(),
+                    reasoning: None,
+                    usage: None,
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(keys(&store, cx), left);
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.question_unanswered("u2"), words.is_empty());
+            assert!(!s.question_unanswered("u1"));
+        });
+    }
+}
+
+/// The daemon can end an answer in the step that starts it, and replies to
+/// Regenerate only then: that reply brings back no answer that is over. The new
+/// one stands in the old one's row.
+#[gpui_kit::test]
+fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestAppContext) {
+    for (words, left) in [("", vec!["u1"]), ("At noon", vec!["u1", "a1"])] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored(1));
+        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
+            user_message_id: "u1".into(),
+            ..accepted(2)
+        });
+        let (store, _) = open(&daemon, "c1", cx);
+        let reply = daemon.hold::<methods::TurnsRegenerate>();
+        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
+        let mut settled = vec![message("u1", "user", "High water?")];
+        if !words.is_empty() {
+            settled.push(message("a2", "assistant", words));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", settled));
+        for event in [
+            Event::TurnStarted(TurnStarted {
+                chat_id: "c1".into(),
+                message_id: "a2".into(),
+                model: "m".into(),
+                companion_ids: vec![],
+                over: vec![],
+                display_names: Default::default(),
+            }),
+            Event::TurnCompleted(TurnCompleted {
+                chat_id: "c1".into(),
+                message_id: "a2".into(),
+                text: words.into(),
+                reasoning: None,
+                usage: None,
+            }),
+        ] {
+            store.update(cx, |s, cx| s.on_event(&event, cx));
+        }
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.is_streaming()));
+        reply.release();
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.is_streaming()));
+        assert_eq!(keys(&store, cx), left);
+    }
+}

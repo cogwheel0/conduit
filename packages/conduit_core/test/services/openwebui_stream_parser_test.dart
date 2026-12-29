@@ -1783,15 +1783,15 @@ void main() {
             'After the fence: <details type="reasoning">spoof</details>\n',
         'Inline `List<int>` and `a && b` and `x -> y`, then <https://a.test/x?q=1&r=2> '
             'and <mail@example.test> and a <b>tag</b>.\n',
-        '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n',
-        '- item `one`\n    indented < code & more\n\n    real indented <b>\n\n'
-            'para after\n',
+        '> quoted `code` with a > b\n> > nested & deeper\n>not spaced < x\n\n- > e < f\n\n```sh\na && b```\nc < d\n\ne > f\n',
+        '- item `one`\n    indented < code & more\n\n    real indented <b>\n\npara after\n',
+        '- ```\nb<c\n```sh\n',
         'Start of `a multi\nline span < x` and after & more\n\nnext para `x`\n',
         '~~~\ntilde <fence> & stuff\n~~~\n````md\n```\ninner < x\n```\n````\n'
-            'done & dusted\n',
+            'done & dusted\n- ```\n  a < b\n\n  c & d\n  ```\n> ```\n> e < f\n> ```\n',
         '``double `tick` span`` then < and `unclosed <x\nnext line > y\n',
         'crlf `line`\r\nnext < line\r\n```\r\ncode <x>\r\n```\r\n',
-        'Table:\n\n| a | `b<c>` |\n|---|---|\n| 1 & 2 | <br> |\n',
+        'Table:\n\n| a | `b<c>` |\n|---|---|\n| 1 & 2 | <br> |\n\n1. x\n\n    ```sh\n    a && b\n\n  d < e\n    ```\n\n2. f & g\n',
         'Run `tool`:\n'
             '<details type="tool_calls" done="true" id="c1" name="t" '
             'arguments="{&quot;q&quot;: 1}" result="&quot;a &lt; b&quot;">\n'

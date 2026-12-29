@@ -45,6 +45,126 @@ sealed class StoredComposerItem {
   };
 }
 
+/// Something unsent that comes together with more in one draft, and the model it is
+/// for: none where nobody picked one. Without anything it [holds], it has no say.
+typedef UnsentPart = ({bool holds, StoredComposerModel? model});
+
+/// The model that somebody picked for a new chat, by hand or by a link that names
+/// it: its unsent words are for that one. It is stored with the draft's items, but
+/// only `ComposerDraftStore` finds it there (`readModel`). A version of the app
+/// that doesn't know it leaves it where it is.
+final class StoredComposerModel {
+  const StoredComposerModel({
+    required this.id,
+    required this.name,
+    required this.service,
+    this.hermesOwner,
+    this.usual = false,
+  });
+
+  /// The words here are for more than one: somebody has to say which.
+  static const undecided = StoredComposerModel(id: '', name: '', service: '');
+
+  /// The model's own id, and whose it is (`ModelService.storedAs`).
+  final String id;
+  final String service;
+  final String name;
+
+  /// The Hermes connection it is the agent of (`hermesDraftOwnerProvider`): each
+  /// one's has the same id.
+  final String? hermesOwner;
+
+  /// Of a message on its way: nobody picked it, it was the one that words without
+  /// a pick go to.
+  final bool usual;
+
+  bool get isUndecided => id.isEmpty;
+
+  bool isSameAs(StoredComposerModel other) =>
+      id == other.id &&
+      service == other.service &&
+      hermesOwner == other.hermesOwner;
+
+  /// As a draft keeps it: its words are for this one, whatever is usual by then.
+  StoredComposerModel get _asPicked => !usual ? this : StoredComposerModel(
+    id: id,
+    name: name,
+    service: service,
+    hermesOwner: hermesOwner,
+  );
+
+  String encode() => jsonEncode({
+    'kind': 'model',
+    'id': id,
+    'name': name,
+    'service': service,
+    'hermesOwner': ?hermesOwner,
+    if (usual) 'usual': true,
+  });
+
+  /// Whether [payload] is one, also one that a later version wrote.
+  static bool isOne(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'kind': 'model'} => true,
+        _ => false,
+      };
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// What a draft with [payloads] is for: none where nobody picked one.
+  static StoredComposerModel? among(Iterable<String> payloads) => whereMet([
+    for (final payload in payloads)
+      if (isOne(payload)) (holds: true, model: _decode(payload)),
+  ]);
+
+  /// The one a message with [payloads] was sent to, and whether that was picked.
+  static StoredComposerModel? ofMessage(Iterable<String> payloads) =>
+      switch (payloads.where(isOne).firstOrNull) {
+        final payload? => _decode(payload),
+        null => null,
+      };
+
+  static StoredComposerModel _decode(String payload) =>
+      switch (jsonDecode(payload)) {
+        {
+          'id': final String id,
+          'name': final String name,
+          'service': final String service,
+        } && final Map<String, dynamic> model => StoredComposerModel(
+          id: id,
+          name: name,
+          service: service,
+          hermesOwner: model['hermesOwner'] as String?,
+          usual: model['usual'] == true,
+        ),
+        _ => undecided,
+      };
+
+  /// The model of a draft in which [parts] are together from now on: drafts, and
+  /// messages that never got to their server. The one place that says so.
+  ///
+  /// Words for one model never go to another because they met. So one model for
+  /// all that holds anything, or [undecided]. What nobody picked a model for goes
+  /// with a message that nobody picked one for either.
+  static StoredComposerModel? whereMet(Iterable<UnsentPart> parts) {
+    final models = [
+      for (final part in parts)
+        if (part.holds) part.model,
+    ];
+    final named = models.nonNulls;
+    if (named.isEmpty) return null;
+    final one = named.first;
+    final isOne = named.every(one.isSameAs);
+    final unpicked = named.length < models.length;
+    return isOne && (!unpicked || named.any((model) => model.usual))
+        ? one._asPicked
+        : undecided;
+  }
+}
+
 final class StoredComposerFile extends StoredComposerItem {
   const StoredComposerFile({
     this.id,

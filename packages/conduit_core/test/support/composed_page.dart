@@ -7,6 +7,8 @@ final class ComposedPage {
     final frame = _frame.firstMatch(host)!;
     sandbox = _attribute(frame[0]!, 'sandbox').split(' ').toSet();
     this.frame = _attribute(frame[0]!, 'srcdoc');
+    // A raw string puts in no constant: its name would go to the browser.
+    expect('$host${this.frame}', isNot(contains(RegExp(r'\$\{?k[A-Z]|__[A-Z]+__'))));
   }
 
   final String host;

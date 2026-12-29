@@ -7,7 +7,7 @@ use crate::stores::rpc::fake::Hold;
 const ACCEPTED: &str = r#"{"chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"}"#;
 
 /// A new chat with "Any herons?" just sent, its answer held.
-fn sent(
+pub(super) fn sent(
     refused: bool,
     cx: &mut TestAppContext,
 ) -> (
@@ -461,6 +461,7 @@ fn a_first_message_refused_from_elsewhere_is_new_chats_draft(cx: &mut TestAppCon
         text: words.into(),
         stored: true,
         items: None,
+        model: None,
     });
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     vcx.run_until_parked();

@@ -94,6 +94,11 @@
       "result": "AccountChangeResult"
     },
     {
+      "name": "accounts.keptOnlyHere",
+      "params": "KeptOnlyHereQuery",
+      "result": "KeptOnlyHereDto"
+    },
+    {
       "name": "servers.update",
       "params": "ServerDraft",
       "result": "ServerSummary"
@@ -1384,6 +1389,16 @@
       "result": "ArtifactPageAnswer"
     },
     {
+      "name": "embeds.visualization",
+      "params": "VisualizationPageQuery",
+      "result": "VisualizationPage"
+    },
+    {
+      "name": "embeds.visualizationLibrary",
+      "params": "VisualizationLibraryQuery",
+      "result": "VisualizationLibrarySource"
+    },
+    {
       "name": "diagrams.render",
       "params": "DiagramQuery",
       "result": "DiagramSceneDto"
@@ -1765,7 +1780,7 @@
     },
     {
       "name": "notes.discardDraft",
-      "params": "NoteRef",
+      "params": "NoteOpen",
       "result": "NoteResult"
     },
     {

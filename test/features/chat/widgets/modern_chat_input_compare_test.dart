@@ -94,6 +94,8 @@ void main() {
     bool hostsComparison = true,
     List<Model>? savedComparison,
     ComposerDraftContext? draftContext,
+    NotifierProvider<_Streaming, bool>? streaming,
+    void Function()? stop,
   }) async {
     sends = [];
     ordinarySends = [];
@@ -123,7 +125,15 @@ void main() {
         authTokenProvider3.overrideWithValue('token'),
         isAuthenticatedProvider2.overrideWithValue(true),
         appSettingsProvider.overrideWith(_AdvancedSettings.new),
-        isChatStreamingProvider.overrideWithValue(false),
+        if (streaming == null)
+          isChatStreamingProvider.overrideWithValue(false)
+        else ...[
+          isChatStreamingProvider.overrideWith((ref) => ref.watch(streaming)),
+          isOwnChatStreamingProvider.overrideWith(
+            (ref) => ref.watch(streaming),
+          ),
+        ],
+        if (stop != null) stopGenerationProvider.overrideWithValue(stop),
         webSearchAvailableProvider.overrideWithValue(false),
         imageGenerationAvailableProvider.overrideWithValue(false),
         comparisonCommandAvailableProvider.overrideWithValue(true),
@@ -268,6 +278,140 @@ void main() {
     });
     await settle(tester);
   }
+
+  /// The composer with a chat whose answer runs once `answers` says so, and
+  /// the stops asked for. Its host stores what is sent, but answers [command]
+  /// itself.
+  Future<
+    ({
+      ProviderContainer container,
+      Future<void> Function(bool value) answers,
+      List<void> stops,
+    })
+  >
+  withStop(WidgetTester tester, {String? command}) async {
+    final streaming = NotifierProvider<_Streaming, bool>(_Streaming.new);
+    final stops = <void>[];
+    late ProviderContainer container;
+    container = await pump(
+      tester,
+      streaming: streaming,
+      stop: () => stops.add(null),
+      draftHost: (text, _, onPrepared) async {
+        if (text == command) return null;
+        ChatSendPlaceholderHandle? committed;
+        await durableSend(
+          container,
+          text,
+          null,
+          onAssistantPlaceholderCreated: (handle) {
+            onPrepared(handle);
+            committed = handle;
+          },
+        );
+        return committed;
+      },
+    );
+    return (
+      container: container,
+      answers: (value) async {
+        container.read(streaming.notifier).set(value);
+        await tester.pump();
+      },
+      stops: stops,
+    );
+  }
+
+  Future<Offset> sendText(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField), text);
+    await tester.pump();
+    final place = tester.getCenter(
+      find.byKey(const ValueKey('primary-btn-send')),
+    );
+    await tester.tapAt(place);
+    return place;
+  }
+
+  // Android tells of accessible navigation once any service reads the screen.
+  for (final service in [false, true]) {
+    composerTest('a press on Stop just after it took Send\'s place is not a '
+        'Stop${service ? ', also while a service reads the screen' : ''}', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(accessibleNavigation: service);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final (container: _, :answers, :stops) = await withStop(tester);
+      final stop = find.byKey(const ValueKey('primary-btn-stop'));
+
+      for (final answer in [1, 2]) {
+        final place = await sendText(tester, 'Two lanterns');
+        await answers(true);
+        stops.clear();
+        await tester.tapAt(place);
+        await tester.pump(const Duration(milliseconds: 490));
+        await tester.tapAt(place);
+        expect(stops, isEmpty, reason: '$answer');
+        // A key pressed on the button is meant for it.
+        Focus.of(
+          tester.element(
+            find.descendant(of: stop, matching: find.byIcon(Icons.stop)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        expect(stops, hasLength(1), reason: 'a key, answer $answer');
+        // So is a screen reader's activation.
+        tester.semantics.tap(find.semantics.byLabel('Stop Generating'));
+        expect(stops, hasLength(2), reason: 'a screen reader, answer $answer');
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.tapAt(place);
+        expect(stops, hasLength(3), reason: 'answer $answer');
+        await settle(tester);
+        await answers(false);
+        await settle(tester);
+      }
+
+      // Nothing was sent for this one: it ran when the chat came up.
+      await answers(true);
+      stops.clear();
+      await tester.tap(stop);
+      expect(stops, hasLength(1), reason: 'an answer that ran already');
+    });
+  }
+
+  for (final drawn in [false, true]) {
+    composerTest('another chat\'s answer is stopped at once after a send'
+        '${drawn ? ' whose own Stop was there' : ''}', (tester) async {
+      final (:container, :answers, :stops) = await withStop(tester);
+      final place = await sendText(tester, 'Two lanterns');
+      if (drawn) {
+        await answers(true);
+        await tester.tapAt(place);
+        expect(stops, isEmpty);
+      }
+      container
+          .read(activeConversationProvider.notifier)
+          .set(_stored('chat-b'));
+      await answers(true);
+      await tester.tap(find.byKey(const ValueKey('primary-btn-stop')));
+      expect(stops, hasLength(1));
+    });
+  }
+
+  composerTest('a command the app answers itself is no message: an answer '
+      'that begins after it is stopped at once', (tester) async {
+    final (container: _, :answers, :stops) = await withStop(
+      tester,
+      command: '/stop',
+    );
+    await sendText(tester, '/stop');
+    await answers(true);
+    await tester.tap(find.byKey(const ValueKey('primary-btn-stop')));
+    expect(stops, hasLength(1));
+  });
 
   composerTest('a refused ordinary send retains its text and audio draft', (
     tester,
@@ -923,3 +1067,10 @@ final class _SignInEpoch extends Notifier<Object> {
 }
 
 final _signInEpoch = NotifierProvider<_SignInEpoch, Object>(_SignInEpoch.new);
+
+final class _Streaming extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}

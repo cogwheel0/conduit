@@ -367,7 +367,9 @@ final class _TurnUserSettings {
       var known = cache.copyFor(ownerKey);
       // With a copy to go by the turn waits its 3 seconds once, though a read
       // it joined shows that it needs one of its own.
-      final waited = known == null ? null : (cache._clock.stopwatch()..start());
+      final waited = known == null
+          ? null
+          : (steadyStopwatch(cache._clock)..start());
       if (!takesOwn(known)) {
         answer = await ask();
         known = answer?.settings;

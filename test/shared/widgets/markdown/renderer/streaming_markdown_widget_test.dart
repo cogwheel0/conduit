@@ -21,6 +21,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
+import 'package:conduit/shared/widgets/deferred_embedded_preview.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_config.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
@@ -427,26 +428,28 @@ void main() {
   test(
     'embedded preview budget caps live platform previews and reprioritizes',
     () {
-      final first = Object();
-      final second = Object();
-      final third = Object();
+      final open = [
+        for (var i = 0; i < maxConcurrentEmbeddedPreviews; i++) Object(),
+      ];
+      final late = Object();
 
-      debugRequestEmbeddedPreviewBudget(first, eligible: true);
-      debugRequestEmbeddedPreviewBudget(second, eligible: true);
-      debugRequestEmbeddedPreviewBudget(third, eligible: true);
+      for (final preview in [...open, late]) {
+        debugRequestEmbeddedPreviewBudget(preview, eligible: true);
+      }
 
-      check(debugActiveEmbeddedPreviewCount).equals(2);
-      check(debugHasEmbeddedPreviewBudget(first)).isTrue();
-      check(debugHasEmbeddedPreviewBudget(second)).isTrue();
-      check(debugHasEmbeddedPreviewBudget(third)).isFalse();
+      check(debugActiveEmbeddedPreviewCount)
+          .equals(maxConcurrentEmbeddedPreviews);
+      check(open.every(debugHasEmbeddedPreviewBudget)).isTrue();
+      check(debugHasEmbeddedPreviewBudget(late)).isFalse();
 
       debugRequestEmbeddedPreviewBudget(
-        third,
+        late,
         eligible: true,
         prioritize: true,
       );
-      check(debugActiveEmbeddedPreviewCount).equals(2);
-      check(debugHasEmbeddedPreviewBudget(third)).isTrue();
+      check(debugActiveEmbeddedPreviewCount)
+          .equals(maxConcurrentEmbeddedPreviews);
+      check(debugHasEmbeddedPreviewBudget(late)).isTrue();
     },
   );
 
@@ -543,7 +546,9 @@ void main() {
   testWidgets(
     'disposing an active preview promotes a sibling after finalizeTree',
     (tester) async {
-      var previewIds = <int>[0, 1, 2];
+      var previewIds = [
+        for (var id = 0; id <= maxConcurrentEmbeddedPreviews; id++) id,
+      ];
       late StateSetter rebuild;
 
       await tester.pumpWidget(
@@ -574,15 +579,17 @@ void main() {
         ),
       );
       await tester.pump();
-      check(debugActiveEmbeddedPreviewCount).equals(2);
+      check(debugActiveEmbeddedPreviewCount)
+          .equals(maxConcurrentEmbeddedPreviews);
 
-      rebuild(() => previewIds = <int>[1, 2]);
+      rebuild(() => previewIds = previewIds.sublist(1));
       await tester.pump();
       check(tester.takeException()).isNull();
       await tester.pump();
 
       check(tester.takeException()).isNull();
-      check(debugActiveEmbeddedPreviewCount).equals(2);
+      check(debugActiveEmbeddedPreviewCount)
+          .equals(maxConcurrentEmbeddedPreviews);
     },
   );
 

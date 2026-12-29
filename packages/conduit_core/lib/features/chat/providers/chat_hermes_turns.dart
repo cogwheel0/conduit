@@ -1741,6 +1741,14 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // A prompt kept off a model switch counts as sent once Hermes took it,
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
+    (ref.read(sentMessagesProvider) as SentMessages).safe(
+      sendHandle?.userMessageId ??
+          ownerMessages
+              .takeWhile((message) => message.id != assistantMessageId)
+              .where((message) => message.role == 'user')
+              .lastOrNull
+              ?.id,
+    );
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(
@@ -1844,9 +1852,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     ChatMessage updater(ChatMessage message) => hermesFailedMessage(
       message,
       chatMessageErrorFor(error, _hermesSource(ref)),
-      surface: error is HermesGatewaySignInRequired
-          ? hermesApiErrorSurface(error)
-          : null,
+      surface: hermesSignedOut(error) ? hermesApiErrorSurface(error) : null,
     );
     projectionStore.update(projection, updater);
     if (owner.isActive(ref)) {
@@ -2551,6 +2557,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       assistantMessageId,
       told,
     ),
+    onTurnAccepted: markPromptAccepted,
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,

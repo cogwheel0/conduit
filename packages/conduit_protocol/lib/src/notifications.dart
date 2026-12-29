@@ -114,7 +114,7 @@ abstract class AnswerNotice with _$AnswerNotice {
     /// The answer's message id, when the server names it.
     @Default('') String messageId,
 
-    /// The chat's title as the server sent it; may be empty.
+    /// The chat's title as the server sent it; empty while it has no name.
     @Default('') String title,
   }) = _AnswerNotice;
 

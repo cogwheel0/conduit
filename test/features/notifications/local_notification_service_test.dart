@@ -126,6 +126,23 @@ void main() {
         ),
       ).equals(l10n.pushCronTitle);
     });
+
+    test('a chat still called New Chat is named in the app\'s language', () {
+      final german = lookupAppLocalizations(const Locale('de'));
+      String shown(NotificationKind kind) => notificationDisplayTitle(
+        untitled(kind).copyWith(title: 'New Chat'),
+        german,
+      );
+      for (final kind in [
+        NotificationKind.chatCompletion,
+        NotificationKind.replyFailed,
+        NotificationKind.chatWaiting,
+      ]) {
+        check(shown(kind)).equals('Neuer Chat');
+      }
+      // A person's own name for something else is theirs.
+      check(shown(NotificationKind.scheduledTask)).equals('New Chat');
+    });
   });
 
   group('notificationDisplayBody', () {

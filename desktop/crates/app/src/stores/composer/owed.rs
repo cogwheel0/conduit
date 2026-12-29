@@ -202,6 +202,7 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
             text: Some(text.to_string()),
             items: None,
+            model: None,
             account: self.accounts.in_charge.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -287,6 +288,7 @@ impl ComposerStore {
                 folder_id: key.folder_id.clone(),
                 text: Some(text.clone()),
                 items: None,
+                model: None,
                 account: self.accounts.in_charge.clone(),
             });
             async move { call.await.map(|_| ()) }.boxed()
@@ -329,7 +331,7 @@ impl ComposerStore {
         }
     }
 
-    pub(super) fn save_owed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_owed(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<DraftKey> = self.owed.drafts.keys().cloned().collect();
         for key in keys {
             self.save_again(&key, cx);

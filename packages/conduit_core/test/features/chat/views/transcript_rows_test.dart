@@ -206,6 +206,7 @@ void main() {
           settingsUnread: waits['settingsUnread'] == true,
           httpsOnly: waits['httpsOnly'] == true,
           notAllowed: waits['notAllowed'] == true,
+          proxyAsks: waits['proxyAsks'] == true,
           alwaysRefused: switch (waits['alwaysRefused']) {
             final String reason => TailscaleRefusalReason.values.byName(reason),
             _ => null,

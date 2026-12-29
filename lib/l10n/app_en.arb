@@ -209,6 +209,10 @@
   "@signOutDeletesChatsAndNotesHere": {
     "description": "As signOutDeletesChatsHere, where there are notes, too, that the server never got."
   },
+  "signOutDeletesNotesHere": "Notes kept only on this device will be deleted. They can't be recovered.",
+  "@signOutDeletesNotesHere": {
+    "description": "As signOutDeletesChatsHere, where only notes would be lost."
+  },
   "keepServerDetails": "Keep Server Details",
   "@keepServerDetails": {
     "description": "Checkbox label for retaining Open WebUI connection settings during sign-out."
@@ -1883,6 +1887,14 @@
   "themePaletteTangerineDescription": "Warm orange-and-slate palette.",
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
+  },
+  "themePaletteDeviceLabel": "Device Colors",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "The colors of your device’s own theme.",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
   },
   "themeLight": "Light",
   "@themeLight": {
@@ -13909,6 +13921,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "This page wants to load something from the internet. Open Preview lets it load everything it asks for.",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "Unable to load embedded content.",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -14370,6 +14386,17 @@
   "@answerErrorHermesChatGone": {
     "description": "Shown under an answer that failed. The chat was deleted on the Hermes server. 'Hermes' is a product name; keep it."
   },
+  "answerErrorMaybeSent": "{name} may have this message already. Copy it, then open the chat again to see, before you send it once more.",
+  "@answerErrorMaybeSent": {
+    "description": "Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "description": "What the person calls the server.",
+        "example": "Harbour"
+      }
+    }
+  },
   "answerErrorHermesUnsure": "Hermes may have finished this anyway. Check the chat before you send it again.",
   "@answerErrorHermesUnsure": {
     "description": "Shown under an answer that failed. It is not known whether Hermes finished the work, so sending it again could do it twice. 'Hermes' is a product name; keep it."
@@ -14820,9 +14847,9 @@
   "@visualizationLibrariesUnavailable": {
     "description": "In place of a chart or diagram in an answer when the scripts it is drawn with could not be loaded from the user's Open WebUI server: the connection failed, or the server does not serve them. The tool call row stays above it. They are tried again when the chart comes back on screen."
   },
-  "visualizationSendMessageTitle": "Send this message from the visualization?",
-  "@visualizationSendMessageTitle": {
-    "description": "Title of the confirmation shown when a chart or diagram in an answer asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
+  "answerSendMessageTitle": "Send this message from the answer?",
+  "@answerSendMessageTitle": {
+    "description": "Title of the confirmation shown when a page in an answer (a chart or diagram the model drew, or an HTML page a tool returned) asks to send a message for the user; the message's text is shown below it, and the button sends it as the user's next message in the chat."
   },
   "subAgentFinished": "Sub-agent finished",
   "@subAgentFinished": {

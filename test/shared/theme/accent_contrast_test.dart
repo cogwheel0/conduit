@@ -1,9 +1,10 @@
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/color_tokens.dart' show contrastRatio;
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../support/palettes.dart';
 
 const _words = 4.5;
 const _mark = 3.0;
@@ -92,7 +93,7 @@ List<(String, Color, double, Map<String, Color>)> _pairs(
 void main() {
   test('the accent reads wherever it is drawn, in every scheme', () {
     final short = <String>[];
-    for (final palette in TweakcnThemes.all) {
+    for (final palette in everyPalette()) {
       for (final theme in [AppTheme.light(palette), AppTheme.dark(palette)]) {
         final colors = theme.extension<ConduitThemeExtension>()!;
         for (final (place, color, ratio, backgrounds) in _pairs(colors)) {

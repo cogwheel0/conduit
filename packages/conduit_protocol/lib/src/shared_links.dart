@@ -71,6 +71,8 @@ abstract class SharedLinkChatDto with _$SharedLinkChatDto {
 abstract class SharedChatDto with _$SharedChatDto {
   const factory SharedChatDto({
     required String chatId,
+
+    /// As [ChatSummary.title].
     @Default('') String title,
 
     /// The link to copy, as [ChatShare.url] builds it; null when the server

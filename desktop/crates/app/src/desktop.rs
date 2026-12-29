@@ -70,6 +70,7 @@ use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
 use crate::stores::chat::ChatStore;
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
@@ -260,6 +261,7 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
                     code: None,
                     queued: false,
                     held: false,
+                    stopped_empty: false,
                 };
                 cx.defer(move |cx| on_turn_finished(&finished, cx));
             }
@@ -503,9 +505,10 @@ fn start_voice_call(cx: &mut App) {
 /// A new chat in the main window with the text in the composer and the
 /// files, pictures and page text attached, with `carried` attachments
 /// already uploaded (Quick Ask's Open in Conduit), never sent; toasts for
-/// files left out. `fresh`: the new chat starts empty, as the phone's Send
-/// to Conduit, Send Link, Send Image and widget Clipboard reset it (a new
-/// chat keeps an unsent draft otherwise, as New Chat does).
+/// files left out. `fresh`: what comes from outside, as the phone's Send to
+/// Conduit, Send Link, Send Image and widget Clipboard: it goes over an unsent
+/// draft, below what came before it and is not sent yet (a new chat shows the
+/// draft otherwise, as New Chat does).
 fn open_new_chat(
     compose: Compose,
     carried: Vec<crate::stores::composer::Attachment>,
@@ -1277,10 +1280,7 @@ pub(crate) fn notification_scope(cx: &App) -> Option<String> {
 /// The answer notification for `finished`, raised while `asked` was the
 /// account in charge, as the core routes it.
 pub(crate) fn notify_turn_finished(finished: &TurnFinished, asked: Option<String>, cx: &mut App) {
-    let Some(kind) = notify::kind_for(notify::Outcome::of(
-        finished.ok,
-        finished.queued || finished.held,
-    )) else {
+    let Some(kind) = notify::kind_for(notify::Outcome::of(finished)) else {
         return;
     };
     let on_screen = on_screen(cx);
@@ -1396,7 +1396,7 @@ fn still_in_charge(
     asked: &Option<String>,
     cx: &App,
 ) -> bool {
-    let same = accounts.read(cx).scope_key() == *asked;
+    let same = !accounts.read(cx).is_another(asked);
     if !same {
         log::info!("notification: dropped, another account is in charge now");
     }
@@ -2101,12 +2101,11 @@ fn on_quick_ask_event(event: QuickAskEvent, cx: &mut App) {
             show_main(cx);
             drain(cx);
         }
-        QuickAskEvent::StartCall(model) => {
+        QuickAskEvent::StartCall(CallGoesTo { folder_id, model }) => {
             hide_quick_ask(cx);
-            // Quick Ask's chats are ordinary chats, as its sends are (no
-            // folder, no Temporary switch shown there).
+            // As its sends are: no Temporary switch is shown there.
             if let Some(call) = cx.try_global::<AppState>().map(|s| s.stores.call.clone()) {
-                call.update(cx, |c, cx| c.start(None, model, None, false, cx));
+                call.update(cx, |c, cx| c.start(None, model, folder_id, false, cx));
             }
             show_main(cx);
         }
@@ -2705,6 +2704,7 @@ mod route_tests {
             code: None,
             queued: false,
             held: false,
+            stopped_empty: false,
         };
         let mut held = crate::intents::HeldNotifications::default();
         held.begin();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -132,7 +133,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   Future<void> _refreshChats() async {
-    readModelsAgain(ProviderScope.containerOf(context, listen: false));
+    readOffersAgain(ProviderScope.containerOf(context, listen: false));
     try {
       if (_query.trim().isEmpty) {
         // Refresh main conversations list. The database stream delivers rows.
@@ -1647,9 +1648,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         (active) => isSameStoredConversation(active, conversation),
       ),
     );
-    final title = conversation.title.isEmpty
-        ? AppLocalizations.of(context)!.untitled
-        : conversation.title;
+    final l10n = AppLocalizations.of(context)!;
+    final title = chatTitleText(l10n, conversation.title);
     final isLoadingSelected = ref.watch(
       conversationSelectionProvider.select(
         (selection) =>

@@ -185,6 +185,7 @@ void main() {
         }
       });
       addTearDown(untap);
+      final stored = owui.chats.nextNewChat;
       final sent = await turns.send(
         SendTurn(
           text: 'Herons?',
@@ -195,18 +196,77 @@ void main() {
           folderId: 'folder-kiln',
         ),
       );
-      var chatId = sent.chatId;
       if (temporary) {
         expect(owui.chats.completions.single['folder_id'], 'folder-kiln');
         expect(owui.chats.stored, isEmpty);
         await kept.future;
-        final shown = await chats.get(chatId);
+        final shown = await chats.get(sent.chatId);
         expect(shown?.summary.folderId, 'folder-kiln');
-        chatId = (await turns.saveTemporary(chatId)).chatId;
+        await turns.saveTemporary(sent.chatId);
       }
-      expect(owui.chats.stored[chatId]?['folder_id'], 'folder-kiln');
+      expect((await stored)['folder_id'], 'folder-kiln');
     });
   }
+
+  // The page that asks can have known the folder before it was deleted, or
+  // became read-only.
+  test('one sent in a folder that takes no new chat is sent without a folder, '
+      'and so is a call', () async {
+    owui.folders = const [
+      {'id': 'folder-kiln', 'name': 'Kiln'},
+      {
+        'id': 'folder-glaze',
+        'name': 'Glaze',
+        'shared': true,
+        'permission': 'read',
+      },
+    ];
+    final opened = Completer<AppDatabase>();
+    app.listen(appDatabaseProvider, (_, store) {
+      if (store != null && !opened.isCompleted) opened.complete(store);
+    });
+    cleared.complete();
+    final store = await opened.future;
+    await store.foldersDao.watchFolders().firstWhere((all) => all.length == 2);
+
+    for (final (folder, goesTo) in const [
+      ('folder-gone', null),
+      ('folder-glaze', null),
+      ('folder-kiln', 'folder-kiln'),
+    ]) {
+      final stored = owui.chats.nextNewChat;
+      await turns.send(
+        SendTurn(text: 'Herons?', model: 'gpt-5', folderId: folder),
+      );
+      expect((await stored)['folder_id'], goesTo, reason: folder);
+
+      // The app's own new chat, whose page can still show that folder.
+      for (final named in [folder, null]) {
+        app.read(activeConversationProvider.notifier).clear();
+        app.read(pendingFolderIdProvider.notifier).set(folder);
+        final stored = owui.chats.nextNewChat;
+        await turns.send(
+          SendTurn(
+            text: 'Herons?',
+            model: 'gpt-5',
+            openChat: true,
+            shownTray: const [],
+            folderId: named,
+          ),
+        );
+        expect(
+          (await stored)['folder_id'],
+          goesTo,
+          reason: '$folder, named: $named',
+        );
+      }
+
+      final hold = await turns.holdForCall(model: 'gpt-5', folderId: folder);
+      addTearDown(hold.release);
+      final scope = hold.scope.container;
+      expect(scope.read(pendingFolderIdProvider), goesTo, reason: folder);
+    }
+  });
 
   test('one that names no model goes to the one it was sent to, whichever is '
       'picked meanwhile', () async {

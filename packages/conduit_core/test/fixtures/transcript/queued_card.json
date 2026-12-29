@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own. `httpsOnlyCases` are cases like the others: httpsOnly is the wire's errorType too. Their `button` is what the card offers beside Cancel, `retry` or `useHttps`; elsewhere it is Retry, and nothing once the message is gone. ConduitScreens doesn't look at it yet (docs/parity). `notAllowedCases` are cases like the others: notAllowed is the wire's errorType too. ConduitScreens doesn't run them yet (docs/parity).",
+  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread and proxyAsks (the wire's errorType settingsUnread and proxySignIn) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own. `httpsOnlyCases` are cases like the others: httpsOnly is the wire's errorType too. Their `button` is what the card offers beside Cancel, `retry` or `useHttps`, and so is that of the cases with proxyAsks, `signInToProxy`; elsewhere it is Retry, and nothing once the message is gone. ConduitScreens doesn't look at it yet (docs/parity). `notAllowedCases` are cases like the others: notAllowed is the wire's errorType too. ConduitScreens doesn't run them yet (docs/parity).",
   "cases": [
     {
       "name": "waits its turn",
@@ -72,6 +72,31 @@
       "expected": {"title": "failed", "line": "settingsUnread"}
     },
     {
+      "name": "the proxy in front of its server asks for its sign-in",
+      "waits": {"proxyAsks": true},
+      "expected": {"title": "pending", "line": "proxySignIn", "button": "signInToProxy"}
+    },
+    {
+      "name": "the same after a try that did not reach the server",
+      "waits": {"offline": true, "proxyAsks": true},
+      "expected": {"title": "pending", "line": "proxySignIn", "button": "signInToProxy"}
+    },
+    {
+      "name": "Tailscale's refusal is said over the proxy",
+      "waits": {"alwaysRefused": "off", "proxyAsks": true},
+      "expected": {"title": "pending", "line": "tailscaleNotConnected"}
+    },
+    {
+      "name": "Tailscale's refusal is said over the proxy without a connection, too",
+      "waits": {"offline": true, "alwaysRefused": "off", "proxyAsks": true},
+      "expected": {"title": "offline", "line": "tailscaleNotConnected"}
+    },
+    {
+      "name": "stopped trying, whatever the proxy does now",
+      "waits": {"failed": true, "proxyAsks": true},
+      "expected": {"title": "failed", "line": "failed"}
+    },
+    {
       "name": "the message it follows is gone",
       "waits": {"failed": true, "parentGone": true},
       "expected": {"title": "failed", "line": "none"}
@@ -97,6 +122,11 @@
       "name": "Tailscale's refusal is said over https",
       "waits": {"alwaysRefused": "off", "httpsOnly": true},
       "expected": {"title": "pending", "line": "tailscaleNotConnected", "button": "retry"}
+    },
+    {
+      "name": "the proxy is said over https",
+      "waits": {"httpsOnly": true, "proxyAsks": true},
+      "expected": {"title": "pending", "line": "proxySignIn", "button": "signInToProxy"}
     }
   ],
   "notAllowedCases": [

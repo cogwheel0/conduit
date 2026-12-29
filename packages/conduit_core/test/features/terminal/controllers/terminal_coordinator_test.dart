@@ -8,6 +8,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -19,6 +20,16 @@ import 'fake_events_channel.dart';
 import 'fake_terminal_screen.dart';
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'any',
+        baseUrl: Uri.parse('https://example.test'),
+      ),
+    );
+  });
+
   final box = TerminalServerInfo(
     kind: TerminalServerKind.system,
     selectionId: 'system:box',
@@ -113,6 +124,63 @@ void main() {
     terminal = openPage(container);
     return container;
   }
+
+  test('a file a model shows is asked for by its exact name', () async {
+    final container = openTerminal();
+    final events = container.read(terminalDisplayFileProvider.notifier);
+    events.handleEvent('terminal:display_file', {'path': '/work/notes.txt '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+    events.handleEvent('terminal:display_file', {'path': ' '});
+    check(container.read(terminalDisplayFileProvider)?.path)
+        .equals('/work/notes.txt ');
+  });
+
+  test('opening another chat, which has a terminal of its own, reads each '
+      'thing of it once', () async {
+    final container = openTerminal();
+    final bench = TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: 'system:bench',
+      baseUrl: Uri.parse('https://example.test'),
+    );
+    when(before.getAvailableServers).thenAnswer((_) async => [box, bench]);
+    final features = <(String, String?)>[];
+    when(
+      () => before.getFeatures(
+        any(),
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
+    ).thenAnswer((call) async {
+      final server = call.positionalArguments.first as TerminalServerInfo;
+      features.add((
+        server.selectionId,
+        call.namedArguments[#sessionScopeId] as String?,
+      ));
+      return const TerminalServerFeatures();
+    });
+    await pumpEventQueue();
+    clearInteractions(before);
+    features.clear();
+
+    container.read(selectedTerminalIdProvider.notifier).set('system:bench');
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'chat-2',
+            title: 'Bench',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        );
+    await pumpEventQueue();
+
+    check(container.read(terminalSelectedServerProvider).value?.selectionId)
+        .equals('system:bench');
+    verify(before.getAvailableServers).called(1);
+    check(features).deepEquals([('system:bench', 'chat-2')]);
+  });
 
   test('a shell the server lists for nobody here is neither opened nor ended, '
       'and one of another chat is ended as such', () async {

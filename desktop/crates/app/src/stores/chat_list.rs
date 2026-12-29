@@ -38,6 +38,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
+mod new_chat_folders;
 mod search;
 
 pub use search::SideSearch;
@@ -1849,13 +1850,19 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     let check = {
         let s = stores.clone();
         move |cx: &mut App| {
+            // Not known, it is no other: the chat shown stays.
+            let known = s.accounts.read(cx).known_scope();
+            if known.is_none() && last.borrow().is_some() {
+                return;
+            }
             let next = Scope {
-                account: s.accounts.read(cx).scope_key(),
+                account: known.flatten(),
                 main: main(&s, cx),
             };
             let change = scope_change(last.borrow().as_ref(), &next);
             *last.borrow_mut() = Some(next);
             if change.reset {
+                s.app_settings.update(cx, |a, cx| a.forget_account(cx));
                 s.navigation.update(cx, |n, cx| n.reset(cx));
                 s.chat_list.update(cx, |c, cx| c.reset(cx));
             }

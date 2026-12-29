@@ -24,6 +24,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -375,6 +376,14 @@ void main() {
         await settle(tester);
       }
       check(container.read(prefilledInputTextProvider)).equals('Hello there');
+      // What another brings goes below it, and into the same new chat.
+      final picks = container.read(chatPicksSessionProvider.notifier);
+      final chat = picks.conversation;
+      links.open('conduit://new?q=Any%20herons');
+      await settle(tester);
+      check(container.read(prefilledInputTextProvider))
+          .equals('Hello there\n\nAny herons');
+      check(picks.conversation).identicalTo(chat);
       check(container.read(chatMessagesProvider)).isEmpty();
       check(NavigationService.currentRoute).equals(Routes.chat);
     }

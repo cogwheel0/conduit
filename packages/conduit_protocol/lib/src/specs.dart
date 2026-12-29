@@ -141,6 +141,12 @@ abstract final class ConduitMethodSpecs {
         params: AccountSignOut.fromJson,
         result: AccountChangeResult.fromJson,
       );
+  static const accountsKeptOnlyHere =
+      ConduitMethodSpec<KeptOnlyHereQuery, KeptOnlyHereDto>(
+        ConduitMethods.accountsKeptOnlyHere,
+        params: KeptOnlyHereQuery.fromJson,
+        result: KeptOnlyHereDto.fromJson,
+      );
   static const serversUpdate = ConduitMethodSpec<ServerDraft, ServerSummary>(
     ConduitMethods.serversUpdate,
     params: ServerDraft.fromJson,
@@ -1567,6 +1573,18 @@ abstract final class ConduitMethodSpecs {
         params: ArtifactPageMessage.fromJson,
         result: ArtifactPageAnswer.fromJson,
       );
+  static const embedsVisualization =
+      ConduitMethodSpec<VisualizationPageQuery, VisualizationPage>(
+        ConduitMethods.embedsVisualization,
+        params: VisualizationPageQuery.fromJson,
+        result: VisualizationPage.fromJson,
+      );
+  static const embedsVisualizationLibrary =
+      ConduitMethodSpec<VisualizationLibraryQuery, VisualizationLibrarySource>(
+        ConduitMethods.embedsVisualizationLibrary,
+        params: VisualizationLibraryQuery.fromJson,
+        result: VisualizationLibrarySource.fromJson,
+      );
 
   // diagrams.*
 
@@ -2004,9 +2022,9 @@ abstract final class ConduitMethodSpecs {
     params: NoteRef.fromJson,
     result: DeletedResult.fromJson,
   );
-  static const notesDiscardDraft = ConduitMethodSpec<NoteRef, NoteResult>(
+  static const notesDiscardDraft = ConduitMethodSpec<NoteOpen, NoteResult>(
     ConduitMethods.notesDiscardDraft,
-    params: NoteRef.fromJson,
+    params: NoteOpen.fromJson,
     result: NoteResult.fromJson,
   );
   static const notesSetPinned = ConduitMethodSpec<NotePin, NoteSummary>(
@@ -3173,6 +3191,7 @@ abstract final class ConduitMethodSpecs {
         accountsSwitch,
         accountsRemove,
         accountsSignOut,
+        accountsKeptOnlyHere,
         serversUpdate,
         serversAddressesList,
         serversAddressesCheck,
@@ -3431,6 +3450,8 @@ abstract final class ConduitMethodSpecs {
         embedsHtmlFile,
         embedsArtifact,
         embedsArtifactMessage,
+        embedsVisualization,
+        embedsVisualizationLibrary,
         diagramsRender,
         speechGet,
         speechToggle,

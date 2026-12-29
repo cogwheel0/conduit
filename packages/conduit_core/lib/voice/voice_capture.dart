@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -13,6 +12,7 @@ import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 import 'capture_ports.dart';
 import 'recorder_ownership.dart';
@@ -184,7 +184,7 @@ abstract class VoiceCapture implements VoiceModeInput {
   /// Ends a server listen that has heard no speech for
   /// [_serverNoSpeechTimeout]; see [_armNoSpeechTimer].
   Timer? _noSpeechTimer;
-  final Stopwatch _sinceServerSpeech = clock.stopwatch();
+  final Stopwatch _sinceServerSpeech = steadyStopwatch();
   StreamSubscription<List<double>>? _vadSpeechEndSub;
   StreamSubscription<({double isSpeech, double notSpeech, List<double> frame})>?
   _vadFrameSub;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -194,7 +195,7 @@ class ChannelPosts {
     var unread = false;
     Never unknown() => throw StateError('a message\'s files were not read');
     Object? last;
-    final limit = clock.stopwatch()..start();
+    final limit = steadyStopwatch()..start();
     // Each page starts with the last row of the one before: a message deleted
     // meanwhile moves the rest up, past a page that starts after it.
     for (var skip = 0; ; skip += _page - 1) {

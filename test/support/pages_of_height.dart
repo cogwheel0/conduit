@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'web_view_features.dart';
+
 const pageOfHeightKey = ValueKey('page');
 
 /// Web views whose pages say when their height changed, and what it is. The
@@ -12,10 +14,34 @@ final class PagesOfHeight extends InAppWebViewPlatform {
   final pages = <PageOfHeight>[];
   double nextHeight = 0;
 
+  /// Android's web view, none for a device that has no such package.
+  String? webViewVersion;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() =>
+      TestWebViewFeatures(scriptsFirst: true);
+
+  @override
+  PlatformInAppWebViewController createPlatformInAppWebViewControllerStatic() =>
+      _Package(webViewVersion);
+
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) => _PageOfHeightView(params, this);
+}
+
+final class _Package extends PlatformInAppWebViewController {
+  _Package(this.version)
+    : super.implementation(
+        const PlatformInAppWebViewControllerCreationParams(id: null),
+      );
+
+  final String? version;
+
+  @override
+  Future<WebViewPackageInfo?> getCurrentWebViewPackage() async =>
+      version == null ? null : WebViewPackageInfo(versionName: version);
 }
 
 final class _PageOfHeightView extends PlatformInAppWebViewWidget {
@@ -66,6 +92,9 @@ final class PageOfHeight extends Fake implements InAppWebViewController {
   /// What it was given to show.
   String? document;
 
+  /// The address it was sent to, whose page the app answers with.
+  Uri? address;
+
   final double height;
   final _handlers = <String, Function>{};
 
@@ -91,6 +120,13 @@ final class PageOfHeight extends Fake implements InAppWebViewController {
     Uri? iosAllowingReadAccessTo,
     WebUri? allowingReadAccessTo,
   }) async => document = data;
+
+  @override
+  Future<void> loadUrl({
+    required URLRequest urlRequest,
+    Uri? iosAllowingReadAccessTo,
+    WebUri? allowingReadAccessTo,
+  }) async => address = urlRequest.url;
 
   @override
   Future<dynamic> evaluateJavascript({

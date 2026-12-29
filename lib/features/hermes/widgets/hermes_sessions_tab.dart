@@ -21,7 +21,7 @@ import '../../navigation/widgets/sidebar_disclosure.dart';
 
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show readModelsAgain;
+    show readOffersAgain;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
@@ -170,7 +170,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       edgeOffset: sidebarRefreshIndicatorEdgeOffset(context),
       onRefresh: () async {
         ConduitHaptics.lightImpact();
-        readModelsAgain(ProviderScope.containerOf(context, listen: false));
+        readOffersAgain(ProviderScope.containerOf(context, listen: false));
         if (showJobs) ref.invalidate(hermesJobsProvider);
         ref.invalidate(hermesArchivedSessionsProvider);
         ref.invalidate(hermesBotsProvider);
@@ -222,6 +222,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         SliverToBoxAdapter(
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-bots-error'),
+            error: botsAsync.error,
             message: AppLocalizations.of(context)!.hermesBotsLoadError,
             onRetry: () =>
                 readFailedHermesRosterAgain(ProviderScope.containerOf(context)),
@@ -395,6 +396,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           SliverToBoxAdapter(
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-archived-sessions-error'),
+              error: archivedAsync.error,
               message: l10n.hermesArchivedLoadError,
               onRetry: () => readFailedHermesListsAgain(
                 ProviderScope.containerOf(context),
@@ -419,6 +421,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         SliverToBoxAdapter(
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-sessions-error'),
+            error: sessionsAsync.error,
             message: l10n.hermesConversationsLoadError,
             onRetry: readAgain,
           ),
@@ -429,13 +432,14 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     return sessionsAsync.when(
       data: rows,
       loading: () => _loadingSlivers,
-      error: (_, _) => [
+      error: (error, _) => [
         SliverToBoxAdapter(
           child: _message(
             theme,
             Icons.error_outline,
-            l10n.hermesConversationsLoadError,
+            _errorText(error),
             theme.error,
+            error: error,
             onRetry: readAgain,
           ),
         ),
@@ -485,12 +489,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
               _sessionList(found.sessions),
           ],
           loading: () => _loadingSlivers,
-          error: (_, _) => [
+          error: (error, _) => [
             SliverToBoxAdapter(
               child: _message(
                 theme,
                 Icons.error_outline,
-                l10n.hermesConversationsLoadError,
+                _errorText(error),
                 theme.error,
               ),
             ),
@@ -519,11 +523,22 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     ),
   );
 
+  String _errorText(Object error) {
+    final l10n = AppLocalizations.of(context)!;
+    return hermesListErrorText(
+      l10n,
+      error,
+      name: ref.watch(hermesActiveConnectionNameProvider),
+      other: l10n.hermesConversationsLoadError,
+    );
+  }
+
   Widget _message(
     ConduitThemeExtension theme,
     IconData icon,
     String text,
     Color color, {
+    Object? error,
     VoidCallback? onRetry,
   }) {
     return Padding(
@@ -539,7 +554,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           ),
           if (onRetry != null) ...[
             const SizedBox(height: Spacing.md),
-            HermesListRetry(onPressed: onRetry),
+            HermesListRetry(error: error, onPressed: onRetry),
           ],
         ],
       ),

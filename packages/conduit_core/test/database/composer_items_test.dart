@@ -149,7 +149,7 @@ void main() {
   test('nothing moves into the draft of a Hermes connection that is gone, and '
       'it stays where it was', () async {
     await db.composerItemsDao.replace('new:', '', ['"map"']);
-    await db.composerDraftsDao.forgetHermesConnection('one');
+    await db.composerDraftsDao.clearHermes((owner) => owner == 'one');
     await check(
       db.composerItemsDao.move('new:', '', 'new:hermes:one:', ''),
     ).throws<StateError>();
@@ -167,8 +167,12 @@ void main() {
       to: 'new:',
       atWrite: () {},
     );
-    check(await db.composerItemsDao.read('new:', ''))
-        .deepEquals(['"there"', '"agent"']);
+    // Neither says what the other was for: that is picked before it is sent.
+    check(await db.composerItemsDao.read('new:', '')).deepEquals([
+      '"there"',
+      '"agent"',
+      StoredComposerModel.undecided.encode(),
+    ]);
     check(await db.composerItemsDao.newChatScopes()).deepEquals(['new:']);
   });
 

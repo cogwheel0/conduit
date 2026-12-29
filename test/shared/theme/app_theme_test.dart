@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/palettes.dart';
+
 void main() {
   test('iOS text selection uses the themed Android accent colors', () {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -31,7 +33,7 @@ void main() {
   test('Material container roles come from the palette, not the seed', () {
     // fromSeed hue-shifts these roles (pink containers on the monochrome
     // Conduit palette), and Material controls read them directly.
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final variant = definition.variantFor(brightness);
         final theme = brightness == Brightness.dark
@@ -61,7 +63,7 @@ void main() {
   test('error color stays a legible red on every palette', () {
     // Palettes keep tweakcn's destructive verbatim (a button fill), but the
     // app also draws the error color as body-size text and icons on the page.
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final variant = definition.variantFor(brightness);
         final error = _tokens(definition, brightness).statusError60;
@@ -89,7 +91,7 @@ void main() {
 
   test('status text stays readable on every status fill', () {
     // Snackbars and badges draw on* text over the status fills.
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final tokens = _tokens(definition, brightness);
         final label = '${definition.id} $brightness';
@@ -109,7 +111,7 @@ void main() {
   });
 
   test('error container text uses the page text color', () {
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final theme = brightness == Brightness.dark
             ? AppTheme.dark(definition)
@@ -124,7 +126,7 @@ void main() {
   });
 
   test('inverse primary stays legible on the inverse surface', () {
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final scheme =
             (brightness == Brightness.dark
@@ -142,7 +144,7 @@ void main() {
   test('selected secondary containers keep their paired text legible', () {
     // The navigation bar's selected tab and active Mermaid controls draw
     // onSecondaryContainer on secondaryContainer.
-    for (final definition in TweakcnThemes.all) {
+    for (final definition in everyPalette()) {
       for (final brightness in Brightness.values) {
         final scheme =
             (brightness == Brightness.dark

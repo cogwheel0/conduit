@@ -35,6 +35,7 @@
   "signOutOptionsDescription": "退出登录会清除此设备上的应用偏好设置、账户以及 Direct 和 Hermes 连接。你服务器上的聊天和数据不会受到影响。",
   "signOutDeletesChatsHere": "仅保存在此设备上的聊天将被删除，且无法恢复。",
   "signOutDeletesChatsAndNotesHere": "仅保存在此设备上的聊天和笔记将被删除，且无法恢复。",
+  "signOutDeletesNotesHere": "仅保存在此设备上的笔记将被删除，且无法恢复。",
   "keepServerDetails": "保留服务器详情",
   "keepServerDetailsDescription": "服务器地址和非敏感连接设置；令牌和 Cookie 标头将被删除",
   "defaultModel": "默认模型",
@@ -866,6 +867,14 @@
   "themePaletteTangerineDescription": "温暖的橙色与石板色调。",
   "@themePaletteTangerineDescription": {
     "description": "Description of the Tangerine palette."
+  },
+  "themePaletteDeviceLabel": "设备颜色",
+  "@themePaletteDeviceLabel": {
+    "description": "Palette name for the colors Android makes from the wallpaper or theme."
+  },
+  "themePaletteDeviceDescription": "你设备主题的颜色。",
+  "@themePaletteDeviceDescription": {
+    "description": "Description of the Device Colors palette."
   },
   "@notAnImageFile": {
     "description": "Error when a referenced file is not an image.",
@@ -5850,6 +5859,10 @@
   "@embedPreviewDescription": {
     "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
   },
+  "embedWantsInternet": "此页面想从互联网加载内容。点按“打开预览”后，它可以加载所需的一切内容。",
+  "@embedWantsInternet": {
+    "description": "Under a page in an answer that was drawn without the internet, once the page tried to load something from it. The button below it is openPreview: name it as openPreview does."
+  },
   "embedLoadFailed": "无法加载嵌入内容。",
   "@embedLoadFailed": {
     "description": "Shown in place of embedded web content that could not be loaded."
@@ -5943,6 +5956,7 @@
   "answerErrorAccountBlocked": "{name} 暂时封禁了您的账户。请联系服务器的管理者。",
   "answerErrorHermesReadOnly": "此聊天属于另一个 Hermes 应用，因此在这里只能阅读。要继续，请选择“在副本中继续”。",
   "answerErrorHermesChatGone": "Hermes 中已没有此聊天。要继续，请开始新聊天。",
+  "answerErrorMaybeSent": "{name} 可能已经收到这条消息。再次发送前，请先复制它，再重新打开聊天查看。",
   "answerErrorHermesUnsure": "Hermes 可能仍然完成了此操作。再次发送前，请先查看聊天。",
   "answerErrorHermesTooOld": "此 Hermes 版本过旧，不支持此操作。请更新 Hermes，然后重试。",
   "answerErrorHermesSavedMessage": "Hermes 已保存您的消息，恢复后会执行。请勿再次发送。",
@@ -6063,7 +6077,7 @@
   "visualizationInvalidArguments": "可视化参数不完整或无效。",
   "visualizationCouldNotStart": "可视化无法启动。",
   "visualizationLibrariesUnavailable": "无法加载图表库，因此无法绘制此可视化。",
-  "visualizationSendMessageTitle": "要从可视化发送这条消息吗？",
+  "answerSendMessageTitle": "要从回复发送这条消息吗？",
   "subAgentFinished": "子代理已完成",
   "subAgentStopped": "子代理已停止",
   "subAgentFailed": "子代理失败",

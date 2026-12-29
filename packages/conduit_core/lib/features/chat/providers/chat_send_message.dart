@@ -765,9 +765,10 @@ Future<void> _sendMessageInternal(
                 .where((entry) => entry.id == assistantMessageId)
                 .firstOrNull
           : null;
-      final failed = (visible ?? assistantPlaceholder).copyWith(
-        isStreaming: false,
-        error: chatMessageErrorFor(error, _hermesSource(ref)),
+      final failed = hermesFailedMessage(
+        (visible ?? assistantPlaceholder).copyWith(isStreaming: false),
+        chatMessageErrorFor(error, _hermesSource(ref)),
+        surface: hermesSignedOut(error) ? hermesApiErrorSurface(error) : null,
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);
@@ -1239,7 +1240,7 @@ Future<void> _sendMessageInternal(
       mintedTemporaryChat = true;
       final minted = Conversation(
         id: newTemporaryChatId(socketSessionId),
-        title: 'New Chat',
+        title: kNewChatTitle,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
@@ -1266,7 +1267,7 @@ Future<void> _sendMessageInternal(
       // so the listener doesn't remove the placeholder when setting active
       final localConversation = Conversation(
         id: const Uuid().v4(),
-        title: 'New Chat',
+        title: kNewChatTitle,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
@@ -1299,7 +1300,7 @@ Future<void> _sendMessageInternal(
             },
           );
           final serverConversation = await api.createConversation(
-            title: 'New Chat',
+            title: kNewChatTitle,
             messages: [lightweightMessage],
             model: serverModelId,
             folderId: pendingFolderId,
@@ -1611,8 +1612,7 @@ Future<void> _sendMessageInternal(
             .length;
         shouldGenerateTitle =
             (conv == null) ||
-            ((conv.title == 'New Chat' || (conv.title.isEmpty)) &&
-                nonSystemCount == 1);
+            (awaitsGeneratedTitle(conv.title) && nonSystemCount == 1);
       } catch (_) {}
     }
 

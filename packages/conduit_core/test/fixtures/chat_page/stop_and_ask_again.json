@@ -1,0 +1,66 @@
+{
+  "about": "Shared cases for a message box's Stop and Edit just after a send: how long a second press on Send, by a finger or a pointer, is no Stop (the core's kStopTakesSendsPlace), and which question Edit sends again with its words unchanged (its isUnansweredQuestion): the last message of a case, or the one `question` names by its place. A UI that draws a running answer apart from the messages sends none again meanwhile. Dart: message_targeting_test.dart; the Mac: transcript/tests/ask_again.rs.",
+  "stopTakesSendsPlaceMs": 500,
+  "cases": [
+    {
+      "name": "a question that ends the chat",
+      "messages": [
+        {
+          "role": "user"
+        }
+      ],
+      "sentAgain": true
+    },
+    {
+      "name": "one after an answered question",
+      "messages": [
+        {
+          "role": "user"
+        },
+        {
+          "role": "assistant"
+        },
+        {
+          "role": "user"
+        }
+      ],
+      "sentAgain": true
+    },
+    {
+      "name": "one the server still answers later",
+      "messages": [
+        {
+          "role": "user",
+          "held": true
+        }
+      ],
+      "sentAgain": false
+    },
+    {
+      "name": "one that has its answer",
+      "messages": [
+        {
+          "role": "user"
+        },
+        {
+          "role": "assistant"
+        }
+      ],
+      "question": 0,
+      "sentAgain": false
+    },
+    {
+      "name": "one that another question follows",
+      "messages": [
+        {
+          "role": "user"
+        },
+        {
+          "role": "user"
+        }
+      ],
+      "question": 0,
+      "sentAgain": false
+    }
+  ]
+}

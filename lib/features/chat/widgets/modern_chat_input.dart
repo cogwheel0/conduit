@@ -40,6 +40,7 @@ import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
 import '../services/ios_native_paste_service.dart';
 import '../services/ios_keyboard_attachment_bridge.dart';
+import '../services/sent_by_hand.dart';
 import 'speech_playback_bar.dart';
 
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
@@ -351,6 +352,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   String get _composerTextInsertionTargetId =>
       widget.composerTextInsertionTargetId ?? _generatedInsertionTargetId;
   late final ComposerTextInsertionNotifier _insertions;
+  late final SentByHand _sentByHand;
   late final _shownTargetId = _composerTextInsertionTargetId;
   bool _holdsText() => _controller.text.trim().isNotEmpty;
 
@@ -486,6 +488,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
     _insertions = ref.read(composerTextInsertionProvider.notifier)
       ..showComposer(_shownTargetId, _holdsText);
+    _sentByHand = ref.read(sentByHandProvider);
 
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1663,7 +1666,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final committed = await send(
       wireText,
       files,
-      (handle) => _draftSendOwner = handle,
+      (handle) {
+        _draftSendOwner = handle;
+        _noteSent(handle);
+      },
     );
     if (committed != null) {
       await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
@@ -5244,6 +5250,49 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return enabled ? secondary : secondary.withValues(alpha: Alpha.disabled);
   }
 
+  /// The message that went out from here last: none for a command the app
+  /// answers itself.
+  ChatSendPlaceholderHandle? _sent;
+  bool _stopDrawn = false;
+
+  /// A finger or a pointer went down on Stop, and its press hasn't come yet.
+  bool _pointerOnStop = false;
+
+  /// This message box, for [_sentByHand].
+  final Object _box = Object();
+
+  /// A send can outlast this box: nothing here asks for [ref].
+  void _noteSent(ChatSendPlaceholderHandle message) {
+    _sent = message;
+    _sentByHand.sent(_box, message);
+    if (_stopDrawn) _sentByHand.stopCame(_box);
+  }
+
+  void _noteStop(bool stops, {required bool refused}) {
+    if (stops) {
+      if (!_stopDrawn) _sentByHand.stopCame(_box);
+    } else {
+      _pointerOnStop = false;
+      if (_stopDrawn) _sentByHand.stopWent(_box);
+      if (_sent case final sent? when refused) {
+        _sentByHand.refused(sent);
+        _sent = null;
+      }
+    }
+    _stopDrawn = stops;
+  }
+
+  /// Whether a press on Stop now is a second one on Send. A key's is not, nor a
+  /// screen reader's, which activates what it has just named: neither comes with
+  /// a pointer, but for TalkBack's on Android 7. Whether one is on can't be asked:
+  /// Android says so once any service, a password manager too, reads the screen.
+  bool _pressMeantForSend() {
+    final byPointer = _pointerOnStop;
+    _pointerOnStop = false;
+    return byPointer &&
+        _sentByHand.pressMeantForSend(_box, ref);
+  }
+
   Widget _buildPrimaryButton(
     bool hasDraft,
     bool isGenerating,
@@ -5278,28 +5327,35 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Generating -> STOP variant, for a reply this account may stop. Another
     // person's reply leaves the draft to Queue, and Send waits for it.
-    if (isGenerating && canStop) {
+    final stops = isGenerating && canStop;
+    _noteStop(stops, refused: enabled && !_sendingDraft);
+    if (stops) {
       final stopLabel = AppLocalizations.of(context)!.stopGenerating;
       return AdaptiveTooltip(
         message: stopLabel,
         excludeFromSemantics: true,
-        child: _buildComposerIconButton(
-          key: const ValueKey('primary-btn-stop'),
-          onPressed: () {
-            ConduitHaptics.lightImpact();
-            stopGeneration();
-          },
-          size: buttonSize,
-          visualSize: primaryVisualSize,
-          semanticLabel: stopLabel,
-          iosSymbolSize: primaryIconSize,
-          isProminent: true,
-          iosSymbol: 'stop.fill',
-          iosSymbolColor: context.conduitTheme.buttonPrimaryText,
-          child: ConduitSystemAdaptiveIcon(
-            Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
-            size: primaryIconSize,
-            color: context.conduitTheme.buttonPrimaryText,
+        child: Listener(
+          onPointerDown: (_) => _pointerOnStop = true,
+          onPointerCancel: (_) => _pointerOnStop = false,
+          child: _buildComposerIconButton(
+            key: const ValueKey('primary-btn-stop'),
+            onPressed: () {
+              if (_pressMeantForSend()) return;
+              ConduitHaptics.lightImpact();
+              stopGeneration();
+            },
+            size: buttonSize,
+            visualSize: primaryVisualSize,
+            semanticLabel: stopLabel,
+            iosSymbolSize: primaryIconSize,
+            isProminent: true,
+            iosSymbol: 'stop.fill',
+            iosSymbolColor: context.conduitTheme.buttonPrimaryText,
+            child: ConduitSystemAdaptiveIcon(
+              Platform.isIOS ? CupertinoIcons.stop_fill : Icons.stop,
+              size: primaryIconSize,
+              color: context.conduitTheme.buttonPrimaryText,
+            ),
           ),
         ),
       );

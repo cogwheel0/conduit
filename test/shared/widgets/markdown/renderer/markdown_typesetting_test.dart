@@ -18,8 +18,13 @@ import 'package:material_ui/material_ui.dart';
 /// nested lists indented under their parent, single spaces around bold and
 /// inline code, and tables framed inside the text column.
 void main() {
-  Widget harness(String content, {double width = 360}) => ProviderScope(
+  Widget harness(
+    String content, {
+    double width = 360,
+    Locale? locale,
+  }) => ProviderScope(
     child: MaterialApp(
+      locale: locale,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -54,6 +59,28 @@ void main() {
       tester.element(find.byType(StreamingMarkdownWidget)),
     );
   }
+
+  testWidgets('a note says what it is once, in the language of the app', (
+    tester,
+  ) async {
+    for (final (kind, english, german) in [
+      ('NOTE', 'Note', 'Hinweis'),
+      ('TIP', 'Tip', 'Tipp'),
+      ('IMPORTANT', 'Important', 'Wichtig'),
+      ('WARNING', 'Warning', 'Warnung'),
+      ('CAUTION', 'Caution', 'Vorsicht'),
+    ]) {
+      for (final (language, title) in [('en', english), ('de', german)]) {
+        await tester.pumpWidget(
+          harness('> [!$kind]\n> The quay.', locale: Locale(language)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget, reason: '$language $kind');
+        expect(find.text('The quay.'), findsOneWidget);
+        if (title != english) expect(find.text(english), findsNothing);
+      }
+    }
+  });
 
   /// The rich-text paragraph whose plain text starts with [prefix].
   RenderParagraph paragraphStartingWith(WidgetTester tester, String prefix) {

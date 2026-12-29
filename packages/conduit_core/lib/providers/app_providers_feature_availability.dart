@@ -96,14 +96,34 @@ final userPermissionsRereadsProvider = Provider<UserPermissionsRereads>((ref) {
   // On the container, as nobody watches this provider. Weak: no check of the
   // connection starts for it.
   final online = ref.container.listen<bool>(isOnlineProvider, (was, online) {
-    if (was == false && online) unawaited(rereads.mayHaveChanged());
+    if (was == false && online) unawaited(rereads.changed());
   }, weak: true);
   ref.onDispose(online.close);
   return rereads;
 });
 
+/// Reads what the account may use again, where anything goes by it: at once
+/// when somebody [asked] for what is new, else after a while
+/// ([UserPermissionsRereads.freshFor]).
+void readRightsAgain(ProviderContainer container, {required bool asked}) {
+  if (!container.read(userPermissionsRereadsProvider.exists)) return;
+  final rereads = container.read(userPermissionsRereadsProvider);
+  unawaited(asked ? rereads.changed() : rereads.mayHaveChanged());
+}
+
+/// For Sync Now, and pulling a list down on the phones: reads the account's
+/// rights and the models again too, where anything shows them, and the admin's
+/// rule a page waits for.
+void readOffersAgain(ProviderContainer container) {
+  readRightsAgain(container, asked: true);
+  container.read(webEmbedServerRuleWaitProvider).askNow();
+  if (!container.read(modelsProvider.exists)) return;
+  unawaited(container.read(modelsProvider.notifier).readAgain(asked: true));
+}
+
 /// Reads the account's permissions again during a session, as an
-/// administrator can change them.
+/// administrator can change them, and with them the server's settings
+/// ([backendConfigProvider]), which can switch the same things off.
 ///
 /// The answer in use stays until another one is there: [userPermissions]
 /// neither loads nor fails meanwhile, and nobody hears of an equal answer.
@@ -124,8 +144,12 @@ class UserPermissionsRereads {
   /// What was asked for during a read: null for nothing, true for [changed].
   bool? _wanted;
 
+  /// Ends with the read that follows the one under way, for who asked for it.
+  Completer<void>? _following;
+
   /// The server says that access changed, or can have said so while its socket
-  /// was gone.
+  /// was gone, or somebody asks for what is new. Ends with a read that began
+  /// after this call.
   Future<void> changed() => _readAgain(true);
 
   /// The app was away: a change is possible, but nothing points to one.
@@ -134,17 +158,25 @@ class UserPermissionsRereads {
   Future<void> _readAgain(bool changed) async {
     if (_reading) {
       _wanted = changed || (_wanted ?? false);
-      return;
+      return (_following ??= Completer()).future;
     }
     _reading = true;
     try {
       for (bool? wanted = changed; wanted != null; wanted = _wanted) {
         _wanted = null;
-        if (wanted || _isDue) await _read();
+        final asked = _following;
+        _following = null;
+        try {
+          if (wanted || _isDue) await _read();
+        } finally {
+          asked?.complete();
+        }
         if (!_ref.mounted) return;
       }
     } finally {
       _reading = false;
+      _following?.complete();
+      _following = null;
     }
   }
 
@@ -166,8 +198,10 @@ class UserPermissionsRereads {
   Future<void> _read() async {
     final asker = _asker;
     final api = asker.$1;
+    if (api == null) return;
+    _readSettings();
     // Not in use, the first read is still to come.
-    if (api == null || !_inUse) return;
+    if (!_inUse) return;
     final Map<String, dynamic> answer;
     try {
       answer = await api.getUserPermissions(
@@ -189,6 +223,17 @@ class UserPermissionsRereads {
     if (const DeepCollectionEquality().equals(current, answer)) return;
     _next = (asker, answer);
     _ref.invalidate(userPermissionsProvider);
+  }
+
+  /// Nobody waits for these: what they say now holds until they are here.
+  void _readSettings() {
+    if (!_ref.read(backendConfigProvider.exists)) return;
+    unawaited(
+      _ref
+          .read(backendConfigProvider.notifier)
+          .refresh()
+          .catchError(BackendConfigNotifier._logFailure),
+    );
   }
 
   Map<String, dynamic>? _take(_PermissionsAsker asker) {

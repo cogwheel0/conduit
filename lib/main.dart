@@ -6,6 +6,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart'
     show openWebUiSessionNameFor, openWebUiSessionNameProvider;
+import 'package:conduit_core/features/chat/composer/hermes_words_found.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
@@ -38,6 +39,7 @@ import 'shared/widgets/error_boundary.dart';
 import 'platform/android_ime_inset_resync.dart';
 import 'platform/android_tailscale_networks.dart';
 import 'platform/android_user_certificates.dart';
+import 'platform/device_colors.dart';
 import 'platform/flutter_app_lifecycle.dart';
 import 'platform/flutter_clipboard_port.dart';
 import 'platform/flutter_connectivity_port.dart';
@@ -366,6 +368,7 @@ void main() {
       final preferencesFuture = PreferencesStore.ensureInitialized();
       final platformUiFuture = PlatformUiCapabilities.initialize();
       final userCertificatesFuture = readAndroidUserCertificates();
+      final deviceColorsFuture = readDeviceColors();
 
       try {
         await QuickActionsBootstrap.initialize();
@@ -767,6 +770,17 @@ void main() {
         );
       }
 
+      final deviceColors = DeviceColors(
+        providerContainer,
+        await deviceColorsFuture,
+      );
+      _startupTimeline?.instant('device_colors_ready');
+      appLifecycle.changes.listen((phase) {
+        if (phase == AppLifecyclePhase.resumed) {
+          unawaited(deviceColors.resumed());
+        }
+      });
+
       installConduitErrorWidgetBuilder();
       installScreenDump(
         brightness: () =>
@@ -848,6 +862,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
   void _initializeAppState() {
     DebugLogger.auth('init', scope: 'app');
     ref.listenManual(appStartupFlowProvider, (_, _) {});
+    ref.listenManual(hermesWordsFoundProvider, (_, _) {});
     ref.read(appStartupFlowProvider.notifier).start();
   }
 

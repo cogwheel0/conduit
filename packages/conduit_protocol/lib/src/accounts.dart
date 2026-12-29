@@ -227,6 +227,27 @@ abstract class AccountRef with _$AccountRef {
       _$AccountRefFromJson(json);
 }
 
+/// Params for `accounts.keptOnlyHere`: the account [accountId], or every one.
+@freezed
+abstract class KeptOnlyHereQuery with _$KeptOnlyHereQuery {
+  const factory KeptOnlyHereQuery({String? accountId}) = _KeptOnlyHereQuery;
+
+  factory KeptOnlyHereQuery.fromJson(Map<String, dynamic> json) =>
+      _$KeptOnlyHereQueryFromJson(json);
+}
+
+/// Whether there are [chats] and [notes] that no server has and that a sign-out
+/// deletes for good. A recording that waits for its note counts as a note.
+/// Where it can't be told, both are true.
+@freezed
+abstract class KeptOnlyHereDto with _$KeptOnlyHereDto {
+  const factory KeptOnlyHereDto({required bool chats, required bool notes}) =
+      _KeptOnlyHereDto;
+
+  factory KeptOnlyHereDto.fromJson(Map<String, dynamic> json) =>
+      _$KeptOnlyHereDtoFromJson(json);
+}
+
 /// Params for `accounts.signOut`: signs out of the active account.
 @freezed
 abstract class AccountSignOut with _$AccountSignOut {

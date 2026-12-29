@@ -225,6 +225,7 @@ ChatSendRouteFacts _routeFactsOf(
 }) {
   return (
     temporaryChat: isUnstoredChat(chat),
+    othersChat: _isAnotherPersonsChat(ref, chat),
     temporaryChatEnabled:
         temporary ?? ref.read(temporaryChatEnabledProvider) as bool,
     hasDatabase: _readAppDatabaseOrNull(ref) != null,
@@ -393,7 +394,18 @@ Future<void> durableSend(
   // The voice has answered already: it is stored as said.
   sent ??
       (voice?.reply == null
-          ? _keepSent(ref, message, fromBox: contextAttachments == null)
+          ? _keepSent(
+              ref,
+              message,
+              fromBox: contextAttachments == null,
+              model:
+                  (askedBy?.model ??
+                          TurnModel.chosenNow(
+                            ref,
+                            ref.read(activeConversationProvider),
+                          ))
+                      .now(ref),
+            )
           : null),
   own: sent == null,
   onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
@@ -438,7 +450,10 @@ Future<void> durableSend(
   // Set once the server is found to keep every chat temporary, which this
   // send was not asked as: it is one from then on.
   var enforcedLate = false;
-  Future<void> inlineSend({ChatSendPlaceholderHandle? shown}) {
+  Future<void> inlineSend({
+    ChatSendPlaceholderHandle? shown,
+    void Function(ChatSendPlaceholderHandle handle)? inSharedChat,
+  }) {
     if (onAdmissionCommitted != null && !enforcedLate) {
       throw const ChatAdmissionNotDurableException();
     }
@@ -451,7 +466,7 @@ Future<void> durableSend(
       pendingFolderIdOverride,
       (handle) {
         if (shown == null) onAssistantPlaceholderCreated(handle);
-        committed();
+        inSharedChat == null ? committed() : inSharedChat(handle);
       },
       voice,
       onTurnStarted,
@@ -543,6 +558,25 @@ Future<void> durableSend(
   final temporaryChat = isUnstoredChat(activeAtSendStart);
   if (temporaryChat) {
     await inlineSend();
+    return;
+  }
+
+  if (activeAtSendStart != null &&
+      _isAnotherPersonsChat(ref, activeAtSendStart)) {
+    if (onAdmissionCommitted != null) {
+      throw const ChatAdmissionNotDurableException();
+    }
+    _refuseDeviceDocuments(attachments, sentStates);
+    final model = await asked.model.find(ref, askedAs: sendMutationOwner);
+    _requireChatStillOpen(ref, sendMutationOwner);
+    await _replyInSharedChat(
+      ref,
+      chat: activeAtSendStart,
+      owner: sendMutationOwner,
+      model: model,
+      send: (shown) => inlineSend(inSharedChat: shown),
+      onTaken: committed,
+    );
     return;
   }
 
@@ -1358,7 +1392,7 @@ Future<List<Map<String, dynamic>>> resolveDurableFilesForTest(
 
 String _titleFromText(String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty) return 'New Chat';
+  if (trimmed.isEmpty) return kNewChatTitle;
   return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
 }
 
@@ -1418,66 +1452,3 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
 }
-
-/// Refuses a send in [chat] whose context its backend does not take
-/// ([chatSendTakesContext]), before anything of it is stored or sent: the
-/// context and the draft stay. [context] is what the send carries (a queued
-/// batch's own); null is the composer's. [model] is the model the send goes
-/// to; null is the selection. A caller that leaves its page to send (a
-/// folder's new chat) asks before it goes.
-void refuseContextNotTaken(
-  dynamic ref, {
-  required Conversation? chat,
-  List<ChatContextAttachment>? context,
-  Model? model,
-}) {
-  final List<ChatContextAttachment> carried =
-      context ?? ref.read(contextAttachmentsProvider);
-  if (carried.isEmpty) return;
-  if (!chatSendTakesContext(
-    chatSendRouteFactsFor(ref, chat: chat, model: model),
-  )) {
-    throw const ChatContextNotTakenException();
-  }
-}
-
-/// Refuses a send whose files were held for [filesModelId] when it goes to
-/// another [model], before anything of them is read, stored or sent.
-void _refuseFilesHeldForAnotherModel(String? filesModelId, Model? model) {
-  if (filesModelId == null) return;
-  if (model?.id == filesModelId) return;
-  throw ChatSendNotSent('These files were attached for another model.');
-}
-
-/// Refuses a send whose files would go from a Hermes model into a chat its
-/// server keeps ([ensureHermesFilesStayInHermesChats]), before anything of
-/// them is read, stored or sent. [states] are the files the send takes,
-/// whichever store held them.
-void _refuseHermesFilesOutsideHermesChats(
-  dynamic ref, {
-  required Conversation? chat,
-  required List<String>? attachments,
-  required List<FileUploadState> states,
-  bool comparison = false,
-  Model? model,
-}) {
-  ensureHermesFilesStayInHermesChats(
-    toHermes: !comparison && model != null && isHermesModel(model),
-    chatId: chat?.id,
-    attachmentIds: attachments,
-    states: states,
-  );
-  // Every model compared is the Open WebUI server's.
-  if (comparison) _refuseDeviceDocuments(attachments, states);
-}
-
-/// Refuses a message to an Open WebUI server that names a document only
-/// this device has, before anything of it is stored or sent.
-void _refuseDeviceDocuments(
-  List<String>? attachments,
-  List<FileUploadState> states,
-) => refuseOtherModelFiles(
-  attachments,
-  taken: (id) => !isDeviceDocumentId(id),
-  states: states,
-);

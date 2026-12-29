@@ -1616,8 +1616,7 @@ Future<void> regenerateMessage(
             .length;
         shouldGenerateTitle =
             (conv == null) ||
-            ((conv.title == 'New Chat' || (conv.title.isEmpty)) &&
-                nonSystemCount == 1);
+            (awaitsGeneratedTitle(conv.title) && nonSystemCount == 1);
       } catch (_) {}
     }
 

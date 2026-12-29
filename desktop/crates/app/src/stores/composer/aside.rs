@@ -10,6 +10,7 @@
 use conduit_protocol::ModelOptionsDto;
 
 use super::lasting::Held;
+use super::new_chat_model::{ModelFrom, OwnModel};
 use super::settings::Asked;
 use super::*;
 
@@ -25,7 +26,7 @@ pub(super) struct Aside {
     /// Its words; None while the stored draft is read.
     text: Option<String>,
     pub(super) used: OneShot,
-    model: Option<String>,
+    model: OwnModel,
     /// Its own settings.
     settings: new_chat::NewChatSettings,
     /// The model shown with it, named or not.
@@ -65,9 +66,11 @@ pub(super) struct Outside {
     /// The words and what is beside them, as they came in. None: not all in,
     /// or it has an earlier one's words too.
     came: Option<(String, Vec<String>)>,
+    /// The text that came last, and the words in the box with it.
+    last: (String, String),
     /// Its words, their mentions and its model while another chat is shown.
     left: (String, Vec<ComposerMentionDto>),
-    model: Option<String>,
+    model: OwnModel,
     /// Its own settings, while another chat is shown, and the model shown with
     /// it.
     settings: Option<new_chat::NewChatSettings>,
@@ -132,8 +135,13 @@ impl ComposerStore {
             self.start_over(cx);
             self.no_settings();
             // A handoff's model went with its message.
-            if self.draft_model.is_some() {
-                self.draft_model = self.aside.as_ref().and_then(|aside| aside.model.clone());
+            if let OwnModel::Kept {
+                from: ModelFrom::Handoff,
+                ..
+            } = self.new_chat_model.own
+            {
+                let aside = self.aside.as_ref();
+                self.new_chat_model.own = aside.map_or(OwnModel::None, |a| a.model.clone());
                 self.ask_shown_models_options(cx);
             }
         } else {
@@ -147,13 +155,14 @@ impl ComposerStore {
                 self.save_now(&key, text, cx);
                 self.draft_saved = text.to_string();
             }
-            let empty = text.is_empty() && self.beside_the_words().is_empty();
+            // As it is: the same new chat is shown, until another one is.
+            let model = match &self.new_chat_model.own {
+                OwnModel::Picked => self.chosen_model(),
+                own => own.clone(),
+            };
             self.aside = Some(Aside {
                 text: read.then(|| text.to_string()),
-                model: self
-                    .selected_model()
-                    .filter(|_| !empty)
-                    .map(|m| m.id.clone()),
+                model,
                 settings: self.no_settings(),
                 shown: self.selected_model().map(|m| m.id.clone()),
                 alone: self.draft_saved.clone(),
@@ -278,11 +287,41 @@ impl ComposerStore {
         }
     }
 
+    /// `text` came in, and the box says `words` with it.
+    pub fn outside_said(&mut self, text: &str, words: &str) {
+        if let Some(outside) = &mut self.outside {
+            outside.last = (text.to_string(), words.to_string());
+        }
+    }
+
+    /// Whether `text` is what came in last, and nobody changed the `words` in
+    /// the box since: it is one request, whatever was put beside them.
+    pub fn outside_said_last(&self, text: &str, words: &str) -> bool {
+        let outside = self.outside.as_ref().filter(|_| self.from_outside());
+        outside.is_some_and(|o| !text.is_empty() && o.last.0 == text && o.last.1 == words)
+    }
+
     /// What is in the box from outside stays there when more comes in, as if it
     /// had been changed.
     pub fn keep_outside(&mut self) {
         if let Some(outside) = &mut self.outside {
             outside.came = None;
+        }
+    }
+
+    /// The draft put aside is worked out anew but for what somebody chose for it.
+    pub(super) fn aside_keeps_what_was_chosen(&mut self) {
+        if let Some(aside) = &mut self.aside {
+            aside.model = std::mem::take(&mut aside.model).if_chosen();
+        }
+    }
+
+    /// The draft put aside goes on with `model`, unless it has one of its own.
+    pub(super) fn aside_keeps(&mut self, model: &OwnModel) {
+        if let Some(aside) = &mut self.aside
+            && aside.model == OwnModel::None
+        {
+            aside.model = model.clone();
         }
     }
 
@@ -323,7 +362,10 @@ impl ComposerStore {
     /// The model a handoff suggests, for its composition alone: New Chat's
     /// pick stays.
     pub fn suggest_model(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.draft_model = Some(id.to_string());
+        self.new_chat_model.own = OwnModel::Kept {
+            id: id.to_string(),
+            from: ModelFrom::Handoff,
+        };
         self.refresh_options(cx);
         self.follow_model_options(cx);
         self.model_may_have_come(cx);
@@ -379,6 +421,7 @@ impl ComposerStore {
 
     /// Another chat is shown instead: what is left of it stays, for New Chat.
     pub(super) fn leave_outside(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.aside_keeps_what_was_chosen();
         if !self.from_outside() {
             return;
         }
@@ -388,11 +431,12 @@ impl ComposerStore {
         } else {
             let settings = self.no_settings();
             let shown = self.selected_model().map(|m| m.id.clone());
+            let model = self.chosen_model();
             let temporary = self.temporary;
             if let Some(outside) = &mut self.outside {
                 outside.temporary = temporary;
                 outside.left.0 = text.to_string();
-                outside.model = self.draft_model.clone();
+                outside.model = model;
                 (outside.settings, outside.shown) = (Some(settings), shown);
             }
             cx.emit(ComposerEvent::OutsideLeft);
@@ -419,7 +463,7 @@ impl ComposerStore {
         }
         if let Some(outside) = &mut self.outside {
             self.draft_unknown = true;
-            self.draft_model = outside.model.clone();
+            self.new_chat_model.own = outside.model.clone();
             if let Some(settings) = outside.settings.take() {
                 self.new_chat = settings;
             }
@@ -436,7 +480,7 @@ impl ComposerStore {
         self.draft_round = aside.used.draft;
         self.draft_saved = aside.saved;
         self.draft_unknown = aside.unknown;
-        self.draft_model = aside.model;
+        self.new_chat_model.own = aside.model;
         self.new_chat = aside.settings;
         let unread = aside.unknown || aside.text.is_none();
         let mentions = std::mem::take(&mut aside.used.mentions);

@@ -364,6 +364,42 @@ fn a_block_shown_alone_stays_while_its_row_shows_it(cx: &mut TestAppContext) {
     assert_eq!(showing(vcx), Showing::Nothing);
 }
 
+/// Open in Browser waits for the core's answer: the page it saves is never
+/// changed after. A diagram that can't be drawn goes there as its code.
+#[gpui_kit::test]
+fn a_diagram_goes_to_the_browser_only_once_it_is_drawn(cx: &mut TestAppContext) {
+    const CODE: &str = "graph TD;\n  Wp13Low-->Wp13High";
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::DiagramsRender>(|_| {
+        Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::INVALID_PARAMS,
+            "no",
+        ))
+    });
+    let held = daemon.hold::<methods::DiagramsRender>();
+    let b = bench(&daemon, cx);
+    let answer = format!("```mermaid\n{CODE}\n```\n");
+    let store = chat_store_of(&daemon, "c1", tides(&answer, "No diagram."), cx);
+    b.pane.update(cx, |p, cx| p.bind(Some(store.clone()), cx));
+    let vcx = window(&b.pane, cx);
+    b.pane
+        .update(vcx, |p, cx| p.show_block("a1", "mermaid", CODE, cx));
+    vcx.run_until_parked();
+    let offered = |vcx: &mut VisualTestContext| {
+        b.pane.update(vcx, |p, cx| {
+            let entries = p.entries(cx);
+            let shown = p.shown(&entries, cx).expect("the diagram");
+            assert_eq!(shown.code, CODE);
+            p.browser_rule(&shown, false, cx).is_some()
+        })
+    };
+    assert_eq!(daemon.calls::<methods::DiagramsRender>().len(), 1);
+    assert!(!offered(vcx), "an empty page");
+    held.release();
+    vcx.run_until_parked();
+    assert!(offered(vcx));
+}
+
 /// An answer run again under a new id (as Open WebUI does): its row keeps
 /// the old answer's key while it draws the new answer, and Preview on
 /// a block of it, given the new id, stays shown.

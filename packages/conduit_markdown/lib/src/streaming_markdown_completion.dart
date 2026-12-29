@@ -359,12 +359,14 @@ String completeStreamingMarkdown(String source) {
 /// The top-level fenced code blocks in [block] as `(start, end)` offsets,
 /// the end at the closing fence's line end (or the block's end), or `null`
 /// when [block] has a construct this repair does not read reliably: a fence
-/// inside a quote, a list item or an indented line, or a line that may be
-/// indented code. A [listColumn] is the content column of the list item
+/// inside a quote, one of tildes inside a list item or an indented line, or a
+/// line that may be indented code. One of backticks in a list item is as good as
+/// top-level: the app's preprocessing ends it there. A [listColumn] is the content column of the list item
 /// the block continues.
 List<(int, int)>? _fencedRegions(String block, int? listColumn) {
   final fences = <(int, int)>[];
   String? fence;
+  var nested = false;
   var fenceStart = 0;
   var prevEndsParagraph = true;
   var prevQuoteDepth = 0;
@@ -384,7 +386,8 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     }
     final line = block.substring(offset, lineEnd);
     if (fence != null) {
-      if (_closesFence(line, fence)) {
+      final code = nested ? line.trimLeft() : line;
+      if (_closesFence(code, fence)) {
         fences.add((fenceStart, lineEnd));
         fence = null;
         prevEndsParagraph = true;
@@ -395,6 +398,7 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     final opening = _openingFence(line);
     if (opening != null) {
       fence = opening;
+      nested = false;
       fenceStart = offset;
       inQuote = false;
       prevQuoteIndented = false;
@@ -403,10 +407,19 @@ List<(int, int)>? _fencedRegions(String block, int? listColumn) {
     }
     final unprefixed = line.replaceFirst(_containerPrefixPattern, '');
     if (unprefixed.length != line.length) {
-      if (_openingFence(unprefixed) != null) return null;
+      final prefix = line.substring(0, line.length - unprefixed.length);
+      if (_openingFence(unprefixed) case final opening?) {
+        if (opening.startsWith('~') || prefix.contains('>')) return null;
+        fence = opening;
+        nested = true;
+        fenceStart = offset;
+        inQuote = false;
+        prevQuoteIndented = false;
+        offset = nextOffset;
+        continue;
+      }
       // The renderer may read a tab or five spaces after a list marker as
       // indented code.
-      final prefix = line.substring(0, line.length - unprefixed.length);
       if ((prefix.contains('\t') || prefix.contains('     ')) &&
           _listMarkerPattern.hasMatch(prefix)) {
         return null;
@@ -717,8 +730,8 @@ List<int> streamingMarkdownBlockBoundaries(String source) {
     if (!inContainer) {
       final column = listColumn;
       final indent = _leadingSpaces(line);
-      // The app's preprocessing moves a backtick fence in a list item to the
-      // left margin, so only a tilde fence is read as the item's.
+      // The app's preprocessing ends a backtick fence in its list item, so only
+      // where a tilde fence ends is read from the item.
       final itemFence =
           column != null && indent >= column && indent < column + 4
           ? _openingFence(line.substring(column))
@@ -865,8 +878,8 @@ _nestedOpeningFence(String line) {
   if (!marker && (prefix.isEmpty || prefix.contains('>'))) return null;
   final fence = _openingFence(line.substring(prefix.length));
   if (fence == null) return null;
-  // The app's preprocessing moves a backtick fence to the left margin, so
-  // where it ends is not read from its list item or indent.
+  // The app's preprocessing ends a backtick fence in its list item, so where it
+  // ends is not read from that or its indent.
   if (prefix.contains('>') ||
       prefix.contains('\t') ||
       fence.codeUnitAt(0) == 0x60 /* ` */) {

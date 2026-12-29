@@ -430,7 +430,7 @@ location.protocol = at.protocol;
 document.baseURI = at.protocol === 'about:' ? '$kWebEmbedBaseUrl' : at.href;
 Object.defineProperty(navigator, 'userActivation',
   {value: {isActive: $active}, configurable: true});
-$webEmbedLinksScriptForAndroid
+${webEmbedLinksScript(held: false, android: true)}
 $own''');
     }
 
@@ -480,29 +480,28 @@ $own''');
     });
   });
 
-  test('on an iPhone, a link to a part of a site is told of, and any other is '
-      'left to the web view', () {
-    Map<String, dynamic>? tapped([String then = '']) => _tapped('''
+  test('on an iPhone, a tapped link to a part of a site is told of, and any '
+      'other asks for a window', () {
+    Map<String, dynamic>? tapped([String then = '', bool active = true]) =>
+        _tapped('''
 const at = new URL('https://tides.example/boards/today.html');
 location.href = at.href;
 location.protocol = at.protocol;
 document.baseURI = at.href;
+Object.defineProperty(navigator, 'userActivation',
+  {value: {isActive: $active}, configurable: true});
 ${webEmbedLinksScript(held: false, android: false)}
 $then''');
     final did = tapped();
     if (did == null) return;
-    for (final name in did.keys) {
-      check(because: name, '${did[name]}').not((it) => it.contains('open'));
-    }
     for (final (name, wanted) in [
       ('part', 'hash #end, scroll end'),
       ('part, by a finger', 'hash #end, scroll end, conduit-embed-part 640'),
-      ('outside', 'left'),
-      ('beside', 'left'),
-      ('mail', 'left'),
-      ('script', 'left'),
-      ('download', 'left'),
-      ('in a closed one', 'left'),
+      ('outside', 'open https://harbour.example/tides _blank'),
+      ('beside', 'open https://tides.example/boards/other.html _blank'),
+      ('mail', 'open mailto:harbour@example.test?subject=Tides%20%26%20wind '
+          '_blank'),
+      ('in a closed one', 'open https://harbour.example/tides _blank'),
       ('a part, in full', 'left'),
       ('part, for a new window', 'left'),
       ('part, for the frame around', 'left'),
@@ -512,12 +511,15 @@ $then''');
     ]) {
       check(because: name, did[name]).equals(wanted);
     }
+    // What a script clicks by itself asks for none.
+    check(tapped('', false)!.values.where((what) => '$what'.contains('open')))
+        .isEmpty();
     // Its base makes an address of another page of it.
     check(
       tapped(
         "base = {href: '/'}; document.baseURI = 'https://tides.example/';",
       )!['part'],
-    ).equals('left');
+    ).equals('open https://tides.example/#end _blank');
     // Its base names the window for links that name none themselves.
     final elsewhere = tapped("base = {target: '_blank'};")!;
     check(elsewhere['part']).equals('left');
@@ -533,6 +535,19 @@ $then''');
     ).equals('hash #end, scroll end');
   });
 
+  for (final android in [true, false]) {
+    test('a drawn page tells of the part a finger led to, and one that fills '
+        'its view does not (${android ? 'android' : 'iOS'})', () {
+      Object? part({required bool tells}) => _tapped(
+        webEmbedLinksScript(held: true, android: android, tellsParts: tells),
+      )?['part, by a finger'];
+      final drawn = part(tells: true);
+      if (drawn == null) return;
+      check(drawn).equals('hash #end, scroll end, conduit-embed-part 640');
+      check(part(tells: false)).equals('hash #end, scroll end');
+    });
+  }
+
   test('a page tells where a part stands only once nothing moves', () {
     final told = runNode('''
 const script = ${jsonEncode(webEmbedLinksScript(held: false, android: false))};
@@ -542,7 +557,8 @@ const tap = (top, {ends = false, heard = {}, again} = {}) => {
   const told = [], hears = {};
   let frame = 0, next = [];
   const window = {addEventListener: (type, run) => (hears[type] ??= new Set()).add(run),
-    removeEventListener: (type, run) => hears[type]?.delete(run)};
+    removeEventListener: (type, run) => hears[type]?.delete(run),
+    open() {}};
   if (ends) window.onscrollend = null;
   const say = (type, event) => { for (const run of hears[type] ?? []) run(event); };
   const part = (id) => ({localName: 'p', id, scrollIntoView() {},

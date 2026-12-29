@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
@@ -13,6 +12,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
     show kEndUnknownMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiConfirmationText;
@@ -52,6 +52,7 @@ import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_core/services/temporary_chat_summaries.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 part 'streaming_helper_reasoning.dart';
 part 'streaming_helper_recovery.dart';
@@ -2505,7 +2506,7 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         return;
       }
 
-      if (conversation.title.isNotEmpty && conversation.title != 'New Chat') {
+      if (!awaitsGeneratedTitle(conversation.title)) {
         onChatTitleUpdated?.call(conversation.title);
       }
 

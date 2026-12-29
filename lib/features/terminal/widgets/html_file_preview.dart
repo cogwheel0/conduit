@@ -44,6 +44,13 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
 
   /// The server the file is of: another one's rule is none for it.
   String? _server;
+
+  /// Whether another server is in use now, or none: there is no rule to wait
+  /// for, and the file is its source alone.
+  bool _elsewhere = false;
+
+  /// Whether the server in use is being read, as on the way to another.
+  bool _switching = false;
   bool _showsSource = false;
   bool _failed = false;
   bool _webViewTooOld = false;
@@ -65,11 +72,20 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
 
   /// Takes the rule of the file's own server as it is now.
   void _look() {
-    final server = settledServerAnswer(ref.read(activeServerProvider))?.id;
+    final answer = ref.read(activeServerProvider);
+    final server = settledServerAnswer(answer)?.id;
     _server ??= server;
     final rule = server == _server
         ? ref.read(webEmbedServerRuleProvider)
         : null;
+    final elsewhere =
+        server != _server && !answer.isLoading && !answer.hasError;
+    if (elsewhere != _elsewhere || answer.isLoading != _switching) {
+      setState(() {
+        _elsewhere = elsewhere;
+        _switching = answer.isLoading;
+      });
+    }
     if (rule == _rule) return;
     setState(() {
       _rule = rule;
@@ -130,7 +146,10 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
     final theme = context.conduitTheme;
     final page = _page;
     final sourceOnly =
-        _tooLong || _webViewTooOld || _failed || _rule == null;
+        _tooLong ||
+        _webViewTooOld ||
+        _failed ||
+        _rule == null && !_switching;
     Widget note(String words) => Padding(
       padding: const EdgeInsets.only(bottom: Spacing.sm),
       child: Text(
@@ -150,9 +169,10 @@ class _HtmlFilePreviewState extends ConsumerState<HtmlFilePreview> {
             note(l10n.htmlFileTooLong)
           else if (_webViewTooOld)
             note(l10n.htmlFileWebViewTooOld)
-          else if (_rule == null)
-            WaitsForServerRule(child: note(l10n.weCouldntReachServer))
-          else if (!_failed) ...[
+          else if (_rule == null && !_switching) ...[
+            if (!_elsewhere)
+              WaitsForServerRule(child: note(l10n.weCouldntReachServer)),
+          ] else if (!_failed) ...[
             AdaptiveSegmentedControl(
               labels: [l10n.htmlFilePage, l10n.htmlFileSource],
               selectedIndex: _showsSource ? 1 : 0,

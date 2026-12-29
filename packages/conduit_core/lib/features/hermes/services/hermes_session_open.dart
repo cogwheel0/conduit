@@ -18,6 +18,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         HermesConfigController,
+        HermesConnectionSave,
         hermesActiveSessionProvider,
         hermesApiServiceProvider,
         hermesCapabilitiesProvider,
@@ -80,6 +81,9 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   final connection = hermesSessionConnectionIdentity(service, principalId);
   final endpointIdentity = connection.endpointIdentity;
   final connectionIdentity = connection.connectionIdentity;
+  final draftOwner = connectionIdentity == null
+      ? null
+      : configController.draftOwnerOf(connectionIdentity);
   final deleteCommitted =
       await ref.read(hermesSessionsProvider.notifier).delete(sessionId) as bool;
   if (!deleteCommitted) return false;
@@ -112,6 +116,7 @@ Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
   }
   (ref.read(draftBoxesProvider) as DraftBoxes).forget(
     '$kHermesSessionConversationIdPrefix$sessionId',
+    owner: draftOwner,
   );
 
   final activeConversation = ref.read(activeConversationProvider);
@@ -138,7 +143,7 @@ int hermesSessionDeletes(
 ) => connectionIdentity == null
     ? 0
     : _draftsOf(ref).hermesDeletes(
-        connectionIdentity,
+        _draftOwnerOf(ref, connectionIdentity),
         '$kHermesSessionConversationIdPrefix$sessionId',
       );
 
@@ -154,10 +159,14 @@ bool hermesSessionOpened(
 }) =>
     connectionIdentity == null ||
     _draftsOf(ref).hermesChatIsBack(
-      connectionIdentity,
+      _draftOwnerOf(ref, connectionIdentity),
       '$kHermesSessionConversationIdPrefix$sessionId',
       deletes: deletes,
     );
+
+String _draftOwnerOf(dynamic ref, String connectionIdentity) =>
+    (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+        .draftOwnerOf(connectionIdentity);
 
 ComposerDraftsDao _draftsOf(dynamic ref) =>
     (ref.read(directLocalDatabaseProvider) as AppDatabase).composerDraftsDao;

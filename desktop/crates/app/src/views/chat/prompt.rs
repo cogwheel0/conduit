@@ -41,7 +41,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::chat::ChatStore;
+use crate::stores::chat::{AccountMark, ChatStore, HeldEdits};
 use crate::views::approvals::{ApprovalsView, tool_question};
 use crate::views::chat::elicitation::{self, ElicitDraft};
 use crate::views::forms;
@@ -102,6 +102,16 @@ pub fn answer_items(
         .collect()
 }
 
+/// What the user has filled in of a prompt whose chat is not the one shown.
+struct Filled {
+    chat_id: String,
+    prompt_id: String,
+    index: usize,
+    answers: HashMap<String, Choice>,
+    elicit: Option<ElicitDraft>,
+    elicit_inputs: Vec<Subscription>,
+}
+
 pub struct PromptCard {
     /// The most height its card may take ([`ApprovalCard::room`]).
     pub room: Option<gpui_kit::Pixels>,
@@ -119,6 +129,9 @@ pub struct PromptCard {
     elicit: Option<ElicitDraft>,
     /// Marks the form's text fields the user types in.
     _elicit_inputs: Vec<Subscription>,
+    /// The prompts left waiting in other chats, one for each: `account`'s.
+    aside: Vec<Filled>,
+    account: AccountMark,
     _store: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -129,7 +142,7 @@ impl PromptCard {
         // card's field is a bare Kit input, not a form `field`.
         let hint = cx.l10n().open_web_ui_prompt_answer_hint();
         let other = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        let subscriptions = vec![cx.subscribe_in(
+        let mut subscriptions = vec![cx.subscribe_in(
             &other,
             window,
             |this: &mut Self, state, e: &InputEvent, _, cx| match e {
@@ -155,6 +168,14 @@ impl PromptCard {
                 InputEvent::Blur => {}
             },
         )];
+        // What somebody typed goes with their account.
+        subscriptions.push(cx.observe_global::<HeldEdits>(|this: &mut Self, cx| {
+            let now = AccountMark::now(cx);
+            if this.account != now {
+                this.account = now;
+                this.aside.clear();
+            }
+        }));
         Self {
             room: None,
             store: None,
@@ -166,6 +187,8 @@ impl PromptCard {
             other_for: None,
             elicit: None,
             _elicit_inputs: Vec::new(),
+            aside: Vec::new(),
+            account: AccountMark::now(cx),
             _store: None,
             _subscriptions: subscriptions,
         }
@@ -173,12 +196,35 @@ impl PromptCard {
 
     /// The open chat's store (none for a new chat).
     pub fn set_store(&mut self, store: Option<Entity<ChatStore>>, cx: &mut Context<Self>) {
+        self.put_aside(cx);
         self._store = store
             .as_ref()
             .map(|s| cx.observe(s, |_, _, cx| cx.notify()));
         self.store = store;
         self.last = None;
         cx.notify();
+    }
+
+    /// Another chat is shown while this one's prompt waits: what is filled in
+    /// stays for when the chat comes back, unless it is another account's by now.
+    fn put_aside(&mut self, cx: &App) {
+        let (Some(prompt_id), Some(last)) = (self.for_prompt.take(), self.last.as_ref()) else {
+            return;
+        };
+        let chat_id = last.chat_id.clone();
+        let filled = Filled {
+            chat_id,
+            prompt_id,
+            index: self.index,
+            answers: std::mem::take(&mut self.answers),
+            elicit: self.elicit.take(),
+            elicit_inputs: std::mem::take(&mut self._elicit_inputs),
+        };
+        let store = self.store.as_ref();
+        if store.is_some_and(|s| s.read(cx).same_account(cx)) {
+            self.aside.retain(|f| f.chat_id != filled.chat_id);
+            self.aside.push(filled);
+        }
     }
 
     /// [`Self::set_store`], when it is another chat's.
@@ -219,15 +265,25 @@ impl PromptCard {
         })
     }
 
-    /// Starts over for a new prompt.
+    /// Starts over for a new prompt, or goes on with one put aside.
     fn sync(&mut self, prompt: &ChatPromptDto, window: &mut Window, cx: &mut Context<Self>) {
         if self.for_prompt.as_deref() == Some(prompt.id.as_str()) {
             return;
         }
         self.for_prompt = Some(prompt.id.clone());
+        self.other_for = None;
+        if let Some(at) = self.aside.iter().position(|f| f.chat_id == prompt.chat_id) {
+            let filled = self.aside.swap_remove(at);
+            if filled.prompt_id == prompt.id {
+                self.index = filled.index;
+                self.answers = filled.answers;
+                self.elicit = filled.elicit;
+                self._elicit_inputs = filled.elicit_inputs;
+                return;
+            }
+        }
         self.index = 0;
         self.answers.clear();
-        self.other_for = None;
         self.elicit = prompt
             .elicitation
             .as_ref()
@@ -1010,5 +1066,102 @@ mod tests {
                 "Departure: When?, 1 of 2",
             ]
         );
+    }
+
+    /// Another chat, with a prompt or none, and back: a question's own words
+    /// and a form's are still there. A new prompt starts empty.
+    #[gpui_kit::test]
+    fn what_was_filled_in_is_there_again_after_another_chat(cx: &mut gpui_kit::TestAppContext) {
+        use std::rc::Rc;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        let asked_anew = Arc::new(AtomicBool::new(false));
+        let anew = asked_anew.clone();
+        daemon.on::<conduit_protocol::methods::ChatPromptsGet>(move |params| {
+            let chat = params["chatId"].as_str().unwrap().to_string();
+            let mut question = serde_json::to_value(prompt()).unwrap();
+            question["chatId"] = chat.clone().into();
+            Ok(match chat.as_str() {
+                "ask" if anew.load(Ordering::SeqCst) => {
+                    question["id"] = "live:2".into();
+                    serde_json::json!({"chatId": chat, "prompt": question})
+                }
+                "ask" => serde_json::json!({"chatId": chat, "prompt": question}),
+                "form" => serde_json::json!({"chatId": chat, "prompt": {
+                    "id": "f1", "chatId": chat, "kind": "elicitation",
+                    "title": "Harbour Desk", "message": "Which berth?",
+                    "elicitation": {"fields": [
+                        {"name": "crew", "title": "Crew", "kind": "text"},
+                    ]},
+                }}),
+                _ => serde_json::json!({"chatId": chat}),
+            })
+        });
+        let (card, vcx) = cx.add_window_view(PromptCard::new);
+        let show = |chat: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let store = vcx.new(|cx| ChatStore::new(daemon.rpc(), subscribe, chat.into(), cx));
+            card.update(vcx, |c, cx| c.follow(Some(store), cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        let own_words = |vcx: &mut gpui_kit::VisualTestContext| {
+            card.read_with(vcx, |c, cx| forms::raw(&c.other, cx))
+        };
+        let crew = |vcx: &mut gpui_kit::VisualTestContext| {
+            card.read_with(vcx, |c, _| {
+                c.elicit.as_ref().map(|draft| draft.inputs["crew"].clone())
+            })
+        };
+        show("ask", vcx);
+        card.update_in(vcx, |c, window, cx| {
+            c.other
+                .update(cx, |i, cx| i.set_value("At noon", window, cx));
+            c.answers.insert(
+                "when".into(),
+                Choice {
+                    option: None,
+                    other: true,
+                    text: "At noon".into(),
+                },
+            );
+        });
+        show("form", vcx);
+        let field = crew(vcx).expect("the form is shown");
+        vcx.update(|window, cx| field.update(cx, |i, cx| i.set_value("Seven", window, cx)));
+        show("none", vcx);
+        show("ask", vcx);
+        assert_eq!(own_words(vcx), "At noon");
+        show("form", vcx);
+        let field = crew(vcx).expect("the form is shown again");
+        assert_eq!(vcx.update(|_, cx| forms::raw(&field, cx)), "Seven");
+        asked_anew.store(true, Ordering::SeqCst);
+        show("ask", vcx);
+        assert_eq!(own_words(vcx), "");
+
+        // Another account is in charge, which may have the same chat: neither
+        // the form on screen nor the one put aside is filled in for it.
+        show("none", vcx);
+        card.read_with(vcx, |c, _| assert_eq!(c.aside.len(), 2));
+        show("form", vcx);
+        let field = crew(vcx).expect("the form is shown");
+        assert_eq!(vcx.update(|_, cx| forms::raw(&field, cx)), "Seven");
+        vcx.update(|_, cx| crate::stores::chat::forget_held_edits(cx));
+        vcx.run_until_parked();
+        card.read_with(vcx, |c, _| assert!(c.aside.is_empty()));
+        show("none", vcx);
+        card.read_with(vcx, |c, _| assert!(c.aside.is_empty()));
+        show("form", vcx);
+        let field = crew(vcx).expect("the form is shown for the other");
+        assert_eq!(vcx.update(|_, cx| forms::raw(&field, cx)), "");
     }
 }

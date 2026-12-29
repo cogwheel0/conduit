@@ -4,7 +4,16 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show FindingModel, NoModel, UsesModel;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider;
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
+    show isTerminalAgentModelId;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -12,13 +21,12 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
-import 'package:conduit_core/features/librechat/models/librechat_model.dart'
-    show kLibreChatModelIdPrefix;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -48,12 +56,20 @@ final class DraftsService {
     required TemporaryChats temporary,
     bool windowsPickModels = false,
     DraftItemsService? items,
+    void Function()? modelsChanged,
   }) : _temporary = temporary,
+       _modelsChanged = modelsChanged,
        _items = items,
        _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
   final TemporaryChats _temporary;
+
+  /// Tells the windows that what was said of a model may be another now.
+  final void Function()? _modelsChanged;
+
+  /// The drafts' models that are being looked for.
+  final _lookedFor = <String>{};
 
   /// None where the app's own composer stores what it holds.
   final DraftItemsService? _items;
@@ -67,14 +83,74 @@ final class DraftsService {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
+    final stored = await store.readAll(context.scope, context.chatId);
     return Draft(
-      text: await store.read(context.scope, context.chatId) ?? '',
-      items: await _items?.read(context),
+      text: stored.text,
+      items: _items == null ? null : DraftItemsService.told(stored.items),
+      model: switch (stored.model) {
+        final model? when ref.chatId == null => _told(model),
+        _ => null,
+      },
+    );
+  }
+
+  DraftModelDto _told(StoredComposerModel model) {
+    return DraftModelDto(
+      id: model.id,
+      name: model.name,
+      state: isTerminalAgentModelId(model.id)
+          ? 'gone'
+          : switch (draftModelNow(_container.read, model)) {
+              UsesModel() => 'offered',
+              FindingModel(:final find) => _look(model, find),
+              NoModel() => 'gone',
+            },
+    );
+  }
+
+  /// Has [model] looked for, once at a time: a list doesn't always come by itself,
+  /// and of a model it leaves out only the server can tell. Nobody waits for it
+  /// with the words; the windows ask again once it is known.
+  String _look(StoredComposerModel model, Future<void> Function() find) {
+    final looked = model.encode();
+    if (_lookedFor.add(looked)) {
+      unawaited(
+        find()
+            .then((_) => _modelsChanged?.call())
+            // Nobody can say now: the next that asks tries again.
+            .catchError((Object _) {})
+            .whenComplete(() => _lookedFor.remove(looked)),
+      );
+    }
+    return 'looking';
+  }
+
+  /// The model [request] goes to, whichever box it was written in.
+  StoredComposerModel _sentTo(SendTurn request) {
+    if (request.compareModels.isNotEmpty) return StoredComposerModel.undecided;
+    // What New Chat is on while nobody picked one there.
+    final usual = _container.read(selectedModelProvider)?.id;
+    final id = request.model ?? usual;
+    return id == null
+        ? StoredComposerModel.undecided
+        : _picked(id, usual: id == usual);
+  }
+
+  StoredComposerModel _picked(String id, {bool usual = false}) {
+    final listed = [
+      ...?_container.read(modelsProvider).value,
+      ...?_container.read(directModelDiscoveryProvider).value?.models,
+    ].where((model) => model.id == id).firstOrNull;
+    return storedModel(
+      _container.read,
+      listed ?? Model(id: id, name: id),
+      listed: listed != null,
+      usual: usual,
     );
   }
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :items, :account) = request;
+    final DraftSave(:text, :items, :account, :model) = request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -93,6 +169,14 @@ final class DraftsService {
     if (store == null) return Draft(text: text ?? '', stored: false);
     try {
       sameAccount();
+      // First: the words never stand there without the model they are for.
+      if (model != null && request.chatId == null) {
+        await store.saveModel(
+          context.scope,
+          context.chatId,
+          model.isEmpty ? null : _picked(model),
+        );
+      }
       if (text != null) await store.save(context.scope, context.chatId, text);
       if (items != null &&
           await _items?.save(context, items, atWrite: sameAccount) == false) {
@@ -112,16 +196,9 @@ final class DraftsService {
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same
-  /// write. Null where nothing is kept of it, as of a temporary chat's, and for
-  /// all but LibreChat: Open WebUI and Direct messages are stored in their chat
-  /// before they are sent. A draft that can't be reached holds up no message.
+  /// write. Null where nothing is kept of it, as of a temporary chat's. A draft
+  /// that can't be reached holds up no message.
   Future<SentMessage?> keepSent(SendTurn request) async {
-    final model = request.model;
-    if (model == null
-        ? _account().kind != PrimaryAccountKind.libreChat
-        : !model.startsWith(kLibreChatModelIdPrefix)) {
-      return null;
-    }
     if (request.chatId == null &&
         (request.temporary || _container.read(temporaryChatEnforcedProvider))) {
       return null;
@@ -134,6 +211,7 @@ final class DraftsService {
           .keep(
             await contextFor(request.chatId, request.folderId),
             request.text,
+            model: _sentTo(request),
             plain: _windowsPickModels,
             withItems: fromBox || request.fromDraft,
             takes: request.fromDraft,

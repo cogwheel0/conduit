@@ -45,8 +45,8 @@ use std::time::{Duration, Instant};
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    CallPhase, ErrorCode, IntentAnswer, IntentAsk, IntentChatsQuery, IntentLink, IntentLinkResult,
-    TurnFinished, methods,
+    CallPhase, ErrorCode, IntentAnswer, IntentAsk, IntentLink, IntentLinkResult, TurnFinished,
+    methods,
 };
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -58,6 +58,9 @@ use crate::desktop;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::deep_link::{self, Compose, OpenRequest, ReadUnder};
 use crate::stores::session::Route;
+use chat_list::chats;
+
+mod chat_list;
 
 /// How long Ask Conduit waits for the answer (the daemon's wait); the
 /// answer keeps going in its chat afterwards.
@@ -66,9 +69,6 @@ pub const ASK_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long a request waits for a launch to finish: the daemon connected
 /// and the session routed.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// How many chats Open Chat's list offers at once.
-const CHAT_LIMIT: i64 = 20;
 
 /// Send Image to Conduit's limit, the phone's.
 pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -600,17 +600,14 @@ async fn send_link(url: String, cx: &mut AsyncApp) -> Result<Response, Failure> 
     if url.is_empty() {
         return Err(Failure::NoLink);
     }
-    let in_charge = |cx: &App| cx.global::<AppState>().stores.accounts.read(cx).scope_key();
-    let (rpc, asked) = cx.update(|cx| {
-        (
-            cx.global::<AppState>().connection.read(cx).rpc(),
-            in_charge(cx),
-        )
-    });
+    let stores = cx.update(|cx| cx.global::<AppState>().stores.clone());
+    let rpc = cx.update(|cx| stores.connection.read(cx).rpc());
+    let asked = cx.update(|cx| stores.accounts.read(cx).scope_key());
     let read = rpc
         .call::<methods::IntentsSendLink>(&IntentLink { url: url.clone() })
         .await;
-    let now = cx.update(|cx| in_charge(cx));
+    let now = cx.update(|cx| stores.accounts.read(cx).known_scope());
+    let now = now.unwrap_or_else(|| asked.clone());
     let result = link_read(&url, read, asked.as_deref(), now.as_deref())?;
     let (mut compose_with, value) = cx.update(|cx| link_compose(&result, cx.l10n()));
     // The page is the account's it was read under: the new chat is written
@@ -833,35 +830,6 @@ impl HeldNotifications {
 pub fn hold_notification(finished: &TurnFinished, asked: Option<String>, cx: &mut App) -> bool {
     cx.try_global::<HeldNotifications>().is_some()
         && cx.global_mut::<HeldNotifications>().hold(finished, asked)
-}
-
-/// Open Chat's list, by id, search or recency.
-async fn chats(
-    ids: Vec<String>,
-    query: Option<String>,
-    cx: &mut AsyncApp,
-) -> Result<Vec<ChatOut>, Failure> {
-    let rpc = cx.update(|cx| cx.global::<AppState>().connection.read(cx).rpc());
-    let query = IntentChatsQuery {
-        ids,
-        query: query.filter(|q| !q.trim().is_empty()),
-        limit: CHAT_LIMIT,
-    };
-    let found = rpc
-        .call::<methods::IntentsChats>(&query)
-        .await
-        .map_err(|e| {
-            log::warn!("intents.chats: {e}");
-            Failure::from_rpc(&e)
-        })?;
-    Ok(found
-        .chats
-        .into_iter()
-        .map(|c| ChatOut {
-            id: c.id,
-            title: c.title,
-        })
-        .collect())
 }
 
 /// Start Voice Call: the widget's Voice Call link, then the call's
@@ -1521,14 +1489,8 @@ mod tests {
     }
 
     fn finished(chat: &str) -> TurnFinished {
-        TurnFinished {
-            chat_id: chat.into(),
-            message_id: format!("{chat}-answer"),
-            ok: true,
-            code: None,
-            queued: false,
-            held: false,
-        }
+        let ended = format!(r#"{{"chatId":"{chat}","messageId":"{chat}-answer","ok":true}}"#);
+        serde_json::from_str(&ended).unwrap()
     }
 
     #[test]

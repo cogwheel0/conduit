@@ -12,7 +12,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart'
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show hermesSentSecrets;
+    show hermesSentSecrets, hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
@@ -286,14 +286,7 @@ Future<bool> dispatchHermesTurn({
     onMayHaveTurn?.call();
   }
   if (taken) {
-    try {
-      onTurnAccepted?.call();
-    } catch (_) {
-      DebugLogger.error(
-        'turn-accepted-callback-failed',
-        scope: 'hermes/transport',
-      );
-    }
+    _tellAccepted(onTurnAccepted);
   }
 
   if (responseCancelToken.isCancelled) {
@@ -608,6 +601,18 @@ Future<bool> dispatchHermesTurn({
   return completedSuccessfully;
 }
 
+/// Hermes has the turn, which goes on whatever [onTurnAccepted] does.
+void _tellAccepted(void Function()? onTurnAccepted) {
+  try {
+    onTurnAccepted?.call();
+  } catch (_) {
+    DebugLogger.error(
+      'turn-accepted-callback-failed',
+      scope: 'hermes/transport',
+    );
+  }
+}
+
 /// Drives one Hermes run end-to-end: creates the run, subscribes to its event
 /// stream, and maps each [HermesRunEvent] onto the supplied chat-notifier
 /// callbacks (the same surface the OpenWebUI transport uses).
@@ -645,6 +650,7 @@ Future<void> dispatchHermesRun({
 
   /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
   void Function()? onMayHaveTurn,
+  void Function()? onTurnAccepted,
   required void Function() finishStreaming,
   required void Function() completeStreamingUi,
 }) async {
@@ -731,8 +737,8 @@ Future<void> dispatchHermesRun({
     completeStreamingUi();
     return;
   }
-
   onMayHaveTurn?.call();
+  _tellAccepted(onTurnAccepted);
 
   // A Stop/New Chat can race a server that commits the run just before Dio
   // observes cancellation. Stop the newly-known remote id before subscribing.
@@ -2332,7 +2338,7 @@ HermesErrorSurface? hermesErrorSurfaceOf(ChatMessage message) {
 /// The card for an API server refusal Conduit can classify, or null when
 /// the plain explanation is all there is to say.
 HermesErrorSurface? hermesApiErrorSurface(Object error) {
-  if (error is HermesGatewaySignInRequired) {
+  if (hermesSignedOut(error)) {
     return const HermesErrorSurface(
       layer: HermesErrorLayer.gateway,
       code: kHermesGatewaySignInRequiredCode,

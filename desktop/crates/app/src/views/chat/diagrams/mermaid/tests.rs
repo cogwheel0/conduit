@@ -159,7 +159,9 @@ fn the_core_is_asked_once_and_again_only_when_it_could_not_answer(
     let request = |code: &str, cx: &mut gpui_kit::TestAppContext| {
         cx.update(|cx| ask((hash_of(code), true), code, daemon.rpc(), cx));
         assert!(matches!(known(code), Some(Scene::Asked)));
+        assert!(!cx.update(|cx| settled(PreviewKind::Mermaid, code, true, cx)));
         cx.run_until_parked();
+        assert!(cx.update(|cx| settled(PreviewKind::Mermaid, code, true, cx)));
     };
     daemon.once::<methods::DiagramsRender>(Ok(golden()));
     request("graph LR; Wp575Dock --> Isle", cx);
@@ -180,18 +182,82 @@ fn the_core_is_asked_once_and_again_only_when_it_could_not_answer(
         cx.executor().advance_clock(ASK_AGAIN * 2);
         cx.run_until_parked();
         assert!(matches!(known(&diagram), Some(Scene::Refused)));
-        assert_eq!(stage(PreviewKind::Mermaid, &diagram, true), 4);
+        assert_eq!(
+            cx.update(|cx| stage(PreviewKind::Mermaid, &diagram, true, cx)),
+            4
+        );
     }
 
     daemon.once::<methods::DiagramsRender>(Err(refused(codes::METHOD_NOT_FOUND)));
     request("graph LR; Wp575Away", cx);
     assert!(matches!(
         known("graph LR; Wp575Away"),
-        Some(Scene::Unanswered)
+        Some(Scene::Unanswered { due: false })
     ));
     cx.executor().advance_clock(ASK_AGAIN);
     cx.run_until_parked();
-    assert!(known("graph LR; Wp575Away").is_none(), "asked again");
+    assert!(matches!(
+        known("graph LR; Wp575Away"),
+        Some(Scene::Unanswered { due: true })
+    ));
+}
+
+/// A diagram in a row.
+struct Row(&'static str);
+
+impl gpui_kit::Render for Row {
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _, div, px};
+        let block = super::super::diagram_block("a1", 0, DiagramKind::Mermaid, self.0, window, cx);
+        div()
+            .flex()
+            .flex_col()
+            .child(div().w(px(480.)).child(block))
+            .child(div().debug_selector(|| "row-below".into()).size(px(10.)))
+    }
+}
+
+/// While the core can't be asked, a diagram stands as its code, also each time
+/// it is asked again, and the row below it stays where it is. Its answer is
+/// drawn.
+#[gpui_kit::test]
+fn a_diagram_asked_for_again_keeps_its_height(cx: &mut gpui_kit::TestAppContext) {
+    let daemon = FakeDaemon::default();
+    daemon.on::<methods::DiagramsRender>(|_| {
+        Err(conduit_daemon::protocol::error(
+            codes::METHOD_NOT_FOUND,
+            "synthetic",
+        ))
+    });
+    cx.update(|cx| {
+        crate::views::test_globals(cx);
+        cx.set_global(DiagramDaemon(daemon.rpc()));
+    });
+    let (_, vcx) = cx.add_window_view(|_, _| Row("graph LR; Wp13Jetty --> Reef"));
+    vcx.run_until_parked();
+    let below = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.debug_bounds("row-below").expect("a row").origin.y
+    };
+    let at = below(vcx);
+    for asked in 2..=3 {
+        let held = daemon.hold::<methods::DiagramsRender>();
+        vcx.executor().advance_clock(ASK_AGAIN);
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::DiagramsRender>().len(), asked);
+        assert_eq!(below(vcx), at, "while it is asked again");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(below(vcx), at, "after no answer");
+    }
+    daemon.returns::<methods::DiagramsRender>(golden());
+    vcx.executor().advance_clock(ASK_AGAIN);
+    vcx.run_until_parked();
+    let key = (hash_of("graph LR; Wp13Jetty --> Reef"), false);
+    SCENES.with(|s| assert!(matches!(s.borrow().all.get(&key), Some(Scene::Laid(_)))));
 }
 
 /// More refused diagrams than scenes are kept on screen: none of the refused is

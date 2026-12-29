@@ -154,6 +154,7 @@ themePaletteClaudeLabel
 themePaletteT3ChatLabel
 themePaletteCatppuccinLabel
 themePaletteTangerineLabel
+themePaletteDeviceLabel
 citationBackground
 citationBackgroundDescription
 slidingSidebar
@@ -328,5 +329,6 @@ hermesSwitchConnectionConfirm
 hermesKeepCurrentConnection
 signInHttpsNeeded
 answerErrorLibreChatHttpsOnly
+answerErrorMaybeSent
 voiceCallNoticeTranscriptNotSaved
 voiceCallNoticeWordsWait

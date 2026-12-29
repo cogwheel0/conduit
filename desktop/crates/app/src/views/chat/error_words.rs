@@ -89,6 +89,7 @@ fn failure_sentence(code: &str, name: &str, l10n: &L10n) -> Option<String> {
         "accountBlocked" => l10n.answer_error_account_blocked(name),
         "httpsOnly" => l10n.server_takes_https_only(),
         "libreChatHttpsOnly" => l10n.answer_error_libre_chat_https_only(),
+        "maybeSent" => l10n.answer_error_maybe_sent(name),
         "hermesReadOnly" => l10n.answer_error_hermes_read_only(),
         "hermesChatGone" => l10n.answer_error_hermes_chat_gone(),
         "hermesUnsure" => l10n.answer_error_hermes_unsure(),
