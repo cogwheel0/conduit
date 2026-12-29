@@ -259,6 +259,9 @@ Future<void> _sendLibreChatMessage(
   final existing = ref.read(chatMessagesProvider) as List<ChatMessage>;
   final parentId = active == null ? null : _libreChatParentFor(existing);
   final userId = const Uuid().v4();
+  if (replacing != null) {
+    (ref.read(leftInBoxProvider) as LeftInBox).isNow(replacing.id, userId);
+  }
   final assistantId = const Uuid().v4();
   final now = DateTime.now();
   final user = ChatMessage(
@@ -624,6 +627,7 @@ Future<void> _runLibreChatTurn(
     // A stream resumed again names the same message: nothing was replaced.
     if (localId != serverId) {
       run._renamed[localId] = serverId;
+      runRef.read(leftInBoxProvider).isNow(localId, serverId);
       registry._noteReplaced(localId, serverId);
     }
     run.userMessageId = serverId;

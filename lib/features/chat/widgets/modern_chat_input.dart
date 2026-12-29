@@ -29,6 +29,7 @@ import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -1663,19 +1664,36 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
     final sentSnapshot = _controller.snapshotDraft();
-    final edits = _draftBinding?.draftEdits;
+    // A folder's page, and this box with it, gives way to the chat meanwhile.
+    final binding = _draftBinding;
+    final left = ref.read(leftInBoxProvider);
+    final edits = binding?.draftEdits;
     final recordings = _savedRecordingIds(originDraft);
+    ChatSendPlaceholderHandle? prepared;
     final committed = await send(
       wireText,
       files,
       (handle) {
+        prepared = handle;
         _draftSendOwner = handle;
         _noteSent(handle);
       },
     );
     if (committed != null) {
-      await _draftBinding?.markSent(originDraft, sentSnapshot, edits: edits);
+      await binding?.markSent(originDraft, sentSnapshot, edits: edits);
       unawaited(_discardSentRecordings(originDraft, recordings));
+    } else if (prepared?.userMessageId case final id?) {
+      left.left(id, () {
+        unawaited(binding?.markSent(originDraft, sentSnapshot, edits: edits));
+        unawaited(_discardSentRecordings(originDraft, recordings));
+        if (mounted &&
+            draftGeneration == _editGeneration &&
+            _controller.snapshotDraft() == sentSnapshot) {
+          _controller
+            ..clearMentions()
+            ..clear();
+        }
+      });
     }
     // Clear only the composer that sent the turn: same account, showing the
     // chat the turn went into, and not edited since.

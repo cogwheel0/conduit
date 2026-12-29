@@ -9,6 +9,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -252,6 +253,67 @@ void main() {
 
         check(await draft()).isEmpty();
       });
+
+      // The message box lets go of a message as its run starts. One that never got
+      // that far is in the box still, and in its chat.
+      for (final edited in [false, true]) {
+        test('what the message box kept of one that failed is out of it once that '
+            'was answered, ${edited ? 'but not what was written since' : 'not '
+                      'before'}', () async {
+          const words = '{"v":1,"text":"When is the tide low?"}';
+          final from = box();
+          await from.store!.save(from.scope, from.chatId, words);
+          var takes = 0;
+          Future<void> ask(Future<void> Function() send, {bool fails = true}) async {
+            hermes
+              ..asked = Completer<void>()
+              ..answer = Completer<void>();
+            final sending = send().catchError((Object _) {});
+            await hermes.asked.future;
+            fails
+                ? hermes.answer.completeError(StateError('Signed out.'))
+                : hermes.answer.complete();
+            await sending;
+          }
+
+          await ask(() => durableSend(app, 'When is the tide low?', null));
+          final sent = app
+              .read(chatMessagesProvider)
+              .firstWhere((message) => message.role == 'user');
+          app.read(leftInBoxProvider).left(sent.id, () {
+            takes++;
+            from.store!
+                .clearIfUnchanged(from.scope, from.chatId, words)
+                .ignore();
+          });
+          Future<void> again() => regenerateHistoricalMessageById(
+            app,
+            app.read(chatMessagesProvider).last.id,
+          );
+          await ask(again);
+          check(takes, because: 'it failed again').equals(0);
+          hermes
+            ..asked = Completer<void>()
+            ..answer = Completer<void>();
+          final stopped = again().catchError((Object _) {});
+          await hermes.asked.future;
+          await app.read(stopGenerationSettledProvider)();
+          hermes.answer.completeError(StateError('Stopped.'));
+          await stopped;
+          check(app.read(chatMessagesProvider).last)
+            ..has((message) => message.isStreaming, 'streaming').isFalse()
+            ..has((message) => message.error, 'error').isNull();
+          check(takes, because: 'stopped before its first word').equals(0);
+          if (edited) {
+            await from.store!.save(from.scope, from.chatId, 'And high?');
+          }
+          await ask(again, fails: false);
+          check(takes).equals(1);
+          await from.store!.flush();
+          check(await from.store!.read(from.scope, from.chatId) ?? '')
+              .equals(edited ? 'And high?' : '');
+        });
+      }
 
       test('nor once they were sent again', () async {
         final from = box();
