@@ -208,6 +208,62 @@ void main() {
     });
   }
 
+  // The page that asks can have known the folder before it was deleted, or
+  // became read-only.
+  test('one sent in a folder that takes no new chat is sent without a folder, '
+      'and so is a call', () async {
+    owui.folders = const [
+      {'id': 'folder-kiln', 'name': 'Kiln'},
+      {
+        'id': 'folder-glaze',
+        'name': 'Glaze',
+        'shared': true,
+        'permission': 'read',
+      },
+    ];
+    final opened = Completer<AppDatabase>();
+    app.listen(appDatabaseProvider, (_, store) {
+      if (store != null && !opened.isCompleted) opened.complete(store);
+    });
+    cleared.complete();
+    final store = await opened.future;
+    await store.foldersDao.watchFolders().firstWhere((all) => all.length == 2);
+
+    for (final (folder, goesTo) in const [
+      ('folder-gone', null),
+      ('folder-glaze', null),
+      ('folder-kiln', 'folder-kiln'),
+    ]) {
+      final sent = await turns.send(
+        SendTurn(text: 'Herons?', model: 'gpt-5', folderId: folder),
+      );
+      final stored = owui.chats.stored[sent.chatId]!;
+      expect(stored['folder_id'], goesTo, reason: folder);
+
+      // The app's own new chat, whose page can still show that folder.
+      for (final named in [folder, null]) {
+        app.read(activeConversationProvider.notifier).clear();
+        app.read(pendingFolderIdProvider.notifier).set(folder);
+        final shown = await turns.send(
+          SendTurn(
+            text: 'Herons?',
+            model: 'gpt-5',
+            openChat: true,
+            shownTray: const [],
+            folderId: named,
+          ),
+        );
+        final stored = owui.chats.stored[shown.chatId]!;
+        expect(stored['folder_id'], goesTo, reason: '$folder, named: $named');
+      }
+
+      final hold = await turns.holdForCall(model: 'gpt-5', folderId: folder);
+      addTearDown(hold.release);
+      final scope = hold.scope.container;
+      expect(scope.read(pendingFolderIdProvider), goesTo, reason: folder);
+    }
+  });
+
   test('one that names no model goes to the one it was sent to, whichever is '
       'picked meanwhile', () async {
     expect(app.read(appDatabaseProvider), isNull);

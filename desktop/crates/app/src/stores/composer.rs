@@ -57,6 +57,7 @@ mod kind;
 mod lasting;
 mod model_lines;
 mod new_chat;
+pub mod new_chat_model;
 mod no_model;
 mod owed;
 mod pins;
@@ -1083,12 +1084,7 @@ pub struct ComposerStore {
     new_chat: new_chat::NewChatSettings,
     /// How many compositions had settings of their own.
     new_chats: u64,
-    /// The model a new chat in a folder starts on: the folder's default
-    /// (`folders.draftModel`), until the user picks another.
-    pub draft_model: Option<String>,
-    _draft_model: Option<Task<()>>,
-    /// The folder's model is still being looked up ([`Files::Unknown`]).
-    draft_model_out: bool,
+    new_chat_model: new_chat_model::NewChatModel,
     /// The picker's extras for the selected model: reasoning effort (an
     /// Ollama model's thinking level) and Hermes' Fast tier.
     pub model_options: Option<conduit_protocol::ModelOptionsDto>,
@@ -1113,6 +1109,8 @@ pub struct ComposerStore {
     /// new chat keeps no draft, and its first send still goes to the
     /// folder, with the folder's model, prompt and knowledge.
     new_chat_folder: Option<String>,
+    /// The folder the new chat is made in, whichever draft it has.
+    filed_in: Option<String>,
     draft_saved: String,
     /// The newest [`Self::draft_round`] given out.
     rounds: u64,
@@ -1270,9 +1268,7 @@ impl ComposerStore {
             context: vec![],
             new_chat: new_chat::NewChatSettings::new(0),
             new_chats: 0,
-            draft_model: None,
-            _draft_model: None,
-            draft_model_out: false,
+            new_chat_model: Default::default(),
             model_options: None,
             model_options_for: None,
             model_options_read: None,
@@ -1285,6 +1281,7 @@ impl ComposerStore {
             _set_control: None,
             draft: None,
             new_chat_folder: None,
+            filed_in: None,
             draft_saved: String::new(),
             rounds: 0,
             fresh_requests: 0,
@@ -1370,12 +1367,7 @@ impl ComposerStore {
     /// one listed may be another service's, and nobody chose it.
     pub fn selected_model(&self) -> Option<&ModelSummary> {
         let list = self.models.as_ref()?;
-        // A new chat in a folder starts on the folder's model.
-        if let Some(model) = self
-            .draft_model
-            .as_deref()
-            .and_then(|id| find_model(list, id))
-        {
+        if let Some((model, _)) = self.new_chats_model() {
             return Some(model);
         }
         // The daemon's selection for this chat (its own pick, kept there).
@@ -1395,14 +1387,16 @@ impl ComposerStore {
     /// open chat's own list shows. Until that list answered (still out, or
     /// failed) the composer does not send. A chat that keeps its own model
     /// and shows none sends naming none: the daemon knows it, or says that it
-    /// is gone. A comparison needs a first model.
+    /// is gone. A comparison needs a first model. A new chat waits for its
+    /// folder's.
     /// A channel's message names no model.
     pub fn can_name_model(&self) -> bool {
         self.channel.is_some()
             || (self.list_answered()
                 && (self.mention.is_some()
-                    || self.selected_model().is_some()
-                    || (self.keeps_own_model() && self.compare_with.is_empty())))
+                    || !self.folder_model_out()
+                        && (self.selected_model().is_some()
+                            || (self.keeps_own_model() && self.compare_with.is_empty()))))
     }
 
     /// Whether the list shown is the open chat's own, from this daemon
@@ -1423,10 +1417,7 @@ impl ComposerStore {
     /// whether it is temporary, which may refuse its message and files.
     fn options_key(&self) -> OptionsKey {
         let chat = self.chat_id();
-        let folder = chat
-            .is_none()
-            .then(|| self.new_chat_folder.clone())
-            .flatten();
+        let folder = self.new_chats_folder();
         let temporary = chat.is_none().then(|| self.list_query().temporary);
         let model = self.selected_model().map(|m| m.id.clone());
         (chat, model, folder, temporary)
@@ -1465,9 +1456,11 @@ impl ComposerStore {
     }
 
     /// Whether a voice call can start with the model shown: its options
-    /// answered and offer one.
+    /// answered and offer one. Not while the new chat's folder may name another.
     pub fn call_ready(&self) -> bool {
-        self.selected_model().is_some() && self.answered_options().is_some_and(|o| o.voice_call)
+        !self.folder_model_out()
+            && self.selected_model().is_some()
+            && self.answered_options().is_some_and(|o| o.voice_call)
     }
 
     /// The selected model's reasoning effort and Fast tier, once answered for
@@ -1699,6 +1692,11 @@ impl ComposerStore {
     pub fn follow_chat(&mut self, chat_id: Option<String>, cx: &mut Context<Self>) {
         if self.followed_chat == chat_id {
             return;
+        }
+        if chat_id.is_some() {
+            // What was the new chat's went into it.
+            self.filed_in = None;
+            self.new_chat_model = Default::default();
         }
         self.followed_chat = chat_id;
         if self.channel.is_none() {
@@ -2020,11 +2018,10 @@ impl ComposerStore {
 
     /// `models.select`: the daemon keeps it with the account.
     pub fn select_model(&mut self, id: &str, cx: &mut Context<Self>) {
-        // A pick wins over a folder's default, including one still being
-        // looked up.
-        self.draft_model = None;
-        self._draft_model = None;
-        self.draft_model_out = false;
+        // It wins over a folder's default, also one still being looked up.
+        if self.chat_id().is_none() {
+            self.new_chat_model.own = new_chat_model::OwnModel::Picked;
+        }
         // A coding agent answers alone: a comparison prepared before goes.
         if self
             .models
@@ -3110,7 +3107,7 @@ impl ComposerStore {
     /// folder model still out: until then the models shown may be the last
     /// chat's.
     pub(crate) fn models_settled(&self) -> bool {
-        self.list_answered() && self.selecting.is_none() && !self.draft_model_out
+        self.list_answered() && self.selecting.is_none() && !self.folder_model_out()
     }
 
     /// Whether the next message is known to go to Hermes: a Hermes session's
@@ -4571,20 +4568,17 @@ impl ComposerStore {
     /// The options the next turn would take, with `mentions` from the text,
     /// leaving the composer as it is.
     pub fn turn_options(&self, mentions: Vec<ComposerMentionDto>) -> TurnOptions {
-        // A new chat's own: its folder and settings.
-        let new_chat = self.draft.as_ref().is_none_or(|k| k.chat_id.is_none());
         TurnOptions {
             model: self
                 .mention
                 .as_ref()
                 .map(|m| m.id.clone())
-                .or_else(|| self.offered_draft_model())
                 // Every turn names the model this chat shows (its own agent
                 // included): never the account's selection of the moment,
                 // which another chat's pick can change before this chat's
                 // list catches up.
                 .or_else(|| self.selected_model().map(|m| m.id.clone())),
-            folder_id: new_chat.then(|| self.new_chat_folder.clone()).flatten(),
+            folder_id: self.new_chats_folder(),
             chat_params: self.new_chat_params(),
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),
@@ -4614,19 +4608,6 @@ impl ComposerStore {
             from_draft: false,
             ..self.turn_options(vec![])
         }
-    }
-
-    /// The folder's model for a new chat, when this account is offered it
-    /// (as [`Self::selected_model`] shows it); otherwise the turn goes to
-    /// the model the composer shows.
-    fn offered_draft_model(&self) -> Option<String> {
-        let id = self.draft_model.as_ref()?;
-        self.models
-            .as_ref()?
-            .models
-            .iter()
-            .any(|m| &m.id == id)
-            .then(|| id.clone())
     }
 
     /// Settings sent with a new chat that was made after the user moved on
@@ -4707,44 +4688,10 @@ impl ComposerStore {
         self.outside_sent(cx);
         self.no_settings();
         self.new_chat_folder = None;
-        self.draft_model = None;
-        self._draft_model = None;
-        self.draft_model_out = false;
+        self.filed_in = None;
+        self.new_chat_model = Default::default();
         self.ask_mention_route(cx);
         cx.notify();
-    }
-
-    /// The folder's default model for a new chat in `folder_id`.
-    fn resolve_draft_model(&mut self, folder_id: String, cx: &mut Context<Self>) {
-        let call = self
-            .rpc
-            .call::<methods::FoldersDraftModel>(&conduit_protocol::FolderRef {
-                folder_id: folder_id.clone(),
-            });
-        self.draft_model_out = true;
-        self._draft_model = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    s.draft_model_out = false;
-                    let still = s.draft.as_ref().is_none_or(|k| k.chat_id.is_none())
-                        && s.new_chat_folder.as_deref() == Some(folder_id.as_str());
-                    if still {
-                        match result {
-                            Ok(found) => {
-                                s.draft_model = found.model_ids.first().cloned();
-                                s.refresh_options(cx);
-                                s.follow_model_options(cx);
-                                s.model_may_have_come(cx);
-                            }
-                            Err(e) => log::info!("folders.draftModel: {e}"),
-                        }
-                    }
-                    s.release_held(cx);
-                    cx.notify();
-                });
-            },
-        ));
     }
 
     /// Clears what applies to one message: the `@` model, `#` context,
@@ -5020,6 +4967,7 @@ impl ComposerStore {
         self.followed_chat = None;
         let elsewhere = self.new_chat_folder != folder;
         self.new_chat_folder = folder.clone();
+        self.filed_in = folder.clone();
         (self.asked_temporary, self.temporary) = (asked, temporary);
         // Another chat's draft: a send still on its way from the last one
         // gives nothing back to this one.
@@ -5027,9 +4975,7 @@ impl ComposerStore {
         self.forget_hermes_completions();
         // A folder's model belongs to its new chat alone; an opened chat
         // drops a new chat's settings (mobile drops its pending ones).
-        self.draft_model = None;
-        self._draft_model = None;
-        self.draft_model_out = false;
+        self.new_chat_model = Default::default();
         // Another folder's new chat: settings saved on this one stay
         // behind (a temporary switch in the same folder keeps them).
         let opened = key.as_ref().is_some_and(|k| k.chat_id.is_some());
@@ -5037,7 +4983,7 @@ impl ComposerStore {
             self.no_settings();
         }
         if !opened && let Some(folder) = folder {
-            self.resolve_draft_model(folder, cx);
+            self.resolve_folder_model(folder, cx);
         }
         cx.emit(ComposerEvent::DraftSwitched);
         self.looks_for_model = !opened;
@@ -5358,6 +5304,8 @@ impl ComposerStore {
     pub fn start_new_chat(&mut self, cx: &mut Context<Self>) {
         self.start_over(cx);
         self.no_settings();
+        self.filed_in = None;
+        self.new_chat_model = Default::default();
         self.follow_chat(None, cx);
         self.follow_model_options(cx);
     }
@@ -5463,15 +5411,14 @@ impl ComposerStore {
         self.drop_owed(cx);
         self.drop_aside(cx);
         self.new_chat_folder = None;
+        self.filed_in = None;
         self.draft_saved = String::new();
         self.draft_unknown = false;
         self._draft = None;
         self._draft_read = None;
         self.end_draft_read(cx);
         self.no_settings();
-        self.draft_model = None;
-        self._draft_model = None;
-        self.draft_model_out = false;
+        self.new_chat_model = Default::default();
         self.refresh_models(cx);
         // The last account's text, panel and prompt leave the field.
         cx.emit(ComposerEvent::DraftSwitched);
@@ -8409,15 +8356,16 @@ mod tests {
         drop(lookup);
         cx.run_until_parked();
         store.read_with(cx, |s, _| {
-            assert_eq!(
-                s.draft_model, None,
-                "the folder's model came back over the pick"
-            );
-            // The model shown, never the folder's.
+            // The model shown, never the folder's, which came back later.
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));
         });
         // A folder model this account is not offered is not sent either.
-        store.update(cx, |s, _| s.draft_model = Some("gone".into()));
+        store.update(cx, |s, _| {
+            s.new_chat_model.own = new_chat_model::OwnModel::Kept {
+                id: "gone".into(),
+                from: new_chat_model::ModelFrom::Folder,
+            }
+        });
         store.read_with(cx, |s, _| {
             assert_eq!(s.selected_model().map(|m| m.id.as_str()), Some("a"));
             assert_eq!(s.turn_options(vec![]).model.as_deref(), Some("a"));

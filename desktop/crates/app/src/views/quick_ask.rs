@@ -34,6 +34,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
+use crate::stores::composer::new_chat_model::CallGoesTo;
 use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
@@ -77,8 +78,8 @@ pub enum QuickAskEvent {
         text: String,
         attachments: Vec<crate::stores::composer::Attachment>,
     },
-    /// A voice call in a new chat with this model, in the main window.
-    StartCall(Option<String>),
+    /// A voice call in a new chat, in the main window.
+    StartCall(CallGoesTo),
 }
 
 impl gpui_kit::EventEmitter<QuickAskEvent> for QuickAskView {}
@@ -198,6 +199,7 @@ impl QuickAskView {
             // chosen.
             cx.observe(&stores.call, |this, _, cx| this.sync_call(cx)),
             cx.observe(&composer_store, |this, _, cx| this.sync_call(cx)),
+            cx.observe(&stores.navigation, |this, _, cx| this.file_new_chat(cx)),
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
             }),
@@ -241,12 +243,9 @@ impl QuickAskView {
                     | ChatComposerEvent::CompareModels => {}
                     // A call goes on in the main window, in a new chat.
                     ChatComposerEvent::StartCall => {
-                        let model = this
-                            .composer_store
-                            .read(cx)
-                            .selected_model()
-                            .map(|m| m.id.clone());
-                        cx.emit(QuickAskEvent::StartCall(model));
+                        if let Some(goes_to) = this.composer_store.read(cx).call_goes_to() {
+                            cx.emit(QuickAskEvent::StartCall(goes_to));
+                        }
                     }
                 },
             ),
@@ -315,6 +314,7 @@ impl QuickAskView {
         };
         (this.subscribe_hook())(None, cx);
         this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        this.file_new_chat(cx);
         this.sync_offline(cx);
         this
     }
@@ -427,7 +427,20 @@ impl QuickAskView {
         self.leave_chat(cx);
         self.clear(window, cx);
         self.composer_store.update(cx, |c, cx| c.start_new_chat(cx));
+        self.file_new_chat(cx);
         self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+    }
+
+    /// Its new chat goes, as New Chat does, where the account wants its new
+    /// chats, on that folder's model.
+    fn file_new_chat(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_some() || self.first.is_some() {
+            return;
+        }
+        let folder = self.stores.navigation.read(cx).usual_folder();
+        let folder = folder.map(str::to_string);
+        self.composer_store
+            .update(cx, |c, cx| c.file_new_chat_in(folder, true, cx));
     }
 
     /// Another account: drops everything of the last one's, the composer's
@@ -441,6 +454,7 @@ impl QuickAskView {
             c.accounts = accounts;
         });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
+        self.file_new_chat(cx);
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -852,6 +866,8 @@ impl QuickAskView {
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));
+                        // The account may want its new chats elsewhere by now.
+                        this.file_new_chat(cx);
                     }
                 }
                 cx.notify();
@@ -1448,6 +1464,7 @@ mod tests {
     mod notices;
     mod requests;
     mod sent_once;
+    mod usual_folder;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.

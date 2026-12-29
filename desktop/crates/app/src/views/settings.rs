@@ -1228,6 +1228,10 @@ impl SettingsView {
                 cx,
             ),
             SERVER_SETTINGS_MENU => self.open_server(value, window, cx),
+            chats::NEW_CHAT_FOLDER_MENU => self
+                .stores
+                .app_settings
+                .update(cx, |s, cx| s.set_new_chat_folder(Some(value), cx)),
             menu if menu.starts_with("audio-") => {
                 if let Some(p) = &self.audio {
                     p.update(cx, |p, cx| p.choose(menu, value, window, cx));
