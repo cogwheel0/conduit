@@ -53,6 +53,65 @@ void main() {
         ),
       );
 
+  // Hermes had Rope? (row 1), Knots? (3) and Tide? (5), up to row 6. The second is
+  // edited, or was never there.
+  const knots = EditPlace.inside(row: 3, seen: 6);
+  const never = EditPlace.inside(seen: 6);
+  const rope = (row: 1, text: 'Rope?');
+  const old = [rope, (row: 3, text: 'Knots?'), (row: 5, text: 'Tide?')];
+  for (final (place, chat, now, taken) in [
+    // Everything from its row on went with the old one.
+    (knots, [rope, (row: 7, text: 'Sails?')], 'Sails?', true),
+    (knots, [rope, (row: 7, text: 'Sails?'), (row: 9, text: 'Oars?')], 'Sails?', true),
+    (knots, [rope, (row: 7, text: 'Rope?')], 'Rope?', true),
+    (knots, [rope, (row: 7, text: 'Tide?')], 'Tide?', true),
+    // Its row stands: the same words elsewhere are no proof, nor what was there.
+    (knots, old, 'Sails?', false),
+    (knots, old, 'Tide?', false),
+    (knots, old, 'Rope?', false),
+    (knots, old, 'Knots?', false),
+    // Another device went on there.
+    (knots, [rope, (row: 7, text: 'Oars?'), (row: 9, text: 'Sails?')], 'Sails?', false),
+    (knots, [rope], 'Rope?', false),
+    (knots, <HermesQuestion>[], 'Sails?', false),
+    // Put behind the rest.
+    (never, [...old, (row: 7, text: 'Rope?')], 'Rope?', true),
+    (never, old, 'Rope?', false),
+    (const EditPlace.inside(), [rope], 'Rope?', true),
+    // In a session of its own, after what was said before.
+    (const EditPlace.into('new'), [(row: null, text: 'Sails?')], 'Sails?', true),
+    (const EditPlace.into('new'), <HermesQuestion>[], 'Sails?', false),
+    (const EditPlace.into('new', behind: 1), [rope], 'Rope?', false),
+    (const EditPlace.into('new', behind: 1), [rope, rope], 'Rope?', true),
+  ]) {
+    test('of "$now", put ${place.session ?? 'at ${place.row} after ${place.seen}'}, '
+        '$chat has ${taken ? 'it' : 'none'}', () {
+      check(place.isTakenIn(chat, now)).equals(taken);
+    });
+  }
+
+  test('an edit stays with its chat as that goes on in the session made for it',
+      () async {
+    await storeChat('old');
+    for (final (id, place) in [
+      ('1' * 36, const EditPlace.into('fresh')),
+      ('2' * 36, null),
+    ]) {
+      await db.putSentWords(
+        id,
+        'chat',
+        'old',
+        const SentWords('Sails?').at(place),
+        withItems: false,
+        takes: false,
+      );
+    }
+    await db.moveSentWords('chat', 'old', 'chat', 'local:hermes_fresh');
+    final rows = await db.select(db.composerDrafts).get();
+    check({for (final row in rows) row.scope.split(':').last[0]: row.chatId})
+        .deepEquals({'1': 'old', '2': 'local:hermes_fresh'});
+  });
+
   test('its file is needed as long as it is kept', () async {
     await sent('new:', '');
     check(

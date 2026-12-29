@@ -51,6 +51,7 @@ void _batchEndCases() {
             onCommitted,
             agreed,
             askedBy,
+            kept,
           }) async {
             if (agreed == null) throw ChatSendNotSent('Nobody was asked.');
             sent[text] = agreed;
@@ -119,6 +120,7 @@ void _batchEndCases() {
               onCommitted,
               agreed,
               askedBy,
+              kept,
             }) => durableSend(
               ref,
               text,
@@ -171,6 +173,7 @@ void _batchEndCases() {
               onCommitted,
               agreed,
               askedBy,
+              kept,
             }) async {
               if (agreed == null && asks) {
                 throw ChatSendNotSent('Nobody was asked.');

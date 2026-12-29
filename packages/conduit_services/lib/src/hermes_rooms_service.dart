@@ -338,7 +338,8 @@ final class HermesRoomsService implements HermesBotChats {
         _container,
         core.hermesRoomCapabilitiesProvider.future,
       );
-    } on Object {
+    } on Object catch (error) {
+      if (hermesSignedOut(error)) throw hermesSignedOutRefusal;
       // The rooms last read stay, unless the connection changed meanwhile.
       final last = connection.current == key ? _lastList : null;
       if (last == null) return HermesRooms(failed: true, connection: key);
@@ -357,7 +358,8 @@ final class HermesRoomsService implements HermesBotChats {
     var failed = false;
     try {
       rooms = await readSettled(_container, core.hermesRoomsProvider.future);
-    } on Object {
+    } on Object catch (error) {
+      if (hermesSignedOut(error)) throw hermesSignedOutRefusal;
       failed = true;
       rooms = _keptRooms();
     }
@@ -1113,6 +1115,7 @@ final class HermesRoomsService implements HermesBotChats {
         debugMessage: 'Hermes refused: ${error.message}',
       );
     } on StateError catch (error) {
+      if (hermesSignedOut(error)) throw hermesSignedOutRefusal;
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         retryable: true,

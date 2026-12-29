@@ -8,6 +8,7 @@ import 'package:conduit_core/features/direct_connections/models/ollama_keep_aliv
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show directChatsReachOpenWebUiProvider;
+import 'package:conduit_core/features/direct_connections/providers/account_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
@@ -210,23 +211,20 @@ final class DirectService {
       return (snapshot: null, failed: false);
     }
     try {
-      final snapshot = await readSettled(
-        _container,
-        openWebUiDirectConnectionsProvider.future,
-      );
-      // A failed reload keeps the last snapshot as data, with the error.
-      return (
-        snapshot: snapshot,
-        failed: _container.read(openWebUiDirectConnectionsProvider).hasError,
-      );
+      await readSettled(_container, openWebUiDirectConnectionsProvider.future);
     } on Object {
       // Unreadable account settings should not hide this computer's own
-      // connections.
+      // connections, nor those last read of this account.
       return (
-        snapshot: _container.read(openWebUiDirectConnectionsProvider).value,
+        snapshot: ownOpenWebUiDirectConnections(_container.read),
         failed: true,
       );
     }
+    // A failed reload keeps the last snapshot as data, with the error.
+    return (
+      snapshot: ownOpenWebUiDirectConnections(_container.read),
+      failed: _container.read(openWebUiDirectConnectionsProvider).hasError,
+    );
   }
 
   /// [id]'s record in the Open WebUI account, if it is one of those.
@@ -320,10 +318,7 @@ final class DirectService {
     // Its id is made of what it holds, so an edit changes it, and another
     // device may have moved its place: it is the one that holds what was
     // written, or not known.
-    final written = _container
-        .read(openWebUiDirectConnectionsProvider)
-        .value
-        ?.records
+    final written = ownOpenWebUiDirectConnections(_container.read)?.records
         .where((r) => _holdsTheSame(r.profile, profile))
         .toList();
     return (await list()).copyWith(

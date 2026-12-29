@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_artifacts.dart';
 import 'protocol_fixtures_channels.dart';
 import 'protocol_fixtures_chat_files.dart';
 import 'protocol_fixtures_computer.dart';
@@ -90,6 +91,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     channels: true,
     terminal: true,
     calendar: true,
+    artifacts: true,
     automations: true,
     scheduledTasks: true,
     workspacePrompts: true,
@@ -636,6 +638,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-assistant-2',
   ),
   ...toolFixtures,
+  ...artifactFixtures,
   ...chatFileFixtures,
   'chatUsage': const ChatUsageDto(
     generationPerSecond: 42.5,

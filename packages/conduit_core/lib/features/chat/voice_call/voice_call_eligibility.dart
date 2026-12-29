@@ -314,7 +314,7 @@ Model? _callModel(Ref ref, bool newChat) {
   if (!newChat) return selected;
   final chat = ref.read(activeConversationProvider);
   return selected == null || chat != null && chatModelIsGone(ref.read, chat)
-      ? ref.read(defaultModelProvider).value
+      ? defaultModelNow(ref.read)
       : selected;
 }
 

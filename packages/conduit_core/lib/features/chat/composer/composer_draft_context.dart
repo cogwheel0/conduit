@@ -67,12 +67,25 @@ ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
 
 final _composerDraftStoreProvider =
     Provider.family<ComposerDraftStore, AppDatabase>(
-      (ref, database) => ComposerDraftStore(database),
+      (ref, database) =>
+          ComposerDraftStore(database, going: ref.watch(_goingProvider)),
     );
+
+/// The messages of this run that are on their way or wait, in every store.
+final _goingProvider = Provider<Set<String>>((_) => {});
 
 /// The store of the drafts in [database].
 ComposerDraftStore composerDraftStoreOf(Ref ref, AppDatabase database) =>
     ref.read(_composerDraftStoreProvider(database));
+
+/// Where the drafts of the Hermes chats of [draftOwner] are.
+({String scope, ComposerDraftStore store}) hermesChatDrafts(
+  ComposerDraftRead read,
+  String draftOwner,
+) => (
+  scope: 'hermes:$draftOwner',
+  store: read(_composerDraftStoreProvider(read(directLocalDatabaseProvider))),
+);
 
 /// Reads a provider: `ref.watch` in [composerDraftContextProvider], or a
 /// container's `read` for a host that names the chat itself.

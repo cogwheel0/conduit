@@ -648,7 +648,8 @@ impl QuickAskView {
         // (see `body`): the transcript paints no fades of its own, which on
         // the translucent panel would never match what is beneath.
         cx.new(|cx| {
-            let t = Transcript::new(store.clone(), host, cx);
+            let mut t = Transcript::new(store.clone(), host, cx);
+            t.follow_hermes(&self.stores.hermes_admin, cx);
             if cfg!(target_os = "macos") {
                 t.without_painted_fades()
             } else {
@@ -829,13 +830,11 @@ impl QuickAskView {
             self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
-        let turn = options.into_turn(text.clone(), None, false);
-        let call = self
-            .stores
-            .connection
-            .read(cx)
-            .rpc()
-            .call::<methods::TurnsSend>(&turn);
+        let mut turn = options.into_turn(text.clone(), None, false);
+        // Its box is not New Chat's, whose pick may wait.
+        turn.picked.get_or_insert_default();
+        let rpc = self.stores.connection.read(cx).rpc();
+        let call = rpc.call::<methods::TurnsSend>(&turn);
         self.first_begins(pending.clone(), model.clone(), cx);
         let generation = self.generation;
         cx.notify();

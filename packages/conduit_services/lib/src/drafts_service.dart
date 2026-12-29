@@ -65,6 +65,9 @@ final class DraftsService {
   final ProviderContainer _container;
   final TemporaryChats _temporary;
 
+  /// Reads a chat from its server, if it isn't open.
+  Future<void> Function(String chatId)? readsChat;
+
   /// Tells the windows that what was said of a model may be another now.
   final void Function()? _modelsChanged;
 
@@ -83,6 +86,15 @@ final class DraftsService {
     final context = await contextFor(ref.chatId, ref.folderId);
     final store = context.store;
     if (store == null) return const Draft(stored: false);
+    if (ref.chatId case final chatId?
+        when await store.hasUnsettledEdits(context.scope, context.chatId)) {
+      try {
+        // Its chat says whether Hermes has them.
+        await readsChat?.call(chatId);
+      } on Object {
+        // Not now: they are left out, and wait for the next read.
+      }
+    }
     final stored = await store.readAll(context.scope, context.chatId);
     return Draft(
       text: stored.text,

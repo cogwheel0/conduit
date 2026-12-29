@@ -107,8 +107,8 @@ impl ComposerStore {
 
     /// The folder and the model a call from the chat shown takes: those of a
     /// message sent from there. None while its folder's model is still asked
-    /// for. Before the list has answered, only the new chat's own or its folder's
-    /// is named: the one shown may be the last chat's.
+    /// for. Before the list has answered, only one that is this new chat's is named:
+    /// the one shown may be the last chat's.
     pub fn call_goes_to(&self) -> Option<CallGoesTo> {
         if self.folder_model_out() {
             return None;
@@ -119,7 +119,7 @@ impl ComposerStore {
             match (&self.new_chat_model.own, &self.new_chat_model.folder) {
                 (Some(own), _) => Some(own.id.as_str()),
                 (None, FolderModel::Is(id)) => Some(id.as_str()),
-                _ => None,
+                _ => self.new_chat_model.along.as_deref(),
             }
         };
         Some(CallGoesTo {
@@ -141,6 +141,22 @@ impl ComposerStore {
         let own = self.new_chat_model.own.as_ref();
         if own.is_some_and(|own| own.id == model && own.from == ModelFrom::Hand) {
             self.new_chat_model.own = before;
+        }
+    }
+
+    /// What a first message says of the pick made in its box
+    /// (`SendTurn::picked`): the model, or none. Where New Chat shows the
+    /// account's model, nothing: a pick that waits is its own.
+    pub(super) fn picked_here(&self) -> Option<String> {
+        if self.chat_id().is_some() {
+            return None;
+        }
+        let own_page = self.new_chat_folder.is_some();
+        match (&self.new_chat_model.own, self.new_chats_model()) {
+            (_, Some((model, ModelFrom::Hand))) => Some(model.id.clone()),
+            (None, None | Some((_, ModelFrom::Account))) if !own_page => None,
+            // A folder's or a handoff's, a pick that is gone, or a folder's page.
+            _ => Some(String::new()),
         }
     }
 

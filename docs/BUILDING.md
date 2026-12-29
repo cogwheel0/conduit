@@ -205,6 +205,10 @@ Kit on-device speech recognition (voice input uses the system recognizer) and
 Play services location (`geolocator` falls back to the platform location
 manager).
 
+When a native library's version changes, build the `play` app once and run
+`dart tool/native_licenses.dart`: it writes the libraries' texts for the licence
+page again.
+
 The `play` build has no `google-services.json` and no google-services plugin.
 It reads its Firebase project from four values, passed as Gradle properties
 (`-P…` or `~/.gradle/gradle.properties`) or environment variables:

@@ -198,6 +198,7 @@ void main() {
         overrides: [
           apiServiceProvider.overrideWith((ref) => null),
           openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionStoreProvider.overrideWithValue(_inUse()),
           openWebUiDirectConnectionsProvider.overrideWith(
             () => _RefusingAccount(failure),
           ),
@@ -219,6 +220,56 @@ void main() {
     });
   }
 
+  test('connections held for another account than the one in use are neither '
+      'listed nor tested', () async {
+    final asked = <Uri>[];
+    final provider = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => provider.close(force: true));
+    provider.listen((request) {
+      asked.add(request.uri);
+      unawaited(request.response.close());
+    });
+    final url = 'http://127.0.0.1:${provider.port}/v1';
+    for (final (user, theirs) in [('account', true), ('somebody', false)]) {
+      final account = _SavingAccount(null, address: url);
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => null),
+          openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionStoreProvider.overrideWithValue(
+            _inUse(user: user),
+          ),
+          openWebUiDirectConnectionsProvider.overrideWith(() => account),
+          directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final direct = DirectService(container);
+      final held =
+          (await container.read(openWebUiDirectConnectionsProvider.future))!;
+      final listed = (await direct.list()).connections;
+      expect(listed, hasLength(theirs ? 2 : 0));
+      asked.clear();
+      final tested = direct.test(
+        DirectConnectionEdit(
+          id: held.records.first.profile.id,
+          name: 'first',
+          kind: DirectKind.openai,
+          baseUrl: url,
+          openWebUi: true,
+          allowPlainHttp: true,
+        ),
+      );
+      if (theirs) {
+        await tested;
+        expect(asked, isNotEmpty);
+      } else {
+        await expectLater(tested, refusedWith(ConduitErrorCodes.notFound));
+        expect(asked, isEmpty);
+      }
+    }
+  });
+
   // What such a connection holds makes its id, and the list the answer is
   // read from may have changed on another device since the save.
   for (final (what, edits, meanwhile, known)
@@ -235,6 +286,7 @@ void main() {
         overrides: [
           apiServiceProvider.overrideWith((ref) => null),
           openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionStoreProvider.overrideWithValue(_inUse()),
           openWebUiDirectConnectionsProvider.overrideWith(() => account),
           directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
         ],
@@ -515,7 +567,10 @@ final class _RefusingAccount extends OpenWebUiDirectConnectionsController {
 /// An account's connections as Open WebUI keeps them, two at first. After a
 /// save, another device's change comes in before they are read again.
 final class _SavingAccount extends OpenWebUiDirectConnectionsController {
-  _SavingAccount(this.meanwhile);
+  _SavingAccount(this.meanwhile, {this.address});
+
+  /// Where both are, one for each otherwise.
+  final String? address;
 
   final void Function(_SavingAccount)? meanwhile;
   final _codec = OpenWebUiDirectConnectionsCodec(
@@ -530,7 +585,7 @@ final class _SavingAccount extends OpenWebUiDirectConnectionsController {
       id: host,
       name: host,
       adapterKey: kOpenAiCompatibleAdapterKey,
-      baseUrl: 'https://$host.example/v1',
+      baseUrl: address ?? 'https://$host.example/v1',
       apiKey: 'key-$host',
     ),
   );
@@ -571,6 +626,15 @@ final class _SavingAccount extends OpenWebUiDirectConnectionsController {
     ),
   );
 }
+
+/// The account in use, whose connections these are.
+OpenWebUiDirectConnectionStore _inUse({String user = 'account'}) =>
+    OpenWebUiDirectConnectionStore(
+      serverId: 'server',
+      accountId: user,
+      readSettings: () async => const {},
+      writeSettings: (_, _) => throw UnimplementedError(),
+    );
 
 final class _NoProfiles extends DirectConnectionProfilesController {
   @override

@@ -147,6 +147,8 @@ androidComponents {
         if (isPlayBuild) {
             variant.sources.manifests.addStaticManifestFile("src/play/AndroidManifest.xml")
         }
+        // The licence texts of what this build has, among Flutter's own assets.
+        variant.sources.assets?.addStaticSourceDirectory("src/$conduitPushVariant/assets")
     }
 }
 

@@ -841,6 +841,7 @@ int _lastSafeRawBoundary(String input) {
   // Streaming completion repairs the block after its last boundary, so a
   // checkpoint must be one of its boundaries too.
   final completionBoundaries = streamingMarkdownBlockBoundaries(input).toSet();
+  if (completionBoundaries.isEmpty) return 0;
   var openTicks = 0;
   var detailsDepth = 0;
   var lastBoundary = 0;

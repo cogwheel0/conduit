@@ -25,6 +25,7 @@ import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod/riverpod.dart';
 
 import 'server_said_args.dart';
@@ -732,16 +733,26 @@ final class WorkspaceService {
       List<WorkspaceRelation> Function(T) map,
     ) => value.hasValue ? map(value.requireValue) : const [];
     // Each picker is optional: a section the user may not read leaves its
-    // picker empty rather than failing the editor.
-    Future<AsyncValue<T>> load<T>(Future<T> future) =>
-        AsyncValue.guard(() => future);
+    // picker empty. One that could not be read fails them all: an empty picker
+    // would say that the server has none.
+    Future<AsyncValue<T>> load<T>(ProviderBase<AsyncValue<T>> provider) {
+      forgetFailure(_container, provider);
+      return AsyncValue.guard(() => readFirstAnswer(_container, provider));
+    }
+
     final (base, knowledge, tools, skills, functions) = await (
-      load(readSettled(_container, workspaceBaseModelsProvider.future)),
-      load(readSettled(_container, workspaceKnowledgeProvider.future)),
-      load(readSettled(_container, workspaceToolsProvider.future)),
-      load(readSettled(_container, workspaceSkillsProvider.future)),
-      load(readSettled(_container, workspaceFunctionsProvider.future)),
+      load(workspaceBaseModelsProvider),
+      load(workspaceKnowledgeProvider),
+      load(workspaceToolsProvider),
+      load(workspaceSkillsProvider),
+      load(workspaceFunctionsProvider),
     ).wait;
+    for (final read in [base, knowledge, tools, skills, functions]) {
+      if (read case AsyncError(:final error, :final stackTrace)
+          when !refusedByServer(error)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    }
     return WorkspaceModelOptions(
       baseModels: settle(
         base,

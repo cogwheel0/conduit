@@ -21,6 +21,28 @@ extension on ChannelsService {
     }
   }
 
+  /// What [read] gives, or that the server could not be reached, where it is that
+  /// and not its answer. Tailscale's refusals say so themselves.
+  Future<T> _reached<T>(Future<T> Function() read) async {
+    try {
+      return await read();
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      if (tailscaleRefusalRpcError(error) != null ||
+          !channelUnreachable(
+            error,
+            online: _container.read(isOnlineProvider),
+          )) {
+        rethrow;
+      }
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        debugMessage: 'the server gave no answer for the channel',
+      );
+    }
+  }
+
   /// The details of channel [id]. They end a refusal, as its messages do.
   Future<Channel> _ownDetails(Object session, ApiService api, String id) async {
     final channel = Channel.fromJson(
@@ -54,7 +76,6 @@ extension on ChannelsService {
         channelId,
         _container.read(provider.notifier),
         provider,
-        provider.future,
         older: query.older,
       ),
     );
@@ -121,12 +142,14 @@ extension on ChannelsService {
     Object session,
     String key,
     LiveMessages list,
-    ProviderBase<AsyncValue<List<ChannelMessage>>> provider,
-    ProviderListenable<Future<List<ChannelMessage>>> read, {
+    ProviderBase<AsyncValue<List<ChannelMessage>>> provider, {
     required bool older,
     Future<void> Function()? beside,
   }) async {
-    if (refusesChannel(_container.read(provider).error)) {
+    // Once: one asked for again already is on its way, its failure still there.
+    final before = _container.read(provider);
+    if (refusesChannel(before.error) &&
+        (!before.isLoading || before.retrying)) {
       _container.invalidate(provider);
     }
     final known = _container.read(provider);
@@ -137,6 +160,8 @@ extension on ChannelsService {
         known.hasValue &&
         list.holdsOwnMessages &&
         !refusesChannel(known.error);
+    // Asked for again, it is not waited for until its next try.
+    if (!older && !kept && settled) forgetFailure(_container, provider);
     if (older) {
       if (!settled) {
         // The page on its way would take the place of the older ones. Once it
@@ -155,7 +180,7 @@ extension on ChannelsService {
     final holds = _container.read(provider).hasValue && list.holdsOwnMessages;
     var messages = reopened || older && holds
         ? _container.read(provider).requireValue
-        : await readSettled(_container, read);
+        : await readFirstAnswer(_container, provider);
     _sameAccount(session);
     if (beside != null) {
       await beside();

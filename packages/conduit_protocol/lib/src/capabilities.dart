@@ -43,6 +43,9 @@ abstract class Capabilities with _$Capabilities {
     @Default(false) bool terminal,
     @Default(false) bool calendar,
 
+    /// Artifacts the server keeps (`artifacts.*`).
+    @Default(false) bool artifacts,
+
     /// Scheduled tasks.
     @Default(false) bool automations,
 

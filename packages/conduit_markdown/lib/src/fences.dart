@@ -13,7 +13,7 @@ typedef _Container = ({bool quote, int width});
 typedef _Place = ({int offset, int column, int base});
 
 final _sectionOpening = RegExp(
-  r'\s{0,3}<details(?:\s[^>]*)?(?:>|$)',
+  r'[^\S\t]{0,3}<details(?:\s[^>]*)?(?:>|$)',
   caseSensitive: false,
 );
 final _sectionTag = RegExp(r'</?details(?![\w-])', caseSensitive: false);
@@ -39,6 +39,11 @@ final class FenceScanner {
       _depth = other._depth,
       _fenceDepth = other._fenceDepth,
       _fence = other._fence;
+
+  /// How many quotes and items are followed into each other, as each costs a look
+  /// at the rest of the line. Nobody means more, and what is in them is no code
+  /// here.
+  static const _deepest = 128;
 
   List<_Container> _open = [];
   bool _paragraph = false;
@@ -157,6 +162,10 @@ final class FenceScanner {
         // Blank: an item goes on, a quote without its mark doesn't.
         _open.length = depth;
         _paragraph = false;
+        return FenceRole.none;
+      }
+      if (depth == _deepest) {
+        _paragraph = true;
         return FenceRole.none;
       }
       if (indent > 3) {

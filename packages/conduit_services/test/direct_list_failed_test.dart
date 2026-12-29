@@ -3,10 +3,13 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/openwebui_direct_connection_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -46,6 +49,58 @@ void main() {
 
     expect((await failed).openWebUiLoadFailed, isTrue);
     expect((await fine).openWebUiLoadFailed, isFalse);
+  });
+
+  test('the connections last read of an account stay in the list when its '
+      'reload fails, which the list says', () async {
+    var fails = false;
+    final store = OpenWebUiDirectConnectionStore(
+      serverId: 'server',
+      accountId: 'account',
+      readSettings: () async => fails
+          ? throw StateError('the account settings could not be read')
+          : {
+              'ui': {
+                'directConnections': {
+                  'OPENAI_API_BASE_URLS': ['https://llm.example/v1'],
+                  'OPENAI_API_KEYS': ['key'],
+                  'OPENAI_API_CONFIGS': {'0': <String, dynamic>{}},
+                },
+              },
+            },
+      writeSettings: (_, _) => throw UnimplementedError(),
+    );
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        apiServiceProvider.overrideWith((ref) => null),
+        directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+        openWebUiDirectConnectionStoreProvider.overrideWithValue(store),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        authTokenProvider3.overrideWithValue('signed-in'),
+        currentUserProvider2.overrideWithValue(null),
+        activeServerProvider.overrideWith((ref) async => null),
+        effectiveDirectConnectionProfilesFutureProvider.overrideWith(
+          (ref) async => const <DirectConnectionProfile>[],
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final direct = DirectService(container);
+    final before = await direct.list();
+    expect(before.connections.single.baseUrl, startsWith('https://llm.example'));
+    expect(before.openWebUiLoadFailed, isFalse);
+
+    fails = true;
+    final after = await direct.reload();
+    expect(after.connections, before.connections);
+    expect(after.openWebUiLoadFailed, isTrue);
+
+    fails = false;
+    expect((await direct.reload()).openWebUiLoadFailed, isFalse);
   });
 }
 

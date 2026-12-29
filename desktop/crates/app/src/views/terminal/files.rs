@@ -17,7 +17,7 @@ use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{IconButton, bare_input};
 use conduit_daemon::RpcError;
 use conduit_protocol::{TerminalEntry, TerminalFileAction, TerminalFileOp, TerminalPath, methods};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{Escape, InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -26,6 +26,7 @@ use gpui_kit::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 
+use crate::actions::StopGenerating;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
@@ -148,6 +149,7 @@ pub struct FilesView {
     scroll: UniformListScrollHandle,
     generation: u64,
     _tasks: Vec<Task<()>>,
+    esc_key: crate::views::esc_key::EscKey,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -185,6 +187,7 @@ impl FilesView {
             scroll: UniformListScrollHandle::new(),
             generation: 0,
             _tasks: vec![],
+            esc_key: crate::views::esc_key::EscKey::new(cx),
             _subscriptions: vec![],
         }
     }
@@ -567,6 +570,13 @@ impl FilesView {
         cx.notify();
     }
 
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.cancel_edit(window, cx);
+            cx.stop_propagation();
+        }
+    }
+
     pub fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.take().is_some() {
             self._subscriptions.clear();
@@ -798,10 +808,6 @@ impl FilesView {
 
     fn key(&mut self, e: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.is_some() {
-            if e.keystroke.key == "escape" {
-                self.cancel_edit(window, cx);
-                cx.stop_propagation();
-            }
             return;
         }
         let k = &e.keystroke;
@@ -1121,6 +1127,15 @@ impl Render for FilesView {
             .aria_label(SharedString::from(l.files()))
             .key_context("TerminalFiles")
             .track_focus(&self.focus)
+            // Esc never comes as a key: the name field has it as its action, and
+            // Stop Generating, bound to it app-wide, ends the dispatch.
+            .capture_action(cx.listener(|f, _: &Escape, window, cx| f.escape(window, cx)))
+            .capture_action(cx.listener(|f, _: &StopGenerating, window, cx| {
+                // As the Esc key only: the menu's stops the reply.
+                if f.esc_key.pressed() {
+                    f.escape(window, cx)
+                }
+            }))
             .on_key_down(cx.listener(|f, e, window, cx| f.key(e, window, cx)))
             .on_action(cx.listener(|f, a: &FileMenu, window, cx| f.run(a, window, cx)))
             .on_action(cx.listener(|f, a: &FolderMenu, window, cx| match a {

@@ -3,11 +3,16 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart'
     show retryUnlessTailscaleRefused;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show toolsListProvider;
+import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
+import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
@@ -21,6 +26,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tool_sign_in_watch.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -46,10 +52,10 @@ final class _Server implements HttpClientAdapter {
         _ when fails => '{}',
         '/api/v1/channels/' => '[{"id":"c1","name":"garden-club"}]',
         '/api/v1/tools/' => '[{"id":"ferry","name":"Ferry desk"}]',
+        '/api/v1/users/user/settings' => '{"ui":{}}',
         '/api/v1/auths/' => '{"id":"me","name":"Robin"}',
         '/api/v1/folders/shed' =>
           '{"id":"shed","name":"Shed","data":{"terminal_id":"loom"}}',
-        '/api/v1/users/user/settings' => '{"ui":{}}',
         '/api/v1/terminals/' => '[{"id":"loom","name":"Loom room"}]',
         _ => '{}',
       },
@@ -78,6 +84,31 @@ final class _NothingKept implements OptimizedStorageService {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final class _NoKnowledge extends WorkspaceKnowledge {
+  @override
+  Future<WorkspaceCollectionState<WorkspaceKnowledgeSummary>> build() async =>
+      const WorkspaceCollectionState();
+}
+
+final class _OneTool extends WorkspaceTools {
+  @override
+  Future<WorkspaceCollectionState<WorkspaceToolSummary>> build() async =>
+      WorkspaceCollectionState(
+        items: [
+          WorkspaceToolSummary.fromJson(const {
+            'id': 'ferry',
+            'name': 'Ferry desk',
+          }),
+        ],
+      );
+}
+
+final class _NoSkills extends WorkspaceSkills {
+  @override
+  Future<WorkspaceCollectionState<WorkspaceSkillSummary>> build() async =>
+      const WorkspaceCollectionState();
+}
+
 final class _NoFolders extends Folders {
   @override
   Future<List<Folder>> build() async => const [];
@@ -90,6 +121,7 @@ void main() {
 
   ProviderContainer containerOf({
     Duration? Function(int, Object) retry = daemonProviderRetry,
+    List<Override> overrides = const [],
   }) {
     server = _Server();
     final api = ApiService(
@@ -124,6 +156,7 @@ void main() {
           ),
         ),
         userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -183,6 +216,62 @@ void main() {
       final end = ended(profile.get());
       time.elapse(moment);
       expect((end()! as ProfileDto).name, 'Robin');
+    });
+  });
+
+  test('the account\'s settings and Memory say so at once, and are asked for by '
+      'Try Again', () {
+    fakeAsync((time) {
+      final container = containerOf();
+      final settings = CoreSettingsService(container);
+      final memories = MemoriesService(container);
+      server.failing = '/api/v1/users/user/settings';
+      for (final read in [settings.getAccount, memories.list]) {
+        for (var asked = 0; asked < 2; asked++) {
+          final before = server.reads(server.failing);
+          final end = ended(read());
+          time.elapse(moment);
+          expect(end(), isA<DioException>());
+          expect(server.reads('/api/v1/users/user/settings'), before + 1);
+        }
+      }
+      server.failing = '';
+      final end = ended(settings.getAccount());
+      time.elapse(moment);
+      expect((end()! as AccountSettingsDto).available, isTrue);
+    });
+  });
+
+  test("a model's choices fail together where one could not be read, and are "
+      'empty where the account may not read them', () {
+    fakeAsync((time) {
+      Object? failure = StateError('no answer');
+      var asked = 0;
+      final container = containerOf(overrides: [
+        workspaceBaseModelsProvider.overrideWith((ref) async => const []),
+        workspaceKnowledgeProvider.overrideWith(_NoKnowledge.new),
+        workspaceToolsProvider.overrideWith(_OneTool.new),
+        workspaceSkillsProvider.overrideWith(_NoSkills.new),
+        workspaceFunctionsProvider.overrideWith((ref) async {
+          asked++;
+          if (failure case final error?) throw error;
+          return const [];
+        }),
+      ]);
+      final workspace = WorkspaceService(container);
+      for (var opened = 1; opened <= 2; opened++) {
+        final end = ended(workspace.modelOptions());
+        time.elapse(moment);
+        expect(end(), same(failure));
+        expect(asked, opened);
+      }
+
+      failure = const ApiError.authorization(statusCode: 403);
+      final end = ended(workspace.modelOptions());
+      time.elapse(moment);
+      final options = end()! as WorkspaceModelOptions;
+      expect(options.filters, isEmpty);
+      expect(options.tools.single.id, 'ferry');
     });
   });
 

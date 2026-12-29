@@ -42,6 +42,8 @@ pub enum TimelineRow {
     RepliesDivider,
     /// Nothing posted yet.
     Empty,
+    /// There is nothing to show, as it could not be read.
+    Unread,
 }
 
 impl TimelineRow {
@@ -56,19 +58,25 @@ impl TimelineRow {
             Self::Parent(id) => format!("p-{id}"),
             Self::RepliesDivider => "replies".into(),
             Self::Empty => "empty".into(),
+            Self::Unread => "unread".into(),
         }
     }
 }
 
 /// A channel's rows: `messages` oldest first, `replies` the app answers on
-/// show, `has_older` whether earlier messages are left.
+/// show, `has_older` whether earlier messages are left, `unread` whether they
+/// could not be read last.
 pub fn channel_rows<Tz: TimeZone>(
     messages: &[ChannelMessageDto],
     replies: &[ChannelAppReplyEvent],
     has_older: bool,
     loaded: bool,
+    unread: bool,
     now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
+    if unread && messages.is_empty() {
+        return vec![TimelineRow::Unread];
+    }
     let mut rows = Vec::with_capacity(messages.len() + 8);
     if has_older {
         rows.push(TimelineRow::Older);
@@ -89,8 +97,10 @@ pub fn thread_rows<Tz: TimeZone>(
     replies: &[ChannelMessageDto],
     app_replies: &[ChannelAppReplyEvent],
     has_older: bool,
+    unread: bool,
     now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
+    let unread = unread && replies.is_empty();
     let mut rows = Vec::with_capacity(replies.len() + 4);
     if let Some(parent) = parent {
         rows.push(TimelineRow::Parent(parent.id.clone()));
@@ -100,7 +110,13 @@ pub fn thread_rows<Tz: TimeZone>(
                 app_id: r.app_id.clone(),
             });
         }
-        rows.push(TimelineRow::RepliesDivider);
+        if !unread {
+            rows.push(TimelineRow::RepliesDivider);
+        }
+    }
+    if unread {
+        rows.push(TimelineRow::Unread);
+        return rows;
     }
     if has_older {
         rows.push(TimelineRow::Older);
@@ -307,7 +323,7 @@ mod tests {
             message("d", "u2", t + 120_000 + GROUP_WINDOW_MS + 1),
             message("e", "u2", t + 120_000 + GROUP_WINDOW_MS + 2),
         ];
-        let rows = channel_rows(&messages, &[reply("d")], true, true, &noon);
+        let rows = channel_rows(&messages, &[reply("d")], true, true, true, &noon);
         assert_eq!(rows[0], TimelineRow::Older);
         assert_eq!(rows[1], TimelineRow::Day(noon.date_naive()));
         assert_eq!(
@@ -336,16 +352,17 @@ mod tests {
             &[],
             false,
             true,
+            false,
             &two,
         );
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         assert_eq!(keys, ["day-2026-11-09", "m-a", "day-2026-11-10", "m-b"]);
         assert_eq!(starts(&rows), [("a".into(), true), ("b".into(), true)]);
         assert_eq!(
-            channel_rows(&[], &[], false, true, &two),
+            channel_rows(&[], &[], false, true, false, &two),
             [TimelineRow::Empty]
         );
-        assert!(channel_rows(&[], &[], false, false, &two).is_empty());
+        assert!(channel_rows(&[], &[], false, false, false, &two).is_empty());
     }
 
     #[test]
@@ -356,6 +373,7 @@ mod tests {
             Some(&parent),
             &[message("r1", "u2", t + 1)],
             &[],
+            false,
             false,
             &Local::now(),
         );

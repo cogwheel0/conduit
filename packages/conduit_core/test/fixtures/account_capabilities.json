@@ -8,11 +8,11 @@
     },
     {
       "case":"Open WebUI capabilities override server guesses, Advanced off",
-      "inputs":["openWebUi","notes","channels","calendar","automations","folders","memories","adminPanel"],
+      "inputs":["openWebUi","notes","channels","calendar","artifacts","automations","folders","memories","adminPanel"],
       "workspace":{"prompts":true,"models":false},
       "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false,"permissions":{},"ui":{}},
       "embedRule":"",
-      "enabled":["notes","channels","calendar","automations","folders","memories","adminPanel","workspace","workspacePrompts","serverStt","deviceTts","branchNavigation","tags","bulkSelection"]
+      "enabled":["notes","channels","calendar","artifacts","automations","folders","memories","adminPanel","workspace","workspacePrompts","serverStt","deviceTts","branchNavigation","tags","bulkSelection"]
     },
     {
       "case":"Advanced, mixed Hermes and Open WebUI, named speech engine",
@@ -62,7 +62,7 @@
     },
     {
       "case":"Hermes only hides account destinations",
-      "inputs":["openWebUi","hermesOnly","advanced","notes","channels","terminal","calendar","automations"],
+      "inputs":["openWebUi","hermesOnly","advanced","notes","channels","terminal","calendar","artifacts","automations"],
       "workspace":{"models":true},
       "enabled":["hermesOnly","hermes"]
     },

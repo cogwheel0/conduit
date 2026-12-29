@@ -446,11 +446,18 @@ final class HermesService {
     // revokes it instead of writing tokens onto a different connection.
     final writeCredentials = _config.nativeCredentialsWriter();
     try {
-      await const HermesDesktopConnectionCoordinator().signInNative(
-        _container.read(hermesConfigProvider),
-        service: service,
-        onCredentialsChanged: writeCredentials,
-      );
+      final signedIn = await const HermesDesktopConnectionCoordinator()
+          .signInNative(
+            _container.read(hermesConfigProvider),
+            service: service,
+            onCredentialsChanged: writeCredentials,
+          );
+      if (!signedIn) {
+        throw const RpcError(
+          code: ConduitErrorCodes.cancelled,
+          debugMessage: 'the browser was closed',
+        );
+      }
     } on DioException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.unauthorized,
@@ -1403,6 +1410,7 @@ final class HermesService {
         ),
       );
     }
+    await settleHermesEdits(_container, service, identity, sessionId);
     final read = hermesMessagesToChatMessages(
       raw,
       modelId: kHermesDefaultModelId,
@@ -1867,12 +1875,7 @@ final class HermesService {
     } on RpcError {
       rethrow;
     } on StateError catch (error) {
-      if (hermesSignedOut(error)) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthorized,
-          args: <String, String>{'reason': 'signedOut'},
-        );
-      }
+      if (hermesSignedOut(error)) throw hermesSignedOutRefusal;
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         retryable: true,

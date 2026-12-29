@@ -429,7 +429,8 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
                 DirectConnectionEditorSource.openWebUi,
                 compatible: record.isCompatible,
               ),
-            if (openWebUi.hasError) ...[
+            if (openWebUi.hasError &&
+                (snapshot != null || !openWebUi.isLoading)) ...[
               NativeSheetItemConfig(
                 id: '$pageId-openwebui-error',
                 title: l10n.openWebUiDirectConnectionsLoadFailed,

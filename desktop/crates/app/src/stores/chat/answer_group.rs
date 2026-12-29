@@ -337,6 +337,24 @@ impl ChatStore {
         self.regenerate(&from, model, cx);
     }
 
+    /// Whether the answer of `part` still says that the sign-in at Hermes has
+    /// ended, and may be run again.
+    pub fn waits_for_hermes_sign_in(&self, part: &str) -> bool {
+        let signs_in = |block: &MessageBlockDto| {
+            (block.hermes_error.as_ref())
+                .is_some_and(|e| e.actions.iter().any(|a| a == "signInToGateway"))
+        };
+        self.can_branch()
+            && (self.rows().iter())
+                .filter_map(|row| self.item(*row))
+                .any(|item| {
+                    item.key == part
+                        && !item.streaming
+                        && item.runs_again
+                        && item.blocks.iter().any(signs_in)
+                })
+    }
+
     /// [`Self::regenerate_whole`], with the reasoning effort back to automatic.
     pub fn regenerate_whole_without_effort(&mut self, part: &str, cx: &mut Context<Self>) {
         let from = self.written_again_from(part);

@@ -912,7 +912,10 @@ void main() {
       check(shown()).unorderedEquals(['harbour.txt', 'tides.txt']);
       check(notes()).deepEquals(['there']);
       check(file.existsSync()).isTrue();
-      check(app.web.filesSent).isEmpty();
+      // The one never sent before goes on by itself, and no other.
+      await app.web.fileSent.future;
+      await pumpEventQueue();
+      check(app.web.filesSent).deepEquals(['harbour.txt']);
       final back = files().singleWhere((held) => held.fileName == 'tides.txt');
       check(back.status).equals(FileUploadStatus.failed);
     });

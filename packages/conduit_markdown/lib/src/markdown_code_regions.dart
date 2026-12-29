@@ -29,7 +29,7 @@ final _openingTildeFence = RegExp(r'^ {0,3}(~{3,}).*$');
 final _closingFence = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
 final _indentedCodeLine = RegExp(r'^(?:    | {0,3}\t)');
 final _detailsBlockStart = RegExp(
-  r'^\s{0,3}<details(?:\s+[^>]*)?>',
+  r'^[^\S\t]{0,3}<details(?:\s+[^>]*)?>',
   caseSensitive: false,
 );
 

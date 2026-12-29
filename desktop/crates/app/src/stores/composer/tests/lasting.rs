@@ -487,6 +487,59 @@ fn a_file_for_a_direct_model_waits_for_one_after_a_restart(cx: &mut TestAppConte
     assert!(failed, "sent by itself at the next start");
 }
 
+/// So it is whoever the chat is back on: a Hermes agent that takes no files
+/// there, LibreChat, or a model the core refuses files for.
+#[gpui_kit::test]
+fn a_file_for_a_direct_model_waits_whoever_the_chat_is_back_on(cx: &mut TestAppContext) {
+    const REFUSING: &str = "no-files";
+    const LISTS: &[(&str, &[&str])] = &[
+        ("c-owui", &["kestrel", DIRECT]),
+        ("c-hermes", &["hermes:agent:default", DIRECT]),
+        ("c-librechat", &[LIBRECHAT, DIRECT]),
+        ("c-refused", &[REFUSING, DIRECT]),
+    ];
+    for (id, models) in LISTS {
+        let disk = Disk::default();
+        let run = |cx: &mut TestAppContext| {
+            let (daemon, store, asked) = routed_store(LISTS, true, cx);
+            disk.answer_drafts(&daemon);
+            let known = verdicts_with(ComposerOptions::default());
+            daemon.on::<methods::ComposerOptions>(move |p| {
+                if p["modelId"] == REFUSING {
+                    return Ok(json!({"attachmentRoute": {"destination": "refused"}}));
+                }
+                known(p)
+            });
+            daemon.on::<methods::ModelsSelect>(move |p| {
+                let models = models.iter().map(|id| json!({"id": id, "name": id}));
+                Ok(json!({"models": models.collect::<Vec<_>>(), "selectedId": p["id"]}))
+            });
+            store.update(cx, |s, cx| s.keep_items(disk.copies(), cx));
+            show(&store, chat(id), cx);
+            (daemon, store, asked)
+        };
+        let direct = |store: &Entity<ComposerStore>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.select_model(DIRECT, cx));
+            cx.run_until_parked();
+        };
+        let (_daemon, store, _) = run(cx);
+        direct(&store, cx);
+        add(&store, "tides.txt", cx);
+        for start in 1..=2 {
+            let (_daemon, store, asked) = run(cx);
+            store.read_with(cx, |s, _| {
+                let refusal = s.attachments[0].refusal();
+                assert_eq!(refusal, Some(Refusal::NotYetForModel), "{id} {start}");
+            });
+            assert!(!disk.items(id)[0].file.as_ref().unwrap().failed, "{id}");
+            assert_eq!(asked.lock().unwrap().len(), 0, "{id} {start}: sent");
+            direct(&store, cx);
+            let ready = store.read_with(cx, |s, _| s.attachments[0].on_device());
+            assert!(ready, "{id} {start}: not held again");
+        }
+    }
+}
+
 /// Taken out before its copy was made: the copy is let go of.
 #[gpui_kit::test]
 fn a_copy_that_comes_too_late_goes(cx: &mut TestAppContext) {

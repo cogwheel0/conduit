@@ -14,6 +14,8 @@ import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -694,6 +696,7 @@ void main() {
       overrides: [
         socketServiceProvider.overrideWithValue(FakeChannelSocket()),
         apiServiceProvider.overrideWithValue(api),
+        isOnlineProvider.overrideWithValue(true),
         settledActiveAccountIdProvider.overrideWith(SettledAccount.new),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         currentUserProvider2.overrideWithValue(null),

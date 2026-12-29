@@ -101,7 +101,7 @@ pub fn answered_now() -> u64 {
 }
 
 /// Whether a Hermes read failed as the sign-in there has ended.
-fn hermes_signed_out(error: &conduit_daemon::RpcError) -> bool {
+pub fn hermes_signed_out(error: &conduit_daemon::RpcError) -> bool {
     error.args.get("reason").is_some_and(|r| r == "signedOut")
 }
 

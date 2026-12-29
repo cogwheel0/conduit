@@ -6056,6 +6056,7 @@
   "queuedDraftsTitle": "キューのメッセージ",
   "queuedDraftsCount": "キューに入っているメッセージ: {count} 件",
   "queuedDraftsSessionNote": "キューに入れたメッセージは、Conduit を開いている間だけ保持されます。応答が完了すると、1 件のメッセージとしてまとめて送信されます。",
+  "queuedDraftsKeptNote": "応答が完了すると、キューのメッセージは 1 件のメッセージとしてまとめて送信されます。その前に Conduit が終了した場合は、このチャットの入力欄に表示されます。",
   "queuedDraftSendNow": "停止して送信",
   "queuedDraftUploading": "ファイルのアップロード完了を待っています",
   "queuedDraftFileFailed": "アップロードできなかったファイルがあります。再試行するか削除してください。",

@@ -5,6 +5,10 @@ use crate::stores::chat::TurnOptions;
 use crate::stores::composer::OneShot;
 
 impl QuickAskView {
+    pub fn stores(&self) -> &crate::stores::Stores {
+        &self.stores
+    }
+
     /// Sends `text`, a suggestion of the transcript's, as the next message, with
     /// the chat's model and tools. The composer keeps what it holds.
     pub fn send_suggestion(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {

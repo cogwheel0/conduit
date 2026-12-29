@@ -413,6 +413,46 @@ fn a_note_reopened_under_another_account_gets_its_own_pane(cx: &mut gpui_kit::Te
     vcx.run_until_parked();
 }
 
+/// A link in a note opens as one in an answer Open WebUI holds: a chat, a
+/// channel and a file of the account's server in the app, a path alone among
+/// them, and any other in the browser.
+#[gpui_kit::test]
+fn a_notes_link_opens_as_any_link_the_server_holds(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+    let pane = bench::pane(&area, vcx);
+    daemon.returns::<methods::ChatsOpenShared>(
+        serde_json::from_value(serde_json::json!({"outcome": "unknown"})).unwrap(),
+    );
+    daemon.returns::<methods::FilesResolveLink>(conduit_protocol::FileLinkTarget { file: None });
+    daemon.returns::<methods::ChannelsResolveLink>(conduit_protocol::ChannelLinkTarget {
+        channel_id: None,
+        thread_id: None,
+    });
+    let mut click = |url: &str| {
+        let editor = pane.read_with(vcx, |p, _| p.editor.clone());
+        vcx.update(|_, cx| cx.open_url("about:none"));
+        editor.update(vcx, |_, cx| cx.emit(EditorEvent::OpenLink(url.into())));
+        vcx.run_until_parked();
+        let asked = [
+            daemon.calls::<methods::ChatsOpenShared>().len(),
+            daemon.calls::<methods::ChannelsResolveLink>().len(),
+            daemon.calls::<methods::FilesResolveLink>().len(),
+        ];
+        (asked, vcx.opened_url().unwrap())
+    };
+    let none = "about:none".to_string();
+    assert_eq!(click("/c/chat-9").0, [1, 0, 0]);
+    assert_eq!(click("/s/share-1").0, [2, 0, 0]);
+    assert_eq!(click("https://garden.example/s/abc").0, [3, 0, 0]);
+    assert_eq!(click("/channels/c1?thread=m7").0[1], 1);
+    assert_eq!(click("/api/v1/files/f-42/content").0[2], 1);
+    let web = "https://example.com/tides";
+    assert_eq!(click(web).1, web);
+    assert_eq!(click("mailto:ada@example.com").1, "mailto:ada@example.com");
+    assert_eq!(click("file:///etc/hosts").1, none);
+}
+
 mod changed_elsewhere;
 mod columns;
 mod columns_edges;

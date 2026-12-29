@@ -25,6 +25,7 @@ import 'channels_service.dart';
 import 'prompts_service.dart';
 import 'event_bus.dart';
 import 'models_service.dart';
+import 'saved_artifacts_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'system_service.dart';
@@ -179,6 +180,7 @@ class RpcSession {
   HandoffService? get _handoff => _services().handoff;
   CalendarService? get _calendar => _services().calendar;
   AutomationsService? get _automations => _services().automations;
+  SavedArtifactsService? get _artifacts => _services().artifacts;
   HermesRoomsService? get _hermesRooms => _services().hermesRooms;
 
   /// Where a window's `online`/`offline` events go: the connectivity port,
@@ -1045,7 +1047,11 @@ class RpcSession {
       // What the turn's landing may move is captured before any wait, and
       // New Chat's pick checked, whether or not the turn names a model. A
       // temporary first turn takes its own pick, never New Chat's.
-      final sending = await models?.sending(r.chatId, temporary: r.temporary);
+      final sending = await models?.sending(
+        r.chatId,
+        temporary: r.temporary,
+        picked: r.picked,
+      );
       // A turn that names no model runs with its own chat's (its pick, its
       // saved agent, else the account's default), never the account's
       // selection of the moment, which may be another chat's agent. The
@@ -1108,6 +1114,12 @@ class RpcSession {
       if (handoff == null) return const HandoffAnswered(open: false);
       return handoff.answer(r);
     });
+
+    _on(ConduitMethodSpecs.artifactsList, (r) => _need(_artifacts).list(r));
+    _on(
+      ConduitMethodSpecs.artifactsDelete,
+      (r) => _need(_artifacts).delete(r),
+    );
 
     // calendar.*: the account's Open WebUI calendars and agenda.
     _on(ConduitMethodSpecs.calendarAgenda, (r) => _need(_calendar).agenda(r));

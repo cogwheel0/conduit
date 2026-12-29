@@ -862,10 +862,7 @@ pub struct SidebarView {
     /// Time spent building rows since the last [`Self::take_work`] (the
     /// perf fixture reads it).
     work: std::cell::Cell<Duration>,
-    /// Set while a press of the Esc key is being dispatched. Stop
-    /// Generating is a field's Esc only then: chosen from the Chat menu
-    /// (or from another key bound to it) it stops the reply.
-    esc_key: Rc<std::cell::Cell<bool>>,
+    esc_key: super::esc_key::EscKey,
     /// The list's faded ends on the translucent sidebar (a mask on the
     /// window's content), made once the window is known.
     #[cfg(target_os = "macos")]
@@ -881,20 +878,7 @@ impl SidebarView {
         // leaves it, as NSSearchField's.
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let list_focus = cx.focus_handle().tab_stop(true);
-        let esc_key = Rc::new(std::cell::Cell::new(false));
-        let esc_seen = cx.intercept_keystrokes({
-            let esc_key = esc_key.clone();
-            move |ev, _, cx| {
-                if ev.keystroke.key == "escape" {
-                    esc_key.set(true);
-                    // Until this key's dispatch is over.
-                    let esc_key = esc_key.clone();
-                    cx.defer(move |_| esc_key.set(false));
-                }
-            }
-        });
         let subscriptions = vec![
-            esc_seen,
             // Coming into the list (Tab, Previous Area): the list scrolled
             // to the cursor's row, or the row the keyboard is on goes
             // undrawn (and unheard).
@@ -1097,7 +1081,7 @@ impl SidebarView {
             #[cfg(target_os = "macos")]
             edges: Rc::default(),
             _ticker: ticker,
-            esc_key,
+            esc_key: super::esc_key::EscKey::new(cx),
             _subscriptions: subscriptions,
         }
     }
@@ -1524,7 +1508,8 @@ impl SidebarView {
                 channels: lists.channels.as_deref(),
                 hermes: lists.hermes.as_ref(),
                 hermes_asked: lists.hermes_asked(),
-                hermes_signed_out: lists.hermes_signed_out,
+                hermes_signed_out: hermes_rooms.signed_out()
+                    || lists.hermes_signed_out && failed.contains(&Area::Hermes),
                 hermes_connection: connection.as_deref().map(|name| (name, connections)),
                 failed: &failed,
                 bots: hermes_rooms.bot_list(),
@@ -2313,23 +2298,37 @@ impl SidebarView {
                 let text = area_hint_text(*area, *hint, &l);
                 let retry = !matches!(hint, AreaHint::Loading | AreaHint::Empty);
                 let (area, hint) = (*area, *hint);
+                // Its button would cut the words short beside them.
+                let stacked = hint == AreaHint::SignedOut;
+                let row = t.metrics.row_height;
                 div()
                     .id(ElementId::Name(
                         format!("hint-{}-{}", area.id(), format!("{hint:?}").to_lowercase()).into(),
                     ))
                     .role(Role::Status)
                     .aria_label(SharedString::from(text.clone()))
-                    .h(px(t.metrics.row_height))
+                    .h(px(if stacked { row * 2. + 1. } else { row }))
                     .pl(px(ROW_CONTENT_INSET + ROW_STATUS_GUTTER))
                     .pr(px(ROW_CONTENT_INSET))
                     .flex()
-                    .items_center()
+                    .map(|d| match stacked {
+                        true => d.flex_col().items_start().justify_center(),
+                        false => d.items_center(),
+                    })
                     .gap(px(6.))
                     .text_size(px(t.metrics.small))
                     .text_color(r.sidebar_text_subtle)
-                    .child(div().flex_1().min_w_0().truncate().child(text))
+                    .child(
+                        div()
+                            .map(|d| if stacked { d.w_full() } else { d.flex_1() })
+                            .min_w_0()
+                            .truncate()
+                            .child(text),
+                    )
                     .when(retry, |d| {
-                        d.child(area_hint_button(area, hint, &self.stores, &l))
+                        let button = area_hint_button(area, hint, &self.stores, cx);
+                        // Under the line, its words begin where the line does.
+                        d.child(div().when(stacked, |d| d.ml(px(-12.))).child(button))
                     })
                     .into_any_element()
             }
@@ -6361,6 +6360,10 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
         SidebarItem::SearchHit(hit) if visible_snippet(hit).is_some() => row + SNIPPET_LINE,
         SidebarItem::Top { row: top, .. } if *top == TopRow::HermesJobs => row + DETAIL_LINE,
         SidebarItem::Hint(_) => 52.,
+        SidebarItem::AreaHint {
+            hint: AreaHint::SignedOut,
+            ..
+        } => row * 2.,
         _ => row,
     }
 }
@@ -6696,7 +6699,7 @@ impl Render for SidebarView {
                 cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
                     // As the Esc key only. Chat › Stop Generating, or
                     // another key bound to it, goes on to stop the reply.
-                    if this.esc_key.get() {
+                    if this.esc_key.pressed() {
                         this.escape_field(window, cx)
                     }
                 }),

@@ -443,10 +443,9 @@ final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
         !container.read(draftItemsProvider.exists)) {
       return;
     }
-    await container.read(chatDraftQueueProvider.notifier).keepAll((
-      queue,
-      files,
-    ) async {
+    final queues = container.read(chatDraftQueueProvider.notifier);
+    await queues.keepAll((queue, files) async {
+      final instead = await queues.keptOf(queue);
       return _keepInStoredChat(ref, queue.id, (chat) async {
         final lost = await container
             .read(draftItemsProvider)
@@ -457,6 +456,7 @@ final keepWaitingMessagesProvider = Provider<Future<void> Function()>((ref) {
               beside: [
                 for (final draft in queue.drafts) ...draft.contextAttachments,
               ],
+              instead: instead,
             );
         if (lost.isNotEmpty) {
           DebugLogger.warning(

@@ -407,25 +407,131 @@ mod tests {
 #[cfg(test)]
 mod parser_tests {
     use gpui_kit::component::text::TextViewState;
-    use gpui_kit::gpui::{self, AppContext as _, TestAppContext};
+    use gpui_kit::gpui::{self, TestAppContext};
+    use gpui_kit::prelude::*;
+    use gpui_kit::{Context, Entity, Window, div};
+
+    /// A text's view alone in a window.
+    struct Drawn(Entity<TextViewState>);
+
+    impl Render for Drawn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(super::chat_text(&self.0, "deep".into()))
+        }
+    }
+
+    /// Quotes and lists are drawn up to 10 deep with 8 marks in them, and what is
+    /// deeper as text: read on a thread like the system's smallest, which reads
+    /// the longer texts, and drawn on this one.
+    #[gpui::test]
+    fn what_is_deeper_than_the_limit_is_text(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let mix = |times: usize, marks: usize| {
+            "> - ".repeat(times) + &"**a <b>b ".repeat(marks) + "tide" + &" b</b> a**".repeat(marks)
+        };
+        let around = |open: &str, close: &str| open.repeat(3_000) + "tide" + &close.repeat(3_000);
+        // Each with how many `>` are left in it as text.
+        for (text, left) in [
+            (mix(5, 4), 0),
+            (mix(6, 4), 1),
+            (mix(5, 5), 2),
+            (around("> - ", ""), 3_000 - 5),
+            (around("**a <b>b ", " b</b> a**"), 2 * (3_000 - 4)),
+            (around("<div>", "</div>"), 2 * 3_000),
+        ] {
+            let read = text.clone();
+            let is_read = std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || {
+                    gpui_kit::base::text::editor_host::parse_markdown(&read, Default::default())
+                        .is_ok()
+                })
+                .unwrap()
+                .join()
+                .unwrap();
+            assert!(is_read, "{}", &text[..12]);
+            let start = &text[..12];
+            let state = cx.new(|cx| TextViewState::markdown(&text, cx));
+            cx.run_until_parked();
+            let shown = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
+            assert!(shown.contains("tide"), "{start}");
+            assert_eq!(shown.matches('>').count(), left, "{start}");
+            // Words are lost nowhere.
+            let words = |text: &str| text.matches('a').count();
+            assert_eq!(words(&shown), words(&text), "{start}");
+            let (_, window) = cx.add_window_view(move |_, _| Drawn(state));
+            window.run_until_parked();
+        }
+    }
+
+    /// The kinds of `node` and of what is in it.
+    fn outline(node: &markdown::mdast::Node) -> String {
+        let written = format!("{node:?}");
+        let kind = written.split([' ', '(']).next().unwrap();
+        match node.children() {
+            Some(children) if !children.is_empty() => {
+                let children: Vec<_> = children.iter().map(outline).collect();
+                format!("{kind}({})", children.join(" "))
+            }
+            _ => kind.to_string(),
+        }
+    }
 
     /// What the parser stumbled over (vendor/markdown/PATCHES.md), each with the
-    /// words that are shown.
+    /// words that are shown and the tree it is read as.
     #[gpui::test]
     fn a_text_view_reads_every_text(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        for (text, shown) in [
-            ("1. Run:\n   ```sh\n   ls\n\n- then", &["ls", "then"][..]),
-            ("- ```sh\n  ls\n1. then", &["ls", "then"]),
-            ("1. Depth:\n   $$\n   d\n- then", &["Depth", "then"]),
-            ("- | depth |\n  |---|\n- <3 m", &["depth", "<3 m"]),
-            ("[a]: b\n-\nTides\n-", &["Tides"]),
+        for (text, shown, tree) in [
+            (
+                "1. Run:\n   ```sh\n   ls\n\n- then",
+                &["ls", "then"][..],
+                "Root(List(ListItem(Paragraph(Text) Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- ```sh\n  ls\n1. then",
+                &["ls", "then"],
+                "Root(List(ListItem(Code)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "1. Depth:\n   $$\n   d\n- then",
+                &["Depth", "then"],
+                "Root(List(ListItem(Paragraph(Text) Math)) List(ListItem(Paragraph(Text))))",
+            ),
+            (
+                "- | depth |\n  |---|\n- <b",
+                &["depth", "<b"],
+                "Root(List(ListItem(Table(TableRow(TableCell(Text)))) ListItem(Paragraph(Text))))",
+            ),
+            (
+                "> | depth |\n# Tides\n\n| high |\n|---|",
+                &["depth", "Tides", "high"],
+                "Root(Blockquote(Paragraph(Text)) Heading(Text) Table(TableRow(TableCell(Text))))",
+            ),
+            (
+                "[a]: b\n-\nTides\n-",
+                &["Tides"],
+                "Root(Definition Heading(Text))",
+            ),
             (
                 "See [the tides](https://a.example/ \"High  \nlow\") here",
                 &["the tides", "here"],
+                "Root(Paragraph(Text Link(Text) Text))",
             ),
-            ("![map](a.png \"harbour@a.example  \nlow\") here", &["here"]),
+            (
+                "![map](a.png \"harbour@a.example\nlow\") here",
+                &["here"],
+                "Root(Paragraph(Image Text))",
+            ),
         ] {
+            // A text the guard gives as it is written has these words, too.
+            let mut options = markdown::ParseOptions::gfm();
+            options.constructs.math_text = true;
+            options.constructs.math_flow = true;
+            let read = outline(&markdown::to_mdast(text, &options).unwrap());
+            assert_eq!(read, tree, "{text:?}");
             let state = cx.new(|cx| TextViewState::markdown(text, cx));
             cx.run_until_parked();
             let read = state.read_with(cx, |state, _| state.rendered_text().as_str().to_string());
@@ -464,26 +570,16 @@ pub fn stable_chunks(markdown: &str) -> Vec<&str> {
     let mut chunks = vec![];
     let mut start = 0;
     let mut fences = Fences::default();
-    let mut math = false;
     let mut prev_line = "";
     let mut offset = 0;
     let lines: Vec<&str> = markdown.split_inclusive('\n').collect();
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
-        // Fences and display math.
-        if fences.read(line) == Line::Outside
-            && let Some(rest) = trimmed.strip_prefix("$$")
-        {
-            // `$$x$$` on one line opens and closes.
-            if !rest.contains("$$") {
-                math = !math;
-            }
-        }
+        fences.read(line);
         offset += line.len();
         let blank = trimmed.is_empty();
         if blank
-            && !fences.in_code()
-            && !math
+            && !fences.in_block()
             && offset - start >= CHUNK_MIN
             && !is_list_or_table(prev_line)
             && let Some(next) = lines[i + 1..].iter().find(|l| !l.trim().is_empty())
@@ -552,6 +648,9 @@ mod chunk_tests {
             "- ```sh\n  a\n  ```\n\n",
             "1. a\n    - b\n\n      ```sh\n      a\n      ```\n\n",
             "> ```sh\n> a\n> ```\n\n",
+            // A line of a formula that looks like an item is none.
+            "$$\na\n- x\n$$\n\n  ```sh\na\n  ```\n\n",
+            "a\n$$\nx\n$$\n2. ```sh\n   a\n   ```\n\n",
         ] {
             let text = format!("{filler}{nested}{filler}{code}{filler}");
             let chunks = stable_chunks(&text);
@@ -649,13 +748,15 @@ pub fn streaming_cut(md: &str) -> usize {
         let line = &md[i..line_end];
         let complete = line_end < len;
         let body = line.trim_start_matches(' ');
-        let role = if display.is_none() && esc_display.is_none() {
+        // Math that the reader doesn't know is still being written, or one
+        // line of text.
+        let role = if fences.in_math() || display.is_none() && esc_display.is_none() {
             fences.read(line)
         } else {
             Line::Outside
         };
         match role {
-            Line::Outside => {}
+            Line::Outside | Line::Math => {}
             Line::Code { closing, .. } => {
                 if !complete && closing {
                     // A closing fence being typed: not code text.
@@ -1014,7 +1115,13 @@ mod hold_back_tests {
         assert_eq!(shown("a\n\n> ```sh\n> >"), "a\n\n> ```sh\n> >");
         // Behind the closing line, and where four spaces make no fence, the text
         // is held as any other.
-        for text in [">```\n>x\n>    ```\nAfter ", "    ```python\n\nAfter "] {
+        // So it is behind a formula: a line in it is no item, and one after it is.
+        for text in [
+            ">```\n>x\n>    ```\nAfter ",
+            "    ```python\n\nAfter ",
+            "$$\na\n- x\n$$\n  ```\ny\n  ```\nAfter ",
+            "a\n$$\nx\n$$\n2. ```\n   y\n   ```\n\nAfter ",
+        ] {
             assert_eq!(shown(&format!("{text}**bol")), text);
         }
         // Markup inside a fence is code, never held.

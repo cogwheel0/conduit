@@ -7,6 +7,8 @@ import 'composer_draft_context.dart';
 import 'composer_draft_store.dart';
 import 'stored_composer_item.dart';
 
+part 'waiting_messages.dart';
+
 /// The messages between the press of Send and the moment they are safe: stored
 /// in their chat, or taken by their server. Meanwhile their words and files are
 /// kept beside the draft they came from. If the app ends before that, they are in
@@ -66,17 +68,32 @@ final class SentMessages {
     return message;
   }
 
+  /// One message is to wait in a queue ([WaitingMessage.keep]).
+  WaitingMessage waiting() => WaitingMessage._();
+
+  /// [waiting] go out of their queue as one message. Until it has let go of them
+  /// ([SentMessage.outOfQueue]) they wait on where that fails.
+  SentMessage goes(List<WaitingMessage> waiting) {
+    final message = SentMessage._waited(this, [
+      for (final one in waiting) one._row,
+    ]);
+    _kept.add(message);
+    return message;
+  }
+
   /// The message [messageId] of a chat is safe.
-  void safe(String? messageId) => _of(messageId)?.safe().ignore();
+  void safe(String? messageId) => of(messageId)?.safe().ignore();
 
   /// The message [messageId], which failed and stands in its chat, is sent once
   /// more from there: on its way again.
-  SentMessage? again(String? messageId) => _of(messageId)?.._standsIn = null;
+  SentMessage? again(String? messageId) => of(messageId)?.._standsIn = null;
 
-  SentMessage? _of(String? messageId) => messageId == null
+  /// What is kept of the message [messageId] now. An edit has that id too, once it
+  /// goes out: who sends one holds on to its own.
+  SentMessage? of(String? messageId) => messageId == null
       ? null
       : _kept
-            .where((message) => message._words.messageId == messageId)
+            .where((message) => message.messageId == messageId)
             .firstOrNull;
 
   /// The chat that [shownIn] had is closed, and what failed in it seen no more.
@@ -87,112 +104,25 @@ final class SentMessages {
   }
 }
 
-final class SentMessage {
-  SentMessage._(
-    this._messages,
-    this._store, {
-    required String scope,
-    required String chatId,
-    required SentWords words,
-    required StoredComposerModel model,
-    required bool withItems,
-    required this.boxHasIt,
-    required bool takes,
-  }) : _scope = scope,
-       _chatId = chatId,
-       _words = words {
-    stored = _logged(
-      () => _store.sending(
-        _id,
-        _scope,
-        _chatId,
-        _words,
-        withItems: withItems,
-        takes: takes,
-        model: model,
-      ),
-    );
-  }
+/// A message as it is kept on the disk.
+final class _Row {
+  _Row(this.store, this.words);
 
-  final SentMessages _messages;
-  final ComposerDraftStore _store;
-  final String _scope;
-  final String _chatId;
-  final String _id = const Uuid().v4();
-  final bool boxHasIt;
-  SentWords _words;
-  bool _over = false;
+  final String id = const Uuid().v4();
+  ComposerDraftStore? store;
+  SentWords words;
+  bool over = false;
 
-  /// Where it stands, failed, for the user to see and send again.
-  ProviderContainer? _standsIn;
+  /// Its writes that are not done yet, where it waited: later ones come after.
+  Future<void>? _before;
 
-  /// Done once its words are on the disk, or can't be.
-  late final Future<void> stored;
-
-  String? get messageId => _words.messageId;
-
-  /// What will tell, after the app has ended, that it was safe all the same.
-  void known({
-    String? said,
-    String? messageId,
-    String? parentId,
-    List<String>? before,
-    String? startsChat,
-  }) {
-    if (_over) return;
-    _words = _words.as(
-      said: said,
-      messageId: messageId,
-      parentId: parentId,
-      before: before,
-      startsChat: startsChat,
-    );
-    _logged(() => _store.sendingAs(_id, _words)).ignore();
-  }
-
-  /// It is stored in its chat, its server has it, or its words are in a message
-  /// box.
-  Future<void> safe() {
-    if (!_end()) return Future<void>.value();
-    return _logged(() => _store.safe(_id));
-  }
-
-  /// It was refused, and who sent it has its words, also where it is [notSent].
-  void refused() {
-    if (_messages._closing) return;
-    _end();
-    _logged(() => _store.safe(_id)).ignore();
-  }
-
-  /// It failed, and is seen so in the chat that [container] shows. Its words are
-  /// there meanwhile, not in the draft too. False when it is over.
-  bool stands(ProviderContainer container) {
-    if (_over || _messages._closing) return false;
-    _standsIn = container;
-    return true;
-  }
-
-  bool standsIn(ProviderContainer container) =>
-      !_over && identical(_standsIn, container);
-
-  /// Nobody has it, and it is seen nowhere: its words are in the draft when that
-  /// is read next.
-  void notSent() {
-    if (_end()) _store.notSent(_id);
-  }
-
-  /// [notSent], and in the draft again at once.
-  Future<void> putBack() async {
-    notSent();
-    await stored;
-    if (!_messages._closing) await _store.read(_scope, _chatId);
-  }
-
-  bool _end() {
-    _standsIn = null;
-    _messages._kept.remove(this);
-    if (_over) return false;
-    return _over = true;
+  /// Runs [write] on the disk; what fails there is logged, and never stops the
+  /// message.
+  Future<void> then(Future<void> Function(ComposerDraftStore store) write) {
+    final before = _before;
+    Future<void> run() => _logged(() async => write(store!));
+    if (before == null) return run();
+    return _before = before.then((_) => run());
   }
 
   static Future<void> _logged(Future<void> Function() write) async {
@@ -207,5 +137,183 @@ final class SentMessage {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+  }
+}
+
+final class SentMessage {
+  SentMessage._(
+    this._messages,
+    ComposerDraftStore store, {
+    required String scope,
+    required String chatId,
+    required SentWords words,
+    required StoredComposerModel model,
+    required bool withItems,
+    required this.boxHasIt,
+    required bool takes,
+  }) : _rows = [_Row(store, words)],
+       waited = false {
+    final row = _rows.single;
+    stored = row.then(
+      (store) => store.sending(
+        row.id,
+        scope,
+        chatId,
+        words,
+        withItems: withItems,
+        takes: takes,
+        model: model,
+      ),
+    );
+    _readAgain = () => store.read(scope, chatId);
+  }
+
+  SentMessage._waited(this._messages, this._rows)
+    : boxHasIt = false,
+      waited = true,
+      _inQueue = true {
+    stored = Future.wait([for (final row in _rows) ?row._before]);
+  }
+
+  final SentMessages _messages;
+
+  /// One, or those that waited and go out together.
+  final List<_Row> _rows;
+  final bool boxHasIt;
+  Future<void> Function()? _readAgain;
+  bool _over = false;
+
+  /// Whether the queue it waited in has it still.
+  bool _inQueue = false;
+
+  /// Whether it waited in a queue: that doesn't say what becomes of one that
+  /// fails, but holds on to it until it is [outOfQueue].
+  final bool waited;
+
+  /// Where it stands, failed, for the user to see and send again.
+  ProviderContainer? _standsIn;
+
+  /// Done once its words are on the disk, or can't be.
+  late final Future<void> stored;
+
+  /// The message it takes the place of, in a chat where that keeps its id.
+  String? _edits;
+
+  String? get messageId => _edits ?? _rows.first.words.messageId;
+
+  /// Its queue lets go of it: from now on it is as any other that is sent.
+  void outOfQueue() => _inQueue = false;
+
+  /// Whether it is an edit that went out.
+  bool get isEdit => _edits != null;
+
+  /// The disk knows where it goes ([goesOut], [goesInto]).
+  Future<void> told = Future<void>.value();
+
+  /// It goes to Hermes as the edited message [messageId], which keeps that id, and
+  /// nobody gives it up any more. An earlier edit of that message, which failed, is
+  /// over with that. [place] is null where it goes into a session still to be made
+  /// ([goesInto]).
+  void goesOut(String messageId, EditPlace? place) {
+    final earlier = _messages.of(messageId);
+    if (!identical(earlier, this)) earlier?.safe().ignore();
+    _edits = messageId;
+    told = _tell((words) => words.at(place));
+  }
+
+  /// An edit goes into a session made for it.
+  void goesInto(EditPlace place) {
+    if (isEdit) told = _tell((words) => words.at(place));
+  }
+
+  /// What will tell, after the app has ended, that it was safe all the same.
+  void known({
+    String? said,
+    String? messageId,
+    String? parentId,
+    List<String>? before,
+    String? startsChat,
+  }) {
+    _tell(
+      (words) => words.as(
+        said: said,
+        messageId: messageId,
+        parentId: parentId,
+        before: before,
+        startsChat: startsChat,
+      ),
+    ).ignore();
+  }
+
+  Future<void> _tell(SentWords Function(SentWords words) more) async {
+    if (_over) return;
+    await Future.wait([
+      for (final row in _rows)
+        () {
+          final words = row.words = more(row.words);
+          return row.then((store) => store.sendingAs(row.id, words));
+        }(),
+    ]);
+  }
+
+  Future<void> _drop() async {
+    for (final row in _rows) {
+      row.over = true;
+    }
+    await Future.wait([
+      for (final row in _rows) row.then((store) => store.safe(row.id)),
+    ]);
+  }
+
+  /// It is stored in its chat, its server has it, or its words are in a message
+  /// box.
+  Future<void> safe() {
+    if (!_end()) return Future<void>.value();
+    return _drop();
+  }
+
+  /// It was refused, and who sent it has its words, also where it is [notSent].
+  void refused() {
+    if (_messages._closing) return;
+    _end();
+    if (!_inQueue) _drop().ignore();
+  }
+
+  /// It failed, and is seen so in the chat that [container] shows. Its words are
+  /// there meanwhile, not in the draft too. False when it is over.
+  bool stands(ProviderContainer container) {
+    if (_over || _messages._closing) return false;
+    if (_inQueue) {
+      _end();
+      return false;
+    }
+    _standsIn = container;
+    return true;
+  }
+
+  bool standsIn(ProviderContainer container) =>
+      !_over && identical(_standsIn, container);
+
+  /// Nobody has it, and it is seen nowhere: its words are in the draft when that
+  /// is read next.
+  void notSent() {
+    if (!_end() || _inQueue) return;
+    for (final row in _rows) {
+      row.store!.notSent(row.id);
+    }
+  }
+
+  /// [notSent], and in the draft again at once.
+  Future<void> putBack() async {
+    notSent();
+    await stored;
+    if (!_messages._closing) await _readAgain?.call();
+  }
+
+  bool _end() {
+    _standsIn = null;
+    _messages._kept.remove(this);
+    if (_over) return false;
+    return _over = true;
   }
 }

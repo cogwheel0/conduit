@@ -6362,6 +6362,7 @@
   "queuedDraftsTitle": "Zprávy ve frontě",
   "queuedDraftsCount": "{count, plural, one{{count} zpráva ve frontě} few{{count} zprávy ve frontě} many{{count} zprávy ve frontě} other{{count} zpráv ve frontě}}",
   "queuedDraftsSessionNote": "Zprávy ve frontě se uchovávají jen po dobu, kdy je Conduit otevřený. Po dokončení odpovědi se odešlou společně jako jedna zpráva.",
+  "queuedDraftsKeptNote": "Po dokončení odpovědi se zprávy ve frontě odešlou společně jako jedna zpráva. Pokud se Conduit zavře dřív, najdete je v poli pro zprávu tohoto chatu.",
   "queuedDraftSendNow": "Zastavit a odeslat",
   "queuedDraftUploading": "Čekání na dokončení nahrávání souboru",
   "queuedDraftFileFailed": "Soubor se nenahrál. Zkuste to znovu, nebo jej odeberte.",

@@ -20,6 +20,7 @@ import 'package:conduit_core/features/channels/utils/channel_refusal.dart'
     show
         channelRefused,
         channelRefusedProvider,
+        channelUnreachable,
         refusedChannelsProvider,
         refusesChannel;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
@@ -35,6 +36,8 @@ import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
@@ -47,6 +50,7 @@ import 'server_said_args.dart';
 import 'composer_wire.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+import 'tailscale_refusal_error.dart';
 
 part 'channels_reads.dart';
 part 'channels_thread_roots.dart';
@@ -447,7 +451,10 @@ final class ChannelsService {
   }
 
   /// A channel's messages or a thread's, starting to listen to them.
-  Future<ChannelMessages> messages(ChannelMessagesQuery query) async {
+  Future<ChannelMessages> messages(ChannelMessagesQuery query) =>
+      _reached(() => _messages(query));
+
+  Future<ChannelMessages> _messages(ChannelMessagesQuery query) async {
     final session = _session();
     final channelId = query.channelId;
     final parentId = query.parentId;
@@ -463,7 +470,6 @@ final class ChannelsService {
       key,
       _container.read(provider.notifier),
       provider,
-      provider.future,
       older: query.older,
       beside: query.older
           ? null

@@ -364,7 +364,7 @@ final class ShownTerminalFile {
 }
 
 /// The artifacts an answer made or changed with Open WebUI's `manage_artifact`
-/// tool (0.14), each once, at its last change, and none that it deleted after:
+/// tool (0.14.1), each once, at its last change, and none that it deleted after:
 /// the web client's chips (`structuredOutput.ts`). A tool of another server can
 /// have the same name, and makes none.
 List<MadeArtifact> madeArtifacts(List<dynamic>? output) => [

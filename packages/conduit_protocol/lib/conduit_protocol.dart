@@ -13,6 +13,7 @@ export 'src/access.dart';
 export 'src/admin.dart';
 export 'src/accounts.dart';
 export 'src/auth.dart';
+export 'src/artifacts.dart';
 export 'src/automations.dart';
 export 'src/blocks.dart';
 export 'src/calendar.dart';

@@ -11,9 +11,15 @@ library;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/composer_drafts_dao.dart';
+import 'package:conduit_core/database/daos/sent_words.dart'
+    show HermesQuestion;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesChatDrafts;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesDefaultModelId;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
@@ -26,14 +32,28 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesCopiedHistoryStoreProvider,
         hermesSessionNavigationEpochProvider,
         hermesSessionsProvider;
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show pushBackendFactoryProvider;
+import 'package:conduit_core/features/push/services/push_backend_factory.dart'
+    show PushBackendFactory;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopHttpException;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show isHermesDesktopSessionNotFound;
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show hermesStoredPromptWithoutReferences, hermesTranscriptRowId;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:dio/dio.dart';
 
 /// The connection [service] talks to, as the device's stores key it: its
 /// endpoint, and that endpoint with [principalId] (null without an
@@ -163,6 +183,98 @@ bool hermesSessionOpened(
       '$kHermesSessionConversationIdPrefix$sessionId',
       deletes: deletes,
     );
+
+/// Session [sessionId] of [connectionIdentity] is opened from [service]: asks which
+/// edits, sent there before the app ended, Hermes has. Called before the chat's draft
+/// is read: those it doesn't have are in there then. The whole session is read for
+/// it, and only where there is such an edit: a page of it proves nothing.
+Future<void> settleHermesEdits(
+  dynamic ref,
+  HermesBackendService service,
+  String? connectionIdentity,
+  String sessionId,
+) async {
+  if (connectionIdentity == null) return;
+  try {
+    final owner = _draftOwnerOf(ref, connectionIdentity);
+    final (:scope, :store) = hermesChatDrafts(ref.read, owner);
+    final chatId = '$kHermesSessionConversationIdPrefix$sessionId';
+    if (!await store.hasUnsettledEdits(scope, chatId)) return;
+    await store.settleEdits(
+      scope,
+      chatId,
+      questionsAt: (edit) => edit.on == null || edit.on == owner
+          ? _hermesQuestions(service, edit.session ?? sessionId)
+          : _hermesQuestionsElsewhere(ref, edit.on!, edit.session!),
+    );
+  } catch (error) {
+    // They stay where they are, and are looked at when the chat is next read.
+    DebugLogger.warning(
+      'edits-not-settled',
+      scope: 'hermes/sessions',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+}
+
+/// [_hermesQuestions] of a session on the connection that [owner]'s drafts are of,
+/// which is not the one in use: none where that isn't saved any more.
+Future<List<HermesQuestion>?> _hermesQuestionsElsewhere(
+  dynamic ref,
+  String owner,
+  String sessionId,
+) async {
+  final saved = (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+      .connections
+      .where((profile) => HermesConnectionStore.draftOwner(profile) == owner)
+      .firstOrNull;
+  if (saved == null) return const [];
+  final HermesBackendService service;
+  try {
+    service = await (ref.read(pushBackendFactoryProvider) as PushBackendFactory)
+        .openHermesService(saved.id);
+  } catch (_) {
+    return null;
+  }
+  try {
+    return await _hermesQuestions(service, sessionId);
+  } finally {
+    service.close();
+  }
+}
+
+/// All that was asked in session [sessionId], in the words that were typed: none
+/// where it is gone, and null where it can't be read now. A document that went along
+/// is behind them. The chat shows it as one only once Hermes has confirmed the
+/// message, which is just what nobody heard here.
+Future<List<HermesQuestion>?> _hermesQuestions(
+  HermesBackendService service,
+  String sessionId,
+) async {
+  final List<Map<String, dynamic>> rows;
+  try {
+    rows = service is HermesDesktopTurnService
+        ? await service.getCurrentSessionMessages(sessionId)
+        : await service.getSessionMessages(sessionId);
+  } catch (error) {
+    final gone =
+        isHermesDesktopSessionNotFound(error) ||
+        error is HermesDesktopHttpException && error.status == 404 ||
+        error is DioException && error.response?.statusCode == 404;
+    return gone ? const [] : null;
+  }
+  return [
+    for (final row in rows)
+      for (final message in hermesMessagesToChatMessages([
+        row,
+      ], modelId: kHermesDefaultModelId))
+        if (message.role == 'user' && message.serverWritten == null)
+          (
+            row: hermesTranscriptRowId(row),
+            text: hermesStoredPromptWithoutReferences(message.content),
+          ),
+  ];
+}
 
 String _draftOwnerOf(dynamic ref, String connectionIdentity) =>
     (ref.read(hermesConfigProvider.notifier) as HermesConfigController)

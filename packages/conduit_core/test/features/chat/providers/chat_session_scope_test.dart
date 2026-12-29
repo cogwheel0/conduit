@@ -219,6 +219,7 @@ void main() {
           onCommitted,
           agreed,
           askedBy,
+          kept,
         }) async {
           sent.add(text);
         }),

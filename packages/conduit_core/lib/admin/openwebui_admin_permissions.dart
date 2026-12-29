@@ -248,6 +248,11 @@ const _hiddenBy = <String, List<(String, String)>>{
   'enable_code_interpreter': [('features', 'code_interpreter')],
   'enable_automations': [('features', 'automations'), ('sharing', 'automations')],
   'enable_calendar': [('features', 'calendar'), ('sharing', 'public_calendars')],
+  'enable_artifacts': [
+    ('features', 'artifacts'),
+    ('sharing', 'artifacts'),
+    ('sharing', 'public_artifacts'),
+  ],
   'enable_tools': [
     ('workspace', 'tools'),
     ('workspace', 'tools_import'),
@@ -300,6 +305,11 @@ Set<(String, String)> openWebUiPermissionsHidden({
     if (config.enableCalendar == false) ...{
       ('features', 'calendar'),
       ('sharing', 'public_calendars'),
+    },
+    if (config.enableArtifacts == false) ...{
+      ('features', 'artifacts'),
+      ('sharing', 'artifacts'),
+      ('sharing', 'public_artifacts'),
     },
   };
 }

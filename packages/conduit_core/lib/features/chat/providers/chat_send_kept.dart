@@ -10,6 +10,7 @@ SentMessage? _keepSent(
   required bool fromBox,
   required Model? model,
   StoredComposerModel? waitsFor,
+  bool edits = false,
 }) {
   try {
     final messages = ref.read(sentMessagesProvider) as SentMessages;
@@ -27,7 +28,7 @@ SentMessage? _keepSent(
             temporaryEnabled: temporary,
           );
     return messages.keep(
-      from,
+      edits ? _onItsOwnConnection(ref, from, active) : from,
       message,
       model: switch ((model, active == null ? waitsFor : null)) {
         (_, final waited?) => waited,
@@ -67,6 +68,35 @@ SentMessage? _keepSentWith(
   waitsFor: turn.waitsFor,
 );
 
+/// Keeps [words], to which a message of the chat on show was edited, until the edit
+/// is safe: who sent it says so, or that it was refused. Null where this chat keeps
+/// no drafts.
+SentMessage? keepEditedMessage(dynamic ref, String words) =>
+    _keepSent(ref, words, fromBox: false, model: null, edits: true);
+
+/// The draft at [from], of a Hermes [chat], as it is read when that is opened from its
+/// own connection. The one in use can be another.
+ComposerDraftContext _onItsOwnConnection(
+  dynamic ref,
+  ComposerDraftContext from,
+  Conversation? chat,
+) => switch (chat?.metadata[kHermesConnectionIdentityMetadataKey]) {
+  final String identity
+      when from.store != null && isNativeHermesConversation(chat) =>
+    (
+      owner: from.owner,
+      scope: hermesChatDrafts(
+        ref.read,
+        (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
+            .draftOwnerOf(identity),
+      ).scope,
+      chatId: from.chatId,
+      store: from.store,
+      temporary: from.temporary,
+    ),
+  _ => from,
+};
+
 /// Runs [send] while [sent] is kept for it, and tells it what became of the
 /// message. With [own] nobody else does.
 Future<void> _whileKept(
@@ -105,6 +135,10 @@ Future<void> _whileKept(
   }
 }
 
+/// [sent] stands in the chat on show, and unless it is safe nobody took it.
+void standsUntaken(dynamic ref, SentMessage sent) =>
+    standsFailed(sent, _shownIn(ref));
+
 ProviderContainer _shownIn(dynamic ref) => ref is ProviderContainer
     ? ref
     : (ref.read(sentMessagesProvider) as SentMessages).container;
@@ -123,9 +157,12 @@ void standsFailed(SentMessage sent, ProviderContainer shownIn) {
     if (isIn(shown)) return;
     watch.close();
     if (!sent.standsIn(shownIn)) return;
-    final stays =
-        chatId != null && shownIn.read(activeConversationProvider)?.id == chatId;
-    stays ? sent.safe().ignore() : sent.notSent();
+    final open = shownIn.read(activeConversationProvider);
+    // LibreChat has no Delete for a message: read again, the chat is without one
+    // that its server never had.
+    final deleted =
+        chatId != null && open?.id == chatId && !isLibreChatConversation(open!);
+    deleted ? sent.safe().ignore() : sent.notSent();
   }
 
   try {

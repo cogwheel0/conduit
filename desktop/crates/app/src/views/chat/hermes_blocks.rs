@@ -349,8 +349,7 @@ pub fn action_label(action: &str, error: &HermesErrorDto, l10n: &L10n) -> Option
             l10n.hermes_error_open_billing()
         }
         "newChat" => l10n.new_chat(),
-        // Its sign-in is in the connection's own settings.
-        "signInToGateway" => l10n.open_settings(),
+        "signInToGateway" => l10n.hermes_gateway_sign_in_again(),
         _ => return None,
     })
 }
