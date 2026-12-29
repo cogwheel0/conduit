@@ -1,14 +1,13 @@
-import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'citation_parser.dart';
+import 'escaped_text.dart';
+import 'linear_inline_syntaxes.dart';
 import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
 import 'reference_definitions.dart';
 import 'soft_breaks.dart';
-
-final _mathUnescape = HtmlUnescape();
 
 // CitationParser's pattern: one or more adjacent [N], [N,M] or [N#suffix].
 final _citationPattern = RegExp(
@@ -24,7 +23,7 @@ final _citationId = RegExp(r'^(\d+)(?:#.+)?$');
 // destination without spaces whose parentheses balance (one level deep), an
 // optional one-line title, then `)`.
 final _linkDestination = RegExp(
-  r'''\]\([ \t]*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*'''
+  r'''\]\(\s*(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*'''
   r'''(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|'''
   r'''\((?:[^()\\\n]|\\.)*\)))?[ \t]*\)''',
 );
@@ -65,7 +64,8 @@ final _possibleReferenceDefinition = RegExp(
 ///   run of backslashes is left alone), so tags show as text, as they do
 ///   on mobile, instead of being interpreted. `&` is left alone: stored text
 ///   is already escaped once and both renderers decode entities once, so
-///   escaping it again would show `&lt;` (issue #728).
+///   escaping it again would show `&lt;` (issue #728). They don't in an address
+///   without brackets, so its `&amp;` is decoded here.
 /// * **Citations.** With [hasSources], `[1]`, `[1,2]` and adjacent `[1][2]`
 ///   become links such as `[1,2](conduit-cite:1,2)`, following
 ///   [CitationParser]: not footnotes (`[^1]`, `^[1]`), not a link's own text
@@ -107,7 +107,7 @@ String normalizeTextForPlainMarkdown(
   final tokenizer = MathTokenizer();
   final tokenized = tokenizeMathOutsideDetailsTags(tokenizer, mask.masked);
 
-  var prose = _escapeProse(tokenized);
+  var prose = _unescapeBareLinks(_escapeProse(tokenized));
   if (hasSources) prose = _linkCitations(prose, sourceNumbers);
   // A formula's own line breaks are none of the text's: hidden, behind how many
   // the text has there.
@@ -123,7 +123,7 @@ String normalizeTextForPlainMarkdown(
       // Math that would swallow code: code wins, the delimiters stay prose.
       return _escapeProse(source);
     }
-    final tex = _mathUnescape.convert(tokenizer.restore(span.tex));
+    final tex = unescapeStoredText(tokenizer.restore(span.tex));
     final block = span.isDisplay ? _displayMath(tex) : _inlineMath(tex);
     final shown = wrapped ? '\n\n$block\n\n' : block;
     return '${hidden * _newlines(source)}${shown.replaceAll('\n', own)}';
@@ -139,6 +139,21 @@ String normalizeTextForPlainMarkdown(
         )
       : withMath;
   return mask.restore(broken.replaceAll(hidden, '').replaceAll(own, '\n'));
+}
+
+String _unescapeBareLinks(String prose) {
+  if (!prose.contains('&amp;')) return prose;
+  // The address and the title of a link are decoded with it.
+  final links = [
+    for (final match in _linkDestination.allMatches(prose))
+      SourceRange(match.start, match.end),
+    for (final match in _referenceDefinition.allMatches(prose))
+      SourceRange(match.start, match.end),
+  ];
+  return unescapeBareLinks(
+    prose,
+    skip: (at) => links.any((link) => link.start <= at && at < link.end),
+  );
 }
 
 int _newlines(String text) => '\n'.allMatches(text).length;

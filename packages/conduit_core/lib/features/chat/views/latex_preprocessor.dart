@@ -1,5 +1,6 @@
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show MathTokenizer, tokenizeMathOutsideDetailsTags;
+    show MathTokenizer, tokenizeMathOutsideDetailsTags, unescapeStoredText;
+import 'package:markdown/markdown.dart' as md;
 
 /// Extracts math from a prepared answer before markdown parsing. Tool
 /// attributes remain intact. Renderers can reconstruct the same segments
@@ -53,7 +54,8 @@ class LatexPreprocessor {
   /// itself is [MathTokenizer]'s.
   ///
   /// Use [splitOnPlaceholders] during rendering to recover
-  /// the original LaTeX content.
+  /// the original LaTeX content. A stored answer's text is HTML-escaped, and
+  /// nothing after this decodes the TeX, so that is done here, once.
   String extract(String content) {
     final known = _tokenizer.spans.length;
     final result = tokenizeMathOutsideDetailsTags(_tokenizer, content);
@@ -62,9 +64,27 @@ class LatexPreprocessor {
       final expressions = entry.value.isDisplay
           ? _blockExpressions
           : _inlineExpressions;
-      expressions[entry.key] = entry.value.tex;
+      expressions[entry.key] = unescapeStoredText(entry.value.tex);
     }
     return result;
+  }
+
+  /// [nodes], parsed from what [extract] gave, with what it took out of their
+  /// code back in as it was written: a formula in code is code. A line break is a
+  /// space in a code span, as markdown has it.
+  List<md.Node> withCode(List<md.Node> nodes, {bool inBlock = false}) {
+    for (final node in nodes) {
+      if (!hasLatex || node is! md.Element) continue;
+      if (node.tag != 'code') {
+        withCode(node.children ?? const [], inBlock: node.tag == 'pre');
+      } else if (containsPlaceholder(node.textContent)) {
+        final code = _tokenizer.restore(node.textContent);
+        node.children!
+          ..clear()
+          ..add(md.Text(inBlock ? code : code.replaceAll('\n', ' ')));
+      }
+    }
+    return nodes;
   }
 
   /// Returns `true` if [text] contains any placeholder token.

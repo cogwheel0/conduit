@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'semantic_message_builder.dart' show nestedFenceOpening;
+
 // The patterns [renderSemanticMessageBlocks] walks answer text with. They
 // must stay identical to the ones in semantic_message_builder.dart: the cursor
 // below appends only what that escaper provably emits.
@@ -120,7 +122,8 @@ final class _AnswerTailLine {
   final bool paragraphMayContinueCodeSpan;
   // Semantic `<details>` HTML can make the escaper keep whole regions
   // verbatim, including fence-like lines inside them, so the fence state is
-  // no longer trustworthy once one appears.
+  // no longer trustworthy once one appears. Nor is it after a nested fence,
+  // whose code only the parser knows.
   final bool htmlSeen;
   final String text;
   final int stableLength;
@@ -222,8 +225,11 @@ final class _AnswerTailLine {
     final raw = text + segment;
     // Fence patterns see the line as the escaper does, without a CRLF's `\r`.
     final line = raw.endsWith('\r') ? raw.substring(0, raw.length - 1) : raw;
-    final html = htmlSeen || _cursorDetailsTag.hasMatch(line);
     final openFence = fenceChar;
+    final html =
+        htmlSeen ||
+        _cursorDetailsTag.hasMatch(line) ||
+        openFence == null && nestedFenceOpening.hasMatch(line);
     if (openFence != null) {
       final run = _cursorClosingFence.firstMatch(line)?.group(1);
       if (run != null && run[0] == openFence && run.length >= fenceLength) {
