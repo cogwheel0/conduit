@@ -11,7 +11,11 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart'
     show AppDatabase, ChatsCompanion;
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
+import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -25,6 +29,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show AuthNavigationState;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/providers/app_providers.dart'
@@ -79,6 +84,35 @@ final class _KeptIn extends NoNativeShareStaging {
   Future<Directory?> keptRoot() async => root;
 }
 
+/// Stores items once the test says so, or refuses them. With [holdsRead] it
+/// waits before it reads what is there.
+final class _HeldStore extends ComposerDraftStore {
+  _HeldStore(super.database, {this.holdsRead = false});
+
+  final bool holdsRead;
+  final asked = Completer<void>();
+  final stores = Completer<bool>();
+
+  @override
+  Future<List<String>> readItems(String scope, String chatId) async {
+    if (holdsRead) {
+      asked.complete();
+      await stores.future;
+    }
+    return super.readItems(scope, chatId);
+  }
+
+  @override
+  Future<bool> saveItems(
+    String scope,
+    String chatId,
+    List<String> items,
+  ) async {
+    if (!asked.isCompleted) asked.complete();
+    return await stores.future && await super.saveItems(scope, chatId, items);
+  }
+}
+
 /// What an unsent message holds beside its words, as a window stores it and
 /// gets it back.
 void main() {
@@ -125,7 +159,10 @@ void main() {
   });
 
   /// A run of the host, over what the last one stored.
-  (ProtocolServices, ProtocolByteRoutes) run({bool shared = false}) {
+  (ProtocolServices, ProtocolByteRoutes) run({
+    bool shared = false,
+    ProviderContainer? container,
+  }) {
     final services = ProtocolServices(
       events: EventBus(),
       system: SystemService(
@@ -143,7 +180,7 @@ void main() {
     addTearDown(services.closeTransports);
     final media = MediaService(ownServer: () async => null);
     addTearDown(media.close);
-    services.attach(runtime.container);
+    services.attach(container ?? runtime.container);
     return (
       services,
       ProtocolByteRoutes(services: () => services, media: media),
@@ -321,6 +358,75 @@ void main() {
     check(copies()).deepEquals([named]);
   });
 
+  test('a copy that another window takes out of the draft while this one stores '
+      'it is still named', () async {
+    final (services, routes) = run();
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final items = services.draftItems!;
+    final draft = await services.drafts.contextFor(null, null);
+    final store = _HeldStore(
+      runtime.container.read(directLocalDatabaseProvider),
+      holdsRead: true,
+    );
+    final saves = items.save(
+      (
+        owner: draft.owner,
+        scope: draft.scope,
+        chatId: draft.chatId,
+        store: store,
+        temporary: draft.temporary,
+      ),
+      [file(kept)],
+      atWrite: () {},
+    );
+    await store.asked.future;
+    await services.drafts.save(const DraftSave(items: []));
+    await items.sweep();
+    store.stores.complete(true);
+
+    check(await saves).isTrue();
+    await items.sweep();
+    check((await services.drafts.get(const DraftRef())).items)
+        .isNotNull()
+        .deepEquals([file(kept)]);
+    check((await read(routes, kept)).status).equals(200);
+  });
+
+  for (final stored in [true, false]) {
+    test('a copy let go while a draft that names it is being stored '
+        '${stored ? 'stays' : 'goes once that is refused'}', () async {
+      final (services, routes) = run();
+      final kept = await keep(routes);
+      final items = services.draftItems!;
+      final draft = await services.drafts.contextFor(null, null);
+      final store = _HeldStore(
+        runtime.container.read(directLocalDatabaseProvider),
+      );
+      final saves = items.save(
+        (
+          owner: draft.owner,
+          scope: draft.scope,
+          chatId: draft.chatId,
+          store: store,
+          temporary: draft.temporary,
+        ),
+        [file(kept)],
+        atWrite: () {},
+      );
+      await store.asked.future;
+
+      // Another window's draft was the last to name it.
+      await items.letGo([kept]);
+      check(copies()).deepEquals([kept]);
+
+      store.stores.complete(stored);
+      check(await saves).equals(stored);
+      await items.sweep();
+      check(copies()).deepEquals([if (stored) kept]);
+    });
+  }
+
   test(
     'a start deletes what an earlier run left that no draft names',
     () async {
@@ -448,6 +554,117 @@ void main() {
     final item = (await services.drafts.get(const DraftRef())).items!.single;
     check((item.file!.kept, item.file!.failed)).equals((null, true));
     check((await read(routes, kept)).status).equals(404);
+  });
+
+  test('a file that an account takes out of its draft is not the next '
+      "account's to name, though that is stored after the change", () async {
+    final (services, routes) = run();
+    final container = runtime.container;
+    final database = container
+        .read(libreChatDatabaseManagerProvider)
+        .openForServerId('librechat-1');
+    void inCharge(bool libreChat) {
+      _parked
+        ..database = database
+        ..inCharge = libreChat;
+      container
+        ..invalidate(libreChatDatabaseProvider)
+        ..invalidate(primaryAccountKindProvider);
+    }
+
+    Future<bool> save(_HeldStore store, List<DraftItemDto> holding) async {
+      final draft = await services.drafts.contextFor(null, null);
+      return services.draftItems!.save(
+        (
+          owner: draft.owner,
+          scope: draft.scope,
+          chatId: draft.chatId,
+          store: store,
+          temporary: draft.temporary,
+        ),
+        holding,
+        atWrite: () {},
+      );
+    }
+
+    inCharge(true);
+    final kept = await keep(routes);
+    await services.drafts.save(DraftSave(items: [file(kept)]));
+    final first = _HeldStore(database);
+    final takesOut = save(first, const []);
+    await first.asked.future;
+
+    inCharge(false);
+    final next = _HeldStore(
+      container.read(directLocalDatabaseProvider),
+      holdsRead: true,
+    );
+    final names = save(next, [file(kept)]);
+    await next.asked.future;
+    first.stores.complete(true);
+    check(await takesOut).isTrue();
+    next.stores.complete(true);
+    check(await names).isTrue();
+
+    final draft = await services.drafts.get(const DraftRef());
+    check(draft.items).isNotNull().deepEquals([file(null)]);
+    check((await read(routes, kept)).status).equals(404);
+  });
+
+  test('a copy stays that a draft is about to name, though a sweep listed it '
+      'under another account', () async {
+    final asked = Completer<void>();
+    final names = Completer<Set<String>>();
+    final container = ProviderContainer(
+      parent: runtime.container,
+      overrides: [
+        storedFileNamesProvider.overrideWithValue(() {
+          if (!asked.isCompleted) asked.complete();
+          return names.future;
+        }),
+        // Only somebody known is the same one again after another account.
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'wren',
+            username: 'wren',
+            email: 'wren@example.com',
+            role: 'user',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final (services, routes) = run(container: container);
+    void inCharge(bool libreChat) {
+      _parked.inCharge = libreChat;
+      runtime.container.invalidate(primaryAccountKindProvider);
+    }
+
+    final kept = await keep(routes);
+    inCharge(true);
+    final swept = services.draftItems!.sweep();
+    await asked.future;
+    inCharge(false);
+    final draft = await services.drafts.contextFor(null, null);
+    final store = _HeldStore(container.read(directLocalDatabaseProvider));
+    final saves = services.draftItems!.save(
+      (
+        owner: draft.owner,
+        scope: draft.scope,
+        chatId: draft.chatId,
+        store: store,
+        temporary: draft.temporary,
+      ),
+      [file(kept)],
+      atWrite: () {},
+    );
+    await store.asked.future;
+    names.complete(const {});
+    await swept;
+    check(copies()).deepEquals([kept]);
+    store.stores.complete(true);
+    check(await saves).isTrue();
+    check((await read(routes, kept)).status).equals(200);
   });
 
   test('a save ends with its account: what its draft holds stays as it '

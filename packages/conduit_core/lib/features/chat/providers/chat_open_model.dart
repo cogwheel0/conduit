@@ -61,8 +61,14 @@ String _savedModelId(Conversation? chat) =>
 /// chat), says what is selected, rather than an automatic choice.
 bool chatOwnsSelection(ChatModelRead read) {
   final chat = read(activeConversationProvider);
-  return _savedModelId(chat).isNotEmpty || _pickIn(read, chat) != null;
+  return _savedModelId(chat).isNotEmpty ||
+      _pickIn(read, chat) != null ||
+      _waitsIn(read, chat) != null;
 }
+
+/// What a new chat's words wait for: its own model, until one is picked in it.
+StoredComposerModel? _waitsIn(ChatModelRead read, Conversation? chat) =>
+    chat == null ? waitingModel(read) : null;
 
 /// The model picked in [chat], else the one shown that was saved with it, as
 /// it is listed now where that is shown.
@@ -135,25 +141,35 @@ ChatModel chatModelNow(
   ChatModelRead read,
   Conversation? chat, {
   ({Model? model})? standIn,
+  ({StoredComposerModel? model})? waiting,
 }) => chatModelOf(
   read,
   chat,
   known: _knownIn(read, chat),
   selected: read(selectedModelProvider),
   standIn: standIn,
+  waiting: waiting,
 );
 
 /// [chatModelNow] for a chat that need not be the app's open one: [known] is
-/// the model picked in it.
+/// the model picked in it. [waiting] is what a new chat's words were for as a turn
+/// began: it goes to that one, whatever the draft on show waits for by now.
 ChatModel chatModelOf(
   ChatModelRead read,
   Conversation? chat, {
   required Model? known,
   required Model? selected,
   ({Model? model})? standIn,
+  ({StoredComposerModel? model})? waiting,
 }) {
   final savedId = _savedModelId(chat);
-  if (known == null && savedId.isEmpty) return UsesModel(selected);
+  if (known == null && savedId.isEmpty) {
+    // Gone, nothing takes its place.
+    return switch (waiting == null ? _waitsIn(read, chat) : waiting.model) {
+      final own? => draftModelNow(read, own),
+      null => UsesModel(selected),
+    };
+  }
   final id = known?.id ?? savedId;
   final owner = known != null
       ? (service: ModelService.of(known), noted: false)
@@ -569,6 +585,10 @@ final class TurnModel {
   Model? _known;
   Model? _selected;
 
+  /// What the new chat's words are for, where that is not the one selected.
+  StoredComposerModel? get waitsFor => _waitsFor;
+  StoredComposerModel? _waitsFor;
+
   /// Found, and whether it was on the server's list then.
   Model? _model;
   bool _listed = false;
@@ -581,14 +601,22 @@ final class TurnModel {
     _pick = read(chatModelPickProvider);
     _known = _knownIn(read, _chat);
     _selected = read(selectedModelProvider);
+    _waitsFor = _known == null ? _waitsIn(read, _chat) : null;
     _model = null;
-    if (chatModelOf(read, _chat, known: _known, selected: _selected)
-        case UsesModel(:final model?)) {
+    if (_of(read) case UsesModel(:final model?)) {
       _settle(ref, model);
     } else {
       _profile = _profileNow(read);
     }
   }
+
+  ChatModel _of(ChatModelRead read) => chatModelOf(
+    read,
+    _chat,
+    known: _known,
+    selected: _selected,
+    waiting: (model: _waitsFor),
+  );
 
   void _settle(dynamic ref, Model model) {
     _model = model;
@@ -599,7 +627,9 @@ final class TurnModel {
   }
 
   DirectConnectionProfile? _profileNow(ChatModelRead read) {
-    final id = DirectModelId.decode(_known?.id ?? _savedModelId(_chat));
+    final id = DirectModelId.decode(
+      _known?.id ?? _waitsFor?.id ?? _savedModelId(_chat),
+    );
     return id == null
         ? null
         : read(directConnectionProfilesProvider).value
@@ -627,6 +657,7 @@ final class TurnModel {
   bool get _isOpen =>
       _model == null &&
       _known == null &&
+      _waitsFor == null &&
       _selected == null &&
       _savedModelId(_chat).isEmpty;
 
@@ -643,9 +674,7 @@ final class TurnModel {
     if (model == null) {
       if (_isOpen) _choose(ref);
       if (_connectionChanged(read)) return const NoModel();
-      return _model == null
-          ? chatModelOf(read, _chat, known: _known, selected: _selected)
-          : UsesModel(_model);
+      return _model == null ? _of(read) : UsesModel(_model);
     }
     // Its terminal can be left since, which is the next turn's.
     if (isTerminalAgentModelId(model.id) || read(reviewerModeProvider)) {
@@ -709,6 +738,7 @@ final class TurnModel {
         if (model != null) _settle(ref, model);
         return model;
       },
+      waitsFor: () => _waitsFor,
     );
   }
 }
@@ -806,6 +836,7 @@ FutureOr<Model?> chatTurnModel(
 }) {
   final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
+  final waitsFor = _waitsIn(read, chat);
   return _askChatModel(
     ref,
     chat,
@@ -814,7 +845,7 @@ FutureOr<Model?> chatTurnModel(
       if (!(wanted?.call() ?? true)) {
         throw ChatSendNotSent('No longer wanted.');
       }
-      return chatModelNow(read, chat);
+      return chatModelNow(read, chat, waiting: (model: waitsFor));
     },
     (model) {
       if (!identical(read(selectedModelProvider), model)) {
@@ -822,6 +853,8 @@ FutureOr<Model?> chatTurnModel(
       }
       return model;
     },
+    // One picked since is the one it goes to.
+    waitsFor: () => _knownIn(read, chat) == null ? waitsFor : null,
   );
 }
 
@@ -872,8 +905,9 @@ FutureOr<Model?> _askChatModel(
   dynamic ref,
   Conversation? chat,
   ChatModel Function() now,
-  Model? Function(Model? model) use,
-) {
+  Model? Function(Model? model) use, {
+  StoredComposerModel? Function()? waitsFor,
+}) {
   FutureOr<Model?> ask(int left) {
     switch (now()) {
       case UsesModel(:final model):
@@ -893,7 +927,7 @@ FutureOr<Model?> _askChatModel(
           return await ask(next);
         }();
       case final none:
-        final reason = _whyNoModel(ref, chat);
+        final reason = _whyNoModel(ref, chat, waitsFor?.call());
         throw ChatBackendNotReadyException(
           none is FindingModel &&
                   reason == ChatBackendNotReady.modelUnavailable &&
@@ -908,10 +942,19 @@ FutureOr<Model?> _askChatModel(
 }
 
 /// The missing model's backend being off or signed out, where that is why.
-ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) {
+ChatBackendNotReady _whyNoModel(
+  dynamic ref,
+  Conversation? chat,
+  StoredComposerModel? waitsFor,
+) {
   final own = isNativeHermesConversation(chat) || isLibreChatConversation(chat);
-  final pick = own ? null : _pickIn(ref.read, chat);
-  final gone = pick ?? Model(id: _savedModelId(chat), name: '');
+  final pick = own || waitsFor != null ? null : _pickIn(ref.read, chat);
+  final gone =
+      pick ??
+      Model(
+        id: waitsFor?.id ?? _savedModelId(chat),
+        name: '',
+      );
   if (own ||
       pick != null ||
       gone.id.isNotEmpty && ModelService.saved(gone.id, chat).isOpenWebUi) {
@@ -927,54 +970,6 @@ ChatBackendNotReady _whyNoModel(dynamic ref, Conversation? chat) {
   }
   return whyModelIsGone(ref, gone.id);
 }
-
-/// Notes that chat [chat], of the account whose store is [database], is
-/// answered as [answererToNote] was told.
-typedef NoteAnswerer = void Function(Conversation chat, AppDatabase? database);
-
-/// Notes who answers a chat once a turn of [models] in it was taken: a refused
-/// one leaves what was noted. Each is its connection's kept in Open WebUI, at
-/// [address] where the caller knows it, or the account's own; one whose id
-/// says whose it is needs no note. Asked for before anything is waited for: an
-/// edited connection has another id after it, and [ref] may be gone. A
-/// temporary chat leaves nothing here.
-NoteAnswerer answererToNote(
-  dynamic ref,
-  Iterable<Model?> models, {
-  String? address,
-}) {
-  final ChatModelRead read = ref.read;
-  if (!accountMayKeepConnections(read)) return (_, _) {};
-  final notes = [
-    for (final model in models)
-      ?switch (directBindingOf(model)) {
-        null when model != null && ModelService.of(model).isOpenWebUi =>
-          ChatConnectionNote.account(model.id),
-        final binding? when binding.openWebUiModelId != null =>
-          ChatConnectionNote(
-            modelId: binding.openWebUiModelId!,
-            profileId: binding.profileId,
-            address: ChatConnectionNote.hashAddress(
-              address ?? _addressOf(read, binding.profileId) ?? '',
-            ),
-          ),
-        _ => null,
-      },
-  ];
-  if (notes.isEmpty) return (_, _) {};
-  final notifier = read(chatConnectionNotesProvider.notifier);
-  return (chat, database) {
-    if (isUnstoredChat(chat)) return;
-    unawaited(notifier.put(database, chat.id, notes));
-  };
-}
-
-String? _addressOf(ChatModelRead read, String profileId) =>
-    read(openWebUiDirectConnectionsProvider).value?.records
-        .where((record) => record.profile.id == profileId)
-        .firstOrNull
-        ?.profile
-        .baseUrl;
 
 /// Has the selection show what the open chat uses. A gone model keeps its
 /// name while it is shown; none takes its place. [relisted] says the lists

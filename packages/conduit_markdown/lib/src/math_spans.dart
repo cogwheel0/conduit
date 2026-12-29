@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'fences.dart';
 import 'next_in_text.dart';
 
 /// How a LaTeX span was delimited in the source.
@@ -180,6 +181,14 @@ final class MathTokenizer {
     '${RegExp.escape(tokenSuffix)})',
   );
 
+  /// The address of a link or a picture, `](` before it. One that begins with a
+  /// formula is none.
+  static final _address = RegExp(
+    '\\]\\(\\s*(?!${RegExp.escape(inlineTokenPrefix)})'
+    r'(?:<(?:[^<>\n\\]|\\.)*>|'
+    r'(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)',
+  );
+
   int _next;
   final Map<String, MathSpan> _spans = <String, MathSpan>{};
 
@@ -272,6 +281,13 @@ final class MathTokenizer {
       for (final line in rest) line.replaceFirst(mark, ''),
     ].join('\n');
   }
+
+  /// [text], tokenized, with the addresses of links and pictures as they were
+  /// written: `Tide_\(chart\)` has escaped brackets, no formula.
+  String restoreAddresses(String text) =>
+      containsToken(text) && text.contains('](')
+      ? text.replaceAllMapped(_address, (address) => restore(address[0]!))
+      : text;
 
   /// [text] with each span from [open] to the first [close] after at least one
   /// character replaced by what [replace] makes of it, its content and what is
@@ -380,13 +396,34 @@ final class MathTokenizer {
 final _detailsOpening = RegExp(r'<details\b', caseSensitive: false);
 final _tagOrLineEnd = RegExp(r'[>\n]');
 
-/// [MathTokenizer.tokenize] over [text] except inside `<details>` opening
-/// tags, as the mobile renderer extracts math.
+/// [MathTokenizer.tokenize] over [text] except in fenced code and inside
+/// `<details>` opening tags, as the mobile renderer extracts math.
+///
+/// Code stays as it is: a display token in it brings blank lines at the margin,
+/// which would end the list item it stands in.
 ///
 /// Tool-call attributes carry JSON-encoded arguments and results whose
 /// escaped text often looks like LaTeX delimiters (`\[`…`\]`, `$$`). Math
 /// tokenizing them would split the tag (issue #677), so they are skipped.
 String tokenizeMathOutsideDetailsTags(MathTokenizer tokenizer, String text) {
+  if (!MathTokenizer.mayContainMath(text)) return text;
+  final lines = text.split('\n');
+  final fenced = fencedLines(lines);
+  if (!fenced.contains(true)) return _tokenizeOutsideTags(tokenizer, text);
+  final parts = <String>[];
+  for (var first = 0; first < lines.length;) {
+    var end = first + 1;
+    while (end < lines.length && fenced[end] == fenced[first]) {
+      end++;
+    }
+    final part = lines.sublist(first, end).join('\n');
+    parts.add(fenced[first] ? part : _tokenizeOutsideTags(tokenizer, part));
+    first = end;
+  }
+  return parts.join('\n');
+}
+
+String _tokenizeOutsideTags(MathTokenizer tokenizer, String text) {
   final opening = NextInText(text, _detailsOpening);
   final end = NextInText(text, _tagOrLineEnd);
   final buffer = StringBuffer();

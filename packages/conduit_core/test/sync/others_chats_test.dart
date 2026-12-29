@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -7,6 +9,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/missing_chat_bodies.dart';
 import 'package:conduit_core/sync/others_chats.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullSync;
 import 'package:conduit_core/testing.dart';
@@ -92,6 +95,37 @@ void main() {
     });
   }
 
+  test('one listed without its owner keeps no body, whoever reads it', () async {
+    open();
+    for (final read in [
+      () => app.engine.requestPull(reason: 'test'),
+      () => readMissingChatBodies(
+        client: client,
+        pull: PullSync(
+          client: client,
+          db: db,
+          locks: ConversationLocks(),
+          readerAccountId: () => FakeOpenWebUiServer.userId,
+        ),
+        db: db,
+        goOn: () => true,
+        unread: UnreadBodies(),
+      ),
+    ]) {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: _theirs,
+        title: 'Herons',
+        createdAt: 1,
+        updatedAt: 1,
+        archived: false,
+      );
+      await db.chatsDao.holdUnreadUntilPulled(_theirs, 1);
+      await read();
+      check(await stored(_theirs)).isFalse();
+      check(await db.messagesDao.getForChat(_theirs)).isEmpty();
+    }
+  });
+
   group('one stored as the account\'s own', () {
     /// As versions before stored it, and with something to send.
     setUp(() async {
@@ -148,6 +182,41 @@ void main() {
       check(await stored(_theirs)).isTrue();
       check(client.deleteChatCalls).equals(0);
     });
+
+    for (final kind in [
+      OutboxKind.updateChat,
+      OutboxKind.deleteChat,
+      OutboxKind.deleteMessages,
+      OutboxKind.requestCompletion,
+    ]) {
+      test('sends nothing while it stays: ${kind.name}', () async {
+        await (db.update(db.messages)..where((t) => t.chatId.equals(_theirs)))
+            .write(const MessagesCompanion(dirty: Value(true)));
+        await db.outboxDao.purgeChat(_theirs);
+        final before = jsonEncode(server.getChatById(_theirs));
+        await db.outboxDao.enqueue(
+          kind: kind,
+          chatId: _theirs,
+          payload: switch (kind) {
+            OutboxKind.deleteMessages => {
+              kDeleteMessagesIdsKey: ['q-$_theirs'],
+            },
+            OutboxKind.requestCompletion => const RequestCompletionPayload(
+              assistantMessageId: 'a-theirs',
+              model: 'model-1',
+            ).toJson(),
+            _ => const {},
+          },
+        );
+        await app.engine.drainNow();
+        check(jsonEncode(server.getChatById(_theirs))).equals(before);
+        check(app.runner.asked).isEmpty();
+        check(
+          (await db.select(db.outboxOps).get()).single.status,
+        ).equals('failed');
+        check(await db.messagesDao.getForChat(_theirs)).length.equals(1);
+      });
+    }
 
     test('is none begun here', () async {
       final rows = ChatBlobMapper.blobToRows(

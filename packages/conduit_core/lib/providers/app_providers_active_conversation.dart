@@ -416,8 +416,9 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       await located.location.database.dropIfOthers(
         ref.read(chatLocksProvider),
         rawConversationId,
-        reader: ref.read(currentUserProvider2)?.id,
-      )) {
+            reader: ref.read(currentUserProvider2)?.id,
+          ) ==
+          OthersChat.dropped) {
     located = null;
   }
   if (located != null) {

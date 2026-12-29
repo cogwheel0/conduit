@@ -185,6 +185,18 @@ class DefaultModelRestoreGuard extends _$DefaultModelRestoreGuard {
   }
 }
 
+/// What a model that counts as picked in a new chat was picked for.
+enum PickedFor {
+  /// The words that are there, and those to come.
+  words,
+
+  /// That chat alone, as a call's. Words waiting in New Chat are for another.
+  chatAlone,
+
+  /// Any new chat whose words are not for a model of their own.
+  usual,
+}
+
 // Track if the current model selection is manual (user-selected) or automatic (default)
 @Riverpod(keepAlive: true)
 class IsManualModelSelection extends _$IsManualModelSelection {
@@ -192,18 +204,27 @@ class IsManualModelSelection extends _$IsManualModelSelection {
   ChatMutationOwnerToken? _chat;
   Model? _model;
 
+  /// What the pick is for, while there is one.
+  PickedFor get pickedFor => _pickedFor;
+  PickedFor _pickedFor = PickedFor.words;
+
   @override
   bool build() {
     _chat = null;
     _model = null;
+    _pickedFor = PickedFor.words;
     return false;
   }
 
-  void set(bool value) {
+  void set(bool value, {PickedFor pickedFor = PickedFor.words}) {
+    final tells = state == value && _pickedFor != pickedFor;
+    _pickedFor = pickedFor;
     final chat = value ? ref.read(activeConversationProvider) : null;
     _chat = chat == null ? null : captureChatMutationOwner(ref, chat);
     _model = value ? ref.read(selectedModelProvider) : null;
+    if (value) ref.read(waitingModelProvider.notifier).picked();
     state = value;
+    if (tells) ref.notifyListeners();
   }
 
   /// The model picked by hand in [chat], the open one (null: a new chat). A

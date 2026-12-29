@@ -81,6 +81,42 @@ void main() {
     check(manager.issues).isEmpty();
   });
 
+  // The account changes while the server's address is read.
+  for (final (next, answer) in [
+    (_other, 'the account that took over'),
+    (null, 'no server once the last account is gone'),
+  ]) {
+    test('the status names $answer', () async {
+      final settles = Completer<ServerConfig?>();
+      final storage = _Storage();
+      final inPlace = next == null
+          ? null
+          : (_Api(next)..health.complete(HealthCheckResult.unreachable));
+      final container = ProviderContainer(
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          activeServerProvider.overrideWith((ref) => settles.future),
+          apiServiceProvider.overrideWithValue(inPlace),
+          authStateManagerProvider.overrideWith(_Manager.new),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(epoch),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final status = ServersService(container).status();
+      await storage.asked.future;
+      settles.complete(next);
+
+      check(await status)
+        ..has((it) => it.activeServerId, 'activeServerId').equals(next?.id)
+        ..has((it) => it.reachability, 'reachability').equals(
+          next == null
+              ? const ServerStatus(maxSupportedVersion: '').reachability
+              : ServerReachability.unreachable,
+        );
+    });
+  }
+
   // #1860: the probe's client refused it before it left the device; the
   // status says so rather than "could not connect".
   test('a server Tailscale refused is told as such in the status', () async {
@@ -113,6 +149,13 @@ void main() {
   });
 }
 
+/// An account that takes over.
+const _other = ServerConfig(
+  id: 'account-wren',
+  name: 'Quay',
+  url: 'https://quay.example',
+);
+
 /// Reached through a sign-in proxy: its cookie rides on every request.
 const _server = ServerConfig(
   id: 'account-robin',
@@ -122,8 +165,13 @@ const _server = ServerConfig(
 );
 
 final class _Storage implements OptimizedStorageService {
+  final asked = Completer<void>();
+
   @override
-  Future<String?> getActiveServerId() async => _server.id;
+  Future<String?> getActiveServerId() async {
+    if (!asked.isCompleted) asked.complete();
+    return _server.id;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -133,7 +181,8 @@ final class _Storage implements OptimizedStorageService {
 /// No Open WebUI config comes back, and the health check is held by the
 /// test.
 final class _Api extends ApiService {
-  _Api() : super(serverConfig: _server, workerManager: WorkerManager());
+  _Api([ServerConfig server = _server])
+    : super(serverConfig: server, workerManager: WorkerManager());
 
   final asked = Completer<void>();
   final health = Completer<HealthCheckResult>();

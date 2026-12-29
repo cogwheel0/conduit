@@ -488,7 +488,10 @@ class InlineRenderer {
       return [
         _buildFadableWidgetSpan(
           textLength: element.textContent.length,
-          child: PdfInlineView(url: href, label: element.textContent),
+          child: PdfInlineView(
+            url: href,
+            label: latexPreprocessor.inWords(element.textContent),
+          ),
         ),
       ];
     }

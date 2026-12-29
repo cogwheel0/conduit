@@ -79,13 +79,11 @@ void main() {
 
   HermesDashboardRestSession session({
     bool loadImmediately = true,
-    Duration openTimeout = const Duration(seconds: 15),
     Duration requestTimeout = const Duration(seconds: 30),
     Duration reloadTimeout = const Duration(seconds: 10),
   }) => HermesDashboardRestSession(
     root: root,
     accessHeaders: access,
-    openTimeout: openTimeout,
     requestTimeout: requestTimeout,
     reloadTimeout: reloadTimeout,
     readyStatePoll: Duration.zero,
@@ -429,15 +427,76 @@ void main() {
     },
   );
 
-  test('a page that never loads times out and is closed', () async {
-    final bridge = session(
-      loadImmediately: false,
-      openTimeout: const Duration(milliseconds: 10),
-    );
-    await check(bridge.request('GET', Uri.parse('https://hermes.example/a')))
-        .throws<TimeoutException>();
-    check(pages.single.disposed).isTrue();
-    check(bridge.isOpen).isFalse();
+  test('a page that never loads times out and is closed', () {
+    fakeAsync((async) {
+      final bridge = session(loadImmediately: false);
+      Object? failure;
+      bridge
+          .request('GET', Uri.parse('https://hermes.example/a'))
+          .then<void>((_) {}, onError: (Object error) => failure = error);
+      async.elapse(const Duration(seconds: 19));
+      check(failure).isNull();
+      async.elapse(const Duration(seconds: 1));
+      check(failure).isA<TimeoutException>();
+      check(pages.map((page) => page.disposed)).deepEquals([true, true]);
+      check(bridge.isOpen).isFalse();
+    });
+  });
+
+  test('a page that loaded in time is not replaced later', () {
+    fakeAsync((async) {
+      final bridge = session(loadImmediately: false);
+      var answers = 0;
+      void ask() => bridge
+          .request('GET', Uri.parse('https://hermes.example/a'))
+          .then((_) => answers++);
+      ask();
+      async.elapse(const Duration(seconds: 4));
+      pages.single.load.complete();
+      async.elapse(const Duration(minutes: 1));
+      ask();
+      async.elapse(Duration.zero);
+      check(answers).equals(2);
+      check(pages.single.disposed).isFalse();
+    });
+  });
+
+  test('requests behind a page that hangs go to a fresh one', () {
+    fakeAsync((async) {
+      final bridge = session(loadImmediately: false);
+      final answers = <String>[];
+      void ask(String path, {bool urgent = false}) => bridge
+          .request(
+            'GET',
+            Uri.parse('https://hermes.example$path'),
+            urgent: urgent,
+          )
+          .then((answer) => answers.add(answer.body));
+      ask('/a');
+      async.elapse(const Duration(seconds: 1));
+      ask('/b');
+      ask('/stop', urgent: true);
+      async.elapse(const Duration(seconds: 4));
+      check(pages).length.equals(2);
+      check(pages.first.disposed).isTrue();
+      check(answers).isEmpty();
+
+      // Too late: that page is closed.
+      pages.first.load.complete();
+      async.elapse(const Duration(seconds: 9));
+      check(answers).isEmpty();
+      // Nor are its cookies recorded.
+      check(events).deepEquals(['baseline', 'open', 'open']);
+      pages.last.load.complete();
+      async.elapse(Duration.zero);
+      check(answers).unorderedEquals([
+        'https://hermes.example/a',
+        'https://hermes.example/b',
+        'https://hermes.example/stop',
+      ]);
+      check(pages.first.log).isEmpty();
+      check(pages.last.disposed).isFalse();
+    });
   });
 
   test(

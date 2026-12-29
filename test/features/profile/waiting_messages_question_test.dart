@@ -107,6 +107,7 @@ void main() {
     (false, false, false),
     (true, false, true),
     (true, true, false),
+    (false, true, false),
   ]) {
     testWidgets('signing out of everything says first what is only here, then '
         'what waits (chats: $chats, notes: $notes, waits: $waits)', (
@@ -142,10 +143,12 @@ void main() {
       check(
         find.text(
           [
-            if (notes)
+            if (chats && notes)
               l10n.signOutDeletesChatsAndNotesHere
             else if (chats)
-              l10n.signOutDeletesChatsHere,
+              l10n.signOutDeletesChatsHere
+            else if (notes)
+              l10n.signOutDeletesNotesHere,
             l10n.signOutOptionsDescription,
             if (waits) l10n.accountsSignOutLosesQueued,
           ].join('\n\n'),
@@ -162,7 +165,7 @@ final class _Unsent extends DatabaseManager {
 
   @override
   Future<KeptOnlyHere> neverSent({String? serverId}) async =>
-      (chats: notes, notes: notes);
+      (chats: false, notes: notes);
 }
 
 extension on Subject<Finder> {

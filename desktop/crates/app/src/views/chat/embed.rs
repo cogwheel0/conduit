@@ -23,7 +23,8 @@
 //! ([`super::held_page`]): none for a tool's HTML, an app's the ones it
 //! declared.
 //!
-//! Every web view is incognito, has no developer tools, refuses new
+//! Every web view is incognito, has no developer tools, hands its page no
+//! dropped file ([`super::dropped_files`]), refuses new
 //! windows and every navigation but its own page's. Its page loads only
 //! once the daemon's Tailscale web view rule is attached to its data store
 //! (`tailscale.webviewProxy`, as for the sign-in windows), and the rule
@@ -556,7 +557,9 @@ impl EmbedView {
         }
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
         let view = match reach {
-            Reach::Network(_) => InlineWebView::new(builder, window),
+            Reach::Network(_) => {
+                InlineWebView::new(super::dropped_files::keep_from_page(builder), window)
+            }
             Reach::Hosts { hosts, frames } => InlineWebView::held(builder, window, hosts, frames),
         };
         match view {
