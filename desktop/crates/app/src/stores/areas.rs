@@ -55,6 +55,8 @@ const LISTED: [Area; 4] = [Area::Notes, Area::Channels, Area::Hermes, Area::Term
 struct HermesMarkAll {
     /// Its request, counted: a late answer to one before is not its own.
     asked: u64,
+    /// The connection it was asked of, where known.
+    of: Option<String>,
     /// The sessions unread when it began: they show as read until it
     /// answers.
     held: std::collections::HashSet<String>,
@@ -210,6 +212,7 @@ impl AreasStore {
         let asked = self.hermes_marks_asked;
         self.hermes_mark_all = Some(HermesMarkAll {
             asked,
+            of: self.hermes_whose.now.clone(),
             held: self
                 .hermes
                 .iter()
