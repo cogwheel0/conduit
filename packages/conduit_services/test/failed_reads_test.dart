@@ -122,6 +122,13 @@ final class _Listed extends Models {
   ];
 }
 
+final class _OneFolder extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [
+    Folder(id: 'shed', name: 'Shed'),
+  ];
+}
+
 /// What the Mac waits for while its first read fails, by the retry rule the
 /// app has there: told at once, and read again behind that.
 void main() {
@@ -129,6 +136,7 @@ void main() {
 
   ProviderContainer containerOf({
     Duration? Function(int, Object) retry = daemonProviderRetry,
+    bool admin = false,
     List<Override> overrides = const [],
   }) {
     server = _Server();
@@ -148,19 +156,21 @@ void main() {
       overrides: [
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(api),
-        activeServerProvider.overrideWith((ref) async => null),
+        activeServerProvider.overrideWith(
+          (ref) async => admin ? api.serverConfig : null,
+        ),
         settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
         isAuthenticatedProvider2.overrideWithValue(true),
         authTokenProvider3.overrideWith((ref) => 'token'),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
-        foldersProvider.overrideWith(_NoFolders.new),
+        foldersProvider.overrideWith(admin ? _OneFolder.new : _NoFolders.new),
         currentUserProvider2.overrideWithValue(
-          const User(
+          User(
             id: 'me',
             username: 'robin',
             email: 'robin@example.com',
-            role: 'user',
+            role: admin ? 'admin' : 'user',
           ),
         ),
         userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
@@ -335,6 +345,66 @@ void main() {
       time.elapse(moment);
       expect(again(), isA<ModelList>());
     });
+  });
+
+  test('a list of the workspace says at once that it could not be read, and is '
+      'asked for by Try Again', () {
+    for (final kind in WorkspaceKind.values) {
+      fakeAsync((time) {
+        final container = containerOf(admin: true);
+        final workspace = WorkspaceService(container);
+        container.read(activeServerProvider);
+        time.elapse(moment);
+        server.failing = '/api/v1/';
+        for (var tries = 1; tries <= 2; tries++) {
+          final end = ended(workspace.list(WorkspaceQuery(kind: kind)));
+          time.elapse(moment);
+          expect(end(), isA<RpcError>(), reason: '$kind');
+          expect(server.asked, hasLength(tries), reason: '$kind');
+        }
+        server.failing = '';
+        final end = ended(workspace.list(WorkspaceQuery(kind: kind)));
+        time.elapse(moment);
+        expect(end(), isA<WorkspacePage>(), reason: '$kind');
+      });
+    }
+  });
+
+  test("an action on a knowledge base's files says at once that they couldn't "
+      'be read', () {
+    final actions = <String, Future<Object?> Function(WorkspaceService)>{
+      'rename': (w) => w.fileAction(
+        const WorkspaceFileAction(
+          knowledgeId: 'reeds',
+          fileId: 'f1',
+          op: WorkspaceFileOp.rename,
+          filename: 'tides.txt',
+        ),
+      ),
+      'new folder': (w) => w.directoryAction(
+        const WorkspaceDirectoryAction(
+          knowledgeId: 'reeds',
+          op: WorkspaceDirectoryOp.create,
+          name: 'Maps',
+        ),
+      ),
+      'clean up': (w) => w.knowledgeCleanup('reeds'),
+      'attach': (w) => w.attachFiles(
+        const WorkspaceFilesAttach(knowledgeId: 'reeds', fileIds: ['f1']),
+      ),
+    };
+    for (final MapEntry(key: name, value: act) in actions.entries) {
+      fakeAsync((time) {
+        final container = containerOf(admin: true);
+        final workspace = WorkspaceService(container);
+        server.failing = '/api/v1/knowledge/';
+        container.read(activeServerProvider);
+        time.elapse(moment);
+        final end = ended(act(workspace));
+        time.elapse(moment);
+        expect(end(), isA<Exception>(), reason: name);
+      });
+    }
   });
 
   test('the message box opens without the tools, and hears when they are '
