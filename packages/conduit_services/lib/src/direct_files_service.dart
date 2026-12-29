@@ -64,6 +64,10 @@ final class DirectFilesService {
 
   late final StreamSubscription<String> _purges;
 
+  /// Whether file `id` waits in a chat's queue: it stays as long as that does,
+  /// also under another account, as the queue of a chat of this computer does.
+  bool Function(String id)? inQueue;
+
   /// Told of each chat that is gone, wherever it was deleted.
   void Function(String chatId)? onReleased;
 
@@ -157,7 +161,9 @@ final class DirectFilesService {
             final same = await entry.value.account.sameAccountOnceKnown(
               stop: _stopped.future,
             );
-            if (!same && !_disposed) await _letGo(entry.key);
+            if (!same && !_disposed && !_isQueued(entry.key)) {
+              await _letGo(entry.key);
+            }
           } finally {
             _accountChecks.remove(entry.key);
           }
@@ -178,6 +184,8 @@ final class DirectFilesService {
       }
     }
   }
+
+  bool _isQueued(String id) => inQueue?.call(id) ?? false;
 
   int get _heldBytes =>
       _held.values.fold<int>(0, (sum, held) => sum + held.size) +
@@ -546,6 +554,25 @@ final class DirectFilesService {
     debugMessage: 'a file held on this computer is no longer here',
   );
 
+  /// The picture that [id] is itself, as [limits] count it: one over them all
+  /// by its size counts as that. Null for any other file.
+  static DirectTrayFile? inlinePicture(
+    String id,
+    DirectAttachmentLimits limits,
+  ) {
+    if (!id.startsWith('data:image/')) return null;
+    var bytes = 0;
+    try {
+      bytes = decodedImageByteLength(
+        id,
+        maxDecodedBytes: limits.maxImageBytesTotal,
+      );
+    } on DirectFileRefusedException catch (error) {
+      if (error.isTooLarge) bytes = limits.maxImageBytesTotal + 1;
+    }
+    return DirectTrayFile(name: 'image', isImage: true, bytes: bytes);
+  }
+
   /// The files of [unique] held here, by id, each still held for [model],
   /// [chatId] and the account in charge, and all of them judged against the
   /// model's limits, after [beside]. Reads none.
@@ -564,7 +591,7 @@ final class DirectFilesService {
       }
       if (held.modelId != model.id ||
           !_isFor(held, chatId) ||
-          !held.account.isSameAccount) {
+          !held.account.isSameAccount && !_isQueued(id)) {
         throw RpcError(
           code: ConduitErrorCodes.conflict,
           args: <String, String>{'reason': 'heldForAnother', 'fileId': id},
@@ -573,9 +600,11 @@ final class DirectFilesService {
       }
       taken[id] = held;
     }
-    if (taken.isNotEmpty) {
+    if (taken.isNotEmpty || beside.isNotEmpty) {
       final limits = limitsFor(model);
       if (limits == null) {
+        // Pictures sent inline alone are the core's to refuse.
+        if (taken.isEmpty) return taken;
         throw const RpcError(
           code: ConduitErrorCodes.conflict,
           args: <String, String>{'reason': 'notDevice'},
@@ -587,22 +616,25 @@ final class DirectFilesService {
       // core's to refuse.
       final tray = <DirectTrayFile>[...beside];
       for (final id in unique) {
-        if (!id.startsWith('data:image/')) continue;
-        var bytes = 0;
-        try {
-          bytes = decodedImageByteLength(
-            id,
-            maxDecodedBytes: limits.maxImageBytesTotal,
-          );
-        } on DirectFileRefusedException catch (error) {
-          if (error.isTooLarge) {
-            throw _refused(
-              DirectAttachmentRefusal.imagesTooLarge,
-              limits.maxImageBytesTotal,
-            );
-          }
+        final picture = inlinePicture(id, limits);
+        if (picture == null) continue;
+        final verdict = directFileVerdict(
+          name: picture.name,
+          bytes: picture.bytes,
+          isImage: true,
+          limits: limits,
+          others: tray,
+        );
+        if (verdict.refusal case final refusal?) {
+          throw _refused(refusal, verdict.limit);
         }
-        tray.add(DirectTrayFile(name: 'image', isImage: true, bytes: bytes));
+        if (picture.bytes > (verdict.imageBudgetBytes ?? picture.bytes)) {
+          throw _refused(
+            DirectAttachmentRefusal.imagesTooLarge,
+            limits.maxImageBytesTotal,
+          );
+        }
+        tray.add(picture);
       }
       // A refusal names the held file it refused, the first over the
       // limits in the order the message lists them, for the composer to
@@ -779,6 +811,15 @@ final class DirectFilesService {
     }
   }
 
+  /// Chat [chatId]'s queue has [ids]: they go with it, and nowhere else.
+  void queuedIn(String chatId, Iterable<String> ids) {
+    for (final id in ids) {
+      _held[id]
+        ?..chatId = chatId
+        ..madeSince.clear();
+    }
+  }
+
   bool _isFor(_Held held, String? chatId) {
     final asked = _currentId(chatId);
     return _currentId(held.chatId) == asked ||
@@ -945,7 +986,7 @@ final class _Held {
   /// What it was accepted for: the model (a Direct model's id names its
   /// connection), the chat (null: a new one) and the account in charge.
   final String modelId;
-  final String? chatId;
+  String? chatId;
   final AccountScope account;
   final String? key;
   final int sequence;

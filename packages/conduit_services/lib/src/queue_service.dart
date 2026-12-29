@@ -54,7 +54,10 @@ extension TurnsQueue on TurnsService {
   Future<QueueState> queueAddToShown(QueueAdd request) async {
     if (request.openChat ||
         request.context.isEmpty &&
-            !request.fileIds.any(DirectFilesService.holds)) {
+            !request.fileIds.any(
+              (id) =>
+                  DirectFilesService.holds(id) || id.startsWith('data:image/'),
+            )) {
       return queueAdd(request);
     }
     final account = AccountScope.capture(_container);
@@ -128,6 +131,7 @@ extension TurnsQueue on TurnsService {
     try {
       final state = _enqueue(session, request, model: model);
       _queuedFiles.addAll(held.keys);
+      _directFiles?.queuedIn(request.chatId, held.keys);
       return state;
     } on RpcError {
       tray.clearAll();

@@ -16,8 +16,11 @@ extension _QueuedFiles on TurnsService {
     ProviderContainer scope,
     Model? model,
   ) {
-    if (!request.fileIds.any(DirectFilesService.holds)) return const {};
     final store = _directFiles;
+    if (!request.fileIds.any(DirectFilesService.holds) &&
+        (store == null || model == null || !_anyHeldWaits(scope))) {
+      return const {};
+    }
     if (store == null || model == null) {
       throw TurnsService._directFilesElsewhere;
     }
@@ -25,23 +28,37 @@ extension _QueuedFiles on TurnsService {
       request.fileIds,
       model: model,
       chatId: request.chatId,
-      beside: _waitingHere(scope),
+      beside: _waitingBeside(scope, store.limitsFor(model)),
     );
   }
 
-  /// The files held here that wait in [scope]'s own queue.
-  List<DirectTrayFile> _waitingHere(ProviderContainer scope) {
+  Iterable<FileUploadState> _waitingIn(ProviderContainer scope) {
     final queue = scope.read(activeChatDraftQueueProvider);
-    return <DirectTrayFile>[
-      for (final file in scope.read(queuedDraftAttachmentsProvider))
-        if (file.queueId == queue?.id && _isHeldHere(file.upload))
-          DirectTrayFile(
-            name: file.upload.fileName,
-            isImage: file.upload.isImage ?? false,
-            bytes: file.upload.fileSize,
-          ),
-    ];
+    return scope
+        .read(queuedDraftAttachmentsProvider)
+        .where((file) => file.queueId == queue?.id)
+        .map((file) => file.upload);
   }
+
+  bool _anyHeldWaits(ProviderContainer scope) =>
+      _waitingIn(scope).any(_isHeldHere);
+
+  /// What waits in [scope]'s own queue and counts against [limits] as its batch
+  /// goes: the files held here, and pictures sent inline.
+  List<DirectTrayFile> _waitingBeside(
+    ProviderContainer scope,
+    DirectAttachmentLimits? limits,
+  ) => <DirectTrayFile>[
+    for (final file in _waitingIn(scope))
+      if (_isHeldHere(file))
+        DirectTrayFile(
+          name: file.fileName,
+          isImage: file.isImage ?? false,
+          bytes: file.fileSize,
+        )
+      else if (limits != null)
+        ?DirectFilesService.inlinePicture(file.fileId ?? '', limits),
+  ];
 
   static bool _isHeldHere(FileUploadState file) =>
       DirectFilesService.holds(file.fileId ?? '');
@@ -165,6 +182,25 @@ extension _QueuedFiles on TurnsService {
     return refusal == null ? null : _QueuedFileRefused(refusal);
   }
 
+  /// The ids of the files that messages name: those that wait in an open queue,
+  /// and those `queue.restore` can bring back, in a chat that is open or, with
+  /// [closedToo], can be opened again.
+  Set<String?> _namedFiles({bool closedToo = false}) {
+    final now = _now();
+    return <String?>{
+      for (final session in _sessions)
+        if (!session.scope.isDisposed)
+          for (final file in session.scope.container.read(
+            queuedDraftAttachmentsProvider,
+          ))
+            file.upload.fileId,
+      for (final kept in _removedDrafts.values)
+        if (kept.restorable(now) &&
+            (closedToo || _sessionOf(kept.chatId) != null))
+          for (final file in kept.files) file.upload.fileId,
+    };
+  }
+
   /// Lets go of each queued file no message names any more: none that waits
   /// in an open queue, and none `queue.restore` can still bring back. A
   /// batch leaves its queue only once the core has read its files. Asked
@@ -176,19 +212,7 @@ extension _QueuedFiles on TurnsService {
     scheduleMicrotask(() {
       _settlingFiles = false;
       if (_disposed) return;
-      final now = _now();
-      final named = <String?>{
-        for (final session in _sessions)
-          if (!session.scope.isDisposed)
-            for (final file in session.scope.container.read(
-              queuedDraftAttachmentsProvider,
-            ))
-              file.upload.fileId,
-        for (final kept in _removedDrafts.values)
-          if (kept.restorable(now))
-            for (final file in kept.files) file.upload.fileId,
-      };
-      final gone = _queuedFiles.difference(named);
+      final gone = _queuedFiles.difference(_namedFiles(closedToo: true));
       if (gone.isEmpty) return;
       _queuedFiles.removeAll(gone);
       unawaited(_directFiles?.release(gone.nonNulls));

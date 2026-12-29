@@ -20,7 +20,7 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatModelPickProvider, modelForId;
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
-    show AttachmentDestination, DirectTrayFile;
+    show AttachmentDestination, DirectAttachmentLimits, DirectTrayFile;
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart'
     show canUsePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
@@ -266,6 +266,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
        _ownsBlockParser = blockParser == null,
        _scopeOverrides = scopeOverrides {
     hermes?.sessionAskedIn = _hermesSessionAskedIn;
+    directFiles?.inQueue = (id) => _namedFiles().contains(id);
     // A chat keeps its scope while it has answers waiting to go out, so one
     // that goes out streams there; once none wait it may go.
     queued?.onChanged = (chatId) {

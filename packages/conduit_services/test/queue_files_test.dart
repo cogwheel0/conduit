@@ -195,6 +195,23 @@ void main() {
 
     await add('And at noon?', [waited]);
     check(queue().drafts.single.attachments).length.equals(1);
+    // The queue's now: for no chat made since, nor for a new one.
+    final next = provider.asked('hold:sedge');
+    final another = await clock.during(
+      turns.send(SendTurn(model: model, text: 'hold:sedge The sedge is')),
+    );
+    await clock.during(next);
+    for (final elsewhere in [another.chatId, null]) {
+      await isAnothers(
+        clock.during(
+          files.forTurn(
+            [waited.id],
+            model: await turns.modelForTurn(model),
+            chatId: elsewhere,
+          ),
+        ),
+      );
+    }
     final asked = provider.asked('And at noon?');
     provider.release('reed');
     final request = await clock.during(asked);
@@ -294,6 +311,38 @@ void main() {
     check(onDisk()).length.equals(4);
   });
 
+  test('a picture sent inline counts beside those held here, whichever is '
+      'queued first', () async {
+    final bytes = Uint8List(12 * 1024 * 1024);
+    final inline = 'data:image/png;base64,${base64Encode(bytes)}';
+    Future<UploadedFile> picture() async => files.hold(
+      name: 'tern.png',
+      bytes: bytes,
+      model: await turns.modelForTurn(model),
+      chatId: chatId,
+      chat: (await files.chatOf(chatId)).chat,
+      contentType: 'image/png',
+      key: 'file-${sequence++}',
+    );
+    Future<QueueState> addInline() => turns.queueAddToShown(
+      QueueAdd(chatId: chatId, text: 'Inline', fileIds: [inline]),
+    );
+    Future<void> isTooLarge(Future<Object?> asked) => check(asked)
+        .throws<RpcError>(
+          (error) => error
+              .has((e) => e.args['reason'], 'reason')
+              .equals('imagesTooLarge'),
+        );
+    final first = (await add('Held', [await picture()])).drafts.single.id;
+    await isTooLarge(addInline());
+    turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: first));
+    await addInline();
+    final second = await picture();
+    await isTooLarge(add('Held', [second]));
+    check(queue().drafts).length.equals(1);
+    await files.release([second.id]);
+  });
+
   test('a queue held after a failed answer keeps its file until it is '
       'sent', () async {
     final note = await hold('heron.txt', 'Herons at dawn.');
@@ -312,6 +361,29 @@ void main() {
     await left(0);
   });
 
+  test('a chat of this computer keeps its queue under the next account, and '
+      'the files in it', () async {
+    final note = await hold('heron.txt', 'Herons at dawn.');
+    final unsent = await hold('tern.txt', 'Terns at sea.');
+    await add('Read it', [note]);
+    // The session in charge ends: a sign-out, or another account.
+    runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+    runtime.container.read(openWebUiAuthSessionEpochProvider);
+    await left(1);
+    check(onDisk()).deepEquals(['Herons at dawn.']);
+    check(queue().drafts).length.equals(1);
+    await check(files.forTurn(
+      [unsent.id],
+      model: await turns.modelForTurn(model),
+      chatId: chatId,
+    )).throws<RpcError>();
+
+    final asked = provider.asked('Read it');
+    provider.release('tide');
+    check(jsonEncode(await clock.during(asked))).contains('Herons at dawn.');
+    await left(0);
+  });
+
   group('the queue ends with its message unsent:', () {
     setUp(() async {
       await add('Read it', [await hold('heron.txt', 'Herons at dawn.')]);
@@ -320,13 +392,6 @@ void main() {
 
     test('its chat is deleted', () async {
       runtime.container.read(chatPurgesProvider).report(chatId);
-      await left(0);
-    });
-
-    test('the account changes', () async {
-      // The session in charge ends: a sign-out, or another account.
-      runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
-      runtime.container.read(openWebUiAuthSessionEpochProvider);
       await left(0);
     });
 

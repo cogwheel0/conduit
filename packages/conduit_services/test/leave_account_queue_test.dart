@@ -949,6 +949,14 @@ void main() {
       final context = await drafts.contextFor(chatId, null);
       check(utf8.decode(await items.bytes(context, file.kept!)))
           .equals('Low at noon.');
+      // What the queue held went with the account's chat.
+      await inCharge(ada);
+      await check(files.forTurn([held.id], model: model, chatId: chatId))
+          .throws<RpcError>(
+            (error) => error
+                .has((e) => e.args['reason'], 'reason')
+                .equals('heldFileGone'),
+          );
     });
 
     test('one queued while the others are stored is kept, too', () async {
