@@ -127,7 +127,9 @@ pub(super) fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::{HermesChanged, HermesConnections, HermesSessions, methods};
+    use conduit_protocol::{
+        HermesChanged, HermesConnections, HermesMarkedAllRead, HermesSessions, methods,
+    };
     use gpui_kit::TestAppContext;
 
     use super::*;
@@ -319,5 +321,54 @@ mod tests {
             let titles: Vec<_> = hidden.into_iter().flatten().map(|s| &s.title).collect();
             assert_eq!(titles, ["Hidden at Lantern"]);
         });
+    }
+
+    /// Mark All as Read on Skerry, then on Lantern, before Skerry has answered:
+    /// its answer, a list or a refusal, changes nothing of Lantern's.
+    #[gpui_kit::test]
+    fn a_late_mark_all_of_another_connection_changes_nothing(cx: &mut TestAppContext) {
+        let marked = |title| HermesMarkedAllRead {
+            sessions: list(title),
+            not_marked: 0,
+        };
+        for late in [Ok(marked("Late from Skerry")), Err(unreachable())] {
+            let case = format!("refused {}", late.is_err());
+            let daemon = FakeDaemon::new();
+            let (stores, _scratch) = at_skerry(&daemon, true, cx);
+            daemon.returns::<methods::HermesConnectionsList>(connections("lantern"));
+            daemon.returns::<methods::HermesSessions>(list("Of Lantern"));
+            daemon.once::<methods::HermesMarkAllRead>(late);
+            daemon.once::<methods::HermesMarkAllRead>(Ok(marked("Marked at Lantern")));
+            let held = daemon.hold::<methods::HermesMarkAllRead>();
+            let mark_all = |cx: &mut TestAppContext| {
+                let task = stores.areas.update(cx, |a, cx| a.mark_all_hermes_read(cx));
+                cx.run_until_parked();
+                task.expect("a call")
+            };
+
+            let _skerrys = mark_all(cx);
+            changed(&stores, "lantern", cx);
+            cx.run_until_parked();
+            let _lanterns = mark_all(cx);
+            let reads = daemon.calls::<methods::HermesSessions>().len();
+
+            held.release_one();
+            cx.run_until_parked();
+            assert_eq!(shown(&stores, cx).as_deref(), Some("Of Lantern"), "{case}");
+            assert_eq!(
+                daemon.calls::<methods::HermesSessions>().len(),
+                reads,
+                "{case}"
+            );
+            assert!(
+                stores.areas.read_with(cx, |a, _| a.marking_all_hermes()),
+                "{case}: Lantern's is still out"
+            );
+
+            held.release();
+            cx.run_until_parked();
+            let after = shown(&stores, cx);
+            assert_eq!(after.as_deref(), Some("Marked at Lantern"), "{case}");
+        }
     }
 }

@@ -53,6 +53,8 @@ const LISTED: [Area; 4] = [Area::Notes, Area::Channels, Area::Hermes, Area::Term
 
 /// Mark All as Read on Hermes's side while it runs.
 struct HermesMarkAll {
+    /// Its request, counted: a late answer to one before is not its own.
+    asked: u64,
     /// The sessions unread when it began: they show as read until it
     /// answers.
     held: std::collections::HashSet<String>,
@@ -81,6 +83,7 @@ pub struct AreasStore {
     hermes_unread_here: std::collections::HashSet<String>,
     /// Mark All as Read on Hermes's side while it runs (one at a time).
     hermes_mark_all: Option<HermesMarkAll>,
+    hermes_marks_asked: u64,
     pub terminals: Option<Vec<TerminalServerDto>>,
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
@@ -203,7 +206,10 @@ impl AreasStore {
             return None;
         }
         let rpc = self.rpc.clone()?;
+        self.hermes_marks_asked += 1;
+        let asked = self.hermes_marks_asked;
         self.hermes_mark_all = Some(HermesMarkAll {
+            asked,
             held: self
                 .hermes
                 .iter()
@@ -227,7 +233,7 @@ impl AreasStore {
                     if s.generation != generation {
                         return;
                     }
-                    let Some(mark) = s.hermes_mark_all.take() else {
+                    let Some(mark) = s.hermes_mark_all.take_if(|m| m.asked == asked) else {
                         return;
                     };
                     match &result {
