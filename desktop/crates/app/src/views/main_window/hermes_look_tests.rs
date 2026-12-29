@@ -336,7 +336,7 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
     assert_eq!(hints(vcx), [AreaHint::Failed]);
     let mut signed_out = conduit_daemon::protocol::error("rpc.unauthorized", "");
     signed_out.args.insert("reason".into(), "signedOut".into());
-    daemon.once::<methods::HermesSessions>(Err(signed_out));
+    daemon.once::<methods::HermesSessions>(Err(signed_out.clone()));
     again(AreaHint::Failed, vcx);
     assert_eq!(hints(vcx), [AreaHint::SignedOut]);
     daemon.once::<methods::HermesSessions>(Err(unreachable()));
@@ -391,6 +391,13 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
     again(AreaHint::BotsFailed, vcx);
     assert_eq!(hints(vcx), []);
     held.release();
+    // The sign-in that ended is said once, though the conversations are held.
+    daemon.once::<methods::HermesBotsList>(Err(signed_out.clone()));
+    daemon.once::<methods::HermesRoomsList>(Err(signed_out));
+    stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+    assert_eq!(hints(vcx), [AreaHint::SignedOut]);
+    again(AreaHint::SignedOut, vcx);
+    assert_eq!(hints(vcx), []);
 
     // Read by themselves, all that failed stays on screen, or it would come
     // and go with each event. Pressed while such a read is out, it goes.

@@ -3,11 +3,20 @@ import 'dart:math';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSignedOut;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'hermes_transcripts.dart';
+
+/// The sign-in at Hermes has ended ([hermesSignedOut]): only signing in again
+/// helps.
+const RpcError hermesSignedOutRefusal = RpcError(
+  code: ConduitErrorCodes.unauthorized,
+  args: <String, String>{'reason': 'signedOut'},
+);
 
 /// Names the Hermes connection in use, for requests and answers bound to
 /// it (`HermesChanged.connection`).

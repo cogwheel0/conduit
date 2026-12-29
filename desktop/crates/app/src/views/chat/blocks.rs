@@ -564,9 +564,26 @@ impl AssistantRow {
                 "newChat" => std::rc::Rc::new(|window, cx| {
                     window.dispatch_action(Box::new(crate::actions::NewChat), cx)
                 }),
-                "signInToGateway" => std::rc::Rc::new(|window, cx| {
-                    window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
-                }),
+                "signInToGateway" if self.flags.hermes_sign_in => {
+                    let (store, pane, key) = (store.clone(), pane.clone(), key.clone());
+                    std::rc::Rc::new(move |window, cx| {
+                        let Some(stores) = pane.stores(cx) else {
+                            return;
+                        };
+                        let card = crate::views::hermes_sign_in::Card {
+                            store: store.clone(),
+                            pane: pane.clone(),
+                            key: key.clone(),
+                        };
+                        crate::views::hermes_sign_in::again(&stores, Some(card), window, cx)
+                    })
+                }
+                "signInToGateway" => {
+                    let open: super::hermes_blocks::Run = std::rc::Rc::new(|window, cx| {
+                        window.dispatch_action(Box::new(crate::actions::OpenHermesSettings), cx)
+                    });
+                    return Some((l10n.open_settings(), open));
+                }
                 _ => continue,
             };
             return Some((label, run));

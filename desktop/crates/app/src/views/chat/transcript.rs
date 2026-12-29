@@ -58,6 +58,8 @@ use super::rows::{RowFlags, RowHost, RowView};
 use super::time_line::{TimeLines, under_its_time};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
+use crate::stores::hermes_admin::HermesAdminStore;
+use crate::views::hermes_sign_in;
 
 struct Citation {
     key: String,
@@ -211,6 +213,8 @@ pub struct Transcript {
     /// Settings › Chat › Message Actions: the actions shown under each
     /// answer, in order, or `None` for Automatic.
     action_prefs: Option<Vec<String>>,
+    /// As [`RowFlags::hermes_sign_in`].
+    hermes_sign_in: bool,
     /// The answer being read aloud (its shown version's id).
     reading: Option<String>,
     /// Its sentence and word, marked in place.
@@ -482,6 +486,7 @@ impl Transcript {
             row_popover: None,
             leaving_row_popover: None,
             action_prefs: None,
+            hermes_sign_in: false,
             reading: None,
             reader: None,
             on_branches: None,
@@ -498,6 +503,19 @@ impl Transcript {
             self.reading = reading;
             cx.notify();
         }
+    }
+
+    /// Knows from `admin` whether an answer's card can sign in to the Hermes in
+    /// use from here.
+    pub fn follow_hermes(&mut self, admin: &Entity<HermesAdminStore>, cx: &mut Context<Self>) {
+        self.hermes_sign_in = hermes_sign_in::way(admin.read(cx)).is_some();
+        let follows = cx.observe(admin, |this, admin, cx| {
+            let offered = hermes_sign_in::way(admin.read(cx)).is_some();
+            if std::mem::replace(&mut this.hermes_sign_in, offered) != offered {
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(follows);
     }
 
     pub fn set_action_prefs(&mut self, prefs: Option<Vec<String>>, cx: &mut Context<Self>) {
@@ -523,6 +541,7 @@ impl Transcript {
             actions: self.action_prefs.clone(),
             reading: self.reading.clone(),
             hermes: store.hermes().is_some(),
+            hermes_sign_in: self.hermes_sign_in,
             agent_chat: self.host.agent_chat(cx),
             interface: crate::stores::interface::InterfaceStore::applied(cx),
             notes: self.host.notes(cx),

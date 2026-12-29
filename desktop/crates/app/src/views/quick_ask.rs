@@ -648,7 +648,8 @@ impl QuickAskView {
         // (see `body`): the transcript paints no fades of its own, which on
         // the translucent panel would never match what is beneath.
         cx.new(|cx| {
-            let t = Transcript::new(store.clone(), host, cx);
+            let mut t = Transcript::new(store.clone(), host, cx);
+            t.follow_hermes(&self.stores.hermes_admin, cx);
             if cfg!(target_os = "macos") {
                 t.without_painted_fades()
             } else {

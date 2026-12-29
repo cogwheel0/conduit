@@ -10,7 +10,7 @@ use super::*;
 /// for all of them.
 pub(super) fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
     let mut out = vec![];
-    let tells = !lists.failed.contains(&Area::Hermes);
+    let tells = !lists.failed.contains(&Area::Hermes) && !lists.hermes_signed_out;
     let mut group = |group, count, can_create, failed: Option<AreaHint>, rows: Vec<AreaRow>| {
         let expanded = !lists.closed(HermesGroup::key(group));
         out.push(SidebarItem::HermesGroup {

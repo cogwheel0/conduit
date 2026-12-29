@@ -28,8 +28,7 @@ use conduit_components::views::kit::{
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     ErrorCode, HermesAccessHeaderEdit, HermesConnectionDto, HermesConnectionEdit,
-    HermesConnections, HermesDashboardStart, HermesRef, HermesSignInRequest, NoParams, NoticeLevel,
-    methods,
+    HermesConnections, HermesRef, NoParams, NoticeLevel, methods,
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -42,11 +41,11 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::shell::sso::attempt::{Attempt, InCharge};
-use crate::shell::sso::{self, DashboardOutcome};
 use crate::stores::Stores;
 use crate::stores::hermes_admin;
 use crate::views::forms::{self, HeaderRow};
 use crate::views::hermes::{is_plain_http, plain_http_question};
+use crate::views::hermes_sign_in;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
@@ -100,7 +99,7 @@ pub enum Auth {
 }
 
 impl Auth {
-    fn from_kind(kind: &str) -> Self {
+    pub fn from_kind(kind: &str) -> Self {
         match kind {
             "nativePkce" => Self::Native,
             "dashboardCookie" => Self::Dashboard,
@@ -1090,29 +1089,28 @@ impl HermesConnectionSheet {
                 // Asked only once the connection is in use (a call goes out
                 // as soon as it is made), for that connection: another
                 // window's switch in between is refused, not signed in to.
-                if failed.is_none()
-                    && let Err(e) = rpc
-                        .call::<methods::HermesSignIn>(&HermesSignInRequest { connection })
-                        .await
-                {
-                    failed = Some(e);
-                }
+                let ended = match failed {
+                    None => hermes_sign_in::browser(&rpc, connection, cx).await,
+                    Some(e) => Err(Some(
+                        cx.update(|cx| hermes_sign_in::browser_refusal(&e, cx)),
+                    )),
+                };
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
                         s.busy = false;
                         s.note = None;
-                        let l = cx.l10n().clone();
-                        if let Some(e) = failed {
-                            s.error = Some(match e.code.as_str() {
-                                "rpc.unauthorized" => l.desktop_hermes_test_unauthorized(),
-                                _ => words::connect_error(&e, &l),
-                            });
-                        } else {
-                            s.load_profiles(window, cx);
+                        match ended {
+                            Ok(()) => {
+                                s.load_profiles(window, cx);
+                                hermes_sign_in::signed_in_again(&s.stores, cx);
+                            }
+                            Err(why) => {
+                                s.error = why.or(s.error.take());
+                                s.stores
+                                    .hermes_admin
+                                    .update(cx, |a, cx| a.refresh_connections(cx));
+                            }
                         }
-                        s.stores
-                            .hermes_admin
-                            .update(cx, |a, cx| a.refresh_connections(cx));
                         cx.notify();
                     });
                 });
@@ -1157,58 +1155,27 @@ impl HermesConnectionSheet {
                 // Started only once the connection is in use (a call goes
                 // out as soon as it is made), for that connection: another
                 // window's switch in between is refused, not signed in to.
-                let plan = match failed {
-                    None => {
-                        rpc.call::<methods::HermesDashboardStart>(&HermesDashboardStart {
-                            id: id.clone(),
-                            connection: connection.clone(),
-                        })
-                        .await
-                    }
-                    Some(e) => Err(e),
-                };
-                let outcome = match plan {
-                    Ok(plan) if !plan.supported => None,
-                    Ok(plan) => {
-                        let title =
-                            cx.update(|cx| cx.l10n().desktop_hermes_dashboard_window_title());
-                        let task = cx.update(|cx| {
-                            sso::run_hermes_dashboard(plan, id, connection, title, rpc, attempt, cx)
-                        });
-                        Some(Ok(task.await))
-                    }
-                    Err(e) => Some(Err(e)),
+                let ended = match failed {
+                    None => hermes_sign_in::dashboard(&rpc, id, connection, attempt, cx).await,
+                    Some(e) => Err(Some(cx.update(|cx| words::connect_error(&e, cx.l10n())))),
                 };
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
                         s.busy = false;
                         s.note = None;
-                        let l = cx.l10n().clone();
-                        match outcome {
-                            None => s.error = Some(crate::l10n::dashboard_headers_unsupported(&l)),
-                            // The list it answered with is not taken out of
-                            // order: the read just below brings it.
-                            Some(Ok(DashboardOutcome::SignedIn(_))) => {
+                        match ended {
+                            Ok(()) => {
                                 s.load_profiles(window, cx);
                                 s.test(window, cx);
+                                hermes_sign_in::signed_in_again(&s.stores, cx);
                             }
-                            // Closed: nothing to say, as on a phone.
-                            Some(Ok(DashboardOutcome::Cancelled)) => {}
-                            Some(Ok(DashboardOutcome::TimedOut)) => {
-                                s.error = Some(l.desktop_hermes_dashboard_timed_out());
+                            Err(why) => {
+                                s.error = why.or(s.error.take());
+                                s.stores
+                                    .hermes_admin
+                                    .update(cx, |a, cx| a.refresh_connections(cx));
                             }
-                            Some(Ok(DashboardOutcome::ServersUnread)) => {
-                                s.error = Some(l.desktop_embed_servers_unread());
-                            }
-                            Some(Ok(DashboardOutcome::Failed(e))) => {
-                                log::info!("hermes dashboard: {e}");
-                                s.error = Some(l.desktop_hermes_dashboard_failed());
-                            }
-                            Some(Err(e)) => s.error = Some(words::connect_error(&e, &l)),
                         }
-                        s.stores
-                            .hermes_admin
-                            .update(cx, |a, cx| a.refresh_connections(cx));
                         cx.notify();
                     });
                 });

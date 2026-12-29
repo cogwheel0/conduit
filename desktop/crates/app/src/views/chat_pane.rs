@@ -351,6 +351,18 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
+    /// Whether `store`'s chat is the one open, whatever covers the window.
+    pub fn has_open(&self, store: &gpui_kit::WeakEntity<ChatStore>, cx: &App) -> bool {
+        self.chat.as_ref().is_some_and(|chat| {
+            chat.store.downgrade() == *store
+                && self.stores.navigation.read(cx).selection().chat_id() == self.open_chat_id(cx)
+        })
+    }
+
+    pub fn stores(&self) -> &Stores {
+        &self.stores
+    }
+
     /// Whether its window is on screen: not closed to the menu bar, minimized,
     /// hidden with the app or fully covered.
     pub fn window_on_screen(&self) -> bool {
@@ -566,9 +578,14 @@ impl ChatPane {
                             this.composer_store
                                 .update(cx, |c, cx| c.hermes_connection_changed(cx));
                         }
+                        crate::stores::hermes_admin::HermesAdminEvent::SignedIn => {
+                            this.read_failed_chat_again(cx);
+                        }
                     }
                 },
             ),
+            // How the page of a chat that can't be read is signed in to.
+            cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
             cx.subscribe(&stores.router, |this, _, event: &RouterEvent, cx| {
                 let RouterEvent::Remapped { from, to } = event;
                 this.chat_moved(from, to, cx);
@@ -1903,6 +1920,7 @@ impl ChatPane {
         let pane = cx.entity().downgrade();
         transcript.update(cx, |t, cx| {
             t.set_action_prefs(prefs, cx);
+            t.follow_hermes(&self.stores.hermes_admin, cx);
             t.set_on_branches(Rc::new(move |window, cx| {
                 let _ = pane.update(cx, |p, cx| {
                     p.show_branches(window, cx);
@@ -5195,8 +5213,8 @@ impl Render for ChatPane {
                         .text_color(r.text_subtle)
                         .child(SharedString::from(l10n.desktop_chat_missing()))
                         .into_any_element()
-                } else if let Some(failed) =
-                    (self.chat.as_ref()).and_then(|chat| not_loaded::page(&chat.store, &t, cx))
+                } else if let Some(failed) = (self.chat.as_ref())
+                    .and_then(|chat| not_loaded::page(&self.stores, &chat.store, &t, cx))
                 {
                     failed
                 } else {
@@ -6063,6 +6081,7 @@ mod tests {
         mod auto_playback;
         mod chat_menu;
         mod draft_read;
+        mod hermes_sign_in;
         mod keyboard;
         mod live_escape;
         mod not_loaded;
