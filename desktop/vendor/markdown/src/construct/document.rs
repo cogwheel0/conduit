@@ -11,6 +11,7 @@
 
 use crate::event::{Content, Event, Kind, Link, Name};
 use crate::message;
+use crate::nesting::CONTAINERS;
 use crate::state::{Name as StateName, State};
 use crate::subtokenize::divide_events;
 use crate::tokenizer::{Container, ContainerState, Tokenizer};
@@ -139,6 +140,10 @@ pub fn container_existing_after(tokenizer: &mut Tokenizer) -> State {
 ///     ^
 /// ```
 pub fn container_new_before(tokenizer: &mut Tokenizer) -> State {
+    if tokenizer.tokenize_state.document_continued >= CONTAINERS {
+        return State::Retry(StateName::DocumentContainersAfter);
+    }
+
     // If we have completely continued, restore the flow’s past `interrupt`
     // status.
     if tokenizer.tokenize_state.document_continued
