@@ -209,6 +209,32 @@ void main() {
     expect(list.chats.last.url, isNull);
   });
 
+  test('a title that holds a picked model shows its name, and comes as it is '
+      'stored for Rename', () async {
+    const stored = '<@M:tide|Tide bell> when?';
+    ChatSummary summary(String title) => chatSummaryOf(
+      Conversation(
+        id: 'c1',
+        title: title,
+        createdAt: DateTime.utc(2026, 11),
+        updatedAt: DateTime.utc(2026, 11),
+      ),
+      currentUserId: null,
+    );
+    final marked = summary(stored);
+    expect((marked.title, marked.storedTitle), ('@Tide bell when?', stored));
+    for (final title in ['New Chat', '', 'Tides']) {
+      expect(summary(title).storedTitle, isNull, reason: title);
+    }
+    final api = _SharedApi([
+      [
+        {..._row(1), 'title': stored},
+      ],
+    ]);
+    final list = await ChatsService(containerFor(api)).sharedChats();
+    expect(list.chats.single.title, '@Tide bell when?');
+  });
+
   test('every link is listed, however many pages they take', () async {
     final api = _SharedApi(<List<Map<String, dynamic>>>[
       for (var p = 0; p < 51; p++)

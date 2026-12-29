@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
@@ -541,7 +542,7 @@ class OutboxTaskQueueMigrator {
   }
 
   static String _titleFromText(String text) {
-    final trimmed = text.trim();
+    final trimmed = shownQuestionText(text).trim();
     if (trimmed.isEmpty) return kNewChatTitle;
     return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
   }

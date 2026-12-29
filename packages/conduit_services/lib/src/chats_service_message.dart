@@ -49,6 +49,7 @@ extension _ChatsServiceMessage on ChatsService {
       regenerateFrom: regenerateFrom,
       timeLineMs: timeLine?.millisecondsSinceEpoch,
       content: message.content,
+      shownText: message.role == 'user' ? shownTextOf(message.content) : null,
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,
       modelName: answers.modelNameOf(message),

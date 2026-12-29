@@ -6405,7 +6405,7 @@ String? chatComposerPlaceholder(
 @visibleForTesting
 String? chatHeaderTitle(String? title) {
   if (title == null || isPlaceholderChatTitle(title)) return null;
-  return title.trim();
+  return shownChatNameOf(title).trim();
 }
 
 /// The title the native chat page shows, which says "Untitled" itself where it

@@ -85,6 +85,7 @@ void main() {
     expect(chatHeaderTitle('  '), isNull);
     expect(chatHeaderTitle('New Chat'), isNull);
     expect(chatHeaderTitle('  Sourdough plan '), 'Sourdough plan');
+    expect(chatHeaderTitle('<@M:tide|Tide bell> when?'), '@Tide bell when?');
     // User titles keep their own casing.
     expect(chatHeaderTitle('sourdough plan'), 'sourdough plan');
   });

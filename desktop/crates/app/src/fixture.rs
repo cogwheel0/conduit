@@ -98,6 +98,7 @@ pub fn synthetic(n: usize) -> ChatList {
                 answering: false,
                 awaiting_approval: false,
                 read_only: false,
+                stored_title: None,
                 id: format!("c{i:05}"),
                 title: format!("{} {}", TOPICS[i % TOPICS.len()], i / TOPICS.len() + 1),
                 updated_at_ms: at.timestamp_millis(),

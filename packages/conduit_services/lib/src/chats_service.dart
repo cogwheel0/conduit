@@ -62,6 +62,7 @@ import 'package:conduit_core/features/chat/providers/conversation_title_generati
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show AnswerState;
 import 'package:conduit_core/features/chat/providers/openwebui_ran_out_questions.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
@@ -172,6 +173,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'composer_wire.dart';
 import 'account_scope.dart';
 import 'answer_names.dart';
 import 'answer_presentations.dart';
@@ -219,7 +221,8 @@ ChatSummary chatSummaryOf(
   ChatMenuAbilities menu = const ChatMenuAbilities(),
 }) => ChatSummary(
   id: conversation.id,
-  title: chatNameOf(conversation.title),
+  title: shownChatNameOf(conversation.title),
+  storedTitle: _storedTitleOf(conversation.title),
   updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
   pinned: conversation.pinned,
   archived: conversation.archived,
@@ -853,7 +856,7 @@ final class ChatsService {
       return ChatDetail(
         summary: ChatSummary(
           id: id,
-          title: chatNameOf(conversation.title),
+          title: shownChatNameOf(conversation.title),
           updatedAtMs: conversation.updatedAt.millisecondsSinceEpoch,
           readOnly: true,
         ),
@@ -1407,7 +1410,7 @@ final class ChatsService {
             // may predate a rename.
             ChatSearchHit(
               chatId: found.conversation.id,
-              title: chatNameOf(conversation.title),
+              title: shownChatNameOf(conversation.title),
               // As the index produced it. Re-deriving a snippet in the UI
               // would mean reimplementing the tokenizer to agree with it.
               snippet: found.snippetToShow,
@@ -1418,7 +1421,7 @@ final class ChatsService {
           else
             ChatSearchHit(
               chatId: found.conversation.id,
-              title: chatNameOf(found.conversation.title),
+              title: shownChatNameOf(found.conversation.title),
               snippet: found.snippetToShow,
               updatedAtMs: found.conversation.updatedAt.millisecondsSinceEpoch,
               deletable: chatMenuAbilitiesOf(
@@ -1869,7 +1872,11 @@ final class ChatsService {
               id: row.id,
               parentId: row.parentId,
               role: row.role,
-              preview: _preview(row.content),
+              preview: _preview(
+                row.role == 'user'
+                    ? shownQuestionText(row.content)
+                    : row.content,
+              ),
               // Stored as Open WebUI sends it, in seconds.
               timestampMs: row.createdAt * 1000,
               model: row.model,
@@ -1953,63 +1960,6 @@ final class ChatsService {
     _container.invalidate(loadConversationProvider(chatId));
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
     return get(chatId);
-  }
-
-  /// Makes sure the server kept [leaf] as [chatId]'s current message.
-  ///
-  /// Open WebUI finishes writing an answer a moment after its stream ends,
-  /// and that write can put the branch back to the answer just written; a
-  /// pull that read the server before the switch can do the same here. So
-  /// the server is asked, and the switch made again from what it now has,
-  /// a few times at most.
-  ///
-  /// Asked of the account that chose ([account]) only: once another is in
-  /// charge, the server is not asked through its client.
-  Future<void> _confirmBranch(
-    String chatId,
-    String leaf,
-    Future<String> Function() select,
-    AccountScope account,
-  ) async {
-    for (var attempt = 0; attempt < 3; attempt++) {
-      await _pause(const Duration(milliseconds: 300));
-      if (!account.isCurrent) return;
-      final current = await _current(chatId);
-      // Again after that lookup: the read below goes through whichever
-      // account's client is in charge by then.
-      if (!account.isCurrent) return;
-      try {
-        final raw = await _api.getChatRaw(current);
-        final chat = raw?['chat'];
-        final history = chat is Map ? chat['history'] : null;
-        if (history is! Map || history['currentId'] == leaf) return;
-      } on Object catch (error) {
-        DebugLogger.error(
-          'branch-check-failed',
-          scope: 'daemon/chats',
-          error: error,
-        );
-        return;
-      }
-      if (!account.isCurrent) return;
-      try {
-        await _container.read(syncEngineProvider.notifier).pullChatNow(current);
-      } on Object catch (error) {
-        DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
-      }
-      // The choice is made again only for the account that made it: under
-      // another, the chat is not there to choose in.
-      if (!account.isCurrent) return;
-      try {
-        await select();
-      } on Object {
-        // The choice landed before this. Under another account the core
-        // refuses to make it again, which is no failure of the choice.
-        if (!account.isCurrent) return;
-        rethrow;
-      }
-      await _drain();
-    }
   }
 
   /// Sends what this account has queued for the server, for at most a few
@@ -3223,7 +3173,7 @@ final class ChatsService {
         chats.add(
           SharedChatDto(
             chatId: chatId,
-            title: chatNameOf('${row['title'] ?? ''}'),
+            title: shownChatNameOf('${row['title'] ?? ''}'),
             url: shareId.isEmpty ? null : _shareUrl(shareId),
             // Epoch seconds from the server.
             updatedAtMs: ((row['updated_at'] as num?) ?? 0).toInt() * 1000,

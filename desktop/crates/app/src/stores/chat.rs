@@ -416,6 +416,8 @@ pub struct RowItem {
     pub role: Role,
     /// The message's text (the shown version's, for answers).
     pub text: String,
+    /// A question's text as drawn, where it is another ([`RowItem::shown`]).
+    pub shown_text: Option<String>,
     /// Answers: the shown version's blocks.
     pub blocks: Vec<MessageBlockDto>,
     pub files: Vec<ChatFileDto>,
@@ -2954,6 +2956,7 @@ impl ChatStore {
                         Role::User
                     },
                     text,
+                    shown_text: m.shown_text.clone().filter(|_| current),
                     blocks,
                     files: m.files.clone(),
                     sources: if assistant { sources } else { vec![] },
@@ -4600,6 +4603,7 @@ mod tests {
             id: id.into(),
             role: role.into(),
             content: content.into(),
+            shown_text: None,
             timestamp_ms: 1,
             model: (role == "assistant").then(|| "m".into()),
             model_name: None,
@@ -4650,6 +4654,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: id.into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,

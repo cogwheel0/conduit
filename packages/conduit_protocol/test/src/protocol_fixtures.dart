@@ -3191,7 +3191,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'chatSummaryMenu': const ChatSummary(
     id: 'chat-4e2a9b10',
-    title: 'Harbour tide tables',
+    title: '@Tide bell Harbour tide tables',
+    storedTitle: '<@M:tide-bell|Tide bell> Harbour tide tables',
     updatedAtMs: 1758412900000,
     menu: ChatMenuAbilities(
       share: true,
@@ -3244,7 +3245,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ChatMessageDto(
         id: 'msg-1',
         role: 'user',
-        content: 'How does the outbox order writes?',
+        content: 'How does <@M:tide|Tide> order writes?',
+        shownText: 'How does @Tide order writes?',
         questionActions: ['copy'],
         timeLineMs: 1700000000000,
         timestampMs: 1758412700000,

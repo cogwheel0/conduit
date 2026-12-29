@@ -62,6 +62,12 @@ void main() {
           .equals('${'x' * 50}...');
     });
 
+    test('names a picked model, and cuts what is drawn', () {
+      final rest = 'x' * 60;
+      check(temporaryChatTitle([_message('user', '<@M:tide|Tide> $rest')]))
+          .equals('@Tide ${'x' * 44}...');
+    });
+
     test('falls back to the first message, then New Chat', () {
       check(temporaryChatTitle([_message('assistant', 'Only reply')]))
           .equals('Only reply');

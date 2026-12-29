@@ -13,6 +13,63 @@ extension _ChatsServiceOnServer on ChatsService {
     }
   }
 
+  /// Makes sure the server kept [leaf] as [chatId]'s current message.
+  ///
+  /// Open WebUI finishes writing an answer a moment after its stream ends,
+  /// and that write can put the branch back to the answer just written; a
+  /// pull that read the server before the switch can do the same here. So
+  /// the server is asked, and the switch made again from what it now has,
+  /// a few times at most.
+  ///
+  /// Asked of the account that chose ([account]) only: once another is in
+  /// charge, the server is not asked through its client.
+  Future<void> _confirmBranch(
+    String chatId,
+    String leaf,
+    Future<String> Function() select,
+    AccountScope account,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await _pause(const Duration(milliseconds: 300));
+      if (!account.isCurrent) return;
+      final current = await _current(chatId);
+      // Again after that lookup: the read below goes through whichever
+      // account's client is in charge by then.
+      if (!account.isCurrent) return;
+      try {
+        final raw = await _api.getChatRaw(current);
+        final chat = raw?['chat'];
+        final history = chat is Map ? chat['history'] : null;
+        if (history is! Map || history['currentId'] == leaf) return;
+      } on Object catch (error) {
+        DebugLogger.error(
+          'branch-check-failed',
+          scope: 'daemon/chats',
+          error: error,
+        );
+        return;
+      }
+      if (!account.isCurrent) return;
+      try {
+        await _container.read(syncEngineProvider.notifier).pullChatNow(current);
+      } on Object catch (error) {
+        DebugLogger.error('pull-failed', scope: 'daemon/chats', error: error);
+      }
+      // The choice is made again only for the account that made it: under
+      // another, the chat is not there to choose in.
+      if (!account.isCurrent) return;
+      try {
+        await select();
+      } on Object {
+        // The choice landed before this. Under another account the core
+        // refuses to make it again, which is no failure of the choice.
+        if (!account.isCurrent) return;
+        rethrow;
+      }
+      await _drain();
+    }
+  }
+
   /// The account's client, for a request that does not wait for one.
   ApiService get _api {
     _refuseSignedOut();
@@ -152,4 +209,10 @@ extension _ChatsServiceOnServer on ChatsService {
   /// [asOpenWebUiSession].
   Future<T> _asSession<T>(String before, Future<T> Function() change) =>
       asOpenWebUiSession(before, change);
+}
+
+/// [title]'s name as it is stored, or null where it is drawn the same.
+String? _storedTitleOf(String title) {
+  final name = chatNameOf(title);
+  return shownChatNameOf(title) == name ? null : name;
 }

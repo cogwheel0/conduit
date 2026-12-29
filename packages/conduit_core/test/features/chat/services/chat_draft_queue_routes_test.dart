@@ -135,6 +135,29 @@ void main() {
     });
   }
 
+  const server = Model(id: 'model-1', name: 'Model 1');
+  const marked = r'Is <@M:tide|Tide> right, and <$sk1|Tidy>?';
+  for (final (name, before, now, goes) in [
+    ('a Direct model', server, _directModel(), r'Is @Tide right, and $Tidy?'),
+    (
+      'a Hermes agent',
+      server,
+      hermesSyntheticModel(),
+      r'Is @Tide right, and $Tidy?',
+    ),
+    ("the server's model", _directModel(), server, marked),
+  ]) {
+    test('names picked in a queued message go to $name as it reads them, also '
+        'when it was selected later', () async {
+      final q = _Queue.start(chat('chat-o2'), model: before);
+      q.queue.enqueue(marked);
+      q.read(selectedModelProvider.notifier).set(now);
+      q.finishAnswer();
+      await q.sentOnce;
+      check(q.sent).deepEquals([goes]);
+    });
+  }
+
   test('context its model cannot use is refused at Queue and stays in the '
       'composer, as at Send', () {
     const note = ChatContextAttachment(

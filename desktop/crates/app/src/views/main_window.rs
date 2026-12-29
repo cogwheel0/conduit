@@ -581,6 +581,7 @@ impl MainWindow {
         // A Hermes session open: the same commands, on it.
         if let Some(session) = self.open_hermes(cx) {
             let probe = conduit_protocol::ChatSummary {
+                stored_title: None,
                 id: session.chat_id.clone(),
                 title: session.title.clone(),
                 updated_at_ms: session.updated_at_ms.unwrap_or_default(),

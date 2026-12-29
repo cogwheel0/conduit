@@ -8262,7 +8262,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatSummaryMenu': r'''
 {
   "id": "chat-4e2a9b10",
-  "title": "Harbour tide tables",
+  "title": "@Tide bell Harbour tide tables",
+  "storedTitle": "<@M:tide-bell|Tide bell> Harbour tide tables",
   "updatedAtMs": 1758412900000,
   "pinned": false,
   "archived": false,
@@ -8572,7 +8573,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "msg-1",
       "role": "user",
-      "content": "How does the outbox order writes?",
+      "content": "How does <@M:tide|Tide> order writes?",
+      "shownText": "How does @Tide order writes?",
       "timestampMs": 1758412700000,
       "openWebUiLinks": false,
       "questionActions": [

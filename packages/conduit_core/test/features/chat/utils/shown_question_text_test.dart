@@ -1,0 +1,61 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/composer/composer_mentions.dart';
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final cases = (jsonDecode(
+    File('test/fixtures/question_mentions.json').readAsStringSync(),
+  ) as List).cast<Map<String, dynamic>>();
+  for (final c in cases) {
+    test('a sent message shows ${c['name']}', () {
+      // Said once in the file, as it is long.
+      final times = c['times'] as int? ?? 1;
+      check(shownQuestionText((c['sent'] as String) * times))
+          .equals((c['shown'] as String) * times);
+    });
+  }
+
+  test('an edit of the shown text keeps the names it does not touch', () {
+    const sent = r'Ask <@M:tide|Tide> to <$sk1|Tidy> it';
+    for (final (edited, after) in [
+      (r'Ask @Tide to $Tidy it', sent),
+      (
+        r'Now ask @Tide to $Tidy it',
+        r'Now ask <@M:tide|Tide> to <$sk1|Tidy> it',
+      ),
+      (r'Ask @Tide to $Tidy it, please', '$sent, please'),
+      (r'Ask @Tid to $Tidy it', r'Ask @Tid to <$sk1|Tidy> it'),
+      (r'Ask $Tidy it', r'Ask <$sk1|Tidy> it'),
+      ('Ask nobody', 'Ask nobody'),
+      // From a page that edits the text as it is stored.
+      ('Ask <@M:tide|Tide> now', 'Ask <@M:tide|Tide> now'),
+    ]) {
+      check(
+        because: edited,
+        withEditedQuestionText(sent, edited),
+      ).equals(after);
+    }
+    check(withEditedQuestionText('a < b', 'a < c')).equals('a < c');
+  });
+
+  test('what the message box writes reads as it was picked', () {
+    const typed = r'ask @GPT-4 and $Tidy it';
+    final sent =
+        (ComposerMentionTracker()
+              ..add(4, 10, id: 'gpt-4', label: 'GPT-4')
+              ..add(
+                15,
+                20,
+                id: 'sk1',
+                label: 'Tidy',
+                kind: ComposerMentionKind.skill,
+              ))
+            .toWireFormat(typed);
+    check(sent).not((it) => it.equals(typed));
+    check(shownQuestionText(sent)).equals(typed);
+  });
+}

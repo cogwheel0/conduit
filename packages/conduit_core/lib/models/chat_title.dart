@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
+
 /// The title a chat carries until it has a name: Open WebUI and LibreChat
 /// both store this English text, and so does the app.
 const String kNewChatTitle = 'New Chat';
@@ -19,3 +21,8 @@ bool awaitsGeneratedTitle(String title) =>
 /// The name in [title], as it is; empty while the chat has none
 /// ([isPlaceholderChatTitle]).
 String chatNameOf(String title) => isPlaceholderChatTitle(title) ? '' : title;
+
+/// [chatNameOf] as it is drawn: with its title generation off, Open WebUI
+/// stores a chat's first message as the title, with the markup of what was
+/// picked in it. Rename takes [chatNameOf], as it is stored.
+String shownChatNameOf(String title) => shownQuestionText(chatNameOf(title));

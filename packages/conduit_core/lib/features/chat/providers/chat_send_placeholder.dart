@@ -1380,7 +1380,7 @@ Future<List<Map<String, dynamic>>> resolveDurableFilesForTest(
 }) => _resolveDurableFilesFor(ref, attachments, sourceApi: sourceApi);
 
 String _titleFromText(String text) {
-  final trimmed = text.trim();
+  final trimmed = shownQuestionText(text).trim();
   if (trimmed.isEmpty) return kNewChatTitle;
   return trimmed.length <= 50 ? trimmed : trimmed.substring(0, 50);
 }
@@ -1437,7 +1437,9 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
       : _titleSourceOf(
           messages.where((message) => message.role == 'user').lastOrNull,
         );
-  final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final trimmed = shownQuestionText(
+    source,
+  ).trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
 }

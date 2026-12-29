@@ -2251,6 +2251,7 @@ mod tests {
                     answering: false,
                     awaiting_approval: false,
                     read_only: false,
+                    stored_title: None,
                     id: "c1".into(),
                     title: "A chat".into(),
                     updated_at_ms: 1,

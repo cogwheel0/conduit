@@ -5442,7 +5442,8 @@ impl SidebarView {
         self.reveal_row(|r| r.chat_id() == Some(chat_id));
         self.edit_name(
             NameTarget::Chat(chat_id.to_string()),
-            chat.title,
+            // As it is stored: a name drawn otherwise would be saved as such.
+            chat.stored_title.unwrap_or(chat.title),
             window,
             cx,
         );

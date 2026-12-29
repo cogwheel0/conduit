@@ -494,6 +494,38 @@ void main() {
     expect(api.savedTitles, isEmpty);
   });
 
+  testWidgets('a title that holds a picked model shows its name, and Rename '
+      'offers it as it is stored', (tester) async {
+    const stored = '<@M:tide|Tide bell> when?';
+    final server = chat('server').copyWith(title: stored);
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [server],
+        apiService: _TitlingApi(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(
+      ValueKey<String>('drawer-chat-${conversationScopedId(server)}'),
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('@Tide bell when?')),
+      findsOneWidget,
+    );
+
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final renaming = menuOf(tester, server).actions
+        .singleWhere((action) => action.label == l10n.rename)
+        .onSelected();
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.controller.text, stored);
+    await tester.tap(find.text(l10n.cancel));
+    await tester.pumpAndSettle();
+    await renaming;
+  });
+
   for (final refused in [false, true]) {
     testWidgets(
       'a rename ${refused ? 'refused' : 'saved'} once its page has closed '
