@@ -26,7 +26,9 @@ import 'use_https_button.dart';
 /// refuses it is thrown as it is.
 ///
 /// Where [context]'s own notices would be hidden, [tell] says them, and answers
-/// whether it did. [onAsk] runs before the question shows.
+/// whether it did; [offerHttps], given with it, says that the server takes
+/// messages only at its https address, with the way there. [onAsk] runs before
+/// the question shows.
 ///
 /// Through [container], which outlives the widget that asks: the page is drawn
 /// again under the chat's new id.
@@ -36,6 +38,7 @@ Future<bool> runAskingForEarlierMessages(
   Future<void> Function(EarlierMessagesYes? agreed) turn, {
   void Function()? onAsk,
   bool Function(String message)? tell,
+  bool Function()? offerHttps,
   // The message is on its way while its question is open.
 }) => onItsWay(container, () async {
   EarlierMessagesYes? agreed;
@@ -46,7 +49,13 @@ Future<bool> runAskingForEarlierMessages(
     } on EarlierMessagesNotSent catch (refusal) {
       onAsk?.call();
       if (!context.mounted) return false;
-      agreed = await _yesTo(context, container, refusal.earlier, tell);
+      agreed = await _yesTo(
+        context,
+        container,
+        refusal.earlier,
+        tell,
+        offerHttps,
+      );
       if (agreed == null) return false;
     } on TemporaryChatCannotGoOnException catch (refusal) {
       if (!context.mounted) return false;
@@ -64,6 +73,7 @@ Future<EarlierMessagesYes?> _yesTo(
   ProviderContainer container,
   EarlierMessages earlier,
   bool Function(String message)? tell,
+  bool Function()? offerHttps,
 ) async {
   final l10n = AppLocalizations.of(context)!;
   if (!await ThemedDialogs.confirm(
@@ -101,10 +111,12 @@ Future<EarlierMessagesYes?> _yesTo(
     final forHttps =
         error is TemporaryChatNeedsConnectionException && error.httpsOnly;
     final words = forHttps ? l10n.serverTakesHttpsOnly : l10n.errorMessage;
-    if (context.mounted && !(tell?.call(words) ?? false)) {
-      final offers =
-          forHttps &&
-          httpsCanHelp(container.read(activeServerProvider).asData?.value);
+    final offers =
+        forHttps &&
+        httpsCanHelp(container.read(activeServerProvider).asData?.value);
+    if (context.mounted &&
+        !(offers && (offerHttps?.call() ?? false)) &&
+        !(tell?.call(words) ?? false)) {
       // The page's own: the bar can outlast what asked.
       final page = Navigator.of(context, rootNavigator: true).context;
       AdaptiveSnackBar.show(
