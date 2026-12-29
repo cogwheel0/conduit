@@ -23,6 +23,9 @@ void main() {
       ('dart_dagre', 'Apache License'),
       ('KaTeX fonts', 'Khan Academy'),
       ('KaTeX fonts', 'SIL OPEN FONT LICENSE'),
+      // The license itself, not only what names it.
+      ('KaTeX fonts', 'PERMISSION & CONDITIONS'),
+      ('KaTeX fonts', 'TERMINATION'),
       ('Open WebUI icon', 'Timothy Jaeryang Baek'),
       ('ddgs', 'kamranxdev'),
       ('models.dev logos', 'models.dev'),
