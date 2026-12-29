@@ -16289,6 +16289,12 @@ pub struct DraftSave {
     /// All that the message holds beside its words, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The id of the model that somebody picked for this new chat, by hand, by a
+    /// handoff or a link; empty where nobody did, on whatever model it stands.
+    /// Null for one that came with the draft and is not offered now
+    /// (`DraftModelDto.state`): sent as an id, it is picked anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The account that had the chats as it was written, of either server:
     /// refused (`auth.sessionExpired`) once another one has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16310,6 +16316,11 @@ pub struct Draft {
     /// itself, and in the reply to `drafts.save`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DraftItemDto>>,
+    /// The model that somebody picked for a new chat, in the reply to
+    /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<DraftModelDto>,
 }
 
 impl Default for Draft {
@@ -16318,12 +16329,34 @@ impl Default for Draft {
             text: Default::default(),
             stored: default_draft_stored(),
             items: None,
+            model: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftModelDto {
+    /// Empty where words for more than one met: somebody has to pick.
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// `offered`; `looking` while a list is on its way or could not be read; or
+    /// `gone`, also from its own service while another has one of that id. A
+    /// coding agent is always `gone` here: only a window's list
+    /// (`ModelList.agents`) has those.
+    #[serde(default = "default_draft_model_dto_state")]
+    pub state: String,
+}
+
+fn default_draft_model_dto_state() -> String {
+    "gone".to_owned()
 }
 
 /// One thing an unsent message holds beside its words: the `file` or the
@@ -33133,6 +33166,7 @@ pub mod conformance {
         "Draft",
         "DraftFileDto",
         "DraftItemDto",
+        "DraftModelDto",
         "DraftRef",
         "DraftSave",
         "EditAnswer",
@@ -34038,6 +34072,7 @@ pub mod conformance {
             "Draft" => roundtrip::<super::Draft>(json),
             "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
             "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
+            "DraftModelDto" => roundtrip::<super::DraftModelDto>(json),
             "DraftRef" => roundtrip::<super::DraftRef>(json),
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
@@ -34949,11 +34984,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0xb0c68103c25f, // dto Draft
+    0x28cdc6d37f34, // dto Draft
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
+    0xbf6f48210bbf, // dto DraftModelDto
     0xa8d70f7a0ad8, // dto DraftRef
-    0xd7b3754345c0, // dto DraftSave
+    0x41160ffc543a, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xd7f9d2c2fc75, // dto EmbedDocument

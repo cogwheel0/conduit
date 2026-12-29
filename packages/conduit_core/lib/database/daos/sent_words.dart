@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import '../../features/chat/composer/stored_composer_item.dart';
 import '../app_database.dart';
 
 /// The words of a message from the press of Send until it is safe: stored in its
@@ -140,13 +141,10 @@ extension SentWordsRows on AppDatabase {
         updatedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
-    if (withItems) {
-      await composerItemsDao.replace(
-        own,
-        resolved,
-        await composerItemsDao.read(scope, resolved),
-      );
-    }
+    final beside = await composerItemsDao.read(scope, resolved);
+    await composerItemsDao.replace(own, resolved, [
+      ...beside.where((item) => withItems || StoredComposerModel.isOne(item)),
+    ]);
     if (!takes) return;
     // Stored a moment after it is typed, the draft can be behind the message.
     final draft = await composerDraftsDao.readDraft(scope, resolved);

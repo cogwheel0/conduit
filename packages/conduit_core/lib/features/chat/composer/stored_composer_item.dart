@@ -45,6 +45,75 @@ sealed class StoredComposerItem {
   };
 }
 
+/// The model that somebody picked for a new chat, by hand or by a link that names
+/// it: its unsent words are for that one. It is stored with the draft's items, but
+/// only `ComposerDraftStore` finds it there (`readModel`). A version of the app
+/// that doesn't know it leaves it where it is.
+final class StoredComposerModel {
+  const StoredComposerModel({
+    required this.id,
+    required this.name,
+    required this.service,
+    this.hermesOwner,
+  });
+
+  /// The words here are for more than one: somebody has to say which.
+  static const undecided = StoredComposerModel(id: '', name: '', service: '');
+
+  /// The model's own id, and whose it is (`ModelService.storedAs`).
+  final String id;
+  final String service;
+  final String name;
+
+  /// The Hermes connection it is the agent of (`hermesDraftOwnerProvider`): each
+  /// one's has the same id.
+  final String? hermesOwner;
+
+  bool get isUndecided => id.isEmpty;
+
+  String encode() => jsonEncode({
+    'kind': 'model',
+    'id': id,
+    'name': name,
+    'service': service,
+    'hermesOwner': ?hermesOwner,
+  });
+
+  /// Whether [payload] is one, also one that a later version wrote.
+  static bool isOne(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'kind': 'model'} => true,
+        _ => false,
+      };
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// What a draft with [payloads] is for: none where nobody picked one.
+  static StoredComposerModel? among(Iterable<String> payloads) {
+    final models = payloads.where(isOne).toSet();
+    return switch (models.length) {
+      0 => null,
+      1 => switch (jsonDecode(models.single)) {
+        {
+          'id': final String id,
+          'name': final String name,
+          'service': final String service,
+        } && final Map<String, dynamic> model => StoredComposerModel(
+          id: id,
+          name: name,
+          service: service,
+          hermesOwner: model['hermesOwner'] as String?,
+        ),
+        _ => undecided,
+      },
+      _ => undecided,
+    };
+  }
+}
+
 final class StoredComposerFile extends StoredComposerItem {
   const StoredComposerFile({
     this.id,

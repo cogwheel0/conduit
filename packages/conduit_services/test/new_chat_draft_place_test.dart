@@ -7,9 +7,11 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -43,6 +45,19 @@ class _Opening extends OpenWebUiAccountStorageIsolation {
     await open.future;
     return true;
   }
+}
+
+class _Listed extends Models {
+  _Listed(this.listed);
+  final FutureOr<List<Model>> listed;
+  @override
+  Future<List<Model>> build() async => listed;
+}
+
+class _NoDirectModels extends DirectModelDiscoveryController {
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState();
 }
 
 String _principal(String name) => '${name * 8}-0000-4000-8000-000000000000';
@@ -648,6 +663,74 @@ void main() {
       const DraftSave(chatId: 'local:4f1c', text: 'Not this'),
     );
     check(passing.stored).isFalse();
+  });
+
+  group('the model somebody picked for it', () {
+    const direct = Model(id: 'direct:shore:a2l0ZXM', name: 'Kites');
+    late AppDatabase db;
+    late String? hermesOwner;
+    setUp(() {
+      db = database();
+      hermesOwner = 'shed';
+    });
+
+    /// A start of the app, whose server lists [listed], once that is known.
+    Future<DraftsService> run(FutureOr<List<Model>> listed) async {
+      final (:container, :drafts) = start(
+        accountDb: db,
+        also: [
+          modelsProvider.overrideWith(() => _Listed(listed)),
+          hermesDraftOwnerProvider.overrideWithValue(hermesOwner),
+          directModelDiscoveryProvider.overrideWith(_NoDirectModels.new),
+          apiServiceProvider.overrideWithValue(null),
+        ],
+      );
+      container
+        ..listen(modelsProvider, (_, _) {})
+        ..listen(directModelDiscoveryProvider, (_, _) {});
+      await container.read(activeServerProvider.future);
+      await pumpEventQueue();
+      return drafts;
+    }
+
+    Future<DraftModelDto?> model(DraftsService drafts) async =>
+        (await drafts.get(const DraftRef())).model;
+
+    test('is there after a start, as long as anything is unsent', () async {
+      final first = await run([account, agent]);
+      await first.save(DraftSave(text: 'Any herons?', model: agent.id));
+      check(await model(await run([account, agent]))).equals(
+        DraftModelDto(id: agent.id, name: agent.name, state: 'offered'),
+      );
+      final next = await run([account, agent]);
+      await next.save(const DraftSave(text: 'Any herons there?'));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(text: ''));
+      check(await model(next)).isNull();
+      await next.save(const DraftSave(text: 'And terns?', model: ''));
+      check(await model(next)).isNull();
+    });
+
+    test('is never another of its id', () async {
+      final first = await run([account, agent]);
+      Future<String?> state(FutureOr<List<Model>> listed) async =>
+          (await model(await run(listed)))?.state;
+
+      await first.save(DraftSave(text: 'Any herons?', model: agent.id));
+      hermesOwner = 'pier';
+      check(because: 'another Hermes', await state([account, agent]))
+          .equals('gone');
+
+      await first.save(DraftSave(model: direct.id));
+      check(because: "a server's of that id", await state([account, direct]))
+          .equals('gone');
+
+      await first.save(DraftSave(model: account.id));
+      check(await state([agent])).equals('gone');
+      check(await state([account])).equals('offered');
+      check(because: 'still on its way', await state(Completer<List<Model>>().future))
+          .equals('looking');
+    });
   });
 
   test("stays where the app's own message box keeps it, on a host that shows "

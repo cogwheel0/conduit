@@ -38696,6 +38696,11 @@ public struct DraftSave: Codable, Equatable, Sendable {
   public var text: String?
   /// All that the message holds beside its words, in order.
   public var items: [DraftItemDto]?
+  /// The id of the model that somebody picked for this new chat, by hand, by a
+  /// handoff or a link; empty where nobody did, on whatever model it stands.
+  /// Null for one that came with the draft and is not offered now
+  /// ([DraftModelDto.state]): sent as an id, it is picked anew.
+  public var model: String?
   /// The account that had the chats as it was written, of either server:
   /// refused (`auth.sessionExpired`) once another one has them.
   public var account: String?
@@ -38705,12 +38710,14 @@ public struct DraftSave: Codable, Equatable, Sendable {
     folderId: String? = nil,
     text: String? = nil,
     items: [DraftItemDto]? = nil,
+    model: String? = nil,
     account: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
     self.text = text
     self.items = items
+    self.model = model
     self.account = account
   }
 
@@ -38719,6 +38726,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case folderId
     case text
     case items
+    case model
     case account
   }
 
@@ -38728,6 +38736,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.text = try container.decodeIfPresent(String.self, forKey: .text)
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
+    self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
   }
 
@@ -38737,6 +38746,7 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encodeIfPresent(self.text, forKey: .text)
     try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
   }
 }
@@ -38751,21 +38761,28 @@ public struct Draft: Codable, Equatable, Sendable {
   /// What it holds beside its words. Null from a host that keeps that
   /// itself, and in the reply to `drafts.save`.
   public var items: [DraftItemDto]?
+  /// The model that somebody picked for a new chat, in the reply to
+  /// `drafts.get`. Null where nobody did, or nothing is unsent: the usual one
+  /// then.
+  public var model: DraftModelDto?
 
   public init(
     text: String = "",
     stored: Bool = true,
-    items: [DraftItemDto]? = nil
+    items: [DraftItemDto]? = nil,
+    model: DraftModelDto? = nil
   ) {
     self.text = text
     self.stored = stored
     self.items = items
+    self.model = model
   }
 
   private enum CodingKeys: String, CodingKey {
     case text
     case stored
     case items
+    case model
   }
 
   public init(from decoder: Decoder) throws {
@@ -38773,6 +38790,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
     self.stored = try container.decodeIfPresent(Bool.self, forKey: .stored) ?? true
     self.items = try container.decodeIfPresent([DraftItemDto].self, forKey: .items)
+    self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -38780,6 +38798,50 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encode(self.text, forKey: .text)
     try container.encode(self.stored, forKey: .stored)
     try container.encodeIfPresent(self.items, forKey: .items)
+    try container.encodeIfPresent(self.model, forKey: .model)
+  }
+}
+
+/// The model that a new chat's unsent words are for. No other takes its place by
+/// itself.
+public struct DraftModelDto: Codable, Equatable, Sendable {
+  /// Empty where words for more than one met: somebody has to pick.
+  public var id: String
+  public var name: String
+  /// `offered`; `looking` while a list is on its way or could not be read; or
+  /// `gone`, also from its own service while another has one of that id. A
+  /// coding agent is always `gone` here: only a window's list
+  /// (`ModelList.agents`) has those.
+  public var state: String
+
+  public init(
+    id: String,
+    name: String = "",
+    state: String = "gone"
+  ) {
+    self.id = id
+    self.name = name
+    self.state = state
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case state
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.state = try container.decodeIfPresent(String.self, forKey: .state) ?? "gone"
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.state, forKey: .state)
   }
 }
 
@@ -59203,6 +59265,7 @@ public enum Conformance {
     "Draft",
     "DraftFileDto",
     "DraftItemDto",
+    "DraftModelDto",
     "DraftRef",
     "DraftSave",
     "EditAnswer",
@@ -60094,6 +60157,7 @@ public enum Conformance {
     case "Draft": return try json.roundTrip(Draft.self)
     case "DraftFileDto": return try json.roundTrip(DraftFileDto.self)
     case "DraftItemDto": return try json.roundTrip(DraftItemDto.self)
+    case "DraftModelDto": return try json.roundTrip(DraftModelDto.self)
     case "DraftRef": return try json.roundTrip(DraftRef.self)
     case "DraftSave": return try json.roundTrip(DraftSave.self)
     case "EditAnswer": return try json.roundTrip(EditAnswer.self)
@@ -60995,11 +61059,12 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0xb0c68103c25f, // dto Draft
+  0x28cdc6d37f34, // dto Draft
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
+  0xbf6f48210bbf, // dto DraftModelDto
   0xa8d70f7a0ad8, // dto DraftRef
-  0xd7b3754345c0, // dto DraftSave
+  0x41160ffc543a, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xd7f9d2c2fc75, // dto EmbedDocument

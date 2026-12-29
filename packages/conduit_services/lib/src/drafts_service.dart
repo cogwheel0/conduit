@@ -4,7 +4,16 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show FindingModel, NoModel, UsesModel;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider;
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
+    show isTerminalAgentModelId;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show accountStoreForRead, kAccountRightsWait;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -17,6 +26,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -68,11 +78,40 @@ final class DraftsService {
     return Draft(
       text: await store.read(context.scope, context.chatId) ?? '',
       items: await _items?.read(context),
+      model: ref.chatId == null ? await _modelOf(context) : null,
+    );
+  }
+
+  Future<DraftModelDto?> _modelOf(ComposerDraftContext context) async {
+    final model = await context.store?.readModel(context.scope, context.chatId);
+    if (model == null) return null;
+    return DraftModelDto(
+      id: model.id,
+      name: model.name,
+      state: isTerminalAgentModelId(model.id)
+          ? 'gone'
+          : switch (draftModelNow(_container.read, model)) {
+              UsesModel() => 'offered',
+              FindingModel() => 'looking',
+              NoModel() => 'gone',
+            },
+    );
+  }
+
+  StoredComposerModel _picked(String id) {
+    final listed = [
+      ...?_container.read(modelsProvider).value,
+      ...?_container.read(directModelDiscoveryProvider).value?.models,
+    ].where((model) => model.id == id).firstOrNull;
+    return storedModel(
+      _container.read,
+      listed ?? Model(id: id, name: id),
+      listed: listed != null,
     );
   }
 
   Future<Draft> save(DraftSave request) async {
-    final DraftSave(:text, :items, :account) = request;
+    final DraftSave(:text, :items, :account, :model) = request;
     if (account != null) {
       // The place found from here on is this account's ([_checkAccount]).
       if (_account().id == null) await _serverKnown();
@@ -91,6 +130,14 @@ final class DraftsService {
     if (store == null) return Draft(text: text ?? '', stored: false);
     try {
       sameAccount();
+      // First: the words never stand there without the model they are for.
+      if (model != null && request.chatId == null) {
+        await store.saveModel(
+          context.scope,
+          context.chatId,
+          model.isEmpty ? null : _picked(model),
+        );
+      }
       if (text != null) await store.save(context.scope, context.chatId, text);
       if (items != null &&
           await _items?.save(context, items, atWrite: sameAccount) == false) {
