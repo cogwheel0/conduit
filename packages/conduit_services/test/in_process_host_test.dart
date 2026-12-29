@@ -140,6 +140,46 @@ void main() {
     check(page.id).equals('message-actions');
   });
 
+  test('a chat goes on with the model picked in the box its first message came '
+      'from, not with one that waits in another', () async {
+    await startApp();
+    final provider = await ScriptedOpenAi.start();
+    addTearDown(provider.close);
+    final saved = await DirectService(runtime.container).save(
+      DirectConnectionEdit(
+        name: 'Scripted',
+        kind: DirectKind.openai,
+        baseUrl: provider.baseUrl,
+        manualModelIds: const <String>['kestrel', 'owl'],
+      ),
+    );
+    final connection = saved.connections.single.id;
+    final kestrel = DirectModelId.encode(connection, 'kestrel');
+    final owl = DirectModelId.encode(connection, 'owl');
+    final (host, _) = await startHost();
+    final phone = connect(host, 'phone');
+    await phone.handshake();
+    await phone.ask(
+      ConduitMethods.modelsSelect,
+      SelectModel(id: kestrel).toJson(),
+    );
+    for (final (picked, goesOn) in [('', owl), (kestrel, kestrel)]) {
+      final accepted = SendTurnAccepted.fromJson(
+        await phone.ask(
+          ConduitMethods.turnsSend,
+          SendTurn(model: owl, text: 'High tide?', picked: picked).toJson(),
+        ),
+      );
+      final list = ModelList.fromJson(
+        await phone.ask(
+          ConduitMethods.modelsList,
+          ModelListQuery(chatId: accepted.chatId).toJson(),
+        ),
+      );
+      check(because: 'picked: $picked', list.selectedId).equals(goesOn);
+    }
+  });
+
   test('a turn streams to completion with no frame to come, and its chat is '
       'listed with the network down', () async {
     await startApp();

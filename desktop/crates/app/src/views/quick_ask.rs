@@ -829,7 +829,9 @@ impl QuickAskView {
             self.send_here(options, pending, model, Some(used), window, cx);
             return;
         }
-        let turn = options.into_turn(text.clone(), None, false);
+        let mut turn = options.into_turn(text.clone(), None, false);
+        // Its box is not New Chat's, whose pick may wait.
+        turn.picked.get_or_insert_default();
         let call = self
             .stores
             .connection

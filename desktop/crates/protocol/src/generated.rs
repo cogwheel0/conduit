@@ -20430,6 +20430,14 @@ pub struct SendTurn {
     /// draft stays as it is.
     #[serde(default)]
     pub from_draft: bool,
+    /// The model picked by hand in the message box this message comes from,
+    /// where it starts a chat: that chat goes on with it, whatever model this one
+    /// message, or its comparison, goes to. Empty when none was picked in that
+    /// box, as in Quick Ask or on a folder's page: a pick that waits in New Chat
+    /// stays there. Null for a caller that doesn't say: New Chat's pick goes to
+    /// the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<String>,
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -35703,7 +35711,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0xe6a38485dc61, // dto SendTurn
+    0x42a5cb0c6d09, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult
