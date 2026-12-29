@@ -333,6 +333,7 @@ class ComposerDraftStore {
     SentWords words,
     List<String> items, {
     StoredComposerModel? model,
+    bool takes = false,
   }) {
     _going.add(id);
     return _queue(() async {
@@ -345,6 +346,7 @@ class ComposerDraftStore {
         words,
         items,
         model: model?.encode(),
+        takes: takes,
       );
     });
   }
@@ -519,6 +521,16 @@ class ComposerDraftStore {
   Future<List<String>> readItems(String scope, String chatId) => _withTakenBack(
     scope,
     chatId,
+    () async => [
+      ...(await _database.composerItemsDao.read(scope, chatId)).where(
+        _isNoModel,
+      ),
+    ],
+  );
+
+  /// [readItems], with nothing put back that the draft's window has not seen:
+  /// for who writes them anew.
+  Future<List<String>> itemsThere(String scope, String chatId) => _queue(
     () async => [
       ...(await _database.composerItemsDao.read(scope, chatId)).where(
         _isNoModel,

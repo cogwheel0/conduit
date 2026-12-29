@@ -13,6 +13,14 @@ final class WaitingMessage {
   List<String> _items = const [];
   bool _awaitsChat = false;
 
+  /// Whether what it is now could not be written.
+  bool get failed => _failed;
+  bool _failed = false;
+
+  /// The message box still has it: once it is stored here, the stored draft is
+  /// empty, in the same write.
+  bool takesDraft = false;
+
   String get id => _row.id;
 
   /// Done once what was said of it so far is on the disk, or can't be.
@@ -32,6 +40,7 @@ final class WaitingMessage {
       ..store = from.store
       ..words = words
       ..then((store) async {
+        _failed = true;
         final now = await items(_items);
         if (_row.over) return;
         final there = await store.waiting(
@@ -41,8 +50,11 @@ final class WaitingMessage {
           words,
           now,
           model: model,
+          takes: takesDraft,
         );
+        takesDraft = false;
         _items = now;
+        _failed = false;
         if (!there) _awaitChat(store, from.chatId).ignore();
       }).ignore();
   }
@@ -62,6 +74,17 @@ final class WaitingMessage {
     } finally {
       _awaitsChat = false;
     }
+  }
+
+  /// Its queue is gone, and nobody has it: it is in the draft when that is read
+  /// next.
+  void leave() {
+    if (_row._before == null) return;
+    // What is still to be written is, first.
+    _row.then((store) async {
+      _row.over = true;
+      store.notSent(id);
+    }).ignore();
   }
 
   /// It was taken out of the queue.

@@ -27,6 +27,8 @@ import 'package:conduit_core/features/chat/providers/answer_requested_at.dart'
     show heldAnswersProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show windowsKeepDraftsProvider;
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerFile;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -156,6 +158,7 @@ import 'files_service.dart';
 import 'hermes_cards_service.dart';
 import 'hermes_connection.dart' show HermesConnectionKey;
 import 'direct_files_service.dart';
+import 'draft_items_service.dart';
 import 'hermes_files_service.dart';
 import 'model_refusals.dart';
 import 'hermes_service.dart';
@@ -362,6 +365,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// whether they are about to be settled.
   final Set<String?> _queuedFiles = <String?>{};
   bool _settlingFiles = false;
+
+  /// Where the drafts have their copies of files; none where the app's own
+  /// composer keeps them.
+  DraftItemsService? draftItems;
+
+  /// The drafts' own copies of [_queuedFiles], by the files' ids, and those that
+  /// are being made ([_copyQueued]).
+  final Map<String, String> _queuedCopies = <String, String>{};
+  final Set<Future<void>> _copying = <Future<void>>{};
 
   /// The clock and the pause the waits before a turn ([_untilQuiet],
   /// [_settleBeforeTurn]) measure and wait with; a test passes its own.
@@ -5419,6 +5431,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     account.require('the chat opened');
     late final _ChatSession session;
+    final owner = _container.read(primaryAccountProvider).id;
     final scope = ChatSessionScope.open(
       _container,
       isShown: () => switch (session.chatId) {
@@ -5450,6 +5463,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           ),
         ),
         windowsKeepDraftsProvider.overrideWithValue(!_followsAppChat),
+        waitingFilesProvider.overrideWith((_) => _waitingFilesOf(owner)),
         // A batch of queued messages goes out through [_run], so it is
         // followed and published like a turn a window started.
         chatDraftQueueSendProvider.overrideWithValue(

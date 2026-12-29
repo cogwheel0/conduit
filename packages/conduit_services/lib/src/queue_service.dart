@@ -48,6 +48,28 @@ extension TurnsQueue on TurnsService {
     return state.copyWith(answering: facts.answering, stop: facts.stop);
   }
 
+  /// Done once the copies of queued files that are being made are.
+  Future<void> queuedCopiesMade() => Future.wait([..._copying]);
+
+  /// `queue.add`, answered once the message is stored, where it can be: until
+  /// then only the window has it. [QueueState.kept] says whether it is.
+  Future<QueueState> queueAddStored(QueueAdd request) async {
+    final state = await queueAddToShown(request);
+    final session = _sessionOf(request.chatId);
+    if (session == null || session.root || session.scope.isDisposed) {
+      return state;
+    }
+    final scope = session.scope.container;
+    if (scope.read(activeChatDraftQueueProvider) case final queue?
+        when state.kept) {
+      final kept = await scope
+          .read(chatDraftQueueProvider.notifier)
+          .allKept(queue);
+      return state.copyWith(kept: kept);
+    }
+    return state;
+  }
+
   /// `queue.add`: [queueAdd], its context and held files judged for the model the
   /// message will go to ([_shownModel]), whichever wrote the running answer. Only
   /// judged: the scope keeps the running answer's model until the batch goes.
@@ -132,6 +154,7 @@ extension TurnsQueue on TurnsService {
       final state = _enqueue(session, request, model: model);
       _queuedFiles.addAll(held.keys);
       _directFiles?.queuedIn(request.chatId, held.keys);
+      _copyQueued(session, held.values);
       return state;
     } on RpcError {
       tray.clearAll();
@@ -213,6 +236,7 @@ extension TurnsQueue on TurnsService {
         debugMessage: 'the answer ended before the message was queued',
       );
     }
+    if (request.fromDraft) queue.takeFromDraft(draft.id);
     final first = queue.takeLifetimeNotice();
     return _publishQueue(session, force: true).copyWith(firstInSession: first);
   }
@@ -403,6 +427,7 @@ extension TurnsQueue on TurnsService {
     final facts = scope.read(composerBusyFactsProvider);
     final busy = QueueState(
       chatId: chatId,
+      kept: scope.read(queueIsKeptProvider),
       offer: facts.queue,
       answering: facts.answering,
       stop: facts.stop,

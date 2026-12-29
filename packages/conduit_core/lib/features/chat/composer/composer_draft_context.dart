@@ -116,14 +116,19 @@ typedef ComposerDraftRead = T Function<T>(ProviderListenable<T> provider);
 /// Stored chats use the same account/provenance database as their messages.
 /// Draft rows stay outside chat history, sync payloads, and the send queue.
 final composerDraftContextProvider = Provider<ComposerDraftContext>(
-  (ref) => resolveComposerDraftContext(
-    ref.watch,
-    active: ref.watch(activeConversationProvider),
-    selected: ref.watch(selectedModelProvider),
-    pendingFolderId: ref.watch(newChatDraftFolderProvider),
-    temporaryEnabled: openChatIsTemporary(ref.watch),
-  ),
+  openChatDraftContext,
 );
+
+/// [composerDraftContextProvider] of the chat open where [ref] is: a chat scope
+/// makes its own.
+ComposerDraftContext openChatDraftContext(Ref ref) =>
+    resolveComposerDraftContext(
+      ref.watch,
+      active: ref.watch(activeConversationProvider),
+      selected: ref.watch(selectedModelProvider),
+      pendingFolderId: ref.watch(newChatDraftFolderProvider),
+      temporaryEnabled: openChatIsTemporary(ref.watch),
+    );
 
 /// Where [active]'s composer draft lives (or a new chat's, in
 /// [pendingFolderId], when [active] is null): its owner, scope, chat id and

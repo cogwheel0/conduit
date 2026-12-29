@@ -606,7 +606,6 @@ final class AccountsService {
     await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfLibreChat(accountId);
-    waiting?.forget(accountId);
     return _result(AccountChangeOutcome.done, announce: true);
   }
 
@@ -896,9 +895,6 @@ final class AccountsService {
     final outcome = await _container
         .read(primaryAccountSwitcherProvider)
         .signOutOfOpenWebUi(request.accountId, force: request.force);
-    if (outcome != OpenWebUiAccountChangeResult.blockedByActiveReply) {
-      waiting?.forget(request.accountId);
-    }
     return _result(await _settled(_outcome(outcome)), announce: true);
   }
 

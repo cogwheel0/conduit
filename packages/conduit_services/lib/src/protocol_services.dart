@@ -292,20 +292,19 @@ final class ProtocolServices {
     final waiting = shared
         ? null
         : WaitingMessages(
-            container,
             chats: () => turns.chatsAnAccountChangeEnds,
-            draftOf: (chatId) => _drafts!.contextFor(chatId, null),
-            copy: (name, bytes) => _draftItems!.keep(name, bytes),
+            copied: turns.queuedCopiesMade,
           );
     _drafts = DraftsService(
       container,
-      waiting: waiting,
       temporary: temporary,
       windowsPickModels: !shared,
       items: _draftItems = shared ? null : DraftItemsService(container),
       modelsChanged: () => events.emit(ConduitEventSpecs.modelsChanged, null),
     );
-    turns.keepsSent = drafts.keepSent;
+    turns
+      ..keepsSent = drafts.keepSent
+      ..draftItems = _draftItems;
     drafts
       ..readsChat = turns.readChat
       ..hermesElsewhere = hermes.connection.elsewhere;

@@ -44,7 +44,6 @@ import 'hermes_service.dart';
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
-import 'waiting_messages.dart';
 
 /// The account that has the chats: no [id] while it isn't known yet, and
 /// Open WebUI's [session] alone, as LibreChat's opens for its account's user
@@ -65,12 +64,10 @@ final class DraftsService {
     required TemporaryChats temporary,
     bool windowsPickModels = false,
     DraftItemsService? items,
-    WaitingMessages? waiting,
     void Function()? modelsChanged,
   }) : _temporary = temporary,
        _modelsChanged = modelsChanged,
        _items = items,
-       _waiting = waiting,
        _windowsPickModels = windowsPickModels;
 
   final ProviderContainer _container;
@@ -91,7 +88,6 @@ final class DraftsService {
 
   /// None where the app's own composer stores what it holds.
   final DraftItemsService? _items;
-  final WaitingMessages? _waiting;
 
   /// Whether each window shows a model of its own. The app's selected one is
   /// then no window's, and a new chat has one draft, whatever model it is for;
@@ -116,19 +112,15 @@ final class DraftsService {
         // Not now: they are left out, and wait for the next read.
       }
     }
-    return _inDraft(context, (kept) async {
-      final stored = await store.readAll(context.scope, context.chatId);
-      return Draft(
-        text: kept?.text ?? stored.text,
-        items: _items == null
-            ? null
-            : DraftItemsService.told(kept?.items ?? stored.items),
-        model: switch (stored.model) {
-          final model? when ref.chatId == null => _told(model),
-          _ => null,
-        },
-      );
-    }, tells: true);
+    final stored = await store.readAll(context.scope, context.chatId);
+    return Draft(
+      text: stored.text,
+      items: _items == null ? null : DraftItemsService.told(stored.items),
+      model: switch (stored.model) {
+        final model? when ref.chatId == null => _told(model),
+        _ => null,
+      },
+    );
   }
 
   /// What was given back to the windows' chats of a sign-in, until one has said that
@@ -238,12 +230,6 @@ final class DraftsService {
     );
   }
 
-  Future<T> _inDraft<T>(
-    ComposerDraftContext draft,
-    Future<T> Function(MessagesInDraft? kept) work, {
-    bool tells = false,
-  }) => _waiting?.inDraft(draft, work, tells: tells) ?? work(null);
-
   Future<Draft> save(DraftSave request) async {
     final DraftSave(:text, :items, :account, :model) = request;
     if (account != null) {
@@ -266,7 +252,7 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     try {
-      Future<bool> inTurn() => _inDraft(context, (kept) async {
+      Future<bool> save() async {
         sameAccount();
         // First: the words never stand there without the model they are for.
         if (model != null && request.chatId == null) {
@@ -277,24 +263,16 @@ final class DraftsService {
           );
         }
         if (text != null) {
-          final stored = kept?.behind(text) ?? text;
-          await store.save(context.scope, context.chatId, stored);
-          kept?.text = text;
+          await store.save(context.scope, context.chatId, text);
         }
         if (items == null || _items == null) return true;
-        final stored = await _items.save(
-          context,
-          items,
-          atWrite: sameAccount,
-          beside: kept?.beside ?? const [],
-        );
-        if (stored != null) kept?.items = stored;
-        return stored != null;
-      });
+        return await _items.save(context, items, atWrite: sameAccount) != null;
+      }
+
       final stored =
           await (items == null || _items == null
-              ? inTurn()
-              : _items.beforeSave(items, inTurn));
+              ? save()
+              : _items.beforeSave(items, save));
       if (!stored) return Draft(text: text ?? '', stored: false);
     } on StateError catch (error) {
       DebugLogger.warning(
@@ -321,23 +299,19 @@ final class DraftsService {
       // The app's own composer sends all but a follow-up.
       final fromBox = !_windowsPickModels && !request.followUp;
       final draft = await contextFor(request.chatId, request.folderId);
-      Future<SentMessage?> keep() async {
-        final sent = _container
-            .read(sentMessagesProvider)
-            .keep(
-              draft,
-              request.text,
-              model: _sentTo(request),
-              plain: _windowsPickModels,
-              withItems: fromBox || request.fromDraft,
-              takes: request.fromDraft,
-              boxHasIt: fromBox,
-            );
-        await sent?.stored;
-        return sent;
-      }
-
-      return await (_waiting?.withoutThem(draft, keep) ?? keep());
+      final sent = _container
+          .read(sentMessagesProvider)
+          .keep(
+            draft,
+            request.text,
+            model: _sentTo(request),
+            plain: _windowsPickModels,
+            withItems: fromBox || request.fromDraft,
+            takes: request.fromDraft,
+            boxHasIt: fromBox,
+          );
+      await sent?.stored;
+      return sent;
     } on Object catch (error) {
       DebugLogger.warning(
         'sent-words-not-kept',

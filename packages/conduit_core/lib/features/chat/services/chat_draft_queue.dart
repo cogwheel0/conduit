@@ -40,7 +40,10 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show isHermesDesktopComposer, mentionsGoAsMarkup;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
-    show composerDraftContextProvider, windowsKeepDraftsProvider;
+    show
+        composerDraftContextProvider,
+        openChatDraftContext,
+        windowsKeepDraftsProvider;
 import 'package:conduit_core/features/chat/composer/draft_items.dart'
     show draftItemsProvider;
 import 'package:conduit_core/features/chat/composer/draft_model.dart'
@@ -246,22 +249,6 @@ final chatDraftQueueProvider =
     NotifierProvider<ChatDraftQueueController, List<ChatDraftQueue>>(
       ChatDraftQueueController.new,
     );
-
-/// The queue's share of a chat scope (see `chatSessionScopeOverrides`): the
-/// queue itself and everything derived from the scope's chat, made again in
-/// the scope so they follow its conversation and answer, not the root's.
-List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
-  chatMainAnswerActiveProvider.overrideWith(_chatMainAnswerActive),
-  chatDraftQueueOfferProvider.overrideWith(_chatDraftQueueOffer),
-  activeChatDraftQueueProvider.overrideWith(_activeChatDraftQueue),
-  chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
-  queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
-  chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
-  queueOutlivesAccountProvider.overrideWithValue(false),
-  queueIsKeptProvider.overrideWithValue(false),
-  chatDraftQueueAdmissionWaitProvider.overrideWith(_turnGateAdmissionWait),
-  chatTurnHoldsProvider.overrideWith(ChatTurnHolds.new),
-];
 
 /// What the user was asked before a batch goes, and answered.
 typedef _BatchAnswers = ({

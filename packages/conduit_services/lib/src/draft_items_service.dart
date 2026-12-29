@@ -142,15 +142,13 @@ final class DraftItemsService {
     ];
   }
 
-  /// [draft] holds exactly [items] from now on, and [beside] behind them,
-  /// which windows don't know of. A copy that is not this account's is not
-  /// named. The answer is [items] as they are stored: null for a deleted chat's,
-  /// which holds nothing. Nothing is written when [atWrite] throws.
+  /// [draft] holds exactly [items] from now on. A copy that is not this account's
+  /// is not named. The answer is [items] as they are stored: null for a deleted
+  /// chat's, which holds nothing. Nothing is written when [atWrite] throws.
   Future<List<String>?> save(
     ComposerDraftContext draft,
     List<DraftItemDto> items, {
     required void Function() atWrite,
-    List<String> beside = const [],
   }) async {
     final save = _begin(items);
     List<String>? stored;
@@ -160,7 +158,6 @@ final class DraftItemsService {
         items,
         save,
         atWrite: atWrite,
-        beside: beside,
       );
     } finally {
       _saving.removeWhere((other) => identical(other.names, save.names));
@@ -211,10 +208,9 @@ final class DraftItemsService {
     List<DraftItemDto> items,
     _Save save, {
     required void Function() atWrite,
-    required List<String> beside,
   }) async {
     final store = draft.store!;
-    final before = await store.readItems(draft.scope, draft.chatId);
+    final before = await store.itemsThere(draft.scope, draft.chatId);
     final had = {
       for (final payload in before) ?StoredComposerItem.keptName(payload),
     };
@@ -225,11 +221,10 @@ final class DraftItemsService {
       for (final payload in before)
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
-    final all = [...after, ...beside];
     atWrite();
-    if (!await store.saveItems(draft.scope, draft.chatId, all)) return null;
+    if (!await store.saveItems(draft.scope, draft.chatId, after)) return null;
     final names = {
-      for (final payload in all) ?StoredComposerItem.keptName(payload),
+      for (final payload in after) ?StoredComposerItem.keptName(payload),
     };
     for (final other in _saving) {
       // Another account can be in charge by now: what this one let go of is not

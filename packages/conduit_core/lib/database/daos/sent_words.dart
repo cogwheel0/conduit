@@ -247,24 +247,35 @@ extension SentWordsRows on AppDatabase {
         ...beside.where((item) => !StoredComposerModel.isOne(item)),
       ?model,
     ]);
-    if (!takes) return;
+    if (takes) await _take(scope, resolved, words, withItems: withItems);
+  });
+
+  /// [words] are out of the draft [scope]/[chatId], with what is beside its words
+  /// where that went along ([withItems]).
+  Future<void> _take(
+    String scope,
+    String chatId,
+    SentWords words, {
+    required bool withItems,
+  }) async {
     // Stored a moment after it is typed, the draft can be behind the message.
-    final draft = await composerDraftsDao.readDraft(scope, resolved);
+    final draft = await composerDraftsDao.readDraft(scope, chatId);
     if (draft != null && words.text.startsWith(draft.content.trim())) {
       await composerDraftsDao.saveDraft(
         scope: scope,
-        chatId: resolved,
+        chatId: chatId,
         content: '',
         updatedAt: draft.updatedAt,
       );
     }
-    if (withItems) await composerItemsDao.discardChat(scope, resolved);
-  });
+    if (withItems) await composerItemsDao.discardChat(scope, chatId);
+  }
 
   /// Message [id] waits in the queue of the chat whose draft is [scope]/[chatId],
   /// with [items] beside its words. A chat that isn't stored yet has no draft of
   /// its own: until it is ([placeWaitingWords]) they are New Chat's, with the
-  /// [model] they are for. Whether they are where they belong.
+  /// [model] they are for. With [takes] they are out of the draft then. Whether
+  /// they are where they belong.
   Future<bool> putWaitingWords(
     String id,
     String scope,
@@ -272,6 +283,7 @@ extension SentWordsRows on AppDatabase {
     SentWords words,
     List<String> items, {
     required String? model,
+    bool takes = false,
   }) => transaction(() async {
     await dropSentWords(id);
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
@@ -294,6 +306,7 @@ extension SentWordsRows on AppDatabase {
       ...items,
       if (gone) ?model,
     ]);
+    if (takes) await _take(scope, resolved, words, withItems: true);
     return !gone;
   });
 
