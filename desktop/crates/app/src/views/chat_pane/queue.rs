@@ -1,6 +1,7 @@
 //! The messages waiting in the open chat: editing, removing and sending one,
 //! and the same for a Hermes chat's queue, which its gateway holds.
 
+use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -95,15 +96,44 @@ impl ChatPane {
     }
 
     pub fn remove_queued(&mut self, draft_id: &str, cx: &mut Context<Self>) {
-        let waited = self.first_unqueues(draft_id, None, cx);
-        if let Some(chat) = &self.chat {
-            chat.store
-                .update(cx, |s, cx| s.queue_remove(draft_id, cx))
-                .detach();
-        }
-        if waited || self.chat.is_some() {
+        // Waiting for the chat itself, it has no Undo.
+        if self.first_unqueues(draft_id, None, cx) {
             let text = cx.l10n().queued_draft_removed();
             self.toast(NoticeLevel::Info, text, cx);
+            return;
+        }
+        let Some(chat) = &self.chat else {
+            return;
+        };
+        let task = chat.store.update(cx, |s, cx| s.queue_remove(draft_id, cx));
+        cx.spawn(async move |this, cx| {
+            let Some(removed) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let text = cx.l10n().queued_draft_removed();
+                if removed.undo {
+                    // The card says it, beside Undo.
+                    announce(text, Priority::Medium, cx);
+                } else {
+                    this.toast(NoticeLevel::Info, text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Puts back a message just removed.
+    pub fn restore_queued(&mut self, draft_id: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = &self.chat {
+            (chat.store).update(cx, |s, cx| s.queue_restore(draft_id, cx));
+        }
+    }
+
+    /// Takes one file out of a queued message.
+    pub fn remove_queued_file(&mut self, draft_id: &str, key: &str, cx: &mut Context<Self>) {
+        if let Some(chat) = &self.chat {
+            (chat.store).update(cx, |s, cx| s.queue_remove_file(draft_id, key, cx));
         }
     }
 

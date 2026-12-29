@@ -65,7 +65,7 @@ use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
-    HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
+    HermesQueueEditing, QueueEditing, QueueShown, hermes_queue_panel, queue_panel,
 };
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::Transcript;
@@ -4542,7 +4542,7 @@ impl ChatPane {
         let hermes = self.hermes_docked(window, cx);
         let queue = self.shown_store(cx).and_then(|store| {
             let t = cx.conduit().clone();
-            let queue = store.read(cx).queue.clone();
+            let queue = QueueShown::of(store.read(cx));
             let pane = cx.entity().downgrade();
             queue_panel(&queue, self.queue_edit.as_ref(), pane, &t, window, cx)
         });

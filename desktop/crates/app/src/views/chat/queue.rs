@@ -4,6 +4,8 @@
 //! Each row shows a message's text and its files, with Edit, Remove and
 //! Stop & Send (send it now, stopping the answer); the rest go out together
 //! as one message when the answer ends. A row being sent cannot be changed.
+//! Each file says whether it is still uploading or failed, and can be taken
+//! out by itself. A message just removed leaves Undo in its place.
 //! The card says when the queue waits for a file, or why a batch was not
 //! sent, with Try Again.
 //!
@@ -15,7 +17,11 @@ use std::rc::Rc;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton};
-use conduit_protocol::{HermesQueuedTurnDto, QueuePhase, QueueState, QueuedDraftDto};
+use conduit_components::views::primitives::spinner;
+use conduit_protocol::{
+    HermesQueuedTurnDto, QueueDraftReadiness, QueuePhase, QueueState, QueuedAttachmentStatus,
+    QueuedDraftDto,
+};
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
@@ -23,7 +29,9 @@ use gpui_kit::{
     AnyElement, App, ElementId, Entity, FontWeight, Role, SharedString, Window, div, px,
 };
 
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::stores::chat::ChatStore;
+use crate::stores::chat::queue_calls::RemovedDraft;
 use crate::views::chat_pane::ChatPane;
 use crate::views::chat_pane::send_refusal::queue_refusal_text;
 
@@ -39,23 +47,243 @@ fn shown(draft: &QueuedDraftDto) -> &str {
     draft.shown_text.as_deref().unwrap_or(&draft.text)
 }
 
-/// The queue card, or nothing while nothing is queued.
+/// What the card shows of a chat's queue.
+pub struct QueueShown {
+    pub queue: QueueState,
+    /// Messages just removed that Undo can put back.
+    pub removed: Vec<RemovedDraft>,
+    /// Messages with a change on its way, which take no other meanwhile.
+    pub busy: std::collections::HashSet<String>,
+}
+
+impl QueueShown {
+    pub fn of(chat: &ChatStore) -> Self {
+        Self {
+            queue: chat.queue.clone(),
+            removed: chat.queue_card.undo_offered(&chat.queue).cloned().collect(),
+            busy: chat.queue_card.busy.clone(),
+        }
+    }
+
+    /// The card's rows: the messages, each removed one where it stood.
+    fn rows(&self) -> Vec<Row<'_>> {
+        let mut rows: Vec<Row> = self.queue.drafts.iter().map(Row::Queued).collect();
+        // The last one's index counts none of those removed before it.
+        for removed in self.removed.iter().rev() {
+            rows.insert(removed.index.min(rows.len()), Row::Removed(&removed.draft));
+        }
+        rows
+    }
+}
+
+enum Row<'a> {
+    Queued(&'a QueuedDraftDto),
+    Removed(&'a QueuedDraftDto),
+}
+
+/// What a row says, and its actions beside it; in a card too narrow for both,
+/// under it.
+fn words_and_actions(
+    words: AnyElement,
+    actions: Vec<AnyElement>,
+    t: &ConduitTheme,
+) -> [AnyElement; 2] {
+    let words = div()
+        .flex_1()
+        .flex_basis(px(200.))
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(icon(IconName::Clock, 13., t.roles.text_subtle))
+        .child(words);
+    let actions = div()
+        .max_w_full()
+        .ml_auto()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap(px(8.))
+        .children(actions);
+    [words.into_any_element(), actions.into_any_element()]
+}
+
+/// "Removed from queue", with Undo.
+fn removed_row(
+    draft: &QueuedDraftDto,
+    (i, rows): (usize, usize),
+    busy: bool,
+    pane: gpui_kit::WeakEntity<ChatPane>,
+    l10n: &L10n,
+    t: &ConduitTheme,
+) -> AnyElement {
+    let id = draft.id.clone();
+    let text = l10n.queued_draft_removed();
+    div()
+        .id(ElementId::NamedInteger("queue-removed".into(), i as u64))
+        .role(Role::ListItem)
+        .aria_label(SharedString::from(text.clone()))
+        .aria_position_in_set(i + 1)
+        .aria_size_of_set(rows)
+        .min_h(px(t.metrics.row_height + 10.))
+        .py(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(t.metrics.control))
+                .text_color(t.roles.text_subtle)
+                .child(SharedString::from(text)),
+        )
+        .child(
+            Button::new(
+                ElementId::NamedInteger("queue-undo".into(), i as u64),
+                l10n.queued_draft_undo(),
+            )
+            .disabled(busy)
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = pane.update(cx, |p, cx| p.restore_queued(&id, cx));
+            })),
+        )
+        .into_any_element()
+}
+
+/// What of a queued message is named without Remove File: its context, and the
+/// files of one that waits for its chat to be made, which holds them as sent.
+fn named_alone(draft: &QueuedDraftDto) -> impl Iterator<Item = &String> {
+    let sent = draft.files.iter().filter(|_| draft.attachments.is_empty());
+    let context = draft.context.iter().map(|c| &c.name);
+    sent.map(|f| &f.name).chain(context)
+}
+
+/// A queued message's files, each with where its upload is and Remove File,
+/// then its context, and what of them holds the message.
+fn draft_files(
+    draft: &QueuedDraftDto,
+    row: usize,
+    frozen: bool,
+    pane: &gpui_kit::WeakEntity<ChatPane>,
+    l10n: &L10n,
+    t: &ConduitTheme,
+    cx: &App,
+) -> Option<AnyElement> {
+    if draft.attachments.is_empty() && named_alone(draft).next().is_none() {
+        return None;
+    }
+    let r = t.roles;
+    let item = |mark: AnyElement, words: String, color| {
+        div()
+            .max_w_full()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_color(color)
+            .child(mark)
+            .child(div().min_w_0().truncate().child(SharedString::from(words)))
+    };
+    let files = draft.attachments.iter().enumerate().map(|(n, file)| {
+        let name = file.name.clone().unwrap_or_else(|| l10n.file_removed());
+        let (mark, words, color) = match file.status {
+            QueuedAttachmentStatus::Uploading => (
+                spinner(
+                    SharedString::from(format!("queue-file-uploading-{row}-{n}")),
+                    11.,
+                    r.text_subtle,
+                    cx,
+                ),
+                format!("{name} · {}", l10n.native_chat_page_attachment_uploading()),
+                r.text_subtle,
+            ),
+            QueuedAttachmentStatus::Failed => (
+                icon(IconName::CircleAlert, 11., r.danger).into_any_element(),
+                name.clone(),
+                r.danger,
+            ),
+            _ => (
+                icon(IconName::Paperclip, 11., r.text_subtle).into_any_element(),
+                name.clone(),
+                r.text_subtle,
+            ),
+        };
+        let (pane, id, key) = (pane.clone(), draft.id.clone(), file.key.clone());
+        item(mark, words, color).child(
+            IconButton::new(
+                SharedString::from(format!("queue-remove-file-{row}-{n}")),
+                IconName::X,
+                format!("{}: {name}", l10n.remove_file()),
+            )
+            .size(20., 11.)
+            .tooltip(l10n.remove_file())
+            .disabled(frozen)
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = pane.update(cx, |p, cx| p.remove_queued_file(&id, &key, cx));
+            })),
+        )
+    });
+    let named = named_alone(draft).map(|name| {
+        let mark = icon(IconName::Paperclip, 11., r.text_subtle).into_any_element();
+        item(mark, name.clone(), r.text_subtle)
+    });
+    let holds = match draft.readiness {
+        QueueDraftReadiness::Uploading => Some((l10n.queued_draft_uploading(), r.text_subtle)),
+        QueueDraftReadiness::Failed => Some((l10n.queued_draft_file_failed(), r.danger)),
+        _ => None,
+    };
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .text_size(px(t.metrics.caption))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(10.))
+                    .children(files)
+                    .children(named),
+            )
+            .children(holds.map(|(text, color)| {
+                div()
+                    .id(ElementId::NamedInteger(
+                        "queue-file-holds".into(),
+                        row as u64,
+                    ))
+                    .role(Role::Status)
+                    .aria_label(SharedString::from(text.clone()))
+                    .text_color(color)
+                    .child(SharedString::from(text))
+            }))
+            .into_any_element(),
+    )
+}
+
+/// The queue card, or nothing while nothing is queued or can be put back.
 pub fn queue_panel(
-    queue: &QueueState,
+    card: &QueueShown,
     editing: Option<&QueueEditing>,
     pane: gpui_kit::WeakEntity<ChatPane>,
     t: &ConduitTheme,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    if queue.drafts.is_empty() {
+    let queue = &card.queue;
+    let shown_rows = card.rows();
+    if shown_rows.is_empty() {
         return None;
     }
     let l10n = cx.l10n().clone();
     let r = t.roles;
     let m = t.metrics;
     let total = queue.drafts.len();
-    let status = if queue.admission_failed {
+    let status = if total == 0 {
+        None
+    } else if queue.admission_failed {
         Some((queue_refusal_text(queue, &l10n), true))
     } else if queue.held {
         // The answer they waited for failed: they wait for Send. The error
@@ -66,13 +294,28 @@ pub fn queue_panel(
     } else {
         None
     };
-    let rows: Vec<AnyElement> = queue
-        .drafts
-        .iter()
+    let row_count = shown_rows.len();
+    let rows: Vec<AnyElement> = shown_rows
+        .into_iter()
         .enumerate()
-        .map(|(i, draft)| {
+        .map(|(i, row)| {
+            let draft = match row {
+                Row::Queued(draft) => draft,
+                Row::Removed(draft) => {
+                    let busy = card.busy.contains(&draft.id);
+                    return removed_row(draft, (i, row_count), busy, pane.clone(), &l10n, t);
+                }
+            };
             let id = draft.id.clone();
-            let frozen = draft.frozen || queue.phase != QueuePhase::Idle;
+            let frozen =
+                draft.frozen || queue.phase != QueuePhase::Idle || card.busy.contains(&draft.id);
+            // A message of files alone is named by them.
+            let label = if draft.text.trim().is_empty() {
+                let names: Vec<&str> = draft.files.iter().map(|f| f.name.as_str()).collect();
+                names.join(", ")
+            } else {
+                shown(draft).to_string()
+            };
             let edit_here = editing.filter(|e| e.draft_id == draft.id);
             let body: AnyElement = match edit_here {
                 Some(e) => div()
@@ -102,33 +345,17 @@ pub fn queue_panel(
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(
-                        div()
-                            .line_clamp(2)
-                            .text_size(px(m.control))
-                            .text_color(r.text)
-                            .child(SharedString::from(shown(draft).to_string())),
-                    )
-                    .when(!draft.files.is_empty() || !draft.context.is_empty(), |d| {
-                        let names: Vec<String> = draft
-                            .files
-                            .iter()
-                            .map(|f| f.name.clone())
-                            .chain(draft.context.iter().map(|c| c.name.clone()))
-                            .collect();
+                    .when(!draft.text.trim().is_empty(), |d| {
                         d.child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .text_size(px(m.caption))
-                                .text_color(r.text_subtle)
-                                .child(icon(IconName::Paperclip, 11., r.text_subtle))
-                                .child(
-                                    div().truncate().child(SharedString::from(names.join(", "))),
-                                ),
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .text_size(px(m.control))
+                                .text_color(r.text)
+                                .child(SharedString::from(shown(draft).to_string())),
                         )
                     })
+                    .children(draft_files(draft, i, frozen, &pane, &l10n, t, cx))
                     .into_any_element(),
             };
             let actions: Vec<AnyElement> = if edit_here.is_some() {
@@ -162,7 +389,7 @@ pub fn queue_panel(
                     IconButton::new(
                         ElementId::NamedInteger("queue-edit".into(), i as u64),
                         IconName::Pencil,
-                        l10n.desktop_edit_queued_message(shown(draft)),
+                        l10n.desktop_edit_queued_message(&label),
                     )
                     .size(26., 13.)
                     .tooltip(l10n.edit())
@@ -193,7 +420,7 @@ pub fn queue_panel(
                         ElementId::NamedInteger("queue-send-now".into(), i as u64),
                         l10n.queued_draft_send_now(),
                     )
-                    .disabled(frozen)
+                    .disabled(frozen || draft.readiness != QueueDraftReadiness::Ready)
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ = now.update(cx, |p, cx| p.send_queued_now(&now_id, window, cx));
                     }))
@@ -204,22 +431,21 @@ pub fn queue_panel(
             div()
                 .id(ElementId::NamedInteger("queued-draft".into(), i as u64))
                 .role(Role::ListItem)
-                .aria_label(SharedString::from(shown(draft).to_string()))
+                .aria_label(SharedString::from(label))
                 .aria_position_in_set(i + 1)
-                .aria_size_of_set(total)
+                .aria_size_of_set(row_count)
                 .min_h(px(m.row_height + 10.))
                 .py(px(4.))
                 .flex()
                 .items_center()
+                .flex_wrap()
                 .gap(px(8.))
                 .when(frozen, |d| d.opacity(0.6))
-                .child(icon(IconName::Clock, 13., r.text_subtle))
-                .child(body)
-                .children(actions)
+                .children(words_and_actions(body, actions, t))
                 .into_any_element()
         })
         .collect();
-    let retry = (queue.admission_failed || queue.held).then(|| {
+    let retry = (total > 0 && (queue.admission_failed || queue.held)).then(|| {
         let pane = pane.clone();
         let label = if queue.admission_failed {
             l10n.desktop_try_again()
@@ -251,48 +477,50 @@ pub fn queue_panel(
             .border_1()
             .border_color(r.border)
             .bg(conduit_components::views::kit::on_raised_fill(t))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .pb(px(2.))
-                    // The count and Send share the first line, so Send
-                    // stays in view however narrow the card.
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(m.caption))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(
-                                        l10n.queued_drafts_count(total as i64),
-                                    )),
-                            )
-                            .children(retry.map(|b| div().flex_none().child(b))),
-                    )
-                    // The notice under it, wrapping to the card's width.
-                    .when_some(status, |d, (text, danger)| {
-                        d.child(
+            .when(total > 0, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .pb(px(2.))
+                        // The count and Send share the first line, so Send
+                        // stays in view however narrow the card.
+                        .child(
                             div()
-                                .id("queued-drafts-status")
-                                .role(Role::Status)
-                                .aria_label(SharedString::from(text.clone()))
-                                .w_full()
-                                .text_size(px(m.caption))
-                                .text_color(if danger { r.danger } else { r.text_subtle })
-                                .child(SharedString::from(text)),
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(m.caption))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(r.text_subtle)
+                                        .child(SharedString::from(
+                                            l10n.queued_drafts_count(total as i64),
+                                        )),
+                                )
+                                .children(retry.map(|b| div().flex_none().child(b))),
                         )
-                    }),
-            )
-            .child(div().h(px(1.)).bg(with_alpha(r.text, 0.06)))
+                        // The notice under it, wrapping to the card's width.
+                        .when_some(status, |d, (text, danger)| {
+                            d.child(
+                                div()
+                                    .id("queued-drafts-status")
+                                    .role(Role::Status)
+                                    .aria_label(SharedString::from(text.clone()))
+                                    .w_full()
+                                    .text_size(px(m.caption))
+                                    .text_color(if danger { r.danger } else { r.text_subtle })
+                                    .child(SharedString::from(text)),
+                            )
+                        }),
+                )
+                .child(div().h(px(1.)).bg(with_alpha(r.text, 0.06)))
+            })
             .children(rows)
             .into_any_element(),
     )
@@ -395,10 +623,9 @@ pub fn hermes_queue_panel(
             .py(px(4.))
             .flex()
             .items_center()
+            .flex_wrap()
             .gap(px(8.))
-            .child(icon(IconName::Clock, 13., r.text_subtle))
-            .child(body)
-            .children(actions)
+            .children(words_and_actions(body, actions, t))
             .into_any_element()
     };
     let mut rows: Vec<AnyElement> = queue
@@ -418,6 +645,7 @@ pub fn hermes_queue_panel(
                 .flex_1()
                 .min_w_0()
                 .line_clamp(2)
+                .text_ellipsis()
                 .text_size(px(m.control))
                 .text_color(r.text)
                 .child(SharedString::from(turn.text.clone()))
@@ -537,6 +765,8 @@ mod tests {
     struct Node {
         role: String,
         label: String,
+        /// It takes a click: a disabled button takes none.
+        clicks: bool,
         x: Option<(f32, f32)>,
     }
 
@@ -568,13 +798,16 @@ mod tests {
                 Node {
                     role: text("role"),
                     label: text("label"),
+                    clicks: (node.pointer("/aria/on_action"))
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|actions| actions.iter().any(|a| a == "Click")),
                     x,
                 }
             })
             .collect()
     }
 
-    struct Card(QueueState);
+    struct Card(QueueShown);
 
     impl Render for Card {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -617,8 +850,17 @@ mod tests {
 
     /// The card drawn alone in a window `width` wide, and its accessible nodes.
     fn nodes(cx: &mut TestAppContext, queue: QueueState, width: f32) -> Vec<Node> {
+        let shown = QueueShown {
+            queue,
+            removed: vec![],
+            busy: Default::default(),
+        };
+        nodes_of(cx, shown, width)
+    }
+
+    fn nodes_of(cx: &mut TestAppContext, shown: QueueShown, width: f32) -> Vec<Node> {
         cx.update(crate::views::test_globals);
-        let (_, vcx) = cx.add_window_view(|_, _| Card(queue));
+        let (_, vcx) = cx.add_window_view(|_, _| Card(shown));
         vcx.simulate_resize(size(px(width), px(480.)));
         vcx.update(|window, _| window.simulate_a11y_activation());
         let read = |vcx: &mut VisualTestContext| {
@@ -674,5 +916,159 @@ mod tests {
             left >= 0. && right <= width,
             "Send runs past the window: {left}..{right} in {width}"
         );
+    }
+
+    /// Each file says where its upload is and has its own Remove File, and the
+    /// message says what holds it: until then it is not sent now.
+    #[gpui_kit::test]
+    fn files_say_their_state_and_hold_stop_and_send(cx: &mut TestAppContext) {
+        let l10n = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.l10n().clone()
+        });
+        for (status, readiness, holds) in [
+            ("ready", "ready", None),
+            (
+                "uploading",
+                "uploading",
+                Some(l10n.queued_draft_uploading()),
+            ),
+            ("failed", "failed", Some(l10n.queued_draft_file_failed())),
+        ] {
+            let mut queue = held(&["Read these"]);
+            queue.held = false;
+            queue.send_now_offered = true;
+            queue.drafts[0].attachments = serde_json::from_value(serde_json::json!([
+                {"key": "k1", "name": "kiln-log.txt"},
+                {"key": "k2", "name": "tides.pdf", "status": status},
+            ]))
+            .unwrap();
+            queue.drafts[0].readiness =
+                serde_json::from_value(serde_json::json!(readiness)).unwrap();
+            let nodes = nodes(cx, queue, 720.);
+            for name in ["kiln-log.txt", "tides.pdf"] {
+                let remove = format!("{}: {name}", l10n.remove_file());
+                assert!(
+                    nodes
+                        .iter()
+                        .any(|n| n.role == "Button" && n.label == remove),
+                    "no {remove:?}: {nodes:?}"
+                );
+            }
+            for text in [
+                l10n.queued_draft_uploading(),
+                l10n.queued_draft_file_failed(),
+            ] {
+                assert_eq!(
+                    nodes.iter().any(|n| n.label == text),
+                    holds.as_ref() == Some(&text),
+                    "{status}: {text:?}"
+                );
+            }
+            let now = nodes
+                .iter()
+                .find(|n| n.label == l10n.queued_draft_send_now())
+                .expect("Stop & Send");
+            assert_eq!(now.clicks, holds.is_none(), "{status}");
+        }
+    }
+
+    /// The files of a message that waits for its chat to be made are named, with
+    /// nothing to take them out by; once queued there, each has its own.
+    #[gpui_kit::test]
+    fn files_waiting_for_their_chat_are_named_without_a_cross(cx: &mut TestAppContext) {
+        let l10n = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.l10n().clone()
+        });
+        for in_its_chat in [false, true] {
+            let mut queue = held(&["Read these"]);
+            let draft = &mut queue.drafts[0];
+            draft.files =
+                serde_json::from_value(serde_json::json!([{"id": "f1", "name": "tides.pdf"}]))
+                    .unwrap();
+            if in_its_chat {
+                draft.attachments =
+                    serde_json::from_value(serde_json::json!([{"key": "k1", "name": "tides.pdf"}]))
+                        .unwrap();
+            }
+            let alone: Vec<_> = named_alone(draft).cloned().collect();
+            let want: &[&str] = if in_its_chat { &[] } else { &["tides.pdf"] };
+            assert_eq!(alone, want);
+            let remove = format!("{}: tides.pdf", l10n.remove_file());
+            let nodes = nodes(cx, queue, 720.);
+            assert_eq!(nodes.iter().any(|n| n.label == remove), in_its_chat);
+        }
+    }
+
+    /// Each index is of the queue at that moment, without those removed before.
+    #[test]
+    fn messages_removed_one_after_another_stand_where_they_stood() {
+        for (removed, left) in [
+            (vec![("A", 0), ("B", 0)], &["C"][..]),
+            (vec![("B", 1), ("A", 0)], &["C"]),
+            (vec![("B", 1), ("C", 1), ("A", 0)], &[]),
+        ] {
+            let card = QueueShown {
+                queue: held(left),
+                removed: (removed.iter())
+                    .map(|(text, index)| {
+                        RemovedDraft::for_test(held(&[*text]).drafts.remove(0), *index)
+                    })
+                    .collect(),
+                busy: Default::default(),
+            };
+            let rows: Vec<&str> = (card.rows().iter())
+                .map(|row| match row {
+                    Row::Queued(draft) | Row::Removed(draft) => draft.text.as_str(),
+                })
+                .collect();
+            assert_eq!(rows, ["A", "B", "C"], "removed: {removed:?}");
+        }
+    }
+
+    /// A removed message leaves Undo where it stood, also the last one: the
+    /// card stays for it, and says no count of messages.
+    #[gpui_kit::test]
+    fn a_removed_message_leaves_undo_in_its_place(cx: &mut TestAppContext) {
+        let l10n = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            cx.l10n().clone()
+        });
+        for others in [&["And the glaze firing?", "Which cone?"][..], &[]] {
+            let shown = QueueShown {
+                queue: held(others),
+                removed: vec![RemovedDraft::for_test(
+                    held(&["How hot?"]).drafts.remove(0),
+                    1,
+                )],
+                busy: Default::default(),
+            };
+            let rows: Vec<String> = shown
+                .rows()
+                .iter()
+                .map(|row| match row {
+                    Row::Queued(draft) => draft.text.clone(),
+                    Row::Removed(_) => "undo".into(),
+                })
+                .collect();
+            let nodes = nodes_of(cx, shown, 720.);
+            let undo = l10n.queued_draft_undo();
+            assert!(
+                nodes.iter().any(|n| n.role == "Button" && n.label == undo),
+                "no Undo: {nodes:?}"
+            );
+            let sends = nodes.iter().any(|n| n.label == l10n.send());
+            match others {
+                [first, second] => {
+                    assert_eq!(rows, [*first, "undo", *second]);
+                    assert!(sends);
+                }
+                _ => {
+                    assert_eq!(rows, ["undo"]);
+                    assert!(!sends, "Send with nothing to send");
+                }
+            }
+        }
     }
 }
