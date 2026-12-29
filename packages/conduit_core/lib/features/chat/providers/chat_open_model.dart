@@ -153,7 +153,14 @@ ChatModel chatModelOf(
   ({Model? model})? standIn,
 }) {
   final savedId = _savedModelId(chat);
-  if (known == null && savedId.isEmpty) return UsesModel(selected);
+  if (known == null && savedId.isEmpty) {
+    final coming = chat == null && selected != null
+        ? folderModelToCome(read)
+        : null;
+    return coming == null
+        ? UsesModel(selected)
+        : FindingModel(coming, shown: selected, loading: true);
+  }
   final id = known?.id ?? savedId;
   final owner = known != null
       ? (service: ModelService.of(known), noted: false)
@@ -576,12 +583,16 @@ final class TurnModel {
   /// The connection of a Direct model still to be found.
   DirectConnectionProfile? _profile;
 
+  /// The new chat's folder was still asked for its model.
+  bool _ofFolder = false;
+
   void _choose(dynamic ref) {
     final ChatModelRead read = ref.read;
     _pick = read(chatModelPickProvider);
     _known = _knownIn(read, _chat);
     _selected = read(selectedModelProvider);
     _model = null;
+    _ofFolder = _chat == null && folderModelToCome(read) != null;
     if (chatModelOf(read, _chat, known: _known, selected: _selected)
         case UsesModel(:final model?)) {
       _settle(ref, model);
@@ -641,7 +652,7 @@ final class TurnModel {
     final ChatModelRead read = ref.read;
     final model = _model;
     if (model == null) {
-      if (_isOpen) _choose(ref);
+      if (_isOpen || _ofFolder) _choose(ref);
       if (_connectionChanged(read)) return const NoModel();
       return _model == null
           ? chatModelOf(read, _chat, known: _known, selected: _selected)

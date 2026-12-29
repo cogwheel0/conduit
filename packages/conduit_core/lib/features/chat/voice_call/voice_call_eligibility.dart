@@ -13,7 +13,7 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatModelIsGone;
+    show chatModelIsGone, folderModelToCome;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -188,11 +188,21 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Future<void>? cancellationSignal,
   bool Function()? cancellationRequested,
 }) async {
-  final deadline = DateTime.now().add(readinessTimeout);
   final cancellation = _VoiceCallEligibilityCancellation(
     signal: cancellationSignal,
     requested: cancellationRequested,
   );
+  // As a message from the new chat on show waits for its folder's model.
+  if (ref.read(activeConversationProvider) == null) {
+    if (folderModelToCome(ref.read) case final coming?) {
+      try {
+        await cancellation.wait(coming());
+      } on TimeoutException {
+        // The model shown, then.
+      }
+    }
+  }
+  final deadline = DateTime.now().add(readinessTimeout);
 
   while (true) {
     cancellation.throwIfRequested();

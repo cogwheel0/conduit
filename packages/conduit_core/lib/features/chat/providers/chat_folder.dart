@@ -61,3 +61,51 @@ Future<String?> folderForNewChat(dynamic ref, String? folderId) async {
   if (!folder.known) return folderId;
   return folder.canWrite ? folder.id : null;
 }
+
+/// How long a message or a call waits for the folder of its new chat to be asked
+/// for its model.
+const kFolderModelWait = Duration(seconds: 5);
+
+/// The folder the new chat goes in is being asked for its model.
+final class FolderModelLookup {
+  FolderModelLookup._(this._counts);
+
+  /// Whether its answer would still be taken: not once a model was picked.
+  final bool Function() _counts;
+  final _done = Completer<void>();
+}
+
+/// The lookup under way, or null. Until it is over, the model shown is not yet
+/// the new chat's.
+final folderModelLookupProvider =
+    NotifierProvider<FolderModelLookups, FolderModelLookup?>(
+      FolderModelLookups.new,
+    );
+
+class FolderModelLookups extends Notifier<FolderModelLookup?> {
+  @override
+  FolderModelLookup? build() => null;
+
+  Future<void> _during(
+    bool Function() counts,
+    Future<void> Function() look,
+  ) async {
+    final lookup = state = FolderModelLookup._(counts);
+    try {
+      await look();
+    } finally {
+      lookup._done.complete();
+      if (ref.mounted && identical(state, lookup)) state = null;
+    }
+  }
+}
+
+/// Waits until the new chat's folder has said its model, for [kFolderModelWait]
+/// at most: it throws then, and the model shown is the one. Null when nobody
+/// asks the folder, or a model was picked meanwhile.
+Future<void> Function()? folderModelToCome(ChatModelRead read) {
+  final lookup = read(folderModelLookupProvider);
+  return lookup == null || !lookup._counts()
+      ? null
+      : () => lookup._done.future.timeout(kFolderModelWait);
+}

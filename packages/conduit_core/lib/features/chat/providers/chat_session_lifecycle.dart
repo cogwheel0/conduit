@@ -143,19 +143,23 @@ Future<void> takeNewChatFolderModel(
   final folder = container.read(pendingFolderIdProvider.notifier);
   final folderId = container.read(pendingFolderIdProvider);
   if (folderId == null || !folder.followsChoice) return;
-  final saved = (await resolveFolderDefaultModels(
-    container,
-    folderId,
-  )).usable.firstOrNull;
-  if (saved == null ||
-      container.read(activeConversationProvider) != null ||
-      container.read(pendingFolderIdProvider) != folderId ||
-      !identical(container.read(selectedModelProvider), over)) {
-    return;
-  }
-  container.read(selectedModelProvider.notifier).set(saved);
-  // The app's pick, not the user's: it changes with the folder.
-  container.read(isManualModelSelectionProvider.notifier).set(false);
+  bool untouched() =>
+      container.read(activeConversationProvider) == null &&
+      container.read(pendingFolderIdProvider) == folderId &&
+      identical(container.read(selectedModelProvider), over);
+  await container.read(folderModelLookupProvider.notifier)._during(
+    untouched,
+    () async {
+      final saved = (await resolveFolderDefaultModels(
+        container,
+        folderId,
+      )).usable.firstOrNull;
+      if (saved == null || !untouched()) return;
+      container.read(selectedModelProvider.notifier).set(saved);
+      // The app's pick, not the user's: it changes with the folder.
+      container.read(isManualModelSelectionProvider.notifier).set(false);
+    },
+  );
 }
 
 /// Has the empty new chat take its model again when the folder it goes in
@@ -323,54 +327,58 @@ Future<void> restoreFolderDraftModel(
     return selected == null || identical(selected, selectedAtStart);
   }
 
-
-  final saved = await _folderSavedModelIds(
-    ref,
-    folderId,
-    folders: folders,
-    projectOwner: projectOwner,
-    keepGoing: untouched,
-  );
-  if (!untouched()) return;
-  if (saved.isEmpty) {
-    await restoreDefault(untouched);
-    return;
-  }
-
-  var models = const <Model>[];
-  try {
-    models = await ref.read(modelsProvider.future) as List<Model>;
-  } catch (_) {
-    // No model list: nothing can be matched, and nothing is claimed missing.
-  }
-  if (!untouched()) return;
-
-  final usable = folderUsableDefaultModels(saved, models);
-  final chosen = usable.firstOrNull;
-  // Only the folder's own page names two models, and says that one is gone.
-  final onItsPage =
-      !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
-          .followsChoice;
-  if (chosen != null) {
-    ref.read(selectedModelProvider.notifier).set(chosen);
-    if (!onItsPage) return;
-    _startFolderDraftComparison(
+  Future<void> look() async {
+    final saved = await _folderSavedModelIds(
       ref,
-      folderId: folderId,
-      owner: owner,
-      saved: saved,
-      usable: usable,
+      folderId,
+      folders: folders,
+      projectOwner: projectOwner,
+      keepGoing: untouched,
     );
-    return;
+    if (!untouched()) return;
+    if (saved.isEmpty) {
+      await restoreDefault(untouched);
+      return;
+    }
+
+    var models = const <Model>[];
+    try {
+      models = await ref.read(modelsProvider.future) as List<Model>;
+    } catch (_) {
+      // No model list: nothing can be matched, and nothing is claimed missing.
+    }
+    if (!untouched()) return;
+
+    final usable = folderUsableDefaultModels(saved, models);
+    final chosen = usable.firstOrNull;
+    // Only the folder's own page names two models, and says that one is gone.
+    final onItsPage =
+        !(ref.read(pendingFolderIdProvider.notifier) as PendingFolderId)
+            .followsChoice;
+    if (chosen != null) {
+      ref.read(selectedModelProvider.notifier).set(chosen);
+      if (!onItsPage) return;
+      _startFolderDraftComparison(
+        ref,
+        folderId: folderId,
+        owner: owner,
+        saved: saved,
+        usable: usable,
+      );
+      return;
+    }
+
+    await restoreDefault(untouched);
+    if (onItsPage &&
+        models.isNotEmpty &&
+        sameDraft() &&
+        !(ref.read(isManualModelSelectionProvider) as bool)) {
+      ref.read(folderDraftModelNoticeProvider.notifier).set(folderId);
+    }
   }
 
-  await restoreDefault(untouched);
-  if (onItsPage &&
-      models.isNotEmpty &&
-      sameDraft() &&
-      !(ref.read(isManualModelSelectionProvider) as bool)) {
-    ref.read(folderDraftModelNoticeProvider.notifier).set(folderId);
-  }
+  await (ref.read(folderModelLookupProvider.notifier) as FolderModelLookups)
+      ._during(untouched, look);
 }
 
 /// A folder's saved default models (`data.model_ids`, in slot order): the

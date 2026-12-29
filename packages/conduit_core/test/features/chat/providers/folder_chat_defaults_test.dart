@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -29,6 +30,7 @@ import 'package:conduit_core/services/share_import.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
@@ -205,6 +207,10 @@ Map<String, dynamic> _folder(
       'model_ids': ?modelIds,
     },
 };
+
+final _callProvider = FutureProvider(
+  (ref) => resolveVoiceCallEligibility(ref, newChat: true),
+);
 
 void main() {
   late AppDatabase db;
@@ -983,6 +989,77 @@ void main() {
             .identicalTo(takes);
       }
     });
+
+    /// A new chat whose folder names `m-b`, asked for as [picks] says: by a New
+    /// Chat that picked its own model first, or by any other.
+    Future<ProviderContainer> asking({required bool picks}) async {
+      modelsGate = Completer();
+      final c = await newChat(saved: ['m-b']);
+      if (picks) {
+        startNewChat(c, modelForNewConversation: _fallback);
+        unawaited(takeNewChatFolderModel(c, over: _fallback));
+      } else {
+        startNewChat(c);
+      }
+      return c;
+    }
+
+    for (final picks in [true, false]) {
+      final how = picks ? 'New Chat picked a model' : 'New Chat picked none';
+
+      test('is waited for by a message and by a call, where $how', () async {
+        final c = await asking(picks: picks);
+        final shown = c.read(selectedModelProvider);
+        final asked = TurnModel.chosenNow(c, null);
+        check(asked.now(c)).identicalTo(shown);
+        final turn = Future.value(
+          asked.find(c, askedAs: captureChatMutationOwner(c, null)),
+        );
+        final call = c.read(_callProvider.future);
+        await settle();
+        modelsGate.complete(_offered);
+        check(await turn).identicalTo(_modelB);
+        check(asked.now(c)).identicalTo(_modelB);
+        check((await call).model).identicalTo(_modelB);
+      });
+
+      test('gives way to the model shown after a while, where $how', () async {
+        final c = await asking(picks: picks);
+        final shown = c.read(selectedModelProvider);
+        Model? went;
+        fakeAsync((time) {
+          Future.value(chatTurnModel(c, null)).then((model) => went = model);
+          time.elapse(kFolderModelWait - const Duration(milliseconds: 1));
+          check(went).isNull();
+          time.elapse(const Duration(milliseconds: 1));
+        });
+        check(went).isNotNull().identicalTo(shown!);
+      });
+
+      test('holds up nothing once a model is picked, where $how', () async {
+        final c = await asking(picks: picks);
+        chooseModelByHand(c, _modelA);
+        check(chatTurnModel(c, null)).identicalTo(_modelA);
+        modelsGate.complete(_offered);
+        await settle();
+        check(chatTurnModel(c, null)).identicalTo(_modelA);
+      });
+    }
+
+    for (final shown in [true, false]) {
+      test('is taken by a message sent while ${shown ? 'another' : 'no'} model '
+          'is shown', () async {
+        final c = await newChat(saved: ['m-b']);
+        startNewChat(c);
+        if (!shown) c.read(selectedModelProvider.notifier).clear();
+        final owner = captureChatSendOwner(c);
+        final taking = takeModelForSend(c, owner, stillSends: () => true);
+        await settle();
+        modelsGate.complete(_offered);
+        check(await taking).equals(ModelForSend.taken);
+        check(owner.model.now(c)).identicalTo(_modelB);
+      });
+    }
 
     test('changes under a New Chat that picked its model, which then takes the '
         "model of the folder it goes in now, unless it was the user's pick",
