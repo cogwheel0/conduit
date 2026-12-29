@@ -10252,7 +10252,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "source": "<p>Tides</p>",
     "argsText": ""
   },
-  "reportsHeight": true
+  "reportsHeight": true,
+  "underServerRule": false
 }''',
 
   'embedDocument': r'''

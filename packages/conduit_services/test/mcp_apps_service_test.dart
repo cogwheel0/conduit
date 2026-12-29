@@ -143,6 +143,7 @@ void main() {
       WebEmbedNetwork network = WebEmbedNetwork.allowed,
       Future<bool> Function([Uri? page])? ready,
       bool reportsHeight = false,
+      bool underServerRule = true,
     }) {
       final service = McpAppsService(
         runtime.container,
@@ -153,7 +154,11 @@ void main() {
       );
       addTearDown(service.dispose);
       return service.embedDocument(
-        EmbedDocumentQuery(embed: embed, reportsHeight: reportsHeight),
+        EmbedDocumentQuery(
+          embed: embed,
+          reportsHeight: reportsHeight,
+          underServerRule: underServerRule,
+        ),
       );
     }
 
@@ -193,8 +198,12 @@ void main() {
       const html = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
       say("script-src 'none'");
       expect((await page(html)).html, contains('script-src &amp;#39;none&amp;#39;'));
+      // In a chat that isn't the server's, its rule is none, known or not.
+      final direct = (await page(html, underServerRule: false)).html;
+      expect(direct, isNot(contains('script-src')));
       say(null);
       await expectLater(page(html), throwsA(isA<RpcError>()));
+      expect((await page(html, underServerRule: false)).html, direct);
       // Who asks early waits for it.
       final waits = McpAppsService(runtime.container, EventBus());
       addTearDown(waits.dispose);
@@ -256,17 +265,23 @@ void main() {
 
     test('a page tells its height only to a window that asks', () async {
       const tides = EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>');
-      for (final asks in [true, false]) {
-        final document = await page(
-          tides,
-          network: WebEmbedNetwork.blocked,
-          reportsHeight: asks,
-        );
-        expect(document.html.contains('messageHandlers.conduitHost'), asks);
-        expect(
-          document.frameScripts.contains(webEmbedAllFrameBootstrapScript),
-          asks,
-        );
+      for (final network in WebEmbedNetwork.values) {
+        for (final asks in [true, false]) {
+          final document = await page(
+            tides,
+            network: network,
+            reportsHeight: asks,
+          );
+          expect(document.html.contains('messageHandlers.conduitHost'), asks);
+          expect(
+            document.frameScripts.contains(webEmbedAllFrameBootstrapScript),
+            asks,
+          );
+          expect(
+            document.frameScripts.contains(webEmbedBlockedNetworkScript),
+            network == WebEmbedNetwork.blocked,
+          );
+        }
       }
     });
 

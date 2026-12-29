@@ -10,7 +10,8 @@
 //! * **No file picker, camera or microphone, and no new windows.** The web
 //!   view's UI delegate is the app's, which refuses `<input type=file>`'s
 //!   open panel and media capture (wry's opens the panel and grants
-//!   capture), and makes no window for `window.open`.
+//!   capture), and makes no window for `window.open`. An embed hears where
+//!   one was to lead ([`guard_with_windows`]) and opens it as a link.
 //! * **A link opens only after a click or key press in that web view.** A
 //!   page asking to open a URL is honoured only within
 //!   [`ACTIVATION_WINDOW`] of a mouse-up or a Return, Enter or Space key
@@ -165,7 +166,8 @@ fn deliver_script(messages: &[String]) -> String {
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    Guard, deliver, guard, guard_with_links, take_activation, take_activation_for_part, take_escape,
+    Guard, deliver, guard, guard_with_links, guard_with_windows, saw, take_activation,
+    take_activation_for_part, take_escape,
 };
 
 #[cfg(target_os = "macos")]
@@ -218,39 +220,7 @@ mod macos {
         let block = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit hands the monitor a live event on the main
             // thread.
-            let e = unsafe { event.as_ref() };
-            let Some(mtm) = MainThreadMarker::new() else {
-                return event.as_ptr();
-            };
-            match e.r#type() {
-                // The view the press went to, as AppKit hit-tests it now
-                // (the content view's superview uses window coordinates);
-                // its mouse-up then makes it a click.
-                NSEventType::LeftMouseDown => {
-                    let hit = e
-                        .window(mtm)
-                        .and_then(|w| w.contentView())
-                        .and_then(|content| content.hitTest(e.locationInWindow()));
-                    GATE.with(|g| match hit {
-                        Some(hit) => g.borrow_mut().press(Target::Click(hit)),
-                        None => *g.borrow_mut() = Gate::default(),
-                    });
-                }
-                NSEventType::LeftMouseUp => {
-                    GATE.with(|g| g.borrow_mut().release(Instant::now()));
-                }
-                NSEventType::KeyDown => {
-                    let gate = match e.keyCode() {
-                        ESCAPE_KEY => &ESCAPE,
-                        key if ACTIVATING_KEYS.contains(&key) => &GATE,
-                        _ => return event.as_ptr(),
-                    };
-                    if let Some(target) = e.window(mtm).and_then(|w| w.firstResponder()) {
-                        gate.with(|g| g.borrow_mut().record(Instant::now(), Target::Key(target)));
-                    }
-                }
-                _ => {}
-            }
+            saw(unsafe { event.as_ref() });
             event.as_ptr()
         });
         // SAFETY: the block returns the event it was given.
@@ -261,6 +231,42 @@ mod macos {
             )
         };
         MONITOR.with(|m| *m.borrow_mut() = monitor);
+    }
+
+    /// Notes a click or key press on its way to the app.
+    pub fn saw(e: &NSEvent) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        match e.r#type() {
+            // The view the press went to, as AppKit hit-tests it now
+            // (the content view's superview uses window coordinates);
+            // its mouse-up then makes it a click.
+            NSEventType::LeftMouseDown => {
+                let hit = e
+                    .window(mtm)
+                    .and_then(|w| w.contentView())
+                    .and_then(|content| content.hitTest(e.locationInWindow()));
+                GATE.with(|g| match hit {
+                    Some(hit) => g.borrow_mut().press(Target::Click(hit)),
+                    None => *g.borrow_mut() = Gate::default(),
+                });
+            }
+            NSEventType::LeftMouseUp => {
+                GATE.with(|g| g.borrow_mut().release(Instant::now()));
+            }
+            NSEventType::KeyDown => {
+                let gate = match e.keyCode() {
+                    ESCAPE_KEY => &ESCAPE,
+                    key if ACTIVATING_KEYS.contains(&key) => &GATE,
+                    _ => return,
+                };
+                if let Some(target) = e.window(mtm).and_then(|w| w.firstResponder()) {
+                    gate.with(|g| g.borrow_mut().record(Instant::now(), Target::Key(target)));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether `target` went to `webview` (or a view inside it).
@@ -499,6 +505,16 @@ mod macos {
     /// window, and the app watches clicks for [`take_activation`].
     pub fn guard(webview: &wry::WebView, on_message: impl Fn(String) + 'static) -> Option<Guard> {
         put_under(webview, Box::new(on_message), None)
+    }
+
+    /// [`guard`], and `on_window` hears the address of each window a page asks
+    /// for, in any of its frames, whether or not anybody clicked.
+    pub fn guard_with_windows(
+        webview: &wry::WebView,
+        on_message: impl Fn(String) + 'static,
+        on_window: impl Fn(String) + 'static,
+    ) -> Option<Guard> {
+        put_under(webview, Box::new(on_message), Some(Box::new(on_window)))
     }
 
     /// [`guard`] for the page at `address`, which never leaves its place:
