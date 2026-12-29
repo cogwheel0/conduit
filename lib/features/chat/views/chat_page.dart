@@ -4215,12 +4215,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (serverRows != null) {
             return ContextCompactionLine.above(latestMessage, serverRows);
           }
+          final undecided = rowRef.watch(replyMayHaveArrivedProvider(messageId));
           final bubble = UserMessageBubble(
             message: latestMessage,
             isUser: true,
             readOnly:
-                rowRef.watch(activeConversationReadOnlyProvider) ||
-                rowRef.watch(activeHermesSessionReadOnlyProvider),
+                !undecided &&
+                (rowRef.watch(activeConversationReadOnlyProvider) ||
+                    rowRef.watch(activeHermesSessionReadOnlyProvider)),
             isStreaming: latestMessage.isStreaming,
             modelName: rowMetadata.displayModelName,
             onCopy: () {
@@ -4237,11 +4239,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 );
               }
             },
-            onDelete: _messagesDeletable(rowRef)
+            onDelete: undecided || _messagesDeletable(rowRef)
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
             allowsEdit:
+                !undecided &&
                 rowRef.watch(activeChatPermissionsProvider).edit &&
                 chatMessagesEditable(
                   terminalAgentChat: rowRef.watch(
@@ -4949,12 +4952,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   } else {
                     attachedOverlay = null;
                   }
-                  if (isReadOnlySharedConversation(
-                    activeConversation,
-                    composerRef.watch(
-                      currentUserProvider2.select((user) => user?.id),
-                    ),
-                  )) {
+                  final takesReplies = composerRef.watch(
+                    activeConversationTakesRepliesProvider,
+                  );
+                  if (!takesReplies &&
+                      isReadOnlySharedConversation(
+                        activeConversation,
+                        composerRef.watch(
+                          currentUserProvider2.select((user) => user?.id),
+                        ),
+                      )) {
                     return ComposerNoticeArea(
                       child: _buildReadOnlyNotice(context),
                     );
@@ -5016,7 +5023,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       processes: hermesWork.processes,
                     ),
                     onVoiceInput: null,
-                    onVoiceCall: _handleVoiceCall,
+                    // A call stores what is said in it, and nothing of
+                    // another person's chat is stored.
+                    onVoiceCall: takesReplies ? null : _handleVoiceCall,
                     onFileAttachment: _handleFileAttachment,
                     onServerFileAttachment: _handleServerFileAttachment,
                     onImageAttachment: _handleImageAttachment,

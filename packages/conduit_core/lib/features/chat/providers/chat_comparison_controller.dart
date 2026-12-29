@@ -149,6 +149,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   if (db == null ||
       ref.read(reviewerModeProvider) ||
       _comparisonWouldBeTemporary(ref.read, activeAtSendStart) ||
+      _isAnotherPersonsChat(ref, activeAtSendStart) ||
       (activeAtSendStart != null &&
           !conversationUsesOpenWebUiStorage(activeAtSendStart))) {
     throw const ComparisonAdmissionException(

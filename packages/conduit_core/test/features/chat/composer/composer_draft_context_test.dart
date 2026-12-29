@@ -22,6 +22,9 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/shared_chat.dart'
+    show kChatWriteAccessMetadataKey;
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -209,6 +212,55 @@ void main() {
       'Pack the kite.',
     );
     expect(await ComposerDraftStore(local).read('chat', 'harbour'), isNull);
+  });
+
+  test('words in another person\'s chat are stored nowhere, and are not the '
+      'next account\'s on that server', () async {
+    ComposerDraftContext boxOf(String id) {
+      final signedIn = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWith((ref) async => null),
+          currentUserProvider2.overrideWithValue(
+            User(
+              id: id,
+              username: id,
+              email: '$id@example.com',
+              role: 'user',
+            ),
+          ),
+          appDatabaseProvider.overrideWith((ref) => server),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.openWebUi,
+          ),
+        ],
+      );
+      addTearDown(signedIn.dispose);
+      return resolveComposerDraftContext(
+        signedIn.read,
+        active: chat('herons', ChatStorageKind.openWebUi).copyWith(
+          userId: 'wren',
+          metadata: const {kChatWriteAccessMetadataKey: true},
+        ),
+        selected: null,
+        pendingFolderId: null,
+        temporaryEnabled: false,
+      );
+    }
+
+    final ada = boxOf('ada');
+    expect(ada.store, isNull);
+    final input = _Input();
+    final binding = ComposerDraftBinding(
+      input,
+      onFailure: (_, _) => fail('Nothing is read or stored.'),
+    );
+    addTearDown(binding.dispose);
+    await binding.bind(ada);
+    input.replacePlainText('And storks?');
+    await binding.bind(boxOf('blake'));
+    expect(input.text, isEmpty);
+    await binding.bind(ada);
+    expect(input.text, 'And storks?');
   });
 
   test('a stored chat its server has not made yet keeps its draft; a temporary '
