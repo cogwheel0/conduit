@@ -1,3 +1,4 @@
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -13,10 +14,18 @@ class SidebarHeaderSearchExpanded extends _$SidebarHeaderSearchExpanded {
   void setExpanded(bool value) => state = value;
 }
 
-/// Shared search input for every searchable sidebar destination.
+/// Shared search input for every searchable sidebar destination. Its words go
+/// with the account they were typed in.
 @Riverpod(keepAlive: true)
 TextEditingController sidebarSearchFieldController(Ref ref) {
   final controller = TextEditingController();
+  // The container's: this provider's own listener pauses while nothing on
+  // screen watches it.
+  final account = ref.container.listen(
+    primaryAccountProvider,
+    (_, _) => controller.clear(),
+  );
+  ref.onDispose(account.close);
   ref.onDispose(controller.dispose);
   return controller;
 }

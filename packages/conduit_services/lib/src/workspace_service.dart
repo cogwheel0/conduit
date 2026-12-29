@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/services/server_said.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_clone.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
@@ -18,9 +17,9 @@ import 'package:conduit_core/features/workspace/providers/workspace_knowledge_fi
 import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
-import 'package:conduit_core/features/workspace/services/workspace_model_avatar_source.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -34,6 +33,7 @@ import 'https_only_args.dart';
 import 'settled.dart';
 import 'valves_service.dart';
 import 'workspace_access.dart';
+import 'workspace_details.dart';
 import 'workspace_valves.dart';
 
 /// Implements `workspace.*` over the core's workspace providers.
@@ -47,6 +47,7 @@ final class WorkspaceService {
   WorkspaceService(this._container, {EventBus? events}) : _events = events;
 
   final ProviderContainer _container;
+  late final _details = WorkspaceDetails(_container);
   final EventBus? _events;
 
   Future<WorkspaceAccess> capabilities() => _guard(() async {
@@ -69,7 +70,7 @@ final class WorkspaceService {
       tools: section(caps.tools),
       skills: section(caps.skills),
       allowUserGrants: caps.allowUserGrants,
-      admin: _isAdmin,
+      admin: _details.admin,
     );
   });
 
@@ -81,10 +82,11 @@ final class WorkspaceService {
     switch (query.kind) {
       case WorkspaceKind.models:
         final p = workspaceModelsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _modelItem,
           (
@@ -97,10 +99,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.knowledge:
         final p = workspaceKnowledgeProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _knowledgeItem,
           (
@@ -113,10 +116,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.prompts:
         final p = workspacePromptsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _promptItem,
           (
@@ -129,10 +133,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.tools:
         final p = workspaceToolsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _toolItem,
           (
@@ -145,10 +150,11 @@ final class WorkspaceService {
         );
       case WorkspaceKind.skills:
         final p = workspaceSkillsProvider;
+        forgetFailure(_container, p);
         final n = _container.read(p.notifier);
         return _page(
           query,
-          () => readSettled(_container, p.future),
+          () => readFirstAnswer(_container, p),
           () => _container.read(p).requireValue,
           _skillItem,
           (
@@ -217,52 +223,21 @@ final class WorkspaceService {
           workspaceModelDetailProvider(id),
         );
         if (model == null) throw _notFound(kind, id);
-        return _modelDetail(model);
+        return _details.model(model);
       case WorkspaceKind.knowledge:
         final knowledge = await readFirstAnswer(
           _container,
           workspaceKnowledgeDetailProvider(id),
         );
         if (knowledge == null) throw _notFound(kind, id);
-        final summary = knowledge.summary;
-        return WorkspaceDetail(
-          kind: kind,
-          knowledge: WorkspaceKnowledgeDto(
-            id: summary.id,
-            name: summary.name,
-            description: summary.description,
-            fileCount: knowledge.files.length,
-            external: summary.isExternal,
-            maxFileCount: summary.maxFileCount,
-            maxFileSize: summary.maxFileSize,
-          ),
-          grants: _grants(summary.accessGrants),
-          writeAccess: _writable(summary.writeAccess, summary.userId),
-          ownerName: summary.owner?.name,
-          updatedAtMs: _ms(summary.updatedAt),
-        );
+        return _details.knowledge(knowledge);
       case WorkspaceKind.prompts:
         final prompt = await readFirstAnswer(
           _container,
           workspacePromptDetailProvider(id),
         );
         if (prompt == null) throw _notFound(kind, id);
-        return WorkspaceDetail(
-          kind: kind,
-          prompt: WorkspacePromptDto(
-            id: prompt.id,
-            command: prompt.command,
-            name: prompt.name,
-            content: prompt.content,
-            tags: prompt.tags,
-            active: prompt.isActive,
-            versionId: prompt.versionId,
-          ),
-          grants: _grants(prompt.accessGrants),
-          writeAccess: _writable(prompt.writeAccess, prompt.userId),
-          ownerName: prompt.owner?.name,
-          updatedAtMs: _ms(prompt.updatedAt),
-        );
+        return _details.prompt(prompt);
       case WorkspaceKind.tools:
         final tool = await readFirstAnswer(
           _container,
@@ -279,38 +254,65 @@ final class WorkspaceService {
           hasValves(tools.toolValvesSpec(id)),
           hasValves(tools.userToolValvesSpec(id)),
         ).wait;
-        return WorkspaceDetail(
-          kind: kind,
-          tool: _toolDto(
-            id: tool.id,
-            name: tool.name,
-            meta: tool.meta,
-            content: tool.content ?? '',
-            specs: tool.specs,
-            hasValves: valves,
-            hasUserValves: userValves,
-            active: tool.isActive,
-          ),
-          grants: _grants(tool.accessGrants),
-          writeAccess: _writable(tool.writeAccess, tool.userId),
-          ownerName: tool.owner?.name,
-          updatedAtMs: _ms(tool.updatedAt),
-        );
+        return _details.tool(tool, valves: valves, userValves: userValves);
       case WorkspaceKind.skills:
         final skill = await readFirstAnswer(
           _container,
           workspaceSkillDetailProvider(id),
         );
         if (skill == null) throw _notFound(kind, id);
-        return _skillDetail(skill);
+        return _details.skill(skill);
+    }
+  }
+
+  /// The item [id] as it is read after a change the server took, or as the
+  /// server's answer to the change gave it ([written]).
+  Future<WorkspaceDetail> _afterWrite(
+    Object session,
+    WorkspaceKind kind,
+    String id,
+    WorkspaceDetail written,
+  ) => _orWritten(
+    session,
+    kind.name,
+    () => _detail(kind, id),
+    // Whoever just changed it may write it; not every answer says so.
+    () => written.copyWith(writeAccess: true),
+  );
+
+  /// What [read] gives after a change the server took. When that fails, it is
+  /// [written]: told as failed, the change would be made a second time.
+  /// Neither is answered once the [session] it was made in is over: what was
+  /// read by then can be another account's, whose item has the same id.
+  Future<T> _orWritten<T>(
+    Object session,
+    String what,
+    Future<T> Function() read,
+    T Function() written,
+  ) async {
+    void sameSession() => requireWorkspaceSession(_container, session);
+    try {
+      final answer = await read();
+      sameSession();
+      return answer;
+    } catch (error) {
+      sameSession();
+      DebugLogger.warning(
+        'post-write read failed',
+        scope: 'workspace/$what',
+        data: {'error': '${error.runtimeType}'},
+      );
+      return written();
     }
   }
 
   Future<WorkspaceDetail> save(WorkspaceSave request) => _guard(() async {
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
     final detail = request.detail;
     final create = request.create;
     final grants = [for (final g in detail.grants) _grantInput(g)];
     final String id;
+    final WorkspaceDetail written;
     switch (detail.kind) {
       case WorkspaceKind.models:
         final dto = _require(detail.model, detail.kind);
@@ -330,6 +332,7 @@ final class WorkspaceService {
             ? await notifier.create(draft.toForm())
             : await notifier.updateItem(draft.toForm());
         id = saved.id;
+        written = _details.model(saved);
       case WorkspaceKind.knowledge:
         final dto = _require(detail.knowledge, detail.kind);
         final notifier = _container.read(workspaceKnowledgeProvider.notifier);
@@ -351,6 +354,7 @@ final class WorkspaceService {
             ),
           );
           id = saved.summary.id;
+          written = _details.knowledge(saved);
         } else {
           final existing = await _api().getWorkspaceKnowledgeDetail(dto.id);
           if (existing == null) throw _notFound(detail.kind, dto.id);
@@ -361,7 +365,7 @@ final class WorkspaceService {
               !summary.isExternal &&
               (limits.maxFileCount != summary.maxFileCount ||
                   limits.maxFileSize != summary.maxFileSize);
-          await notifier.updateItem(
+          final saved = await notifier.updateItem(
             dto.id,
             WorkspaceKnowledgeForm(
               name: dto.name.trim(),
@@ -371,6 +375,7 @@ final class WorkspaceService {
             ),
           );
           id = dto.id;
+          written = _details.knowledge(saved);
         }
       case WorkspaceKind.prompts:
         final dto = _require(detail.prompt, detail.kind);
@@ -386,13 +391,14 @@ final class WorkspaceService {
           throw _notFound(detail.kind, dto.id);
         }
         if (request.metadataOnly && existing != null) {
-          await notifier.updateMetadata(
+          final saved = await notifier.updateMetadata(
             dto.id,
             name: dto.name.trim(),
             command: command,
             tags: dto.tags,
           );
           id = dto.id;
+          written = _details.prompt(saved);
           break;
         }
         final commit = dto.commitMessage?.trim();
@@ -414,6 +420,7 @@ final class WorkspaceService {
             ? await notifier.create(form)
             : await notifier.updateItem(dto.id, form);
         id = saved.id;
+        written = _details.prompt(saved);
       case WorkspaceKind.tools:
         final dto = _require(detail.tool, detail.kind);
         final notifier = _container.read(workspaceToolsProvider.notifier);
@@ -455,6 +462,12 @@ final class WorkspaceService {
             ? await notifier.create(form)
             : await notifier.updateItem(toolId, form);
         id = saved.id;
+        written = _details.tool(
+          saved,
+          valves: dto.hasValves,
+          userValves: dto.hasUserValves,
+          sent: dto.content,
+        );
       case WorkspaceKind.skills:
         final dto = _require(detail.skill, detail.kind);
         final notifier = _container.read(workspaceSkillsProvider.notifier);
@@ -484,9 +497,15 @@ final class WorkspaceService {
             ? await notifier.create(form)
             : await notifier.updateItem(skillId, form);
         id = saved.id;
+        written = _details.skill(saved, sent: dto.content);
     }
     _announce(detail.kind, id);
-    return _detail(detail.kind, id);
+    return _afterWrite(
+      session,
+      detail.kind,
+      id,
+      written.copyWith(ownerName: written.ownerName ?? detail.ownerName),
+    );
   });
 
   Future<void> delete(WorkspaceRef ref) => _guard(() async {
@@ -717,7 +736,13 @@ final class WorkspaceService {
           }
         }
         if (imported > 0) {
-          await _refresh(request.kind);
+          // They are in; the list says itself that it was not read.
+          await _orWritten<void>(
+            session,
+            request.kind.name,
+            () => _refresh(request.kind),
+            () {},
+          );
           _announce(request.kind, null);
         }
         return WorkspaceImportResult(imported: imported, failed: failed);
@@ -820,7 +845,7 @@ final class WorkspaceService {
                 parentId: entry.parentId,
                 commitMessage: entry.commitMessage,
                 authorName: entry.owner?.name,
-                createdAtMs: _ms(entry.createdAt) ?? 0,
+                createdAtMs: workspaceTime(entry.createdAt) ?? 0,
                 name: entry.snapshot['name']?.toString() ?? '',
                 command: entry.snapshot['command']?.toString() ?? '',
                 content: entry.snapshot['content']?.toString() ?? '',
@@ -847,11 +872,17 @@ final class WorkspaceService {
 
   Future<WorkspaceDetail> promptSetVersion(WorkspacePromptVersionRef ref) =>
       _guard(() async {
-        await _container
+        final session = _container.read(openWebUiAuthSessionEpochProvider);
+        final saved = await _container
             .read(workspacePromptsProvider.notifier)
             .setProductionVersion(ref.promptId, ref.versionId);
         _announce(WorkspaceKind.prompts, ref.promptId);
-        return _detail(WorkspaceKind.prompts, ref.promptId);
+        return _afterWrite(
+          session,
+          WorkspaceKind.prompts,
+          ref.promptId,
+          _details.prompt(saved),
+        );
       });
 
   Future<void> promptDeleteVersion(WorkspacePromptVersionRef ref) =>
@@ -871,26 +902,34 @@ final class WorkspaceService {
       final tools = _container.read(workspaceToolsProvider.notifier);
       final id = query.toolId;
       final (spec, values) = await tools.valvesOf(id, user: query.user);
-      return WorkspaceValves(
-        toolId: id,
-        user: query.user,
-        schema: spec?.schema ?? const <String, dynamic>{},
-        values: values,
-        fields: spec == null
-            ? const <ValveField>[]
-            : <ValveField>[
-                for (final key in spec.properties.keys)
-                  ValvesService.fieldOf(spec, key, values[key]),
-              ],
-      );
+      return _valvesOf(query, spec, values);
     },
+  );
+
+  WorkspaceValves _valvesOf(
+    WorkspaceValvesQuery query,
+    WorkspaceValveSpec? spec,
+    Map<String, dynamic> values,
+  ) => WorkspaceValves(
+    toolId: query.toolId,
+    user: query.user,
+    schema: spec?.schema ?? const <String, dynamic>{},
+    values: values,
+    fields: spec == null
+        ? const <ValveField>[]
+        : <ValveField>[
+            for (final key in spec.properties.keys)
+              ValvesService.fieldOf(spec, key, values[key]),
+          ],
   );
 
   Future<WorkspaceValves> saveValves(WorkspaceValves valves) =>
       _guard(() async {
+        final session = _container.read(openWebUiAuthSessionEpochProvider);
         final tools = _container.read(workspaceToolsProvider.notifier);
         final id = valves.toolId;
         var values = valves.values;
+        WorkspaceValveSpec? known;
         if (valves.edits.isNotEmpty) {
           // The form's rows as text: typed by the schema over what the
           // server holds now, as the phone's valve form saves them.
@@ -899,6 +938,7 @@ final class WorkspaceService {
             user: valves.user,
           );
           if (spec == null) throw _invalid('this tool has no valves');
+          known = spec;
           values = Map<String, dynamic>.of(current);
           for (final edit in valves.edits) {
             if (!spec.properties.containsKey(edit.key)) continue;
@@ -916,8 +956,12 @@ final class WorkspaceService {
         } else {
           await tools.updateToolValves(id, values);
         }
-        return this.valves(
-          WorkspaceValvesQuery(toolId: valves.toolId, user: valves.user),
+        final query = WorkspaceValvesQuery(toolId: id, user: valves.user);
+        return _orWritten(
+          session,
+          valves.user ? 'user valves' : 'valves',
+          () => this.valves(query),
+          () => _valvesOf(query, known, values),
         );
       });
 
@@ -932,7 +976,7 @@ final class WorkspaceService {
     final tool = normalizeImportedTool(
       await _container.read(workspaceToolsProvider.notifier).loadFromUrl(raw),
     );
-    return _toolDto(
+    return _details.toolDto(
       id: tool['id']?.toString() ?? '',
       name: tool['name']?.toString() ?? '',
       meta: workspaceJsonMap(tool['meta']),
@@ -971,6 +1015,7 @@ final class WorkspaceService {
           ? '(copy)'
           : request.suffix.trim();
       final String copyId;
+      final WorkspaceDetail written;
       switch (request.kind) {
         case WorkspaceKind.models:
           final model =
@@ -987,6 +1032,7 @@ final class WorkspaceService {
               .read(workspaceModelsProvider.notifier)
               .create(copy.toForm());
           copyId = saved.id;
+          written = _details.model(saved);
         case WorkspaceKind.prompts:
           final prompt =
               await api.getWorkspacePrompt(id) ??
@@ -1003,6 +1049,7 @@ final class WorkspaceService {
                 ),
               );
           copyId = saved.id;
+          written = _details.prompt(saved);
         case WorkspaceKind.tools:
           final tool = WorkspaceToolSummary.fromJson(await api.getTool(id));
           sameAccount();
@@ -1017,12 +1064,15 @@ final class WorkspaceService {
                 ),
               );
           copyId = saved.id;
+          written = _details.tool(saved, sent: tool.content ?? '');
         case WorkspaceKind.skills:
           final skill =
               await api.getWorkspaceSkill(id) ??
               (throw _notFound(request.kind, id));
           sameAccount();
-          copyId = await _duplicateSkill(api, skill, suffix, sameAccount);
+          final saved = await _duplicateSkill(api, skill, suffix, sameAccount);
+          copyId = saved.id;
+          written = _details.skill(saved, sent: skill.content ?? '');
         case WorkspaceKind.knowledge:
           throw _invalid('knowledge is not duplicated');
       }
@@ -1030,7 +1080,12 @@ final class WorkspaceService {
       // while that account is still the one signed in.
       sameAccount();
       _announce(request.kind, copyId);
-      final detail = await _detail(request.kind, copyId);
+      final detail = await _afterWrite(
+        session,
+        request.kind,
+        copyId,
+        written,
+      );
       sameAccount();
       return detail;
     },
@@ -1042,7 +1097,7 @@ final class WorkspaceService {
   /// 404 or 405 while the skill is still there is sent a copy made from what
   /// was read. [api] is the account's at the read, and [sameAccount] refuses
   /// the lookup and the copy once another account signed in after it.
-  Future<String> _duplicateSkill(
+  Future<WorkspaceSkillDetail> _duplicateSkill(
     ApiService api,
     WorkspaceSkillDetail skill,
     String suffix,
@@ -1051,10 +1106,10 @@ final class WorkspaceService {
     final skills = _container.read(workspaceSkillsProvider.notifier);
     final newId = WorkspaceClone.skillId(skill.id);
     final name = WorkspaceClone.name(skill.name.trim(), suffix);
-    Future<String> copy() async {
+    Future<WorkspaceSkillDetail> copy() async {
       sameAccount();
       final description = (skill.description ?? '').trim();
-      final saved = await skills.create(
+      return skills.create(
         WorkspaceSkillForm(
           id: newId,
           name: name,
@@ -1064,13 +1119,11 @@ final class WorkspaceService {
           isActive: skill.isActive,
         ),
       );
-      return saved.id;
     }
 
     final serverClones = _serverClonesSkills();
     try {
-      final saved = await skills.clone(skill.id, newId: newId, name: name);
-      return saved.id;
+      return await skills.clone(skill.id, newId: newId, name: name);
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (serverClones || (status != 404 && status != 405)) rethrow;
@@ -1129,8 +1182,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> files(WorkspaceFilesQuery query) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(query.knowledgeId);
-    forgetFailure(_container, provider);
-    var state = await readFirstAnswer(_container, provider);
+    var state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
     if (query.more && state.directoryId == query.directoryId) {
       await notifier.loadMore();
@@ -1143,6 +1195,14 @@ final class WorkspaceService {
     if (state.error case final error?) throw error;
     return _filesOf(query.knowledgeId, state);
   });
+
+  /// The files, or at once why they can't be read: whoever asked is waiting.
+  Future<WorkspaceKnowledgeBrowserState> _firstFiles(
+    ProviderBase<AsyncValue<WorkspaceKnowledgeBrowserState>> provider,
+  ) {
+    forgetFailure(_container, provider);
+    return readFirstAnswer(_container, provider);
+  }
 
   /// Links files already uploaded through `POST /upload`, one request each:
   /// the core links existing files one at a time, and a refusal (the base's
@@ -1175,7 +1235,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> fileAction(WorkspaceFileAction action) async {
     final provider = workspaceKnowledgeFilesProvider(action.knowledgeId);
-    final state = await _guard(() => readSettled(_container, provider.future));
+    final state = await _guard(() => _firstFiles(provider));
     return _knowledgeFiles(action.knowledgeId, state.directoryId, (n) {
       final id = action.fileId;
       return switch (action.op) {
@@ -1226,17 +1286,23 @@ final class WorkspaceService {
 
   Future<WorkspaceDetail> knowledgeReset(String knowledgeId) =>
       _guard(() async {
-        await _container
+        final session = _container.read(openWebUiAuthSessionEpochProvider);
+        final emptied = await _container
             .read(workspaceKnowledgeProvider.notifier)
             .reset(knowledgeId);
         _container.invalidate(workspaceKnowledgeFilesProvider(knowledgeId));
         _announce(WorkspaceKind.knowledge, knowledgeId);
-        return _detail(WorkspaceKind.knowledge, knowledgeId);
+        return _afterWrite(
+          session,
+          WorkspaceKind.knowledge,
+          knowledgeId,
+          _details.knowledge(emptied),
+        );
       });
 
   Future<WorkspaceFiles> knowledgeCleanup(String knowledgeId) async {
     final provider = workspaceKnowledgeFilesProvider(knowledgeId);
-    final state = await _guard(() => readSettled(_container, provider.future));
+    final state = await _guard(() => _firstFiles(provider));
     return _knowledgeFiles(
       knowledgeId,
       state.directoryId,
@@ -1252,7 +1318,7 @@ final class WorkspaceService {
     Future<void> Function(WorkspaceKnowledgeFiles notifier) action,
   ) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(knowledgeId);
-    final state = await readSettled(_container, provider.future);
+    final state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
     if (state.directoryId != directoryId) {
       await notifier.openDirectory(directoryId);
@@ -1280,7 +1346,7 @@ final class WorkspaceService {
             filename: file.filename,
             contentType: file.contentType,
             size: file.size,
-            updatedAtMs: _ms(file.updatedAt),
+            updatedAtMs: workspaceTime(file.updatedAt),
             status: file.status,
           ),
       ],
@@ -1314,10 +1380,10 @@ final class WorkspaceService {
       name: model.name,
       subtitle: draft.description.isEmpty ? null : draft.description,
       ownerName: model.owner?.name,
-      writeAccess: _writable(model.writeAccess, model.userId),
+      writeAccess: _details.writable(model.writeAccess, model.userId),
       active: model.isActive,
       public: model.accessGrants.any((g) => g.isPublic),
-      updatedAtMs: _ms(model.updatedAt),
+      updatedAtMs: workspaceTime(model.updatedAt),
       tags: draft.tags,
       hidden: draft.hidden,
     );
@@ -1330,9 +1396,9 @@ final class WorkspaceService {
         name: knowledge.name,
         subtitle: knowledge.description.isEmpty ? null : knowledge.description,
         ownerName: knowledge.owner?.name,
-        writeAccess: _writable(knowledge.writeAccess, knowledge.userId),
+        writeAccess: _details.writable(knowledge.writeAccess, knowledge.userId),
         public: knowledge.accessGrants.any((g) => g.isPublic),
-        updatedAtMs: _ms(knowledge.updatedAt),
+        updatedAtMs: workspaceTime(knowledge.updatedAt),
         external: knowledge.isExternal,
       );
 
@@ -1342,10 +1408,10 @@ final class WorkspaceService {
     name: prompt.name,
     subtitle: '/${prompt.command}',
     ownerName: prompt.owner?.name,
-    writeAccess: _writable(prompt.writeAccess, prompt.userId),
+    writeAccess: _details.writable(prompt.writeAccess, prompt.userId),
     active: prompt.isActive,
     public: prompt.accessGrants.any((g) => g.isPublic),
-    updatedAtMs: _ms(prompt.updatedAt),
+    updatedAtMs: workspaceTime(prompt.updatedAt),
     tags: prompt.tags,
   );
 
@@ -1357,9 +1423,9 @@ final class WorkspaceService {
       name: tool.name,
       subtitle: description.isEmpty ? null : description,
       ownerName: tool.owner?.name,
-      writeAccess: _writable(tool.writeAccess, tool.userId),
+      writeAccess: _details.writable(tool.writeAccess, tool.userId),
       public: tool.accessGrants.any((g) => g.isPublic),
-      updatedAtMs: _ms(tool.updatedAt),
+      updatedAtMs: workspaceTime(tool.updatedAt),
       active: tool.isActive,
       functionCount: tool.specs.length,
     );
@@ -1371,104 +1437,11 @@ final class WorkspaceService {
     name: skill.name,
     subtitle: (skill.description ?? '').isEmpty ? null : skill.description,
     ownerName: skill.owner?.name,
-    writeAccess: _writable(skill.writeAccess, skill.userId),
+    writeAccess: _details.writable(skill.writeAccess, skill.userId),
     active: skill.isActive,
     public: skill.accessGrants.any((g) => g.isPublic),
-    updatedAtMs: _ms(skill.updatedAt),
+    updatedAtMs: workspaceTime(skill.updatedAt),
   );
-
-  WorkspaceDetail _modelDetail(WorkspaceModelSummary model) {
-    final draft = WorkspaceModelDraft.fromSummary(model);
-    return WorkspaceDetail(
-      kind: WorkspaceKind.models,
-      model: WorkspaceModelDto(
-        id: draft.id,
-        name: draft.name,
-        baseModelId: draft.baseModelId,
-        description: draft.description,
-        imageUrl: draft.profileImageUrl,
-        imageSource: switch (workspaceModelAvatarSource(
-          draft.profileImageUrl,
-          serverBaseUrl: _container.read(apiServiceProvider)?.serverConfig.url,
-        )) {
-          WorkspaceModelAvatarSource.inline => WorkspaceImageSource.inline,
-          WorkspaceModelAvatarSource.server => WorkspaceImageSource.server,
-          WorkspaceModelAvatarSource.remote => WorkspaceImageSource.remote,
-        },
-        tags: draft.tags,
-        system: draft.system,
-        stop: draft.stop,
-        suggestionPrompts: draft.suggestionPrompts,
-        capabilities: draft.capabilities,
-        knowledge: <WorkspaceRelation>[
-          for (final k in draft.knowledge)
-            WorkspaceRelation(id: k.id, name: k.name),
-        ],
-        toolIds: draft.toolIds,
-        skillIds: draft.skillIds,
-        filterIds: draft.filterIds,
-        defaultFilterIds: draft.defaultFilterIds,
-        actionIds: draft.actionIds,
-        defaultFeatureIds: draft.defaultFeatureIds,
-        ttsVoice: draft.ttsVoice,
-        terminalId: draft.terminalId,
-        builtinTools: draft.builtinTools,
-        active: draft.isActive,
-        hidden: draft.hidden,
-        params: draft.advancedParams,
-      ),
-      grants: _grants(model.accessGrants),
-      writeAccess: _writable(model.writeAccess, model.userId),
-      ownerName: model.owner?.name,
-      updatedAtMs: _ms(model.updatedAt),
-    );
-  }
-
-  WorkspaceDetail _skillDetail(WorkspaceSkillSummary skill) => WorkspaceDetail(
-    kind: WorkspaceKind.skills,
-    skill: WorkspaceSkillDto(
-      id: skill.id,
-      name: skill.name,
-      description: skill.description ?? '',
-      content: skill.content ?? '',
-      active: skill.isActive,
-    ),
-    grants: _grants(skill.accessGrants),
-    writeAccess: _writable(skill.writeAccess, skill.userId),
-    ownerName: skill.owner?.name,
-    updatedAtMs: _ms(skill.updatedAt),
-  );
-
-  WorkspaceToolDto _toolDto({
-    required String id,
-    required String name,
-    required Map<String, dynamic> meta,
-    required String content,
-    required List<Map<String, dynamic>> specs,
-    bool hasValves = false,
-    bool hasUserValves = false,
-    bool? active,
-  }) {
-    final required = WorkspaceToolContent.requiredServerVersion(content);
-    final meets = WorkspaceToolContent.meetsRequiredVersion(
-      required: required,
-      current: _container.read(workspaceServerVersionProvider),
-    );
-    return WorkspaceToolDto(
-      id: id,
-      name: name,
-      description: meta['description']?.toString() ?? '',
-      content: content,
-      functions: <String>[
-        for (final spec in specs)
-          if (spec['name'] != null) spec['name'].toString(),
-      ],
-      hasValves: hasValves,
-      hasUserValves: hasUserValves,
-      requiresServerVersion: meets ? null : required,
-      active: active,
-    );
-  }
 
   /// Lays the editor's fields over [draft], which carries what the editor
   /// does not show.
@@ -1504,15 +1477,6 @@ final class WorkspaceService {
       ..advancedParams = {...dto.params};
   }
 
-  static List<WorkspaceGrant> _grants(List<WorkspaceAccessGrant> grants) => [
-    for (final g in grants)
-      WorkspaceGrant(
-        principalType: g.principalType.name,
-        principalId: g.principalId,
-        write: g.permission == WorkspaceGrantPermission.write,
-      ),
-  ];
-
   static List<WorkspaceAccessGrantInput> _inputs(
     List<WorkspaceAccessGrant> grants,
   ) => grants.map(WorkspaceAccessGrantInput.fromGrant).toList(growable: false);
@@ -1529,15 +1493,6 @@ final class WorkspaceService {
   // ---------------------------------------------------------------------------
   // Plumbing
   // ---------------------------------------------------------------------------
-
-  bool get _isAdmin => _container.read(currentUserProvider2)?.role == 'admin';
-
-  /// Open WebUI reports `write_access` only on newer servers; the owner and
-  /// an admin may always write.
-  bool _writable(bool writeAccess, String ownerId) =>
-      writeAccess ||
-      _isAdmin ||
-      ownerId == _container.read(currentUserProvider2)?.id;
 
   ApiService _api() =>
       _container.read(apiServiceProvider) ??
@@ -1650,15 +1605,6 @@ final class WorkspaceService {
     return safe.isEmpty ? 'export' : safe;
   }
 
-  /// Milliseconds from Open WebUI's stamps, which are seconds in most
-  /// places and nanoseconds in a few.
-  static int? _ms(int stamp) => switch (stamp) {
-    <= 0 => null,
-    final v when v > 100000000000000000 => v ~/ 1000000,
-    final v when v > 100000000000000 => v ~/ 1000,
-    final v when v > 100000000000 => v,
-    final v => v * 1000,
-  };
 }
 
 /// A section notifier's filters and paging, by name.

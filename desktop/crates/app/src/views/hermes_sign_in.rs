@@ -2,6 +2,7 @@
 //! (an answer's card, the sidebar, a chat that can't be read), and for the
 //! connection's own sheet.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use conduit_components::views::kit::Button;
@@ -16,7 +17,8 @@ use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::shell::sso::{self, DashboardOutcome};
 use crate::stores::Stores;
 use crate::stores::chat::ChatStore;
-use crate::stores::hermes_admin::{HermesAdminEvent, HermesAdminStore};
+use crate::stores::hermes_admin::{HermesAdminEvent, HermesAdminStore, Loaded};
+use crate::stores::navigation::Area;
 use crate::stores::rpc::Rpc;
 use crate::views::chat::rows::RowSink;
 use crate::views::hermes_connection::Auth;
@@ -214,6 +216,41 @@ pub fn button(id: impl Into<ElementId>, stores: &Stores, cx: &App) -> Button {
 
 fn is_in_use(connections: Option<&HermesConnections>, id: &str) -> bool {
     connections.is_some_and(|c| c.enabled && c.active_id.as_deref() == Some(id))
+}
+
+/// Hermes's lists say that the sign-in there has ended, or that it holds again:
+/// what Settings shows of the connection is read again. So is the connection,
+/// whose sign-in may be why, once Hermes can't be reached.
+pub fn wire(stores: &Stores, cx: &mut App) {
+    fn follow(stores: &Stores, was: &Cell<bool>, cx: &mut App) {
+        let areas = stores.areas.read(cx);
+        let now = areas.hermes_signed_out && areas.failed.contains(&Area::Hermes)
+            || stores.hermes_rooms.read(cx).signed_out();
+        if was.replace(now) == now {
+            return;
+        }
+        // With its sign-in gone, the store reads its status again as well.
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_connections(cx));
+    }
+    let was = Rc::new(Cell::new(false));
+    let (s, w) = (stores.clone(), was.clone());
+    cx.observe(&stores.areas, move |_, cx| follow(&s, &w, cx))
+        .detach();
+    let s = stores.clone();
+    cx.observe(&stores.hermes_rooms, move |_, cx| follow(&s, &was, cx))
+        .detach();
+    let mut answered = 0;
+    cx.observe(&stores.hermes_admin, move |admin, cx| {
+        admin.update(cx, |a, cx| {
+            let away = matches!(&a.status, Some(Loaded::Ready(s)) if s.configured && !s.reachable);
+            if std::mem::replace(&mut answered, a.status_answers) != a.status_answers && away {
+                a.refresh_connections(cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// Somebody signed in at Hermes: what could not be read is read again.

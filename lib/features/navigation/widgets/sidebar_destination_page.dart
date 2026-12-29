@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show TerminalAvailability;
@@ -135,6 +136,10 @@ class _SidebarDestinationPageState
       enabled,
     ) {
       if (previous == true && !enabled) _leaveWhenNoLongerOpened();
+    });
+    // The words go with the account they were typed in.
+    ref.listen(primaryAccountProvider, (_, _) {
+      setState(_searchController.clear);
     });
     ref.listen(nativeDrawerChosenProvider, (previous, chosen) {
       if (previous == true && !chosen) _leaveWhenNoLongerOpened();

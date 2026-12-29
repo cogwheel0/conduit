@@ -14,6 +14,7 @@ import 'package:conduit_core/features/workspace/models/workspace_resources.dart'
 import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
@@ -114,6 +115,20 @@ final class _NoFolders extends Folders {
   Future<List<Folder>> build() async => const [];
 }
 
+final class _Listed extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    Model(id: 'kestrel', name: 'Kestrel'),
+  ];
+}
+
+final class _OneFolder extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [
+    Folder(id: 'shed', name: 'Shed'),
+  ];
+}
+
 /// What the Mac waits for while its first read fails, by the retry rule the
 /// app has there: told at once, and read again behind that.
 void main() {
@@ -121,6 +136,7 @@ void main() {
 
   ProviderContainer containerOf({
     Duration? Function(int, Object) retry = daemonProviderRetry,
+    bool admin = false,
     List<Override> overrides = const [],
   }) {
     server = _Server();
@@ -140,19 +156,21 @@ void main() {
       overrides: [
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(api),
-        activeServerProvider.overrideWith((ref) async => null),
+        activeServerProvider.overrideWith(
+          (ref) async => admin ? api.serverConfig : null,
+        ),
         settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
         isAuthenticatedProvider2.overrideWithValue(true),
         authTokenProvider3.overrideWith((ref) => 'token'),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
-        foldersProvider.overrideWith(_NoFolders.new),
+        foldersProvider.overrideWith(admin ? _OneFolder.new : _NoFolders.new),
         currentUserProvider2.overrideWithValue(
-          const User(
+          User(
             id: 'me',
             username: 'robin',
             email: 'robin@example.com',
-            role: 'user',
+            role: admin ? 'admin' : 'user',
           ),
         ),
         userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
@@ -273,6 +291,120 @@ void main() {
       expect(options.filters, isEmpty);
       expect(options.tools.single.id, 'ferry');
     });
+  });
+
+  test("a model is pinned after the account's settings couldn't be read: they "
+      'are asked for again', () {
+    for (final listed in [true, false]) {
+      fakeAsync((time) {
+        final container = containerOf(
+          overrides: [modelsProvider.overrideWith(_Listed.new)],
+        );
+        final models = ModelsService(container);
+        addTearDown(models.dispose);
+        const settings = '/api/v1/users/user/settings';
+        server.failing = settings;
+        // While somebody shows them, they are tried again until that ends.
+        container.listen(personalizationSettingsProvider, (_, _) {});
+        final first = ended(models.list(const ModelListQuery()));
+        time.elapse(const Duration(minutes: 2));
+        expect((first()! as ModelList).canPin, isFalse);
+
+        // Nobody tries any more.
+        server.failing = '';
+        final reads = server.reads(settings);
+        time.elapse(const Duration(minutes: 2));
+        expect(server.reads(settings), reads);
+
+        if (listed) {
+          final again = ended(models.list(const ModelListQuery()));
+          time.elapse(const Duration(seconds: 1));
+          expect((again()! as ModelList).canPin, isTrue);
+        }
+        final pinned = ended(
+          models.setPinned(const SetModelPinned(id: 'kestrel', pinned: true)),
+        );
+        time.elapse(const Duration(seconds: 1));
+        expect(pinned(), isA<ModelList>(), reason: 'listed: $listed');
+        expect(server.reads('$settings/update'), 1);
+      });
+    }
+  });
+
+  test('a list of models waits for no settings that failed a moment ago', () {
+    fakeAsync((time) {
+      final container = containerOf(
+        overrides: [modelsProvider.overrideWith(_Listed.new)],
+      );
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      server.failing = '/api/v1/users/user/settings';
+      ended(models.list(const ModelListQuery()));
+      time.elapse(const Duration(seconds: 10));
+      final again = ended(models.list(const ModelListQuery()));
+      time.elapse(moment);
+      expect(again(), isA<ModelList>());
+    });
+  });
+
+  test('a list of the workspace says at once that it could not be read, and is '
+      'asked for by Try Again', () {
+    for (final kind in WorkspaceKind.values) {
+      fakeAsync((time) {
+        final container = containerOf(admin: true);
+        final workspace = WorkspaceService(container);
+        container.read(activeServerProvider);
+        time.elapse(moment);
+        server.failing = '/api/v1/';
+        for (var tries = 1; tries <= 2; tries++) {
+          final end = ended(workspace.list(WorkspaceQuery(kind: kind)));
+          time.elapse(moment);
+          expect(end(), isA<RpcError>(), reason: '$kind');
+          expect(server.asked, hasLength(tries), reason: '$kind');
+        }
+        server.failing = '';
+        final end = ended(workspace.list(WorkspaceQuery(kind: kind)));
+        time.elapse(moment);
+        expect(end(), isA<WorkspacePage>(), reason: '$kind');
+      });
+    }
+  });
+
+  test("an action on a knowledge base's files says at once that they couldn't "
+      'be read', () {
+    final actions = <String, Future<Object?> Function(WorkspaceService)>{
+      'rename': (w) => w.fileAction(
+        const WorkspaceFileAction(
+          knowledgeId: 'reeds',
+          fileId: 'f1',
+          op: WorkspaceFileOp.rename,
+          filename: 'tides.txt',
+        ),
+      ),
+      'new folder': (w) => w.directoryAction(
+        const WorkspaceDirectoryAction(
+          knowledgeId: 'reeds',
+          op: WorkspaceDirectoryOp.create,
+          name: 'Maps',
+        ),
+      ),
+      'clean up': (w) => w.knowledgeCleanup('reeds'),
+      'attach': (w) => w.attachFiles(
+        const WorkspaceFilesAttach(knowledgeId: 'reeds', fileIds: ['f1']),
+      ),
+    };
+    for (final MapEntry(key: name, value: act) in actions.entries) {
+      fakeAsync((time) {
+        final container = containerOf(admin: true);
+        final workspace = WorkspaceService(container);
+        server.failing = '/api/v1/knowledge/';
+        container.read(activeServerProvider);
+        time.elapse(moment);
+        final end = ended(act(workspace));
+        time.elapse(moment);
+        expect(end(), isA<Exception>(), reason: name);
+      });
+    }
   });
 
   test('the message box opens without the tools, and hears when they are '

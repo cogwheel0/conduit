@@ -35,6 +35,12 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   final Map<String, SentMessage> _batches = {};
   bool _keepDue = false;
 
+  /// The highest place given in this run, and by queue the highest before its
+  /// first message. A batch that went and failed keeps its places: what waits after
+  /// it is behind it.
+  double _last = 0;
+  final Map<String, double> _under = {};
+
   ChatDraftQueue? get _active;
 
   void _keepWhatWaits() {
@@ -62,6 +68,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
       final gone = _kept.remove(id)!;
       if (!gone.out) gone.message.drop();
     }
+    _under.removeWhere((id, _) => !state.any((queue) => queue.id == id));
     try {
       final queue = _active;
       if (queue != null && queue.drafts.isNotEmpty) _keepIn(queue);
@@ -82,7 +89,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
     if (from.chatId != queue.chatId) return;
     final held = ref.read(queuedDraftAttachmentsProvider);
     final model = ref.read(selectedModelProvider);
-    var before = 0.0;
+    var before = _under.putIfAbsent(queue.id, () => _last);
     for (final (at, draft) in queue.drafts.indexed) {
       final files = [
         for (final file in chatDraftFiles(queue, draft, held)) ?file?.upload,
@@ -96,7 +103,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
             .firstOrNull;
         kept = _kept[draft.id] = _KeptDraft(
           container.read(sentMessagesProvider).waiting(),
-          after == null ? before + 1 : (before + after) / 2,
+          after == null ? ++_last : (before + after) / 2,
         );
       }
       before = kept.place;
@@ -143,7 +150,13 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   }
 
   /// What was sent from queue [queueId] is the send's from now on.
-  void _batchLeft(String queueId) => _batches.remove(queueId)?.outOfQueue();
+  void _batchLeft(String queueId, List<String> ids) {
+    _batches.remove(queueId)?.outOfQueue();
+    for (final id in ids) {
+      final place = _kept[id]?.place ?? 0;
+      if (place > (_under[queueId] ?? 0)) _under[queueId] = place;
+    }
+  }
 
   /// The batch of queue [queueId] is over. Not sent, it waits on.
   void _batchOver(String queueId, List<String> ids) {

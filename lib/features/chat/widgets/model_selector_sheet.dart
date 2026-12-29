@@ -55,6 +55,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         selectedModelControlStatesProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
+import 'package:conduit_core/utils/read_settled.dart' show forgetFailure;
 
 class ModelSelectorSheet extends ConsumerStatefulWidget {
   const ModelSelectorSheet({
@@ -99,6 +100,12 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
   void initState() {
     super.initState();
     _pickTarget = captureChatModelPickTarget(ref);
+    // The pins and the default. Nothing changes while the sheet is built.
+    scheduleMicrotask(() {
+      if (mounted) {
+        forgetFailure(ref.container, personalizationSettingsProvider);
+      }
+    });
   }
 
   @override

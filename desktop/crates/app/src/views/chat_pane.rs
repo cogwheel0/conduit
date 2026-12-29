@@ -65,7 +65,7 @@ use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
-    HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
+    HermesQueueEditing, QueueEditing, QueueShown, hermes_queue_panel, queue_panel,
 };
 use crate::views::chat::rows::again::failed_words;
 use crate::views::chat::rows::queued::refused_for_https;
@@ -2079,7 +2079,7 @@ impl ChatPane {
                             let (text, priority) = crate::views::chat::rows::queued_announcement(
                                 *state,
                                 &l10n,
-                                crate::shell::sso::proxy_sign_in::os(cx),
+                                crate::views::proxy_sign_in_again::Way::now(cx),
                             );
                             conduit_components::announce::announce(text, priority, cx);
                         }
@@ -2616,7 +2616,9 @@ impl ChatPane {
                 } else {
                     BusyMode::Next
                 };
-                self.steer_text_as_typed(arg, vec![], mode, window, cx);
+                if !self.kept_with_files(text, &[], window, cx) {
+                    self.steer_text_as_typed(arg, vec![], mode, window, cx);
+                }
             } else {
                 self.send_text_as_typed(arg, vec![], window, cx);
             }
@@ -2760,7 +2762,35 @@ impl ChatPane {
         {
             return;
         }
-        self.steer_text_as_typed(text, mentions, mode, window, cx);
+        if !self.kept_with_files(&text, &mentions, window, cx) {
+            self.steer_text_as_typed(text, mentions, mode, window, cx);
+        }
+    }
+
+    /// A running Hermes turn takes words alone: with a file in the box the
+    /// message stays there whole, and is said to. True when it was kept.
+    fn kept_with_files(
+        &mut self,
+        text: &str,
+        mentions: &[ComposerMentionDto],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.composer_store.read(cx).attachments.is_empty() {
+            return false;
+        }
+        let held = self.composer.update(cx, |c, _| c.take_along());
+        let used = self
+            .composer_store
+            .read(cx)
+            .text_only()
+            .with_mentions(mentions.to_vec())
+            .with_along(held);
+        self.composer
+            .update(cx, |c, cx| c.give_back(text, used, window, cx));
+        self.composer_store
+            .update(cx, |c, cx| c.say_kept(false, cx));
+        true
     }
 
     /// [`Self::steer_text`] with no Hermes command read in `text`.
@@ -4575,7 +4605,7 @@ impl ChatPane {
         let hermes = self.hermes_docked(window, cx);
         let queue = self.shown_store(cx).and_then(|store| {
             let t = cx.conduit().clone();
-            let queue = store.read(cx).queue.clone();
+            let queue = QueueShown::of(store.read(cx));
             let pane = cx.entity().downgrade();
             queue_panel(&queue, self.queue_edit.as_ref(), pane, &t, window, cx)
         });

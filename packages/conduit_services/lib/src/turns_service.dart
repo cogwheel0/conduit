@@ -144,6 +144,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'answer_presentations.dart' show writtenAnswerNames;
 import 'apple_models_service.dart' show appleErrorType;
+import 'chat_pictures.dart';
 import 'chat_prompts_service.dart';
 import 'chats_service.dart' show ChatTurns;
 import 'composer_wire.dart';
@@ -381,6 +382,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// A Direct (or Apple) model's files held on this computer: read only for
   /// a turn whose files the core keeps on this device ([send]).
   final DirectFilesService? _directFiles;
+
+  /// Names the pictures of answers being written; null where they go inside.
+  ChatPictures? pictures;
 
   /// The model a message to [id] goes to, as [send] finds it.
   Future<Model> modelForTurn(String id) => _resolveModel(id);
@@ -1718,7 +1722,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               toolIds: tools.isEmpty ? null : tools,
               // A follow-up names none, so takes none from the tray.
               contextAttachments: knowledge,
-              attachmentStates: heldFiles?.states ?? directFiles?.states,
+              attachmentStates:
+                  heldFiles?.states ??
+                  directFiles?.states ??
+                  (route.destination == AttachmentDestination.openWebUi
+                      ? _files?.states(fileIds)
+                      : null),
               // Files held here, or read from the server, go to the model
               // they were judged for, or nowhere: a model chosen meanwhile by
               // another call refuses the send.
@@ -1978,7 +1987,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           fileIds.isEmpty ? null : fileIds,
           models: models,
           toolIds: tools.isEmpty ? null : tools,
-          attachmentStates: tray?.files,
+          attachmentStates: tray?.files ?? _files?.states(fileIds),
           // Stored with the turn: they leave the tray then, or once the send
           // returns when the app showed another chat by then.
           onCommitted: () {
@@ -3435,13 +3444,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// does, its words so far kept. Not longer than [replyStopLimitProvider], which
   /// a server that does not answer is given for all of them.
   Future<void> stopAnswersAnAccountChangeEnds() {
-    for (final session in _sessions) {
-      if (!session.root &&
-          !session.scope.isDisposed &&
-          _endedBy(AccountChange.chatsAccount, session)) {
-        leaveWaitingMessages(session.scope.container);
-      }
-    }
+    chatsAnAccountChangeEnds.forEach(leaveWaitingMessages);
     final stops = _container.read(replyStopsProvider)
       ..add(
         _stopRunning(

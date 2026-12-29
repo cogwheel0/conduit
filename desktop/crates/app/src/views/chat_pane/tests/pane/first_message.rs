@@ -117,6 +117,38 @@ fn a_first_message_shows_at_once_and_later_ones_queue_behind_it(cx: &mut TestApp
     assert!(pane.read_with(vcx, |p, _| p.first.is_none() && p.chat.is_some()));
 }
 
+/// Undo is for a chat that exists: a message that waits for its chat to be made
+/// is said to be removed, and nothing offers to put it back.
+#[gpui_kit::test]
+fn a_message_waiting_for_its_chat_is_removed_without_undo(cx: &mut TestAppContext) {
+    use crate::views::chat::queue::QueueShown;
+    let (_, stores, pane, _held, vcx) = sent(false, cx);
+    type_and_send("And egrets?", &pane, vcx);
+    type_and_send("Or a grebe?", &pane, vcx);
+    let toasts = |vcx: &mut VisualTestContext| {
+        let said = |t: &crate::stores::toasts::ToastStore| {
+            t.toasts
+                .iter()
+                .map(|t| t.message.clone())
+                .collect::<Vec<_>>()
+        };
+        stores.toasts.read_with(vcx, |t, _| said(t))
+    };
+    let before = toasts(vcx).len();
+    pane.update(vcx, |p, cx| p.remove_queued("0", cx));
+    vcx.run_until_parked();
+    let removed = pane.read_with(vcx, |_, cx| {
+        crate::l10n::ActiveL10n::l10n(cx).queued_draft_removed()
+    });
+    assert_eq!(toasts(vcx)[before..], [removed]);
+    assert_eq!(shown(&pane, vcx).1, ["Or a grebe?"]);
+    let undo = pane.read_with(vcx, |p, cx| {
+        let store = p.shown_store(cx).expect("nothing is shown");
+        QueueShown::of(store.read(cx)).removed.len()
+    });
+    assert_eq!(undo, 0);
+}
+
 #[gpui_kit::test]
 fn a_refused_first_message_gives_every_word_back(cx: &mut TestAppContext) {
     let (daemon, _, pane, held, vcx) = sent(true, cx);
@@ -539,6 +571,14 @@ fn what_waits_is_never_sent_as_another_account(cx: &mut TestAppContext) {
     }
 }
 
+/// Queues `text` past what the message box itself holds back.
+fn queue_directly(text: &str, pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.queue_text(text.into(), vec![], window, cx)
+    });
+    vcx.run_until_parked();
+}
+
 /// A waiting message taken away lets go of its file.
 #[gpui_kit::test]
 fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
@@ -556,7 +596,7 @@ fn a_waiting_message_taken_away_lets_go_of_its_file(cx: &mut TestAppContext) {
             c.hold_for_test(7, "Heron.png", "direct-local:held-7")
         })
     });
-    type_and_send("And egrets?", &pane, vcx);
+    queue_directly("And egrets?", &pane, vcx);
     assert_eq!(shown(&pane, vcx).1, ["And egrets?"]);
     assert!(daemon.calls::<methods::FilesReleaseHeld>().is_empty());
     pane.update(vcx, |p, cx| p.remove_queued("0", cx));
@@ -851,7 +891,7 @@ fn what_waits_behind_an_older_first_message_is_told_of_too(cx: &mut TestAppConte
                 c.hold_for_test(id, "Heron.png", &format!("direct-local:held-{id}"))
             })
         });
-        type_and_send(text, &pane, vcx);
+        queue_directly(text, &pane, vcx);
         assert_eq!(shown(&pane, vcx).1, [text]);
     };
     daemon.on::<methods::ComposerOptions>(|_| {
@@ -901,6 +941,7 @@ fn a_refusal_before_the_accounts_are_read_again_waits_for_them(cx: &mut TestAppC
     daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
         outcome: conduit_protocol::AccountChangeOutcome::Done,
         accounts: to.clone(),
+        leaving: None,
     });
     let switching = daemon.hold::<methods::AccountsSwitch>();
     let reading = daemon.hold::<methods::AccountsList>();
@@ -978,6 +1019,7 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
                 false => conduit_protocol::AccountChangeOutcome::BlockedByActiveReply,
             },
             accounts: to,
+            leaving: None,
         });
         let mut held = Some(held);
         let adding = daemon.hold::<methods::QueueAdd>();

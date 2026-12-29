@@ -422,6 +422,7 @@ fn a_draft_refused_after_leaving_is_offered_back(cx: &mut gpui_kit::TestAppConte
     daemon.returns::<methods::AccountsSwitch>(conduit_protocol::AccountChangeResult {
         outcome: conduit_protocol::AccountChangeOutcome::Done,
         accounts: accounts("b"),
+        leaving: None,
     });
     let switching = daemon.hold::<methods::AccountsSwitch>();
     stores.accounts.update(vcx, |a, cx| {
@@ -1110,6 +1111,7 @@ fn an_upload_outlasts_a_change_of_another_account(cx: &mut gpui_kit::TestAppCont
         let done = conduit_protocol::AccountChangeResult {
             outcome: conduit_protocol::AccountChangeOutcome::Done,
             accounts: accounts(after),
+            leaving: None,
         };
         daemon.returns::<methods::AccountsList>(accounts(after));
         daemon.returns::<methods::AccountsRemove>(done.clone());

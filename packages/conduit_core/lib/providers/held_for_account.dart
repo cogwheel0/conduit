@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../auth/openwebui_session_key.dart' show openWebUiSessionKey;
 import '../features/auth/providers/unified_auth_providers.dart';
+import '../utils/read_settled.dart' show HeldForAnotherAccount;
 import 'app_providers.dart';
 import 'backend_mode_providers.dart';
 import 'primary_account_providers.dart' show libreChatActiveAccountIdProvider;
@@ -20,6 +21,11 @@ typedef _Known = ({
 /// so that nothing is read again for what is only learned of it, or renewed.
 final class ListAccount {
   ListAccount._();
+
+  /// Whether it is known who it is, or once was: before that, only their
+  /// session is.
+  bool get isKnown => _isKnown;
+  bool _isKnown = false;
 }
 
 final listAccountProvider = NotifierProvider<_AccountInUse, ListAccount>(
@@ -36,7 +42,7 @@ final class _AccountInUse extends Notifier<ListAccount> {
     final before = _known;
     if (before == null || !_isSame(before, now)) {
       _known = now;
-      return _account = ListAccount._();
+      return _account = ListAccount._().._isKnown = now.user != null;
     }
     _known = (
       server: now.server ?? before.server,
@@ -44,7 +50,7 @@ final class _AccountInUse extends Notifier<ListAccount> {
       session: now.session ?? before.session,
       libreChat: now.libreChat,
     );
-    return _account;
+    return _account.._isKnown = _known!.user != null;
   }
 
   _Known _now() {
@@ -53,16 +59,18 @@ final class _AccountInUse extends Notifier<ListAccount> {
         ? ref.watch(libreChatActiveAccountIdProvider)
         : null;
     final user = ref.watch(currentUserProvider2.select((user) => user?.id));
-    final session = ref.watch(openWebUiSessionKeyProvider);
+    // As an app starts or switches, the client has the next session before the
+    // sign-in says whose it is.
+    final clientSession = ref.watch(
+      apiAuthTokenMirrorProvider.select(openWebUiSessionKey),
+    );
+    final session = ref.watch(openWebUiSessionKeyProvider) ?? clientSession;
     // Without an account, nothing asks for the saved servers.
     if (user == null && (session == null || session.isEmpty)) {
       return (server: null, user: null, session: null, libreChat: libreChat);
     }
     // The client's session names its account. The saved servers are read
     // apart from the sign-in, and still give the last one meanwhile.
-    final clientSession = ref.watch(
-      apiAuthTokenMirrorProvider.select(openWebUiSessionKey),
-    );
     final client = ref.read(apiAuthTokenMirrorProvider.notifier);
     final saved = ref.watch(
       activeServerProvider.select(
@@ -94,32 +102,36 @@ final class _AccountInUse extends Notifier<ListAccount> {
   }
 }
 
-/// Why a list has nothing to show while the next account's is read: what was
-/// held is the last account's.
-final class HeldForAnotherAccount implements Exception {
-  const HeldForAnotherAccount();
-
-  @override
-  String toString() => 'HeldForAnotherAccount()';
-}
-
 /// A notifier whose value belongs to one account, and is never there for the
 /// next one.
 ///
 /// Riverpod carries the last value into every rebuild, for as long as the new
-/// one loads and also when it fails. That is wanted for the same account: a
-/// refresh keeps what is shown. [startForAccount] drops it for another one.
+/// one loads and also when it fails, and a failure until the next answer. That
+/// is wanted for the same account: a refresh keeps what is shown.
+/// [startForAccount] drops both for another one.
 mixin HeldForAccount<T> on AnyNotifier<AsyncValue<T>, T> {
   ListAccount? _heldFor;
+
+  /// What was held before it was known whose it is: often an empty list, as
+  /// for somebody signed out.
+  bool _heldForUnknown = false;
 
   /// The first line of `build`, before anything reads [state] or waits.
   void startForAccount() {
     final now = ref.watch(listAccountProvider);
     final before = _heldFor;
     _heldFor = now;
-    if (before != null && !identical(before, now) && state.hasValue) {
+    final isTheirs =
+        identical(before, now) && !(_heldForUnknown && now.isKnown);
+    if (before != null && !isTheirs && (state.hasValue || state.hasError)) {
       state = emptyForAccount<T>();
     }
+    _heldForUnknown = false;
+    listenSelf((_, next) {
+      if (next.hasValue && !next.isLoading && !next.hasError) {
+        _heldForUnknown = !now.isKnown;
+      }
+    });
   }
 
   /// A check for an answer on its way: whether the account it is for, the one

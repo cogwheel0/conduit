@@ -135,6 +135,43 @@ fn the_cores_shared_busy_cases(cx: &mut TestAppContext) {
     );
 }
 
+/// A file held on this computer for a Direct model is not queued: the words
+/// stay with it, and Enter says why.
+#[gpui_kit::test]
+fn a_message_with_a_held_file_waits_in_the_box(cx: &mut TestAppContext) {
+    use crate::stores::composer::ComposerEvent;
+    let daemon = FakeDaemon::new();
+    daemon.returns::<conduit_protocol::methods::ComposerOptions>(
+        serde_json::from_value(serde_json::json!({"attachmentRoute": {"destination": "device"}}))
+            .unwrap(),
+    );
+    let (view, cx, seen) = composer_on(daemon, cx);
+    let said = Rc::new(RefCell::new(0));
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let _said = cx.update(|_, cx| {
+        let said = said.clone();
+        cx.subscribe(&store, move |_, event: &ComposerEvent, _| {
+            if matches!(event, ComposerEvent::KeptForAnswer { waits: false }) {
+                *said.borrow_mut() += 1;
+            }
+        })
+    });
+    view.update(cx, |c, cx| {
+        (c.streaming, c.queue_offer) = (true, true);
+        c.composer.update(cx, |s, _| {
+            s.hold_for_test(1, "tides.txt", "direct-local:held-1");
+        });
+    });
+    cx.simulate_input("What do the notes say?");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(*said.borrow(), 1);
+    assert!(seen.borrow().is_empty(), "queued: {:?}", seen.borrow());
+    view.read_with(cx, |c, cx| {
+        assert_eq!(c.text(cx).trim(), "What do the notes say?");
+        assert_eq!(c.composer.read(cx).attachments.len(), 1);
+    });
+}
+
 /// A model picked for this message alone.
 fn owl() -> conduit_protocol::ModelSummary {
     serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap()

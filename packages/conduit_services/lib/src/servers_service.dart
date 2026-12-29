@@ -12,7 +12,7 @@ import 'package:conduit_core/auth/proxy_session.dart'
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show refusingAlways;
+    show refusingAlways, witnessedRefusal;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -1199,7 +1199,7 @@ final class ServersService {
     // `/health` tells those apart, because every Open WebUI serves it. A
     // server out of reach used to be reported as "not Open WebUI", which
     // sends the user to re-check an address that is fine.
-    final BackendConfig? config;
+    BackendConfig? config;
     try {
       config = await api.verifyAndGetConfig(withAudio: false);
     } on Object catch (error) {
@@ -1207,6 +1207,9 @@ final class ServersService {
     }
 
     if (config == null) {
+      // Refused before it left the device (Tailscale, or saved servers not
+      // read yet), it says nothing of the server.
+      final heldBack = witnessedRefusal() != null;
       final HealthCheckResult health;
       try {
         health = await api.checkHealthWithProxyDetection();
@@ -1214,16 +1217,24 @@ final class ServersService {
           return _unreachable(activeId, null);
         }
         _noteProxySession(health, account, api);
+        if (heldBack && health == HealthCheckResult.healthy) {
+          config = await api.verifyAndGetConfig(withAudio: false);
+          if (config == null && witnessedRefusal() != null) {
+            return _unreachable(activeId, null);
+          }
+        }
       } on Object catch (error) {
         return _unreachable(activeId, error);
       }
-      return ServerStatus(
-        activeServerId: activeId,
-        reachability: ServerReachability.notOpenWebUi,
-        errorCode: ConduitErrorCodes.connectionFailed,
-        maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-        behindProxy: health == HealthCheckResult.proxyAuthRequired,
-      );
+      if (config == null) {
+        return ServerStatus(
+          activeServerId: activeId,
+          reachability: ServerReachability.notOpenWebUi,
+          errorCode: ConduitErrorCodes.connectionFailed,
+          maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
+          behindProxy: health == HealthCheckResult.proxyAuthRequired,
+        );
+      }
     }
 
     return ServerStatus(

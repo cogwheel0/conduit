@@ -47,6 +47,7 @@ impl ChatStore {
         self.queue_idle &= !queue.answering;
         if queue != self.queue {
             self.queue = queue;
+            self.drop_undo_of_queued();
             cx.notify();
         }
     }

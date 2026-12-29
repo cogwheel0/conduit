@@ -817,10 +817,12 @@ mod tests {
                 account("a", "Avery", false, true),
                 account("b", "Blake", true, true),
             ]),
+            leaving: None,
         });
         daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
             outcome: AccountChangeOutcome::Done,
             accounts: list(vec![account("a", "Avery", true, true)]),
+            leaving: None,
         });
         let (stores, _temp) = setup_two(&daemon, cx);
         let s = stores.clone();
@@ -842,6 +844,7 @@ mod tests {
         daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
             outcome: AccountChangeOutcome::Done,
             accounts: list(vec![account("b", "Blake", true, true)]),
+            leaving: None,
         });
         let (stores, _temp) = setup_two(&daemon, cx);
         let (_, vcx) = cx.add_window_view(move |_, _| Blank);

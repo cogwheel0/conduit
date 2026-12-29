@@ -73,6 +73,8 @@ impl AsAdded {
 
 /// Why a file that has no copy is said to be gone at the next start.
 const NOT_COPIED: &str = "its copy was not finished";
+/// Stored with a file whose upload the app's end may have cut short.
+const CUT_SHORT: &str = "the app ended while it was sent";
 
 #[derive(Default)]
 pub(super) struct Lasting {
@@ -388,7 +390,6 @@ impl ComposerStore {
             (Some(UploadTo::OpenWebUi), _) => file.kept_file_id.clone(),
             _ => None,
         };
-        let on_a_server = matches!(file.to, Some(UploadTo::OpenWebUi | UploadTo::LibreChat));
         let error = match &file.state {
             _ if file_id.is_some() => None,
             _ if kept.is_none() => Some(NOT_COPIED.into()),
@@ -396,8 +397,11 @@ impl ComposerStore {
             UploadState::Failed { .. } if file.left_out => None,
             UploadState::Failed { error, .. } => Some(error.clone()),
             // May be on the server when the app ends: never sent again by itself.
-            UploadState::Uploading { .. } | UploadState::Done { .. } if on_a_server => {
-                Some("the app ended while it was sent".into())
+            // LibreChat's deletes what isn't sent within the hour.
+            UploadState::Uploading { .. } | UploadState::Done { .. }
+                if file.to == Some(UploadTo::OpenWebUi) =>
+            {
+                Some(CUT_SHORT.into())
             }
             _ => None,
         };
@@ -770,8 +774,8 @@ impl ComposerStore {
         self.hold_stored(key, used, cx);
     }
 
-    /// A stored file as its message shows it again. What may be on a server
-    /// already is not sent again by itself, nor one for another account.
+    /// A stored file as its message shows it again. What may be on a server for
+    /// good is not sent again by itself, nor one for another account.
     fn file_back(
         &mut self,
         key: &DraftKey,
@@ -782,6 +786,10 @@ impl ComposerStore {
         let account = to.and_then(|to| self.accounts.of(to));
         let elsewhere = account.is_some() && file.account.is_some() && account != file.account;
         let mut stored = file.clone();
+        // As earlier versions stored one that no try had failed.
+        if to == Some(UploadTo::LibreChat) && stored.error.as_deref() == Some(CUT_SHORT) {
+            (stored.failed, stored.error) = (false, None);
+        }
         stored.failed |= elsewhere;
         let mut back = self.new_attachment(
             file.name.clone(),

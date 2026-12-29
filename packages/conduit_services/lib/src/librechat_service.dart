@@ -569,6 +569,7 @@ final class LibreChatService {
           : LibreChatSignInOutcome.signedIn,
       accountId: account.id,
       accounts: result.accounts,
+      leaving: result.leaving,
     );
   }
 
@@ -627,8 +628,12 @@ final class LibreChatService {
     }
     final options = await libreChatComposerOptionsFor(
       model,
-      capabilities: () =>
-          readSettled(_container, libreChatCapabilitiesProvider.future),
+      capabilities: () {
+        // Not read, its switches are left out: `models.changed` has the
+        // window ask again once they are.
+        forgetFailure(_container, libreChatCapabilitiesProvider);
+        return readFirstAnswer(_container, libreChatCapabilitiesProvider);
+      },
       api: () => _container.read(libreChatApiServiceProvider),
     );
     return LibreChatComposer(

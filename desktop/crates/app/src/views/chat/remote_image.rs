@@ -308,7 +308,7 @@ pub fn markdown_image(url: &str, alt: &str, window: &mut Window, cx: &mut App) -
     match classify(url, server.as_ref()) {
         LinkTarget::ServerFile(file) => {
             let state = match file_image_state(&file, window, cx) {
-                Some(Ok(render)) => Load::Ready(render, None),
+                Some(Ok(tile)) => Load::Ready(tile, None),
                 Some(Err(e)) if media::is_untrusted_svg(&e) => Load::Failed(MediaError::Untrusted),
                 Some(Err(_)) => Load::Failed(MediaError::Failed),
                 None => Load::Loading,
@@ -345,11 +345,8 @@ pub fn markdown_image(url: &str, alt: &str, window: &mut Window, cx: &mut App) -
 /// What a picture's tile shows.
 enum Load {
     Loading,
-    /// The frames, and its bytes when the tile has them (for the viewer).
-    Ready(
-        std::sync::Arc<gpui_kit::RenderImage>,
-        Option<std::sync::Arc<gpui_kit::Image>>,
-    ),
+    /// What it draws, and its bytes when the tile has them (for the viewer).
+    Ready(media::Tile, Option<std::sync::Arc<gpui_kit::Image>>),
     Failed(MediaError),
 }
 
@@ -366,7 +363,7 @@ fn loaded_or_loading(
     let t = cx.conduit().clone();
     let l10n = cx.l10n().clone();
     let state = match image_state(url, window, cx) {
-        Some(Ok(LoadedImage { encoded, render })) => Load::Ready(render, Some(encoded)),
+        Some(Ok(LoadedImage { encoded, tile })) => Load::Ready(tile, Some(encoded)),
         Some(Err(e)) => Load::Failed(e),
         None => Load::Loading,
     };
@@ -426,10 +423,9 @@ fn image_tile(
         alt.to_string()
     });
     match state {
-        Load::Ready(render, _) => {
+        Load::Ready(media::Tile { render, size }, _) => {
             remember(key, &viewer);
-            let size = render.size(0);
-            let (w, h) = fit_image(size.width.0 as f32, size.height.0 as f32);
+            let (w, h) = fit_image(size.0, size.1);
             let render = if t.dark {
                 super::diagram::themed(&render, r.raised, r.text).unwrap_or(render)
             } else {
