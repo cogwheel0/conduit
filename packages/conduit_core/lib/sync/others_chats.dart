@@ -8,16 +8,19 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// them is sent. The server's chat stays as it is.
 ///
 /// One that holds a message only this device has stays: its owner can be the
-/// user under an id from before. So does one begun here, which has no owner yet.
+/// user under an id from before. Nothing of it is sent either. One begun here
+/// stays, too, as it has no owner yet.
+enum OthersChat { no, dropped, kept }
+
 extension OthersChats on AppDatabase {
-  /// Whether chat [id] of [owner] is not to be stored for account [reader]. While
+  /// Whether [response], a chat, is not to be stored for account [reader]. While
   /// that isn't known, only a chat stored already is taken for the account's.
   Future<bool> keepsOut(
     ConversationLocks locks,
-    String id, {
-    required Object? owner,
+    Map<String, dynamic> response, {
     required String? reader,
   }) async {
+    final (id, owner) = ('${response['id']}', response['user_id']);
     if (owner is! String || owner == reader) return false;
     if (reader == null) return await chatsDao.getChat(id) == null;
     await _drop(locks, id);
@@ -25,14 +28,16 @@ extension OthersChats on AppDatabase {
   }
 
   /// Lets chat [id] go if it is somebody else's than account [reader]'s.
-  Future<bool> dropIfOthers(
+  Future<OthersChat> dropIfOthers(
     ConversationLocks locks,
     String id, {
     required String? reader,
   }) async {
     final owner = (await chatsDao.getChat(id))?.userId;
-    if (reader == null || owner == null || owner == reader) return false;
-    return _drop(locks, id);
+    if (reader == null || owner == null || owner == reader) {
+      return OthersChat.no;
+    }
+    return await _drop(locks, id) ? OthersChat.dropped : OthersChat.kept;
   }
 
   /// [dropIfOthers] for every chat here.

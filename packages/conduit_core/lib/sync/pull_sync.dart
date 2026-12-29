@@ -1030,12 +1030,7 @@ class PullSync {
       if ((storeIf != null && !storeIf(resp)) ||
           isUnlistedChatResponse(resp) ||
           _readerAccountId != null &&
-              await _db.keepsOut(
-                _locks,
-                '${resp['id']}',
-                owner: resp['user_id'],
-                reader: reader,
-              )) {
+              await _db.keepsOut(_locks, resp, reader: reader)) {
         final fetchedGeneration = _generationsAtFetch[resp];
         bool outdated() =>
             fetchedGeneration != null && fetchedGeneration != _locks.generation;
@@ -1088,9 +1083,8 @@ class PullSync {
     }
   }
 
-  /// Whether chat [id] is somebody else's, stored as the account's once: it is
-  /// gone then.
-  Future<bool> dropIfOthers(String id) =>
+  /// Lets chat [id] go if it is somebody else's, stored as the account's once.
+  Future<OthersChat> dropIfOthers(String id) =>
       _db.dropIfOthers(_locks, id, reader: _readerAccountId?.call());
 
   /// [resp], a copy of chat [id], parsed without the messages whose delete
@@ -1171,10 +1165,15 @@ class PullSync {
     required int? listLastReadAt,
     int? readStateSince,
     bool? hasPendingCreateHashes,
-  }) {
+  }) async {
     final id = resp['id'] is String ? resp['id'] as String : '';
     if (id.isEmpty) {
       throw const FormatException('ChatResponse without a string id');
+    }
+    // Not known yet, the account is the one whose lists named the chat.
+    if (_readerAccountId?.call() case final reader?
+        when await _db.keepsOut(_locks, resp, reader: reader)) {
+      return (mustPush: false, staleRead: false, deletedHere: true);
     }
     return _locks.runExclusive(id, () {
       return _upsertServerChatUnlocked(
