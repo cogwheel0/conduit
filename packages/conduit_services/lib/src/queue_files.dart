@@ -214,9 +214,12 @@ extension _QueuedFiles on TurnsService {
       return;
     }
     for (final file in files) {
-      late final Future<void> copying;
-      _copying.add(copying = _copyOne(session, file, items));
-      unawaited(copying.whenComplete(() => _copying.remove(copying)));
+      final id = file.fileId!;
+      // It waits in another message, too.
+      if (_queuedCopies.containsKey(id) || _copying.containsKey(id)) continue;
+      _copying[id] = _copyOne(session, file, items).whenComplete(() {
+        _copying.remove(id);
+      });
     }
   }
 

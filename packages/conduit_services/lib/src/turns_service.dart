@@ -373,7 +373,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The drafts' own copies of [_queuedFiles], by the files' ids, and those that
   /// are being made ([_copyQueued]).
   final Map<String, String> _queuedCopies = <String, String>{};
-  final Set<Future<void>> _copying = <Future<void>>{};
+  final Map<String, Future<void>> _copying = <String, Future<void>>{};
 
   /// The clock and the pause the waits before a turn ([_untilQuiet],
   /// [_settleBeforeTurn]) measure and wait with; a test passes its own.

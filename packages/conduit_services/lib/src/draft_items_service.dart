@@ -76,6 +76,10 @@ final class DraftItemsService {
 
   final _saving = <_Save>[];
 
+  /// Of each save on its way, its draft, and what that held or was given by a
+  /// save since: anything else in it came back with a message.
+  final _seen = <({String scope, String chatId, Set<String> items})>[];
+
   /// The copies that a draft was given while a sweep read who names them.
   final _named = <String>{};
 
@@ -151,15 +155,23 @@ final class DraftItemsService {
     required void Function() atWrite,
   }) async {
     final save = _begin(items);
+    final seen = (
+      scope: draft.scope,
+      chatId: draft.chatId,
+      items: <String>{},
+    );
+    _seen.add(seen);
     List<String>? stored;
     try {
       return stored = await _save(
         draft,
         items,
         save,
+        seen.items,
         atWrite: atWrite,
       );
     } finally {
+      _seen.removeWhere((other) => identical(other.items, seen.items));
       _saving.removeWhere((other) => identical(other.names, save.names));
       if (stored == null) _look();
     }
@@ -206,7 +218,8 @@ final class DraftItemsService {
   Future<List<String>?> _save(
     ComposerDraftContext draft,
     List<DraftItemDto> items,
-    _Save save, {
+    _Save save,
+    Set<String> seen, {
     required void Function() atWrite,
   }) async {
     final store = draft.store!;
@@ -222,7 +235,20 @@ final class DraftItemsService {
         if (StoredComposerItem.decode(payload) == null) payload,
     ];
     atWrite();
-    if (!await store.saveItems(draft.scope, draft.chatId, after)) return null;
+    seen.addAll(before);
+    for (final other in _seen) {
+      if (other.scope == draft.scope && other.chatId == draft.chatId) {
+        other.items.addAll(after);
+      }
+    }
+    if (!await store.saveItems(
+      draft.scope,
+      draft.chatId,
+      after,
+      seen: seen,
+    )) {
+      return null;
+    }
     final names = {
       for (final payload in after) ?StoredComposerItem.keptName(payload),
     };

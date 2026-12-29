@@ -106,10 +106,12 @@ final class _HeldStore extends ComposerDraftStore {
   Future<bool> saveItems(
     String scope,
     String chatId,
-    List<String> items,
-  ) async {
+    List<String> items, {
+    Set<String>? seen,
+  }) async {
     if (!asked.isCompleted) asked.complete();
-    return await stores.future && await super.saveItems(scope, chatId, items);
+    return await stores.future &&
+        await super.saveItems(scope, chatId, items, seen: seen);
   }
 }
 

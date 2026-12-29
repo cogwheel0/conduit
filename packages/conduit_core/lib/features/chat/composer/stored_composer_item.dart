@@ -165,6 +165,22 @@ final class StoredComposerModel {
   }
 }
 
+/// Whether both are the same thing beside a message's words, whatever became of
+/// its upload or its copy since: not another file of that name where a server's id
+/// tells them apart.
+bool sameComposerItem(String one, String other) => switch ((
+  StoredComposerItem.decode(one),
+  StoredComposerItem.decode(other),
+)) {
+  (final StoredComposerFile one, final StoredComposerFile other) =>
+    one.fileId != null && other.fileId != null
+        ? one.fileId == other.fileId
+        : (one.name, one.size) == (other.name, other.size),
+  (final StoredComposerContext one, final StoredComposerContext other) =>
+    one.attachment.id == other.attachment.id,
+  _ => one == other,
+};
+
 final class StoredComposerFile extends StoredComposerItem {
   const StoredComposerFile({
     this.id,

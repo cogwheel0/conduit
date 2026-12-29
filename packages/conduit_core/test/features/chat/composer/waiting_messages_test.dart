@@ -540,10 +540,24 @@ void main() {
       );
       check(waiting().enqueue('One')).isNotNull();
       await isWritten();
-      check(await waiting().allKept(queue())).isFalse();
+      check(await waiting().allKept(queue().id)).isFalse();
       await account.customStatement('DROP TRIGGER full');
-      check(await waiting().allKept(queue())).isTrue();
+      check(await waiting().allKept(queue().id)).isTrue();
       check(await ComposerDraftStore(account).read('chat', 'k')).equals('One');
+    });
+
+    test('one queued while the others are being stored counts, too', () async {
+      await stored(account, 'k');
+      await start();
+      await openWindow('k');
+      check(waiting().enqueue('One')).isNotNull();
+      final kept = waiting().allKept(queue().id);
+      await account.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+        "WHEN NEW.content LIKE '%Two%' BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      waiting().enqueue('Two');
+      check(await kept).isFalse();
     });
 
     test('its files are stored as the host says now', () async {

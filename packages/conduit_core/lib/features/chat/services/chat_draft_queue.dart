@@ -25,6 +25,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/features/chat/utils/shown_question_text.dart';

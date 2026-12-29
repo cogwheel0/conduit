@@ -222,16 +222,36 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
     _kept[draftId]?.message.takesDraft = true;
   }
 
-  /// Whether all of [queue]'s messages are on the disk, tried once more where they
-  /// were not. Those whose chat was deleted have no place there, and count.
-  Future<bool> allKept(ChatDraftQueue queue) async {
+  /// Whether one that waits could not be stored, as far as is known.
+  bool get lacksOne => _kept.values.any((kept) => kept.message.failed);
+
+  /// Whether all that waits in queue [queueId] is on the disk, tried once more
+  /// where it was not: what does as that is known, whatever came or went, or was
+  /// changed, meanwhile. A message whose chat was deleted has no place there, and
+  /// counts.
+  Future<bool> allKept(String queueId) async {
     for (final kept in _kept.values) {
       if (kept.message.failed) kept.was = const [];
     }
+    while (true) {
+      final asked = _writesOf(queueId);
+      await Future.wait([for (final (_, stored) in asked) ?stored]);
+      if (ref.mounted &&
+          !const ListEquality<Object>().equals(_writesOf(queueId), asked)) {
+        continue;
+      }
+      return asked.every((one) => one.$1 != null && !one.$1!.failed);
+    }
+  }
+
+  List<(WaitingMessage?, Future<void>?)> _writesOf(String queueId) {
     _keep();
-    final kept = [for (final draft in queue.drafts) _kept[draft.id]?.message];
-    await Future.wait([for (final message in kept) ?message?.stored]);
-    return kept.every((message) => message != null && !message.failed);
+    return [
+      for (final queue in state)
+        if (queue.id == queueId)
+          for (final draft in queue.drafts)
+            (_kept[draft.id]?.message, _kept[draft.id]?.message.stored),
+    ];
   }
 
   /// What is kept of [queue]'s messages, once it is written: for who puts them

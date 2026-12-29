@@ -49,10 +49,15 @@ extension TurnsQueue on TurnsService {
   }
 
   /// Done once the copies of queued files that are being made are.
-  Future<void> queuedCopiesMade() => Future.wait([..._copying]);
+  Future<void> queuedCopiesMade() async {
+    while (_copying.isNotEmpty) {
+      await Future.wait([..._copying.values]);
+    }
+  }
 
   /// `queue.add`, answered once the message is stored, where it can be: until
-  /// then only the window has it. [QueueState.kept] says whether it is.
+  /// then only the window has it. [QueueState.kept] says whether it is. The queue
+  /// is told as it is by then.
   Future<QueueState> queueAddStored(QueueAdd request) async {
     final state = await queueAddToShown(request);
     final session = _sessionOf(request.chatId);
@@ -61,11 +66,16 @@ extension TurnsQueue on TurnsService {
     }
     final scope = session.scope.container;
     if (scope.read(activeChatDraftQueueProvider) case final queue?
-        when state.kept) {
+        when scope.read(queueIsKeptProvider)) {
       final kept = await scope
           .read(chatDraftQueueProvider.notifier)
-          .allKept(queue);
-      return state.copyWith(kept: kept);
+          .allKept(queue.id);
+      if (session.scope.isDisposed) return state.copyWith(kept: kept);
+      final now = _publishQueue(session);
+      return now.copyWith(
+        kept: now.kept && kept,
+        firstInSession: state.firstInSession,
+      );
     }
     return state;
   }
@@ -427,7 +437,9 @@ extension TurnsQueue on TurnsService {
     final facts = scope.read(composerBusyFactsProvider);
     final busy = QueueState(
       chatId: chatId,
-      kept: scope.read(queueIsKeptProvider),
+      kept:
+          scope.read(queueIsKeptProvider) &&
+          !scope.read(chatDraftQueueProvider.notifier).lacksOne,
       offer: facts.queue,
       answering: facts.answering,
       stop: facts.stop,

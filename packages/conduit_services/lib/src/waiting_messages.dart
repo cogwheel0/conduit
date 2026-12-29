@@ -61,7 +61,7 @@ final class WaitingMessages {
             // Its storage is closed already: nothing more can be done for it.
             if (!chat.read(queueIsKeptProvider)) return false;
             await _copied();
-            if (await queues.allKept(queue)) return false;
+            if (await queues.allKept(queue.id)) return false;
             throw StateError('what waits is not stored');
           }),
         ));

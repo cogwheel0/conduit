@@ -36,6 +36,26 @@ final class _SlowDrafts extends QueryInterceptor {
   Completer<void>? holds;
   bool isFull = false;
 
+  /// While set, a look at what all drafts hold waits for it, once it is
+  /// [looked].
+  Completer<void>? holdsLook;
+  Completer<void> looked = Completer<void>();
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (holdsLook case final holds?
+        when statement.contains('composer_items') &&
+            !statement.contains('WHERE')) {
+      if (!looked.isCompleted) looked.complete();
+      await holds.future;
+    }
+    return super.runSelect(executor, statement, args);
+  }
+
   @override
   Future<int> runInsert(
     QueryExecutor executor,
@@ -58,6 +78,7 @@ void main() {
   late ScriptedOpenAi provider;
   late CoreRuntime runtime;
   late TurnsService turns;
+  late EventBus events;
   late DirectFilesService files;
   late DraftItemsService items;
   late DraftsService drafts;
@@ -81,7 +102,7 @@ void main() {
     );
     turns = TurnsService(
       runtime.container,
-      EventBus(),
+      events = EventBus(),
       directFiles: files,
       temporary: temporary,
     );
@@ -257,6 +278,150 @@ void main() {
     await added;
   });
 
+  /// What a draft holds as the window saves it: [name], with a copy.
+  Future<DraftItemDto> attached(String name, String text) async => DraftItemDto(
+    file: DraftFileDto(
+      name: name,
+      size: text.length,
+      kept: await items.keep(name, Stream.value(utf8.encode(text))),
+      destination: 'device',
+    ),
+  );
+  List<String?> named(Draft draft) => [
+    for (final item in draft.items!) item.file?.name,
+  ];
+
+  test('a queued message takes only what it has out of a draft that is newer '
+      'by then', () async {
+    final chatId = await asks();
+    final file = await hold(chatId);
+    await drafts.save(
+      DraftSave(
+        chatId: chatId,
+        text: 'Something newer',
+        items: [
+          await attached('heron.txt', 'Herons at dawn.'),
+          await attached('jug.txt', 'A jug.'),
+        ],
+      ),
+    );
+    await turns.queueAddStored(
+      QueueAdd(
+        chatId: chatId,
+        text: 'Read it',
+        fileIds: [file.id],
+        fromDraft: true,
+      ),
+    );
+    final draft = await drafts.get(DraftRef(chatId: chatId));
+    check(draft.text).equals('Something newer');
+    check(named(draft)).deepEquals(['jug.txt']);
+    await restart();
+    final again = await drafts.get(DraftRef(chatId: chatId));
+    check(again.text).equals('Something newer\n\nRead it');
+    check(named(again)).deepEquals(['jug.txt', 'heron.txt']);
+  });
+
+  test('a name picked in it does not keep it in the draft', () async {
+    final chatId = await asks();
+    const text = 'Ask @Owl about it';
+    await drafts.save(DraftSave(chatId: chatId, text: text));
+    await turns.queueAddStored(
+      QueueAdd(
+        chatId: chatId,
+        text: text,
+        mentions: const [
+          ComposerMentionDto(start: 4, end: 8, id: 'owl', label: 'Owl'),
+        ],
+        fromDraft: true,
+      ),
+    );
+    await restart();
+    check((await drafts.get(DraftRef(chatId: chatId))).text).equals(text);
+  });
+
+  test('a save that began before a message came back leaves what that '
+      'brought', () async {
+    final chatId = await asks();
+    final file = await hold(chatId);
+    await turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'Read it', fileIds: [file.id]),
+    );
+    await restart();
+    disk
+      ..looked = Completer<void>()
+      ..holdsLook = Completer<void>();
+    final saving = drafts.save(DraftSave(chatId: chatId, items: const []));
+    await disk.looked.future;
+    final back = await drafts.get(DraftRef(chatId: chatId));
+    check(named(back)).deepEquals(['heron.txt']);
+    disk.holdsLook!.complete();
+    disk.holdsLook = null;
+    await saving;
+    check(named(await drafts.get(DraftRef(chatId: chatId))))
+        .deepEquals(['heron.txt']);
+  });
+
+  test('of two saves on their way at once, the draft holds what the last '
+      'says', () async {
+    final chatId = await asks();
+    final one = await attached('heron.txt', 'Herons at dawn.');
+    final two = await attached('jug.txt', 'A jug.');
+    Future<void> save(List<DraftItemDto> items) =>
+        drafts.save(DraftSave(chatId: chatId, items: items));
+    await [
+      save([one]),
+      save([one, two]),
+    ].wait;
+    check(named(await drafts.get(DraftRef(chatId: chatId))))
+        .deepEquals(['heron.txt', 'jug.txt']);
+    await [
+      save([two]),
+      save(const []),
+    ].wait;
+    await [
+      save([one]),
+      save(const []),
+    ].wait;
+    check(named(await drafts.get(DraftRef(chatId: chatId)))).isEmpty();
+  });
+
+  test('a file that waits in two messages has one copy, which goes with the '
+      'last', () async {
+    final chatId = await asks();
+    final file = await hold(chatId);
+    for (final text in ['Read it', 'And again']) {
+      await turns.queueAddStored(
+        QueueAdd(chatId: chatId, text: text, fileIds: [file.id]),
+      );
+    }
+    await turns.queuedCopiesMade();
+    final kept = Directory('${storage.path}/$keptFilesDirectoryName');
+    check(kept.listSync()).length.equals(1);
+    await restart();
+    final draft = await drafts.get(DraftRef(chatId: chatId));
+    check(draft.items!).length.equals(1);
+    await drafts.save(DraftSave(chatId: chatId, text: '', items: const []));
+    await items.sweep();
+    check(kept.listSync()).isEmpty();
+  });
+
+  test('the answer to a queued message tells the queue as it is once that is '
+      'stored', () async {
+    final chatId = await asks();
+    final holds = disk.holds = Completer<void>();
+    final adding = turns.queueAddStored(
+      QueueAdd(chatId: chatId, text: 'And the ebb?'),
+    );
+    await pumpEventQueue();
+    final id = turns.queueGet(chatId).drafts.single.id;
+    turns.queueEdit(
+      QueueEdit(chatId: chatId, draftId: id, text: 'And the flood?'),
+    );
+    holds.complete();
+    check((await adding).drafts.single.text).equals('And the flood?');
+  });
+
   test('one that can\'t be stored waits all the same, and the window hears that '
       'it is not kept', () async {
     final chatId = await asks();
@@ -266,11 +431,13 @@ void main() {
     );
     check(state.kept).isFalse();
     check(state.drafts).length.equals(1);
+    check(turns.queueGet(chatId).kept).isFalse();
     disk.isFull = false;
     final next = await turns.queueAddStored(
       QueueAdd(chatId: chatId, text: 'And the flood?'),
     );
     check(next.kept).isTrue();
+    check(turns.queueGet(chatId).kept).isTrue();
     await restart();
     check((await drafts.get(DraftRef(chatId: chatId))).text)
         .equals('And the ebb?\n\nAnd the flood?');
@@ -291,12 +458,22 @@ void main() {
     await turns.queuedCopiesMade();
     final kept = Directory('${storage.path}/$keptFilesDirectoryName');
     check(kept.listSync()).length.equals(1);
-    final asked = provider.asked('And the ebb?');
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    final isSent = Completer<void>();
+    events.tap((_, _, _) {
+      if (turns.queueGet(chatId).drafts.isEmpty && !isSent.isCompleted) {
+        isSent.complete();
+      }
+    });
+    final rowGone = database
+        .select(database.composerItems)
+        .watch()
+        .firstWhere((rows) => rows.isEmpty);
     provider.release('tide');
-    await asked;
-    while (kept.listSync().isNotEmpty) {
-      await pumpEventQueue();
-    }
+    await isSent.future;
+    await rowGone;
+    await items.sweep();
+    check(kept.listSync()).isEmpty();
     await restart();
     check((await drafts.get(DraftRef(chatId: chatId))).text).isEmpty();
   });

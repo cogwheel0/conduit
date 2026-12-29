@@ -627,8 +627,21 @@ class ComposerDraftStore {
   });
 
   /// False for a deleted chat, whose draft holds nothing.
-  Future<bool> saveItems(String scope, String chatId, List<String> items) =>
-      _queue(() => _replaceItems(scope, chatId, items));
+  /// With [seen], what the writer knows the draft to hold, whatever else came into
+  /// it stays: a write takes away only what it has seen.
+  Future<bool> saveItems(
+    String scope,
+    String chatId,
+    List<String> items, {
+    Set<String>? seen,
+  }) => _queue(() => _database.transaction(() async {
+    if (seen == null) return _replaceItems(scope, chatId, items);
+    final there = await _database.composerItemsDao.read(scope, chatId);
+    return _replaceItems(scope, chatId, [
+      ...items,
+      ...there.where((item) => _isNoModel(item) && !seen.contains(item)),
+    ]);
+  }));
 
   /// Runs [work], which ends before the account's storage is closed: what is
   /// made ready to be stored counts, too.

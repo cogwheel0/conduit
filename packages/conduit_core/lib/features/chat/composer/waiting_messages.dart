@@ -13,7 +13,7 @@ final class WaitingMessage {
   List<String> _items = const [];
   bool _awaitsChat = false;
 
-  /// Whether what it is now could not be written.
+  /// Whether its last write that ended failed.
   bool get failed => _failed;
   bool _failed = false;
 
@@ -40,21 +40,25 @@ final class WaitingMessage {
       ..store = from.store
       ..words = words
       ..then((store) async {
-        _failed = true;
-        final now = await items(_items);
-        if (_row.over) return;
-        final there = await store.waiting(
-          id,
-          from.scope,
-          from.chatId,
-          words,
-          now,
-          model: model,
-          takes: takesDraft,
-        );
-        takesDraft = false;
-        _items = now;
-        _failed = false;
+        final bool there;
+        try {
+          final now = await items(_items);
+          if (_row.over) return;
+          there = await store.waiting(
+            id,
+            from.scope,
+            from.chatId,
+            words,
+            now,
+            model: model,
+            takes: takesDraft,
+          );
+          _items = now;
+        } catch (_) {
+          _failed = true;
+          rethrow;
+        }
+        takesDraft = _failed = false;
         if (!there) _awaitChat(store, from.chatId).ignore();
       }).ignore();
   }

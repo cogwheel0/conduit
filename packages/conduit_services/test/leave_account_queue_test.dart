@@ -966,6 +966,35 @@ void main() {
           .equals('Half a thought\n\nAnd the lid?\n\nThen pour.\n\nMilk?');
     });
 
+    test('one taken out while the others are stored does not keep the '
+        'account', () async {
+      final last = turns.queueGet(chatId).drafts.last.id;
+      keeping = () => turns.queueRemove(
+        QueueDraftRef(chatId: chatId, draftId: last),
+      );
+      final left = await leave(force: true);
+      check(left.outcome).equals(AccountChangeOutcome.done);
+      await inCharge(bo);
+      check((await back()).text).equals('Half a thought\n\nAnd the lid?');
+    });
+
+    test('one queued while the others are stored, and not to be stored itself, '
+        'keeps the account', () async {
+      final app = runtime.container;
+      await until(app, appDatabaseProvider, (database) => database != null);
+      await pumpEventQueue();
+      await app
+          .read(appDatabaseProvider)!
+          .customStatement(
+            'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+            "BEGIN SELECT RAISE(ABORT, 'full'); END",
+          );
+      keeping = () =>
+          turns.queueAdd(const QueueAdd(chatId: chatId, text: 'Milk?'));
+      await check(leave(force: true)).throws<Object>();
+      check(queued()).deepEquals(['And the lid?', 'Then pour.', 'Milk?']);
+    });
+
     test('an account where one can\'t be stored is not left, and they go on '
         'waiting for their answer', () async {
       final app = runtime.container;

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import '../../features/chat/composer/composer_draft_store.dart'
+    show draftWithMessages;
 import '../../features/chat/composer/stored_composer_item.dart';
 import '../app_database.dart';
 
@@ -247,20 +249,22 @@ extension SentWordsRows on AppDatabase {
         ...beside.where((item) => !StoredComposerModel.isOne(item)),
       ?model,
     ]);
-    if (takes) await _take(scope, resolved, words, withItems: withItems);
+    if (takes) await _take(scope, resolved, words);
+    if (takes && withItems) await composerItemsDao.discardChat(scope, resolved);
   });
 
-  /// [words] are out of the draft [scope]/[chatId], with what is beside its words
-  /// where that went along ([withItems]).
-  Future<void> _take(
-    String scope,
-    String chatId,
-    SentWords words, {
-    required bool withItems,
-  }) async {
+  /// [words] are out of the draft [scope]/[chatId], unless that is newer.
+  Future<void> _take(String scope, String chatId, SentWords words) async {
     // Stored a moment after it is typed, the draft can be behind the message.
     final draft = await composerDraftsDao.readDraft(scope, chatId);
-    if (draft != null && words.text.startsWith(draft.content.trim())) {
+    final typed = draft?.content.trim();
+    if (draft != null &&
+        typed != null &&
+        (words.text.startsWith(typed) ||
+            // A plain draft has what was picked by its name.
+            words.plain &&
+                draftWithMessages('', [words.text], plain: true)
+                    .startsWith(typed))) {
       await composerDraftsDao.saveDraft(
         scope: scope,
         chatId: chatId,
@@ -268,14 +272,13 @@ extension SentWordsRows on AppDatabase {
         updatedAt: draft.updatedAt,
       );
     }
-    if (withItems) await composerItemsDao.discardChat(scope, chatId);
   }
 
   /// Message [id] waits in the queue of the chat whose draft is [scope]/[chatId],
   /// with [items] beside its words. A chat that isn't stored yet has no draft of
   /// its own: until it is ([placeWaitingWords]) they are New Chat's, with the
-  /// [model] they are for. With [takes] they are out of the draft then. Whether
-  /// they are where they belong.
+  /// [model] they are for. With [takes] both are out of the draft then, and what
+  /// else came into that stays. Whether they are where they belong.
   Future<bool> putWaitingWords(
     String id,
     String scope,
@@ -306,7 +309,16 @@ extension SentWordsRows on AppDatabase {
       ...items,
       if (gone) ?model,
     ]);
-    if (takes) await _take(scope, resolved, words, withItems: true);
+    if (takes) {
+      await _take(scope, resolved, words);
+      final left = await composerItemsDao.read(scope, resolved);
+      for (final item in items) {
+        final at = left.indexWhere((other) => sameComposerItem(other, item));
+        if (at >= 0) left.removeAt(at);
+      }
+      final only = left.every(StoredComposerModel.isOne);
+      await composerItemsDao.replace(scope, resolved, only ? const [] : left);
+    }
     return !gone;
   });
 
