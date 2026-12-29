@@ -235,7 +235,6 @@ Future<NewChatStart> _startNewChat(
     unawaited(
       chat.takeNewChatFolderModel(
         ProviderScope.containerOf(context, listen: false),
-        over: model,
       ),
     );
   } else {
