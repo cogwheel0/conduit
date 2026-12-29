@@ -449,30 +449,37 @@ void main() {
       'one was taken', () async {
     final server = _Server();
     final log = follow(server, sent: true);
-    for (var i = 0; i < 5; i++) {
-      server.write();
-    }
-    server.madeAsItGoes = true;
-    final older = server.slow = Completer();
-    server.socket.reconnects.add(null);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    check(server.reads).equals(1);
-    server.slow = null;
+    server
+      ..write()
+      ..write(lost: true);
+    final gap = server.slow = Completer();
+    server.write();
+    await pumpEventQueue();
     server
       ..write(lost: true)
       ..write();
+    // Nothing is heard for a while, so the chat is read beside that.
+    final older = server.slow = Completer();
+    while (server.reads < 2) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    // The gap's read leaves the last word waiting, which is read for at once.
+    server.slow = null;
+    gap.complete();
     await pumpEventQueue();
-    check(shown(log)).equals(7);
-    check(server.reads).equals(2);
-    // The rest and the end are not heard.
+    check(server.reads).equals(3);
+    check(shown(log)).equals(5);
     for (var i = 0; i < 3; i++) {
       server.write(lost: true);
     }
-    server.done = true;
+    server
+      ..done = true
+      ..madeAsItGoes = true;
     older.complete();
-    await Future<void>.delayed(const Duration(minutes: 1));
-    check(shown(log)).equals(10);
+    await pumpEventQueue();
+    check(shown(log)).equals(8);
     check(log.messages.last.isStreaming).isFalse();
+    check(server.reads).equals(3);
   });
 
   onTime('an unheard pause is found out also where a word that came twice waits, '
