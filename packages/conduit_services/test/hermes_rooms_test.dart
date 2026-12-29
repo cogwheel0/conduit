@@ -147,6 +147,7 @@ final class _ScriptedRoom extends core.HermesRoomController {
       snapshot: core.HermesRoomState.fromJson(json),
       events: script.events,
       loaded: true,
+      readError: null,
       gone: script.gone,
     );
   }
@@ -477,7 +478,9 @@ void main() {
     await expectLater(rooms.watch('w1', 'room-1'), refused);
     script.signedOut = false;
     expect((await rooms.rooms('w1')).rooms, hasLength(1));
-    expect((await rooms.watch('w1', 'room-1')).room, isNotNull);
+    final read = await rooms.watch('w1', 'room-1');
+    expect(read.room, isNotNull);
+    expect(read.readFailed, isFalse);
     // Shown already, it stays and says that it couldn't be read.
     script.signedOut = true;
     final kept = await rooms.watch('w1', 'room-1');

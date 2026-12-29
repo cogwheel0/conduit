@@ -127,6 +127,48 @@ fn only_the_cards_own_sign_in_sends_its_message_again(cx: &mut TestAppContext) {
     }
 }
 
+/// Another account in charge before the connection is read: no sign-in begins, and
+/// nothing is said.
+#[gpui_kit::test]
+fn another_account_begins_no_sign_in(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list, two};
+
+    let dashboard = cfg!(target_os = "macos").then_some("dashboardCookie");
+    for kind in ["nativePkce"].into_iter().chain(dashboard) {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        open_chat(&daemon, &stores, vcx);
+        let mut used = in_use("quay");
+        for c in &mut used.connections {
+            c.desktop_auth_kind = kind.into();
+        }
+        daemon.returns::<methods::HermesConnectionsList>(used.clone());
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_connections(used, cx));
+        stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+        vcx.run_until_parked();
+        let from = card(&pane, vcx);
+        let reading = daemon.hold::<methods::HermesConnectionsList>();
+        vcx.update(|_, cx| hermes_sign_in::again(&stores, Some(from), cx));
+        vcx.run_until_parked();
+        let other = list(vec![
+            account("a", "Avery", false, true),
+            account("b", "Blake", true, true),
+        ]);
+        stores.accounts.update(vcx, |a, cx| a.adopt(other, cx));
+        vcx.run_until_parked();
+        reading.release();
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::HermesSignIn>().is_empty(), "{kind}");
+        assert!(
+            daemon.calls::<methods::HermesDashboardStart>().is_empty(),
+            "{kind}"
+        );
+        assert!(daemon.calls::<methods::TurnsRegenerate>().is_empty());
+        assert_eq!(stores.toasts.read_with(vcx, |t, _| t.toasts.len()), 0);
+    }
+}
+
 /// Two sign-ins opened from one card send its message once.
 #[gpui_kit::test]
 fn a_card_sends_its_message_once(cx: &mut TestAppContext) {

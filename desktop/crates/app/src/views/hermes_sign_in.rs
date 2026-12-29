@@ -170,6 +170,9 @@ pub fn again(stores: &Stores, card: Option<Card>, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let _accounts = accounts;
         let before = connections(&rpc).await;
+        if attempt.ended() {
+            return;
+        }
         let signed_in = match way {
             _ if is_signed_in(before.as_ref(), &id) => Ok(()),
             Auth::Dashboard => dashboard(&rpc, id.clone(), connection, attempt.clone(), cx).await,
