@@ -21,6 +21,7 @@ pub enum Area {
     Chats,
     Hermes,
     Notes,
+    Artifacts,
     Terminal,
     Channels,
     Workspace,
@@ -29,10 +30,11 @@ pub enum Area {
 }
 
 impl Area {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Chats,
         Self::Hermes,
         Self::Notes,
+        Self::Artifacts,
         Self::Terminal,
         Self::Channels,
         Self::Workspace,
@@ -46,6 +48,7 @@ impl Area {
             Self::Chats => "chats",
             Self::Hermes => "hermes",
             Self::Notes => "notes",
+            Self::Artifacts => "artifacts",
             Self::Terminal => "terminal",
             Self::Channels => "channels",
             Self::Workspace => "workspace",
@@ -99,6 +102,8 @@ pub enum AreaItem {
     /// Every note, searchable, in time groups (the notes list pane).
     AllNotes,
     Note(String),
+    /// The artifacts the account's server keeps.
+    Artifacts,
     Channel(String),
     /// A Hermes session, by its session id: its chat
     /// (`local:hermes_<id>`), in the chat pane.
@@ -133,6 +138,7 @@ impl AreaItem {
     pub fn area(&self) -> Area {
         match self {
             Self::AllNotes | Self::Note(_) => Area::Notes,
+            Self::Artifacts => Area::Artifacts,
             Self::Channel(_) => Area::Channels,
             Self::HermesSession(_)
             | Self::HermesHidden

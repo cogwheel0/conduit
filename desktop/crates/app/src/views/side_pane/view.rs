@@ -72,6 +72,9 @@ pub struct SidePane {
     selection: Selection,
     /// A page the model made, in place of the selection.
     made: Option<(Entity<MadePage>, Subscription)>,
+    /// [`Self::made`] was opened from the Artifacts page: it stands beside
+    /// that list alone, whether the chats' pane is open or not.
+    listed: bool,
     /// The chat's artifacts, read at its store's revisions.
     entries: Option<(EntriesKey, Rc<Vec<ShownArtifact>>)>,
     /// The page's document, by what it was made from.
@@ -112,7 +115,7 @@ impl SidePane {
         let subscriptions = vec![
             cx.observe(&layout, |this, layout, cx| {
                 // Closed: the page stops (dropped, not hidden).
-                if !layout.read(cx).state.side_pane_open {
+                if !layout.read(cx).state.side_pane_open && !this.has_listed() {
                     this.release();
                 }
                 cx.notify();
@@ -131,6 +134,7 @@ impl SidePane {
             _chat_events: vec![],
             selection: Selection::default(),
             made: None,
+            listed: false,
             entries: None,
             document: None,
             block_checked: None,
@@ -402,6 +406,10 @@ impl SidePane {
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
+        if self.has_listed() {
+            self.release();
+            return cx.notify();
+        }
         self.layout
             .update(cx, |l, cx| l.set_side_pane_open(false, cx));
     }
@@ -544,7 +552,7 @@ impl SidePane {
         // The arrows and where they stand, as the answer rows' versions.
         let len = entries.len();
         let position = self.selection.index().filter(|_| made.is_none());
-        let arrows = (len > 0).then(|| {
+        let arrows = (len > 0 && !self.has_listed()).then(|| {
             let at = position.map_or(0, |i| i + 1);
             div()
                 .flex()

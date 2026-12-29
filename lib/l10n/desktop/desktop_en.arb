@@ -8703,5 +8703,82 @@
   "desktopVoicesNotLoaded": "Couldn't load the server's voices.",
   "@desktopVoicesNotLoaded": {
     "description": "Settings › Voice: under the voice menu when the server's voices couldn't be read, with Try Again beside it."
+  },
+  "desktopArtifacts": "Artifacts",
+  "@desktopArtifacts": {
+    "description": "The sidebar's row below Notes, its page and the Go menu's item: the pages a model made with Open WebUI, which the server keeps. Open WebUI's own name for them."
+  },
+  "desktopArtifactsSearch": "Search artifacts",
+  "@desktopArtifactsSearch": {
+    "description": "Artifacts: the placeholder of the field that searches the titles."
+  },
+  "desktopArtifactsAll": "All",
+  "@desktopArtifactsAll": {
+    "description": "Artifacts: the first choice of what the list shows: one's own and those shared with one."
+  },
+  "desktopArtifactsMine": "Mine",
+  "@desktopArtifactsMine": {
+    "description": "Artifacts: the choice that shows one's own only."
+  },
+  "desktopArtifactsShared": "Shared with Me",
+  "@desktopArtifactsShared": {
+    "description": "Artifacts: the choice that shows other people's that are shared with one."
+  },
+  "desktopArtifactsEmpty": "No Artifacts Yet",
+  "@desktopArtifactsEmpty": {
+    "description": "Artifacts: in place of the list when there are none."
+  },
+  "desktopArtifactsEmptyHint": "When a model makes a page for you in a chat, such as a tracker or a game, your server keeps it, and it's listed here.",
+  "@desktopArtifactsEmptyHint": {
+    "description": "Artifacts: under desktopArtifactsEmpty, how one comes to be there."
+  },
+  "desktopArtifactsNoMatch": "No artifacts match.",
+  "@desktopArtifactsNoMatch": {
+    "description": "Artifacts: in place of the list when no title matches the search, or none is of the kind chosen."
+  },
+  "desktopArtifactsShowAll": "Show All Artifacts",
+  "@desktopArtifactsShowAll": {
+    "description": "Artifacts: the button under desktopArtifactsNoMatch that ends the search and shows all."
+  },
+  "desktopArtifactsLoadFailed": "Your artifacts couldn't be loaded.",
+  "@desktopArtifactsLoadFailed": {
+    "description": "Artifacts: the list couldn't be read, with Try Again."
+  },
+  "desktopArtifactsOffline": "Your artifacts are kept on your server, which can't be reached right now.",
+  "@desktopArtifactsOffline": {
+    "description": "Artifacts: the list couldn't be read as the server can't be reached, with Try Again."
+  },
+  "desktopArtifactsSignedOut": "Sign in again to see your artifacts.",
+  "@desktopArtifactsSignedOut": {
+    "description": "Artifacts: the list couldn't be read as the session ended."
+  },
+  "desktopArtifactsNotAllowed": "This account isn't allowed to use artifacts on this server.",
+  "@desktopArtifactsNotAllowed": {
+    "description": "Artifacts: the server has them switched off, or doesn't let the account use them."
+  },
+  "desktopArtifactDeleteTitle": "Delete “{title}”?",
+  "@desktopArtifactDeleteTitle": {
+    "description": "Artifacts: the question before one's own is deleted.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopArtifactDeleteMessage": "It's deleted for everyone it's shared with, along with everything saved in it. This can't be undone.",
+  "@desktopArtifactDeleteMessage": {
+    "description": "Artifacts: under desktopArtifactDeleteTitle. What the page saved goes too."
+  },
+  "desktopArtifactNotDeleted": "The artifact wasn't deleted.",
+  "@desktopArtifactNotDeleted": {
+    "description": "Artifacts: a notice when the server refused to delete one."
+  },
+  "desktopArtifactDeleteOffline": "Your server can't be reached, so the artifact may not have been deleted.",
+  "@desktopArtifactDeleteOffline": {
+    "description": "Artifacts: a notice when the server couldn't be reached while one was being deleted: it may be gone all the same."
+  },
+  "desktopArtifactOpen": "Open",
+  "@desktopArtifactOpen": {
+    "description": "Artifacts: a row's menu item that opens its page here."
   }
 }

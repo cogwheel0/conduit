@@ -163,14 +163,14 @@ pub struct ExportChatAs {
 actions!(conduit, [GoBack, GoForward]);
 
 /// Go › a sidebar section (⌘1, ⌘2…): the `index`th area the sidebar shows
-/// (from 1), in its order, as the phone's ⌘1–⌘5 pick its tabs.
+/// (from 1), in [`crate::stores::areas::go_order`].
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit, no_json)]
 pub struct GoToSection {
     pub index: usize,
 }
 
-/// How many sections ⌘1… reach (one per area).
+/// How many sections ⌘1… reach. The Go menu lists one after them without a key.
 pub const GO_SECTIONS: usize = 8;
 
 /// Chat › Move To: files the open chat in `folder_id` (`None`: out of any
@@ -238,6 +238,14 @@ pub struct CalendarMenu {
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit, no_json)]
 pub struct TaskMenu {
+    pub command: String,
+    pub id: String,
+}
+
+/// A command from an artifact's menu (`open`, `browser`, `delete`).
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = conduit, no_json)]
+pub struct ArtifactMenu {
     pub command: String,
     pub id: String,
 }
