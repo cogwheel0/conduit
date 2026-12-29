@@ -17,6 +17,7 @@ import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/error_kind.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -100,13 +101,14 @@ final class WorkspaceHubState {
 
 /// Reads the hub's state: denied in reviewer mode, and fail-closed while the
 /// capabilities load or after they fail.
-WorkspaceHubState readWorkspaceHubState(Ref ref) {
+WorkspaceHubState readWorkspaceHubState(Ref ref, {bool retryPressed = false}) {
   if (ref.read(reviewerModeProvider)) {
     return const WorkspaceHubState(gate: WorkspaceGateStatus.denied);
   }
   return ref
       .read(workspaceCapabilitiesProvider)
-      .when(
+      .whenRead(
+        retryPressed: retryPressed,
         loading: () =>
             const WorkspaceHubState(gate: WorkspaceGateStatus.loading),
         error: (error, _) => WorkspaceHubState(
@@ -602,6 +604,12 @@ class WorkspaceSettingsPages extends SettingsPageModule {
   final List<ProviderSubscription<Object?>> _following = [];
   bool _redrawQueued = false;
 
+  /// Retry was pressed for what the account may do, and is not answered yet.
+  bool _gateRetrying = false;
+
+  WorkspaceHubState get _hub =>
+      readWorkspaceHubState(_ref, retryPressed: _gateRetrying);
+
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
 
   @override
@@ -697,7 +705,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
   // -- The hub -----------------------------------------------------------------
 
   Future<void> _applyHub(AppLocalizations l10n) {
-    final state = readWorkspaceHubState(_ref);
+    final state = _hub;
     // Stand-ins only for pages not drawn yet: an open one keeps its rows.
     final known = _ref.read(settingsPagesProvider);
     return _surface.applyDetail(
@@ -717,7 +725,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
   // -- The lists ---------------------------------------------------------------
 
   bool _gateOpen(WorkspaceSection section) {
-    final hub = readWorkspaceHubState(_ref);
+    final hub = _hub;
     return hub.gate == WorkspaceGateStatus.ready &&
         hub.permitted.contains(section);
   }
@@ -731,7 +739,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
   };
 
   WorkspaceListState _listState(WorkspaceSection section) {
-    final hub = readWorkspaceHubState(_ref);
+    final hub = _hub;
     final gate = hub.gate != WorkspaceGateStatus.ready
         ? hub.gate
         : hub.permitted.contains(section)
@@ -916,6 +924,19 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     },
   );
 
+  Future<void> _retryGate() async {
+    _gateRetrying = true;
+    _ref.invalidate(workspaceCapabilitiesProvider);
+    _queueRedraw();
+    try {
+      await readFirstAnswer(_ref.container, workspaceCapabilitiesProvider);
+    } on Object {
+      // The page says so.
+    }
+    _gateRetrying = false;
+    _queueRedraw();
+  }
+
   @override
   Future<bool> handleChange(
     String id,
@@ -928,7 +949,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     if (row.key == 'hub') {
       switch (row.field) {
         case 'gate-retry':
-          _ref.invalidate(workspaceCapabilitiesProvider);
+          unawaited(_retryGate());
           return true;
       }
       return false;

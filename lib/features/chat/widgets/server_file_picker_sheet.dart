@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -35,6 +36,9 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
   Timer? _debounce;
   String _query = '';
 
+  /// The query Retry was pressed for, until that is answered.
+  String? _retrying;
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -56,8 +60,14 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
       return;
     }
 
-    ref.invalidate(searchUserFilesProvider(_query));
-    await ref.read(searchUserFilesProvider(_query).future);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final search = searchUserFilesProvider(_query);
+    ref.invalidate(search);
+    try {
+      await readFirstAnswer(container, search);
+    } on Object {
+      // The sheet says so.
+    }
   }
 
   @override
@@ -121,7 +131,8 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                 ),
                 const SizedBox(height: Spacing.sm),
                 Expanded(
-                  child: filesAsync.when(
+                  child: filesAsync.whenRead(
+                    retryPressed: _retrying == _query,
                     data: (files) {
                       if (files.isEmpty) {
                         return Center(
@@ -158,11 +169,7 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                         ),
                       );
                     },
-                    loading: () => const Center(
-                      child: AdaptiveProgressIndicator(
-                        strokeWidth: BorderWidth.thin,
-                      ),
-                    ),
+                    loading: () => const _Loading(),
                     error: (error, _) => ErrorStateWidget(
                       message: l10n.failedToLoadFiles,
                       error: error,
@@ -178,9 +185,21 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
     );
   }
 
-  void _retry() {
-    unawaited(_refreshFiles());
+  Future<void> _retry() async {
+    final query = _query;
+    setState(() => _retrying = query);
+    await _refreshFiles();
+    if (mounted && _retrying == query) setState(() => _retrying = null);
   }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: AdaptiveProgressIndicator(strokeWidth: BorderWidth.thin),
+  );
 }
 
 class _ServerFileTile extends StatelessWidget {

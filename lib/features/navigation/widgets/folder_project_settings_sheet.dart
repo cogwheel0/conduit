@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -391,7 +392,9 @@ class _FolderProjectSettingsSheetState
   Future<void> _loadFiles(_Picker picker) async {
     List<_Option>? options;
     try {
-      final files = await ref.read(userFilesProvider.future);
+      final container = ProviderScope.containerOf(context, listen: false);
+      forgetFailure(container, userFilesProvider);
+      final files = await readFirstAnswer(container, userFilesProvider);
       options = [
         for (final file in files) _Option(file.id, file.displayName, 'file'),
       ];
@@ -478,7 +481,6 @@ class _FolderProjectSettingsSheetState
         picker.fixedFailed = false;
         picker.fixedLoading = true;
       });
-      ref.invalidate(userFilesProvider);
       unawaited(_loadFiles(picker));
     }
     if (picker.collectionsFailed) {
