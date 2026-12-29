@@ -804,15 +804,17 @@ impl RenderOnce for ApprovalCard {
                 d.child(
                     div()
                         .id(ElementId::Name(format!("approval-note-{id}").into()))
-                        .when(alert, |d| {
-                            d.role(Role::Alert)
-                                .aria_label(note.clone())
-                                .child(live_text(
-                                    "approval-note-live",
-                                    Some(note.clone()),
-                                    Priority::High,
-                                ))
-                        })
+                        .role(if alert { Role::Alert } else { Role::Status })
+                        .aria_label(note.clone())
+                        .child(live_text(
+                            "approval-note-live",
+                            Some(note.clone()),
+                            if alert {
+                                Priority::High
+                            } else {
+                                Priority::Medium
+                            },
+                        ))
                         .pl(px(BODY_INSET))
                         .text_size(px(m.small))
                         .text_color(if alert { r.danger } else { r.text_subtle })
