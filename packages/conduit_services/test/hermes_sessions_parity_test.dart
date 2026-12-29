@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
@@ -18,6 +19,15 @@ import 'package:test/test.dart';
 import 'support/fake_hermes_gateway.dart';
 
 const _chat = 'local:hermes_stored-1';
+
+final class _KeptBack extends HermesSessionsController {
+  _KeptBack(this.error);
+
+  final Object error;
+
+  @override
+  Future<List<HermesSessionSummary>> build() async => throw error;
+}
 
 /// A Desktop Gateway's sessions in the windows: search, read state,
 /// export and checkpoints.
@@ -353,6 +363,40 @@ void main() {
         }
       },
     );
+
+    test('a list Hermes keeps back says when its sign-in ended', () async {
+      for (final (error, code, args) in [
+        (
+          HermesDashboardSignInExpired(401, signedOut: true),
+          ConduitErrorCodes.unauthorized,
+          {'reason': 'signedOut'},
+        ),
+        // A proxy in front of it.
+        (
+          HermesDashboardSignInExpired(401),
+          ConduitErrorCodes.conflict,
+          <String, String>{},
+        ),
+      ]) {
+        final container = ProviderContainer(
+          overrides: [
+            hermesApiServiceProvider.overrideWith((ref) => current),
+            hermesSessionsProvider.overrideWith(() => _KeptBack(error)),
+          ],
+        );
+        addTearDown(container.dispose);
+        final hermes = HermesService(container, events: events);
+        addTearDown(hermes.dispose);
+        await expectLater(
+          hermes.sessions(),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', code)
+                .having((e) => e.args, 'args', args),
+          ),
+        );
+      }
+    });
 
     test(
       'Mark All as Read begun under another connection asks nothing',
