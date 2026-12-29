@@ -1,21 +1,6 @@
 part of 'app_providers.dart';
 
 // Model providers
-/// Why the list is read, which says what a failure or an empty answer does.
-enum _ListRead {
-  /// Something changed: the answer is taken as it is.
-  changed,
-
-  /// Behind the list kept on the device, also once more after a failure. An
-  /// empty answer is asked about once
-  /// more ([Models._holdsEmpty]).
-  behindCache,
-
-  /// Somebody looks at the list ([Models.readAgain]): as [behindCache], and a
-  /// failure leaves the list as it is.
-  again,
-}
-
 /// How old the list is when opening the picker reads it again.
 const Duration _listFreshFor = Duration(minutes: 1);
 
@@ -28,6 +13,7 @@ class Models extends _$Models {
   int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
   final ListRepeats _repeats = ListRepeats();
+  ListLoad? _repeat;
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
   OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
   ({
@@ -363,9 +349,9 @@ class Models extends _$Models {
       _repeats.start(
         result.error!,
         // A list from before can still be held beside the error.
-        unread: () =>
-            ref.mounted && _listSession == session ? state.error : null,
-        read: () => readAgain(asked: true),
+        missing: () =>
+            ref.mounted && _listSession == session && state.hasError,
+        read: _repeatRead,
         retry: ref.container.retry,
       );
       Error.throwWithStackTrace(result.error!, result.stackTrace!);
@@ -739,14 +725,17 @@ class Models extends _$Models {
   /// Reads the list again behind the one shown, for somebody who looks at it:
   /// once it is a minute old where a picker opens, at once where they [asked]
   /// for it (Sync Now, pulling down). Joins only a read for this session that
-  /// is under way or begins while the list is put together, asks nothing while
-  /// the device is offline, and never throws: a failed read leaves the list.
+  /// is under way or begins while the list is put together, and none of
+  /// [_repeats]', which reads less. Asks nothing while the device is offline,
+  /// and never throws: a failed read leaves the list.
   Future<void> readAgain({bool asked = false}) async {
     try {
       if (ref.read(reviewerModeProvider) || !ref.read(isOnlineProvider)) return;
       final ended = _loads.ended;
       if (state.isLoading) await future.then((_) {}, onError: (Object _) {});
-      if (_loads.started > ended && _loadSession == _listSession) {
+      if (_loads.started > ended &&
+          _loadSession == _listSession &&
+          !(_repeat?.isNewest ?? false)) {
         return await _loads.settled();
       }
       if (!asked && _isFresh) return;
@@ -824,9 +813,25 @@ class Models extends _$Models {
     _retryOwnership = null;
     final load = _startLoad();
     try {
-      await _refreshOpenWebUi(owner.api, load, _ListRead.behindCache);
+      await _readOpenWebUi(owner.api, load, _ListRead.behindCache);
     } finally {
       load.finish();
+    }
+  }
+
+  /// One try of [_repeats]: the server's list alone, as the build that failed
+  /// read it, whatever the device says of its connection. The other lists have
+  /// ways of their own. Gives what it failed with.
+  Future<Object?> _repeatRead() async {
+    final api = ref.read(apiServiceProvider);
+    // Somebody's own read is under way.
+    if (api == null || _loads.started > _loads.ended) return null;
+    final load = _repeat = _startLoad();
+    try {
+      return await _readOpenWebUi(api, load, _ListRead.again);
+    } finally {
+      load.finish();
+      _repeat = null;
     }
   }
 
@@ -906,15 +911,25 @@ class Models extends _$Models {
       _persistModelsAsync(const <Model>[], load: load);
       return;
     }
-    await _refreshOpenWebUi(api, load, why);
+    await _readOpenWebUi(api, load, why);
   }
 
-  Future<void> _refreshOpenWebUi(
+  /// Reads the server's list and shows it. Gives what that failed with.
+  Future<Object?> _readOpenWebUi(
     ApiService api,
     ListLoad load,
     _ListRead why,
   ) async {
     final result = await AsyncValue.guard(() => _load(api, load, why));
+    _showOpenWebUi(result, load, why);
+    return result.error;
+  }
+
+  void _showOpenWebUi(
+    AsyncValue<_OwnedModels?> result,
+    ListLoad load,
+    _ListRead why,
+  ) {
     if (!ref.mounted || !load.isNewest) return;
     final loaded = result.value;
     if (result.hasValue &&
@@ -1105,11 +1120,6 @@ class Models extends _$Models {
     }
   }
 
-  List<Model> _visibleModels(List<Model> models) {
-    if (models.isEmpty) return const <Model>[];
-    return models.where((model) => !model.isHidden).toList();
-  }
-
   /// Writes [models] to the cache for [load] ([ListLoad.write]).
   void _persistModelsAsync(
     List<Model> models, {
@@ -1135,11 +1145,6 @@ class Models extends _$Models {
     );
   }
 }
-
-typedef _OwnedModels = ({
-  List<Model> models,
-  OpenWebUiCacheOwnershipSnapshot ownership,
-});
 
 @Riverpod(keepAlive: true)
 class SelectedModel extends _$SelectedModel {

@@ -14,32 +14,38 @@ Duration? repeatedByListRepeats(int retryCount, Object error) => null;
 final class ListRepeats {
   Timer? _next;
 
-  void cancel() => _next?.cancel();
+  /// The newest [start]: a try still under way as it was replaced goes no
+  /// further.
+  int _started = 0;
 
-  /// Begins after [error]. Before and after each [read], [unread] gives what
-  /// the list failed with, or null once it is there or nobody's any more.
+  void cancel() {
+    _started++;
+    _next?.cancel();
+  }
+
+  /// Begins after [error], and goes on while the list is still [missing]. Each
+  /// [read] is one try and gives what it failed with, which decides about the
+  /// next; null where it says nothing new, as another read was newer.
   void start(
     Object error, {
-    required Object? Function() unread,
-    required Future<void> Function() read,
+    required bool Function() missing,
+    required Future<Object?> Function() read,
     Duration? Function(int, Object)? retry,
-    int tries = 0,
   }) {
     cancel();
-    final wait = (retry ?? ProviderContainer.defaultRetry)(tries, error);
-    if (wait == null) return;
-    _next = Timer(wait, () async {
-      if (unread() == null) return;
-      await read();
-      if (unread() case final error?) {
-        start(
-          error,
-          unread: unread,
-          read: read,
-          retry: retry,
-          tries: tries + 1,
-        );
-      }
-    });
+    final started = _started;
+    bool goesOn() => started == _started && missing();
+    var failure = error;
+    void wait(int tries) {
+      final pause = (retry ?? ProviderContainer.defaultRetry)(tries, failure);
+      if (pause == null) return;
+      _next = Timer(pause, () async {
+        if (!goesOn()) return;
+        failure = await read() ?? failure;
+        if (goesOn()) wait(tries + 1);
+      });
+    }
+
+    wait(0);
   }
 }

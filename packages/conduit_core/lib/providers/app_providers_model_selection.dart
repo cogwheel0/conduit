@@ -745,3 +745,25 @@ final _preferredLibreChatCatalogProvider = Provider<AsyncValue<List<Model>>>((
   }
   return ref.watch(libreChatModelCatalogProvider);
 });
+
+List<Model> _visibleModels(List<Model> models) =>
+    models.where((model) => !model.isHidden).toList();
+
+/// Why the list is read, which says what a failure or an empty answer does.
+enum _ListRead {
+  /// Something changed: the answer is taken as it is.
+  changed,
+
+  /// Behind the list kept on the device, also once more after a failure. An
+  /// empty answer is asked about once more ([Models._holdsEmpty]).
+  behindCache,
+
+  /// Somebody looks at the list ([Models.readAgain]): as [behindCache], and a
+  /// failure leaves the list as it is.
+  again,
+}
+
+typedef _OwnedModels = ({
+  List<Model> models,
+  OpenWebUiCacheOwnershipSnapshot ownership,
+});
