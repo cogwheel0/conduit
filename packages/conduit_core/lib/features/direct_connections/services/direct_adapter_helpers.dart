@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
-import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 
 import 'package:openai_dart/openai_dart.dart' as openai;
@@ -12,6 +11,7 @@ import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 /// Applies the common direct-provider message policy at the adapter boundary.
 ///
@@ -224,7 +224,7 @@ final class DirectStreamPace {
   final Duration idleTimeout;
   final Duration maxDuration;
 
-  Stopwatch _sinceRequest = clock.stopwatch()..start();
+  Stopwatch _sinceRequest = steadyStopwatch()..start();
   Stopwatch? _sinceAnswer;
   bool _answering = false;
 
@@ -233,13 +233,13 @@ final class DirectStreamPace {
   /// The provider has started answering the current request.
   void answered() {
     _answering = true;
-    _sinceAnswer ??= clock.stopwatch()..start();
+    _sinceAnswer ??= steadyStopwatch()..start();
   }
 
   /// Another request of the run starts: it waits for its own first answer.
   void nextRequest() {
     _answering = false;
-    _sinceRequest = clock.stopwatch()..start();
+    _sinceRequest = steadyStopwatch()..start();
   }
 
   /// Local work that is not the provider's does not count toward

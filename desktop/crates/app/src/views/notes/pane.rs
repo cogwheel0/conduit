@@ -864,7 +864,8 @@ impl NotePane {
         self.detail.as_ref().map_or(&[], |d| d.pages.as_slice())
     }
 
-    /// Shows page `page`, after saving the one shown.
+    /// Shows page `page`, after saving the one shown. Without the right to
+    /// edit nothing is saved: its unsent words are stored, and offered there.
     pub fn show_page(&mut self, page: String, window: &mut Window, cx: &mut Context<Self>) {
         if page == self.page_id || self.ai.is_some() {
             return;
@@ -886,8 +887,8 @@ impl NotePane {
             };
             flushed.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                // A refused save keeps the text on its page.
-                if this.refused.is_some() || this.dirty(cx) {
+                // Refused words that only this window holds keep their page.
+                if this.has_refused_draft() || this.dirty(cx) {
                     return;
                 }
                 this.open_page(Some(page), window, cx);

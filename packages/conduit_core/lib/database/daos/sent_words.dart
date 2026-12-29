@@ -89,7 +89,7 @@ final class SentWords {
 }
 
 /// Between the scope of the draft that a message was sent from and its id. Whose
-/// draft it is still shows at the start (`ComposerDraftsDao.hermesIdentityOf`).
+/// draft it is still shows at the start (`ComposerDraftsDao.hermesOwnerOf`).
 const _mark = ':sent:';
 const _idLength = 36;
 

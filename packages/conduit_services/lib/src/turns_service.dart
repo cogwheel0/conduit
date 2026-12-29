@@ -4174,16 +4174,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
-      final info = await _queuedInfo(session, ref.messageId);
-      account.require('the queued answer was sent again');
       final actions = _actOn(session).read(queuedCompletionActionsProvider);
-      var cleared = true;
-      if (ref.withoutReasoningEffort) {
-        cleared = await clearEffortForQueuedRetry(_actOn(session), info);
-        await actions.retryWithoutReasoningEffort(info);
-      } else {
-        await actions.retry(info);
-      }
+      final chatId = session.chatId ?? ref.chatId;
+      if (!await actions.hasRequest(chatId, ref.messageId)) _throwNotQueued();
+      account.require('the queued answer was sent again');
+      final cleared =
+          !ref.withoutReasoningEffort ||
+          await clearEffortForQueuedRetry(_actOn(session), ref.messageId);
+      final said = await actions.retryAnswer(
+        chatId,
+        ref.messageId,
+        withoutReasoningEffort: ref.withoutReasoningEffort,
+      );
+      if (said == QueuedRetry.notWaiting) _throwNotQueued();
       _announce(session.chatId ?? ref.chatId);
       return RetryQueuedResult(effortCleared: cleared);
     } finally {

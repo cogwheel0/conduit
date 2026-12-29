@@ -12,8 +12,6 @@ import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
-import 'package:conduit_core/features/librechat/models/librechat_model.dart'
-    show kLibreChatModelIdPrefix;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -112,16 +110,9 @@ final class DraftsService {
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same
-  /// write. Null where nothing is kept of it, as of a temporary chat's, and for
-  /// all but LibreChat: Open WebUI and Direct messages are stored in their chat
-  /// before they are sent. A draft that can't be reached holds up no message.
+  /// write. Null where nothing is kept of it, as of a temporary chat's. A draft
+  /// that can't be reached holds up no message.
   Future<SentMessage?> keepSent(SendTurn request) async {
-    final model = request.model;
-    if (model == null
-        ? _account().kind != PrimaryAccountKind.libreChat
-        : !model.startsWith(kLibreChatModelIdPrefix)) {
-      return null;
-    }
     if (request.chatId == null &&
         (request.temporary || _container.read(temporaryChatEnforcedProvider))) {
       return null;

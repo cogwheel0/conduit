@@ -35,11 +35,12 @@ use conduit_protocol::{
     ChannelAppAction, ChannelAppReplyEvent, ChannelDetails, ChannelFocus, ChannelMessageDto,
     ChannelMessageEdit, ChannelMessageRef, ChannelMessages, ChannelMessagesChanged,
     ChannelMessagesQuery, ChannelPin, ChannelPost, ChannelReact, ChannelRef, ChannelTyping,
-    ComposerMentionDto, Event, events, methods,
+    ComposerMentionDto, ErrorCode, Event, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use super::rpc::Rpc;
+use crate::l10n::L10n;
 
 /// What the channel pane listens to, scoped to `channel:<id>`.
 pub const CHANNEL_EVENTS: &[&str] = &[
@@ -256,8 +257,8 @@ impl Thread {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChannelStoreEvent {
-    /// The channel could not be shown (gone, or the user may not see it).
-    Unavailable,
+    /// Whether the channel can't be shown (gone, or the user may not see it).
+    Unavailable(bool),
     /// An action failed: the pane says so.
     Failed(Failure),
     /// A message was posted by the user: the timeline goes to the end.
@@ -288,6 +289,10 @@ pub struct ChannelStore {
     pub list: MessageList,
     /// The first page has arrived.
     pub loaded: bool,
+    /// The server refused it last.
+    unavailable: bool,
+    /// Its messages could not be read last.
+    failed: bool,
     pub loading_older: bool,
     /// The earlier page failed: asked for again only on Try Again or after
     /// the newest page is read afresh, never on every draw of its row.
@@ -333,6 +338,8 @@ impl ChannelStore {
             details: None,
             list: MessageList::default(),
             loaded: false,
+            unavailable: false,
+            failed: false,
             loading_older: false,
             older_failed: false,
             typing: vec![],
@@ -397,13 +404,32 @@ impl ChannelStore {
                     }
                     Err(e) => {
                         log::warn!("channels.open: {e}");
-                        if matches!(e.code.as_str(), "resource.notFound" | "net.serverError") {
-                            cx.emit(ChannelStoreEvent::Unavailable);
+                        if e.code == ErrorCode::NotFound {
+                            s.refused(cx);
                         }
                     }
                 });
             }),
         );
+    }
+
+    /// The server refuses the channel: nothing of it is shown or held any more,
+    /// nor taken from a page asked for before. A later read that goes through
+    /// brings it back.
+    fn refused(&mut self, cx: &mut Context<Self>) {
+        self.unavailable = true;
+        self.loaded = true;
+        self.generation += 1;
+        self.fetching = false;
+        self.loading_older = false;
+        self.heard = Heard::default();
+        self.details = None;
+        self.list = MessageList::default();
+        self.thread = None;
+        self.typing.clear();
+        self.app_replies.clear();
+        cx.emit(ChannelStoreEvent::Unavailable(true));
+        self.changed(cx);
     }
 
     /// The newest page again (first open, reconnect, a gap, `full`).
@@ -433,11 +459,23 @@ impl ChannelStore {
                             s.hear_again();
                             s.loaded = true;
                             s.older_failed = false;
+                            s.failed = false;
+                            if std::mem::take(&mut s.unavailable) {
+                                cx.emit(ChannelStoreEvent::Unavailable(false));
+                                if s.details.is_none() {
+                                    s.open(cx);
+                                }
+                            }
                             s.changed(cx);
+                        }
+                        Err(e) if e.code == ErrorCode::NotFound => {
+                            log::warn!("channels.messages: {e}");
+                            s.refused(cx);
                         }
                         Err(e) => {
                             log::warn!("channels.messages: {e}");
                             s.loaded = true;
+                            s.failed = true;
                             s.changed(cx);
                         }
                     }
@@ -482,6 +520,7 @@ impl ChannelStore {
                             s.list.prepend_older(page.messages, page.has_older);
                             s.hear_again();
                         }
+                        Err(e) if e.code == ErrorCode::NotFound => s.refused(cx),
                         Err(e) => {
                             log::warn!("channels.messages (older): {e}");
                             s.older_failed = true;
@@ -493,6 +532,14 @@ impl ChannelStore {
             }),
         );
         self.changed(cx);
+    }
+
+    /// What an empty channel says.
+    pub fn nothing_here(&self, l: &L10n) -> String {
+        match self.failed {
+            true => l.error_message(),
+            false => l.channel_no_messages(),
+        }
     }
 
     /// Puts in again what was heard while the answer just taken was out.
@@ -1024,6 +1071,8 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
 
 #[cfg(test)]
 mod live_changes;
+#[cfg(test)]
+mod refused;
 
 #[cfg(test)]
 pub mod tests {

@@ -148,6 +148,8 @@ pub struct ChatPane {
     first_over: Vec<futures::channel::oneshot::Sender<()>>,
     /// The active account the composer's attachments belong to.
     account: Option<String>,
+    /// The daemon has yet to say who is in charge (`AccountsStore::known_scope`).
+    account_unread: bool,
     /// The read-only notice's Continue Here or Continue in a Copy is on its
     /// way: its buttons wait.
     hermes_continuing: bool,
@@ -351,7 +353,7 @@ impl ChatPane {
     /// The chat on screen, in the account it was shown for.
     pub fn shown_chat_id(&self, cx: &App) -> Option<String> {
         self.open_chat_id(cx).filter(|_| {
-            self.chat_on_screen && self.stores.accounts.read(cx).scope_key() == self.account
+            self.chat_on_screen && !self.stores.accounts.read(cx).is_another(&self.account)
         })
     }
 
@@ -443,7 +445,18 @@ impl ChatPane {
             cx.observe(&stores.accounts, |this, accounts, cx| {
                 // Another account: nothing the composer holds for one
                 // message (files, knowledge, an `@` model) carries over.
-                let active = accounts.read(cx).scope_key();
+                // One not known yet is no other: a daemon that started again tells
+                // a moment later.
+                let Some(active) = accounts.read(cx).known_scope() else {
+                    this.account_unread = true;
+                    return;
+                };
+                let read_again = std::mem::take(&mut this.account_unread);
+                if active == this.account && read_again {
+                    // Refused until the daemon knew whose they are.
+                    this.composer_store.update(cx, |c, cx| c.save_owed(cx));
+                    this.report_shown(cx);
+                }
                 if active != this.account {
                     // The chat shown is the last account's: it is not read,
                     // since the daemon now answers for the new one.
@@ -704,6 +717,7 @@ impl ChatPane {
             behind_first: vec![],
             first_over: vec![],
             account,
+            account_unread: false,
             hermes_continuing: false,
             cloning_shared: false,
             thread_chat: None,
@@ -1735,7 +1749,7 @@ impl ChatPane {
     /// one, which can reach here before the account observer does.
     fn chat_left(&mut self, cx: &mut Context<Self>) -> Option<String> {
         if !std::mem::take(&mut self.chat_on_screen)
-            || self.stores.accounts.read(cx).scope_key() != self.account
+            || self.stores.accounts.read(cx).is_another(&self.account)
         {
             return None;
         }
@@ -2810,7 +2824,7 @@ impl ChatPane {
         cx.spawn(async move |this, cx| {
             let text = crate::views::chat::actions::stored_or_shown(read.await, shown);
             let _ = this.update(cx, |p, cx| {
-                if p.stores.accounts.read(cx).scope_key() == asked {
+                if !p.stores.accounts.read(cx).is_another(&asked) {
                     p.save_answer_as_note(text, cx);
                 }
             });
@@ -3411,7 +3425,7 @@ impl ChatPane {
     /// owner: whoever is in charge).
     fn read_here(&self, owner: Option<&crate::shell::deep_link::ReadUnder>, cx: &App) -> bool {
         owner.is_none_or(|crate::shell::deep_link::ReadUnder(scope)| {
-            *scope == self.stores.accounts.read(cx).scope_key()
+            !self.stores.accounts.read(cx).is_another(scope)
         })
     }
 

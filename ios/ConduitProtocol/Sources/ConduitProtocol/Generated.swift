@@ -55821,10 +55821,10 @@ public enum Methods {
 
   /// Gives up a note's [NoteDetail.unsentDraft], once the server can be read.
   ///
-  /// `notes.discardDraft`: NoteRef -> NoteResult.
+  /// `notes.discardDraft`: NoteOpen -> NoteResult.
   public enum NotesDiscardDraft: ConduitMethod {
     public static let name = "notes.discardDraft"
-    public typealias Params = ConduitProtocol.NoteRef
+    public typealias Params = ConduitProtocol.NoteOpen
     public typealias Result = ConduitProtocol.NoteResult
   }
 
@@ -57928,7 +57928,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "notes.get", params: "NoteOpen", result: "NoteResult"),
   MethodSpec(name: "notes.save", params: "NoteSave", result: "NoteDetail"),
   MethodSpec(name: "notes.delete", params: "NoteRef", result: "DeletedResult"),
-  MethodSpec(name: "notes.discardDraft", params: "NoteRef", result: "NoteResult"),
+  MethodSpec(name: "notes.discardDraft", params: "NoteOpen", result: "NoteResult"),
   MethodSpec(name: "notes.setPinned", params: "NotePin", result: "NoteSummary"),
   MethodSpec(name: "notes.generateTitle", params: "NoteAi", result: "NoteTitle"),
   MethodSpec(name: "notes.enhance", params: "NoteAi", result: "NoteBody"),
@@ -62150,7 +62150,7 @@ let wireEntries: [UInt64] = [
   0xdaa245430dfb, // method notes.attach
   0x86b5f288f29b, // method notes.delete
   0x9085d6359bba, // method notes.detach
-  0x9b1229b33420, // method notes.discardDraft
+  0xf1dfd0e36724, // method notes.discardDraft
   0x35e4955f0f4f, // method notes.enhance
   0x3013dfb5e895, // method notes.generateTitle
   0xe8acbb4e5dcd, // method notes.get

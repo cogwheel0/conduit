@@ -191,6 +191,31 @@ void main() {
     }
   }
 
+  for (final model in ['direct:harbour:demo', 'hermes:agent:default']) {
+    test('one to $model that came no further than the press is there again',
+        () async {
+      final kept = Completer<void>();
+      app.turns.keepsSent = (request) async {
+        final sent = await app.drafts.keepSent(request);
+        kept.complete();
+        // Before anything else has it: here the app ends.
+        await Completer<void>().future;
+        return sent;
+      };
+      app.turns.send(send.copyWith(model: model)).ignore();
+      await kept.future;
+      check((await app.drafts.get(const DraftRef())).text).isEmpty();
+
+      await app.runtime.dispose();
+      await app.start();
+      await app.ready();
+
+      final back = await app.drafts.get(const DraftRef());
+      check(back.text).equals(words);
+      check(back.items!.single.context!.url).equals(page.url);
+    });
+  }
+
   test('a temporary chat keeps nothing', () async {
     await app.drafts.save(const DraftSave(text: '', items: []));
     app.turns

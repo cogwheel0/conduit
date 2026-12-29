@@ -401,8 +401,9 @@ impl NotePane {
         if !self.account_active(cx) {
             return;
         }
-        let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteRef {
+        let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteOpen {
             id: self.id.clone(),
+            page_id: Some(self.page_id.clone()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;

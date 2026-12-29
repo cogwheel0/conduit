@@ -329,7 +329,7 @@ impl ComposerStore {
         }
     }
 
-    pub(super) fn save_owed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn save_owed(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<DraftKey> = self.owed.drafts.keys().cloned().collect();
         for key in keys {
             self.save_again(&key, cx);
