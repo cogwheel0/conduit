@@ -1,4 +1,5 @@
 import 'next_in_text.dart';
+import 'semantic_details.dart' show semanticDetailsAt;
 
 /// A kind of block in a text: an [opening], then, unless it takes none, its
 /// attributes up to the first `>`, then [heading] when it needs one, then
@@ -14,6 +15,7 @@ final class MarkupBlock {
     this.holding,
     this.heading,
     this.closing,
+    this.isOne,
   });
 
   final Pattern opening;
@@ -23,6 +25,11 @@ final class MarkupBlock {
   final Pattern? holding;
   final Pattern? heading;
   final Pattern? closing;
+
+  /// The last word on whether a block opens at a place. It is asked where all
+  /// else fits, as it may read the tag again, and where no other opens before the
+  /// first `>`: only the last of many without an end has one.
+  final bool Function(String text, int start)? isOne;
 }
 
 /// Where the blocks of [kinds] are in [text], in order and never overlapping,
@@ -74,6 +81,7 @@ String withoutBlocks(
 final class _BlockSearch {
   _BlockSearch(this.text, this.kind, this.tagEnd)
     : opening = NextInText(text, kind.opening),
+      another = NextInText(text, kind.opening),
       holding = kind.holding == null ? null : NextInText(text, kind.holding!),
       closing = kind.closing == null ? null : NextInText(text, kind.closing!);
 
@@ -81,12 +89,14 @@ final class _BlockSearch {
   final MarkupBlock kind;
   final NextInText tagEnd;
   final NextInText opening;
+  final NextInText another;
   final NextInText? holding;
   final NextInText? closing;
 
   /// Where the block that opens at [start] ends, if it is one.
   int? endOf(int start) {
     var at = kind.opening.matchAsPrefix(text, start)!.end;
+    final inside = at;
     if (holding?.from(at) case final held?
         when held == text.length || held > tagEnd.from(at)) {
       return null;
@@ -102,10 +112,14 @@ final class _BlockSearch {
       at = match.end;
     }
     final closing = this.closing;
-    if (closing == null) return at;
-    final close = closing.from(at);
+    final close = closing?.from(at);
     if (close == text.length) return null;
-    return kind.closing!.matchAsPrefix(text, close)!.end;
+    if (kind.isOne case final isOne?
+        when another.from(inside) < tagEnd.from(inside) ||
+            !isOne(text, start)) {
+      return null;
+    }
+    return close == null ? at : kind.closing!.matchAsPrefix(text, close)!.end;
   }
 }
 
@@ -120,11 +134,14 @@ final List<MarkupBlock> detailsBlocks = [
 /// Open WebUI's sections of tools, those of a provider's own among them.
 final List<MarkupBlock> toolCallBlocks = [
   MarkupBlock(
-    '<details',
-    holding: RegExp(
-      r'''\stype\s*=\s*["'](?:tool_calls|openai_builtin_tool)["']''',
-    ),
-    closing: '</details>',
+    RegExp('<details', caseSensitive: false),
+    // Its own type, or words in the value of another attribute.
+    holding: RegExp('tool_calls|openai_builtin_tool', caseSensitive: false),
+    closing: RegExp('</details>', caseSensitive: false),
+    isOne: (text, start) => switch (semanticDetailsAt(text, start)?.type) {
+      'tool_calls' || 'openai_builtin_tool' => true,
+      _ => false,
+    },
   ),
 ];
 

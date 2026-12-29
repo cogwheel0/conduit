@@ -1368,6 +1368,39 @@
         "",
         "or `&nbsp;` &amp;"
       ]
+    },
+    {
+      "name": "a provider's own tool is summed up as any other",
+      "title": "Tides",
+      "thinking": false,
+      "messages": [
+        {
+          "id": "u1",
+          "role": "user",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "content": "Low tide?"
+        },
+        {
+          "id": "a1",
+          "role": "assistant",
+          "timestamp": "2026-12-01T10:00:00.000Z",
+          "model": "direct:shed:cmVlZA",
+          "content": "<details type=\"openai_builtin_tool\" done=\"true\">\n<summary>Searched the web</summary>\nthree results\n</details>\nAt noon."
+        }
+      ],
+      "expected": [
+        "# Tides",
+        "",
+        "## User",
+        "",
+        "Low tide?",
+        "",
+        "## Assistant (Reed)",
+        "",
+        "*Used a tool*",
+        "",
+        "At noon."
+      ]
     }
   ]
 }

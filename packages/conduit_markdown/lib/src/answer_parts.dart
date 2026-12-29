@@ -42,6 +42,7 @@ final class AnswerPart {
 const _kinds = {
   'reasoning': AnswerPartKind.thinking,
   'tool_calls': AnswerPartKind.tool,
+  'openai_builtin_tool': AnswerPartKind.tool,
   'code_interpreter': AnswerPartKind.code,
 };
 

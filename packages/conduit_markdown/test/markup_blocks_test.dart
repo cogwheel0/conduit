@@ -173,6 +173,35 @@ void main() {
     }
   });
 
+  test('the tag of a tool is read for its own type, and one of many without '
+      'an end once', () {
+    for (final (text, left) in [
+      ('<details type="tool_calls">1</details>2', '2'),
+      ('<DETAILS done TYPE=\'openai_builtin_tool\'>1</DETAILS>2', '2'),
+      ('<details type="reasoning" name="tool_calls">1</details>', null),
+      ('<details title=\' type="tool_calls"\'>1</details>', null),
+      ('<details-panel type="tool_calls">1</details>', null),
+      ('<details <details type="tool_calls">1</details>2', '<details 2'),
+    ]) {
+      expect(withoutBlocks(text, toolCallBlocks), left ?? text);
+    }
+    final kind = toolCallBlocks.single;
+    var read = 0;
+    final counting = MarkupBlock(
+      kind.opening,
+      holding: kind.holding,
+      closing: kind.closing,
+      isOne: (text, start) {
+        read++;
+        return kind.isOne!(text, start);
+      },
+    );
+    final text =
+        '${'<details title=\' type="tool_calls"\' ' * 1000}></details>';
+    expect(withoutBlocks(text, [counting]), text);
+    expect(read, 1);
+  });
+
   test('any `<details` goes up to the first closing tag, for what stands in '
       'its place', () {
     for (final (text, left) in const [
