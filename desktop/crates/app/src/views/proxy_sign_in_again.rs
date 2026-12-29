@@ -14,8 +14,10 @@ use conduit_protocol::{AuthSnapshot, ExternalAuthCompletion, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, AsyncWindowContext, Context, Div, Entity, Task, WeakEntity, Window};
 
+use crate::keymap::KeyOs;
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sso::{SsoOutcome, run_proxy_sso};
+use crate::shell::sheet::SheetSpec;
+use crate::shell::sso::{SsoOutcome, proxy_sign_in, run_proxy_sso};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::status::notice_banner;
@@ -175,6 +177,47 @@ impl ProxySignInAgain {
     }
 }
 
+/// What is said on `os` where a proxy asks for its sign-in: that it does, or
+/// what gets through it where its page has no window.
+pub fn asks(os: KeyOs, l10n: &crate::l10n::L10n) -> String {
+    if proxy_sign_in::has_window(os) {
+        l10n.proxy_sign_in_ended()
+    } else {
+        l10n.desktop_proxy_needs_header()
+    }
+}
+
+/// Asks whether to go to the page of the proxy that a server's address leads to.
+pub fn question(l10n: &crate::l10n::L10n) -> SheetSpec {
+    SheetSpec::new(
+        l10n.proxy_auth_required(),
+        l10n.proxy_auth_required_description(),
+        l10n.authenticate_through_proxy(),
+        l10n.cancel(),
+    )
+}
+
+/// Settings on the server of the account in use, whose addresses carry the
+/// custom headers.
+pub fn open_server_settings(cx: &mut App) {
+    // Once the window the click was in is free again.
+    cx.defer(|cx| {
+        let Some(server) = cx.try_global::<crate::AppState>().and_then(|state| {
+            let accounts = state.stores.accounts.read(cx);
+            accounts.active().map(|a| a.server_id.clone())
+        }) else {
+            return;
+        };
+        crate::open_settings(Some(crate::views::settings::Tab::Accounts), cx);
+        let Some((handle, view)) = cx.global::<crate::AppState>().settings_window.clone() else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |v, cx| v.open_server(&server, window, cx));
+        });
+    });
+}
+
 /// Sign In to Proxy Again, asked for in a chat, Quick Ask's too: the main
 /// window's, which says how it went: shown first where it was closed, or never
 /// opened at a hidden start.
@@ -204,6 +247,22 @@ pub fn banner(view: &Entity<ProxySignInAgain>, cx: &App) -> Option<Div> {
         return None;
     }
     let l10n = cx.l10n();
+    let os = proxy_sign_in::os(cx);
+    if !proxy_sign_in::has_window(os) {
+        let button = Button::new(
+            "proxy-server-settings",
+            l10n.desktop_server_settings_ellipsis(),
+        )
+        .ghost()
+        .on_click(Rc::new(|_, _, cx| open_server_settings(cx)));
+        return Some(notice_banner(
+            "proxy-sign-in-banner",
+            icon(IconName::TriangleAlert, 14., cx.conduit().roles.warning),
+            asks(os, l10n).into(),
+            Some(button.into_any_element()),
+            cx,
+        ));
+    }
     let busy = s.trying.is_some();
     let button = Button::new(
         "proxy-sign-in-again",
@@ -326,6 +385,61 @@ mod tests {
         let sent = daemon.calls::<methods::AuthRenewProxy>();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1]["account"], "a");
+    }
+
+    /// Where the proxy's page has no window, no sign-in is offered: the banner
+    /// and the Connection Issue page say what gets through, and lead to the
+    /// server's settings, which carry it.
+    #[gpui_kit::test]
+    fn without_a_window_the_servers_settings_are_offered(cx: &mut TestAppContext) {
+        use crate::views::connection_issue::ConnectionIssueView;
+        use crate::views::settings::server_sheet::ServerSheet;
+
+        struct Shown(Entity<ProxySignInAgain>, Entity<ConnectionIssueView>);
+        impl Render for Shown {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                gpui_kit::div()
+                    .children(banner(&self.0, cx))
+                    .child(self.1.clone())
+            }
+        }
+
+        let daemon = crate::views::main_window::chat_menu_tests::chats();
+        daemon.returns::<methods::ServersAddressesList>(
+            serde_json::from_value(json!({
+                "serverId": "srv", "name": "Harbour", "removable": true,
+                "addresses": [{"id": "e1", "url": "https://harbour.example", "inUse": true}],
+            }))
+            .unwrap(),
+        );
+        let (stores, _, vcx) =
+            crate::views::main_window::chat_menu_tests::bench_on_a_chat(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.auth = Some(snapshot(true));
+            cx.notify();
+        });
+        let mut cx = vcx.cx.clone();
+        let s = stores.clone();
+        let (_, vcx) = cx.add_window_view(move |window, cx| {
+            let again = cx.new(|cx| ProxySignInAgain::new(s.clone(), cx));
+            Shown(again, cx.new(|cx| ConnectionIssueView::new(s, window, cx)))
+        });
+        let l10n = vcx.update(|_, cx| cx.l10n().clone());
+        let buttons = |vcx: &mut gpui_kit::VisualTestContext, label: &str| {
+            let nodes = crate::views::test_nodes(vcx);
+            let of = |(role, name): &&(String, String)| role == "Button" && name == label;
+            nodes.iter().filter(of).count()
+        };
+        let sign_in = l10n.proxy_auth_sign_in_again();
+        let settings = l10n.desktop_server_settings_ellipsis();
+        assert_eq!((buttons(vcx, &sign_in), buttons(vcx, &settings)), (2, 0));
+        vcx.update(|_, cx| cx.set_global(proxy_sign_in::SignInOs(KeyOs::Linux)));
+        assert_eq!((buttons(vcx, &sign_in), buttons(vcx, &settings)), (0, 2));
+
+        vcx.update(|_, cx| open_server_settings(cx));
+        vcx.run_until_parked();
+        let sheet = vcx.update(|_, cx| crate::views::sheet::current::<ServerSheet>(cx));
+        assert!(sheet.is_some(), "the server's sheet is open");
     }
 
     /// Quick Ask's card offers the sign-in too, and stays when the main window

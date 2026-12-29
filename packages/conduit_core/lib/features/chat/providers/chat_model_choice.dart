@@ -22,6 +22,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatOfDraftIsOpen,
         chatOwnsSelection,
         chatSendOwnerIsCurrent,
+        folderModelToCome,
         isChatStreamingProvider,
         maxModelQuestions,
         offeredNow,
@@ -202,7 +203,8 @@ enum ModelForSend {
 }
 
 /// Makes sure the message asked for by [owner] has a model, before anything of
-/// it is sent. With none selected, the default is waited for and becomes the
+/// it is sent. A model that the new chat's folder still has to say is waited for
+/// ([folderModelToCome]). So is the default where none is selected: it becomes the
 /// selection, unless one was picked meanwhile: that is the user's choice.
 ///
 /// [stillSends] is the page's own say, asked after the wait and before anything
@@ -215,10 +217,14 @@ Future<ModelForSend> takeModelForSend(
   required bool Function() stillSends,
 }) async {
   if (!chatSendOwnerIsCurrent(container, owner)) return ModelForSend.overtaken;
-  if (container.read(selectedModelProvider) != null ||
-      chatOwnsSelection(container.read)) {
-    return ModelForSend.taken;
+  if (chatOwnsSelection(container.read)) return ModelForSend.taken;
+  if (folderModelToCome(container.read) case final coming?) {
+    await coming();
+    if (!chatSendOwnerIsCurrent(container, owner) || !stillSends()) {
+      return ModelForSend.overtaken;
+    }
   }
+  if (container.read(selectedModelProvider) != null) return ModelForSend.taken;
   final fallback = await modelForUnpickedSend(container.read);
   if (!chatSendOwnerIsCurrent(container, owner) || !stillSends()) {
     return ModelForSend.overtaken;

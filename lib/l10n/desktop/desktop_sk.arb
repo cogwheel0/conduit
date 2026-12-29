@@ -2049,6 +2049,7 @@
   "desktopShareSheetUnavailable": "Zdieľané položky sa nepodarilo otvoriť. Zdieľajte ich znova.",
   "desktopSignInTokenRequired": "Na prihlásenie vložte token.",
   "desktopProxySessionEnded": "Vaša relácia na prihlasovacom proxy pred týmto serverom skončila. Ak chcete tento účet ďalej používať, znova sa prihláste cez proxy.",
+  "desktopProxyNeedsHeader": "Tento server je za prihlasovacím proxy a Conduit na tomto počítači nemôže otvoriť jeho stránku. Zadajte vlastnú hlavičku, ktorú proxy prijíma, napríklad prístupový token.",
   "desktopProxySignInFailed": "Prihlásenie cez proxy sa nepodarilo. Skúste to znova.",
   "desktopUsageMicrophone": "Conduit počúva, keď diktujete správu alebo hovoríte v hlasovom hovore. Záznam diktovania zostane pri koncepte, kým ho neodošlete.",
   "desktopUsageSpeechRecognition": "Conduit prevádza diktovaný text na text priamo v tomto Macu, keď v Nastavenia › Hlas zvolíte „V tomto Macu“.",

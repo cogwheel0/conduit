@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.3
+version: 1.5.4
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -510,6 +510,11 @@ _NONCE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 # Channel mentions are stored as <@U:id|Label>; a preview shows @Label. Neither
 # part may contain "<", so a run of unclosed "<@U:" takes linear time.
 _MENTION = re.compile(r"<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>")
+# A model, a user or a skill picked in the message box, as the app draws it: the
+# name alone. The rule is the app's own, with its cases in
+# packages/conduit_core/test/fixtures/question_mentions.json. The bounds keep a
+# run of unclosed markup short.
+_PICKED = re.compile(r"<(?:(@)[A-Z]:|(\$))[^|>\s]{1,300}\|(?=[^>\r\n]{0,299}[^\s>])([^>\r\n]{1,300})>")
 # A user mention, `<@U:id>` or `<@U:id|Name>`. Negated classes keep it linear.
 _USER_MENTION = re.compile(r"<@U:([^|<>]+)(?:\|[^<>]*)?>")
 
@@ -812,6 +817,16 @@ def _merge_commit(
     return changed
 
 
+def _names(text: str) -> str:
+    """``text`` with the names of what was picked in it, in place of its markup."""
+    return _PICKED.sub(lambda m: (m.group(1) or m.group(2)) + m.group(3), text)
+
+
+def _title(raw: Any) -> str:
+    """A chat's title. With title generation off it is the chat's first message."""
+    return _names(_text(raw)[: cp.CLEAN_INPUT_LIMIT])
+
+
 def _preview(raw: Any) -> str:
     """Plain-text preview of an event's Markdown text.
 
@@ -826,7 +841,7 @@ def _preview(raw: Any) -> str:
         text = text[:EVENT_TEXT_LIMIT]
     elif len(text) > cp.CLEAN_INPUT_LIMIT:
         text, truncated = text[: cp.CLEAN_INPUT_LIMIT], True
-    text = _MENTION.sub(lambda m: m.group(1) + (m.group(3) or m.group(2)), text)
+    text = _MENTION.sub(lambda m: m.group(1) + (m.group(3) or m.group(2)), _names(text))
     text = cp.clean_text(cp.strip_hidden(text))
     return text + cp.ELLIPSIS if truncated and text else text
 
@@ -1318,7 +1333,7 @@ class Event:
         for sub in targets:
             sub.elsewhere = not from_conduit
         if kind == "reply":
-            title, body = _text(data.get("title")), _preview(data.get("message"))
+            title, body = _title(data.get("title")), _preview(data.get("message"))
         else:
             title, body = await self._chat_title(chat_id), ""
         note = cp.build(
@@ -1534,7 +1549,7 @@ class Event:
         try:
             from open_webui.models.chats import Chats
 
-            return _text(await Chats.get_chat_title_by_id(chat_id))
+            return _title(await Chats.get_chat_title_by_id(chat_id))
         except Exception:
             return ""
 

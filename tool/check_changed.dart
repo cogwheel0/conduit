@@ -718,7 +718,11 @@ Plan planChecks(
     if (any((path) => path.startsWith('relay/') || path.startsWith('push/')))
       'Push relay tests (cargo test)',
     if (any(
-      (path) => path.startsWith('server-plugins/') || path.startsWith('push/'),
+      (path) =>
+          path.startsWith('server-plugins/') ||
+          path.startsWith('push/') ||
+          path.startsWith('assets/server_plugins/') ||
+          path == 'packages/conduit_core/test/fixtures/question_mentions.json',
     ))
       'Push server plugins (pytest and the --check scripts)',
     if (any(

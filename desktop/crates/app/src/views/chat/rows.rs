@@ -2407,7 +2407,8 @@ impl AssistantRow {
         let r = t.roles;
         let m = t.metrics;
         let state = crate::stores::chat::QueuedState::of(queued);
-        let (title, message) = queued_words(state, &l10n);
+        let os = crate::shell::sso::proxy_sign_in::os(cx);
+        let (title, message) = queued_words(state, &l10n, os);
         let glyph = match state {
             crate::stores::chat::QueuedState::Failed { .. }
             | crate::stores::chat::QueuedState::ParentGone => IconName::CircleAlert,
@@ -2437,7 +2438,7 @@ impl AssistantRow {
             }
             b.into_any_element()
         };
-        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected)
+        let buttons: Vec<AnyElement> = queued_actions(state, queued.reasoning_effort_rejected, os)
             .into_iter()
             .map(|action| match action {
                 QueuedAction::Retry => button(
@@ -2451,6 +2452,12 @@ impl AssistantRow {
                     l10n.proxy_auth_sign_in_again(),
                     None,
                     QueuedAction::SignInToProxy,
+                ),
+                QueuedAction::ServerSettings => button(
+                    "server-settings",
+                    l10n.desktop_server_settings_ellipsis(),
+                    None,
+                    QueuedAction::ServerSettings,
                 ),
                 QueuedAction::RetryWithout => button(
                     "retry-without",
@@ -3606,6 +3613,7 @@ impl ColumnOffer {
 #[cfg(test)]
 mod activity_tests {
     use super::*;
+    use crate::keymap::KeyOs;
 
     /// Stop This Response shows on a column this window is writing, where
     /// the chat offers it; a column written elsewhere (a stored answer
@@ -3662,26 +3670,37 @@ mod activity_tests {
         };
         assert_eq!(Q::of(&gone), Q::ParentGone);
         assert_eq!(
-            queued_actions(Q::ParentGone, true),
+            queued_actions(Q::ParentGone, true, KeyOs::Mac),
             vec![QueuedAction::Remove]
         );
-        let (title, message) = queued_words(Q::ParentGone, &l10n);
+        let (title, message) = queued_words(Q::ParentGone, &l10n, KeyOs::Mac);
         assert_eq!(title, l10n.chat_queued_failed_title());
         assert!(message.is_empty());
         assert_eq!(
-            queued_announcement(Q::ParentGone, &l10n).0,
+            queued_announcement(Q::ParentGone, &l10n, KeyOs::Mac).0,
             format!("{title}.")
         );
         assert_eq!(
-            queued_actions(Q::ProxySignIn, false),
+            queued_actions(Q::ProxySignIn, false, KeyOs::Mac),
             vec![QueuedAction::SignInToProxy, QueuedAction::Remove]
         );
+        // Without a window for the proxy's page, the way through is a header.
+        for os in [KeyOs::Windows, KeyOs::Linux] {
+            assert_eq!(
+                queued_actions(Q::ProxySignIn, false, os),
+                vec![QueuedAction::ServerSettings, QueuedAction::Remove]
+            );
+            assert_eq!(
+                queued_words(Q::ProxySignIn, &l10n, os).1,
+                l10n.desktop_proxy_needs_header()
+            );
+        }
         let failed = Q::Failed {
             settings_unread: false,
             not_allowed: false,
         };
         assert_eq!(
-            queued_actions(failed, true),
+            queued_actions(failed, true, KeyOs::Mac),
             vec![
                 QueuedAction::Retry,
                 QueuedAction::RetryWithout,

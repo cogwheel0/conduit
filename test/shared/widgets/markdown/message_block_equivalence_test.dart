@@ -383,7 +383,7 @@ String _sourceWithMath(String source) {
   final tokenizer = MathTokenizer();
   return tokenizer.replaceTokens(
     tokenizer.tokenize(source),
-    (_, span, {required wrapped}) => '⟦${span.tex}⟧',
+    (_, span, {required place}) => '⟦${span.tex}⟧',
   );
 }
 

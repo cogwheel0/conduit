@@ -178,10 +178,11 @@ ChatModel chatModelOf(
     // Gone, nothing takes its place.
     final its = draft ?? _draftOf(read, chat);
     if (its.isAsked) return FindingModel(() => its.answered, loading: true);
-    return switch (its.model) {
-      final own? => draftModelNow(read, own),
-      null => UsesModel(selected),
-    };
+    if (its.model case final own?) return draftModelNow(read, own);
+    final coming = chat == null ? folderModelToCome(read) : null;
+    return coming == null
+        ? UsesModel(selected)
+        : FindingModel(coming, shown: selected, loading: true);
   }
   final id = known?.id ?? savedId;
   final owner = known != null
@@ -609,6 +610,9 @@ final class TurnModel {
   /// The connection of a Direct model still to be found.
   DirectConnectionProfile? _profile;
 
+  /// The new chat's folder was still asked for its model.
+  bool _ofFolder = false;
+
   void _choose(dynamic ref) {
     final ChatModelRead read = ref.read;
     _pick = read(chatModelPickProvider);
@@ -616,6 +620,7 @@ final class TurnModel {
     _selected = read(selectedModelProvider);
     _draft = _known == null ? _draftOf(read, _chat) : DraftsModel(null);
     _model = null;
+    _ofFolder = _chat == null && folderModelToCome(read) != null;
     if (_of(read) case UsesModel(:final model?)) {
       _settle(ref, model);
     } else {
@@ -686,7 +691,8 @@ final class TurnModel {
     final ChatModelRead read = ref.read;
     final model = _model;
     if (model == null) {
-      if (_isOpen) _choose(ref);
+      final byFolder = _ofFolder && waitsFor == null && !_draft.isAsked;
+      if (_isOpen || byFolder) _choose(ref);
       if (_connectionChanged(read)) return const NoModel();
       return _model == null ? _of(read) : UsesModel(_model);
     }

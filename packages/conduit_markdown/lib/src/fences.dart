@@ -73,11 +73,11 @@ final class FenceScanner {
   /// Begins a line in the containers that are open.
   String get margin => [
     for (final container in _open)
-      container.quote ? (_inSection ? '&gt; ' : '> ') : ' ' * container.width,
+      container.quote ? (inSection ? '&gt; ' : '> ') : ' ' * container.width,
   ].join();
 
   /// Whether a section is open.
-  bool get _inSection => _depth > 0;
+  bool get inSection => _depth > 0;
 
   /// Ends what is open but sections.
   void reset() {
@@ -228,7 +228,7 @@ final class FenceScanner {
   /// over its tags.
   bool _readTags(String line) {
     if (_fence != null && _fenceDepth == 0) return false;
-    if (!_inSection &&
+    if (!inSection &&
         (_sectionOpening.matchAsPrefix(line) == null ||
             _inCodeByIndent && place(line).indent > 3)) {
       return false;
@@ -262,7 +262,7 @@ final class FenceScanner {
 
   int _quoteMark(String line, int offset) => line.startsWith('>', offset)
       ? 1
-      : _inSection && line.startsWith('&gt;', offset)
+      : inSection && line.startsWith('&gt;', offset)
       ? 4
       : 0;
 

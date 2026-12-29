@@ -2056,8 +2056,11 @@ impl ChatPane {
                             );
                         }
                         ChatStoreEvent::Queued { state } => {
-                            let (text, priority) =
-                                crate::views::chat::rows::queued_announcement(*state, &l10n);
+                            let (text, priority) = crate::views::chat::rows::queued_announcement(
+                                *state,
+                                &l10n,
+                                crate::shell::sso::proxy_sign_in::os(cx),
+                            );
                             conduit_components::announce::announce(text, priority, cx);
                         }
                         ChatStoreEvent::EffortNotCleared => {

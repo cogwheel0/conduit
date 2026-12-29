@@ -1,16 +1,19 @@
 //! What the card of an answer that waits to go out says and offers: Retry and Remove, or
 //! in place of Retry what it waits for: Use https where its server, saved with
 //! `http`, takes messages at its `https` address only, and the sign-in of the
-//! proxy in front of it.
+//! proxy in front of it, or the server's settings where that has no window.
 
 use std::collections::BTreeMap;
 
 use conduit_protocol::{NoticeLevel, ServerUseHttpsRequest};
 use gpui_kit::{App, WeakEntity, Window};
 
+use crate::keymap::KeyOs;
 use crate::l10n::ActiveL10n as _;
+use crate::shell::sso::proxy_sign_in;
 use crate::stores::chat::{ChatStore, QueuedState};
 use crate::views::https_address::{Moved, is_http, use_https};
+use crate::views::proxy_sign_in_again;
 
 /// What a queued answer's button does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,21 +26,29 @@ pub enum QueuedAction {
     /// Opens the sign-in of the proxy in front of the server, which lets the
     /// answer's request through.
     SignInToProxy,
+    /// Opens the server's settings, where the proxy's page has no window.
+    ServerSettings,
     Remove,
 }
 
 /// The buttons an answer waiting to go out offers, in order: Retry (and
 /// Retry Without Reasoning Effort, when the provider refused the effort),
 /// then Remove; Use https in place of Retry where the server takes messages
-/// only there, and Sign In to Proxy Again where its proxy asks; only Remove
+/// only there, and Sign In to Proxy Again, or Server Settings on an `os` without
+/// its window, where its proxy asks; only Remove
 /// when its parent is gone, where Retry would be refused again.
-pub fn queued_actions(state: QueuedState, reasoning_effort_rejected: bool) -> Vec<QueuedAction> {
+pub fn queued_actions(
+    state: QueuedState,
+    reasoning_effort_rejected: bool,
+    os: KeyOs,
+) -> Vec<QueuedAction> {
     if state == QueuedState::ParentGone {
         return vec![QueuedAction::Remove];
     }
     let mut actions = vec![match state {
         QueuedState::HttpsOnly => QueuedAction::UseHttps,
-        QueuedState::ProxySignIn => QueuedAction::SignInToProxy,
+        QueuedState::ProxySignIn if proxy_sign_in::has_window(os) => QueuedAction::SignInToProxy,
+        QueuedState::ProxySignIn => QueuedAction::ServerSettings,
         _ => QueuedAction::Retry,
     }];
     if reasoning_effort_rejected {
@@ -57,7 +68,8 @@ pub(super) fn press(
 ) {
     let _ = match action {
         QueuedAction::UseHttps => return start(store, window, cx),
-        QueuedAction::SignInToProxy => return crate::views::proxy_sign_in_again::ask(cx),
+        QueuedAction::SignInToProxy => return proxy_sign_in_again::ask(cx),
+        QueuedAction::ServerSettings => return proxy_sign_in_again::open_server_settings(cx),
         QueuedAction::Retry => store.update(cx, |s, cx| s.retry_queued(message, false, cx)),
         QueuedAction::RetryWithout => store.update(cx, |s, cx| s.retry_queued(message, true, cx)),
         QueuedAction::Remove => store.update(cx, |s, cx| s.remove_queued(message, cx)),
@@ -158,6 +170,7 @@ pub fn use_https_address(
 pub fn queued_words(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
+    os: KeyOs,
 ) -> (String, String) {
     use crate::stores::chat::QueuedState as Q;
     use crate::views::words::{queued_always as always_words, queued_failed};
@@ -178,7 +191,10 @@ pub fn queued_words(
         ),
         Q::SettingsUnread => (l10n.chat_queued_pending_title(), l10n.settings_unread()),
         Q::HttpsOnly => (l10n.chat_queued_pending_title(), l10n.queued_needs_https()),
-        Q::ProxySignIn => (l10n.chat_queued_pending_title(), l10n.proxy_sign_in_ended()),
+        Q::ProxySignIn => (
+            l10n.chat_queued_pending_title(),
+            proxy_sign_in_again::asks(os, l10n),
+        ),
         Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
@@ -188,9 +204,10 @@ pub fn queued_words(
 pub fn queued_announcement(
     state: crate::stores::chat::QueuedState,
     l10n: &crate::l10n::L10n,
+    os: KeyOs,
 ) -> (String, conduit_components::announce::Priority) {
     use conduit_components::announce::Priority;
-    let (title, message) = queued_words(state, l10n);
+    let (title, message) = queued_words(state, l10n, os);
     let priority = match state {
         crate::stores::chat::QueuedState::Failed { .. }
         | crate::stores::chat::QueuedState::ParentGone => Priority::High,

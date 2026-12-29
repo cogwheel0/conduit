@@ -2049,6 +2049,7 @@
   "desktopShareSheetUnavailable": "Die geteilten Objekte konnten nicht geöffnet werden. Teile sie noch einmal.",
   "desktopSignInTokenRequired": "Füge ein Token ein, um dich anzumelden.",
   "desktopProxySessionEnded": "Deine Sitzung beim Anmelde-Proxy vor diesem Server ist abgelaufen. Melde dich erneut über den Proxy an, um dieses Konto weiter zu nutzen.",
+  "desktopProxyNeedsHeader": "Vor diesem Server steht ein Anmelde-Proxy, und Conduit kann dessen Seite auf diesem Computer nicht öffnen. Gib einen benutzerdefinierten Header ein, den der Proxy annimmt, zum Beispiel ein Zugriffstoken.",
   "desktopProxySignInFailed": "Die Anmeldung über den Proxy hat nicht geklappt. Versuche es erneut.",
   "desktopUsageMicrophone": "Conduit hört zu, wenn du eine Nachricht diktierst oder in einem Sprachanruf sprichst. Die Aufnahme eines Diktats bleibt bei deinem Entwurf, bis du ihn sendest.",
   "desktopUsageSpeechRecognition": "Conduit wandelt Diktiertes auf diesem Mac in Text um, wenn du in Einstellungen › Stimme „Auf diesem Mac“ auswählst.",
