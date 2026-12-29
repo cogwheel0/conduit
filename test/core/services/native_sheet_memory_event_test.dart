@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit/core/providers/app_startup_providers.dart';
 import 'package:conduit/core/router/app_router.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_hydration_service.dart'
+    show nativeSheetHydrationServiceProvider;
 import 'package:conduit/main.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
@@ -682,6 +684,29 @@ void main() {
       expect(memoryRows(native), ['memory-enabled', 'memory-manage']);
     });
 
+    testWidgets('the page loads once the list is read again, as when the '
+        'server answers after it was away', (tester) async {
+      final native = await _pumpApp(tester);
+      for (final page in ['personalization-memory', 'memory-manage']) {
+        native.api.listFailure = DioException.connectionError(
+          requestOptions: RequestOptions(path: '/api/v1/memories/'),
+          reason: 'offline',
+        );
+        native.container.invalidate(userMemoriesProvider);
+        await native.detailAppeared(page);
+        List<String> rows() => [
+          for (final item in native.items(page)) item.id,
+        ];
+        expect(rows(), contains('$page-error'));
+
+        // As `UnansweredReads` does.
+        native.api.listFailure = null;
+        native.container.invalidate(userMemoriesProvider);
+        await tester.pumpAndSettle();
+        expect(rows(), isNot(contains('$page-error')), reason: page);
+      }
+    });
+
     testWidgets('a list that fails while the settings are still read ends '
         'in the error, not an unhandled one', (tester) async {
       _MemoryOn.gate = Completer<void>();
@@ -751,6 +776,29 @@ void main() {
         final reads = _MemoryOn.reads;
         await tester.pump(const Duration(minutes: 2));
         expect(_MemoryOn.reads, reads);
+      });
+
+      testWidgets('$page drawn by Flutter asks nothing more once it is left', (
+        tester,
+      ) async {
+        final native = await _pumpApp(tester);
+        _MemoryOn.down = away;
+        addTearDown(() => _MemoryOn.down = null);
+        native.container.invalidate(personalizationSettingsProvider);
+        // What the page calls as it opens and as it closes. It has no event.
+        final pages = native.container.read(nativeSheetHydrationServiceProvider);
+        unawaited(pages.openDetail(page));
+        await tester.pumpAndSettle();
+        pages.stopFollowing(page);
+
+        final (reads, drawn) = (_MemoryOn.reads, native.patches.length);
+        await tester.pump(const Duration(seconds: 3));
+        expect(_MemoryOn.reads, reads);
+        _MemoryOn.down = null;
+        native.container.invalidate(personalizationSettingsProvider);
+        await native.container.read(personalizationSettingsProvider.future);
+        await tester.pumpAndSettle();
+        expect(native.patches, hasLength(drawn));
       });
 
       testWidgets('$page says so, and Retry loads it now', (tester) async {

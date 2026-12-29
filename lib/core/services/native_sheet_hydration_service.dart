@@ -168,10 +168,6 @@ class NativeSheetHydrationService {
         stopFollowing(nativeAccountsDetailId);
         _stopFollowingAutoSend();
       } else if (event is NativeSheetDetailLeft) {
-        if (_openPage == event.detailId) {
-          _openPage = null;
-          _forgetFailedReads();
-        }
         stopFollowing(event.detailId);
       }
       _voiceSamples.handle(event);
@@ -2146,6 +2142,10 @@ class NativeSheetHydrationService {
 
   /// Stops keeping page [detailId] current; it has left the screen.
   void stopFollowing(String detailId) {
+    if (_openPage == detailId) {
+      _openPage = null;
+      _forgetFailedReads();
+    }
     if (detailId == NativeSheetRoutes.voice) _stopFollowingAutoSend();
     if (detailId == nativeAccountsDetailId) {
       for (final shown in _accountsShown) {
@@ -2191,7 +2191,10 @@ class NativeSheetHydrationService {
   /// [provider]'s value for page [detailId], read again when the last read
   /// failed, or its error as soon as that is known. The page then says so, and
   /// loads by itself once the value is there: it is waited for until the page
-  /// is left, and Riverpod goes on trying only while somebody does.
+  /// is left, and Riverpod goes on trying only while somebody does. The memories
+  /// have no such tries ([userMemoriesProvider]). They are read again once a
+  /// server that was away answers (`UnansweredReads`), and after an error of the
+  /// server's own by Retry or when the page is opened.
   Future<T> _readFor<T>(
     String detailId,
     ProviderBase<AsyncValue<T>> provider,
