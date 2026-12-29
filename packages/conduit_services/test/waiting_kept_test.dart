@@ -422,6 +422,32 @@ void main() {
     check((await adding).drafts.single.text).equals('And the flood?');
   });
 
+  test('the windows hear of one that can\'t be stored any more after an edit, '
+      'and once it can', () async {
+    final chatId = await asks();
+    await turns.queueAddStored(QueueAdd(chatId: chatId, text: 'And the ebb?'));
+    final id = turns.queueGet(chatId).drafts.single.id;
+    Future<void> editUntilKeptIs(bool kept, String text) async {
+      final told = Completer<void>();
+      final done = events.tap((event, _, payload) {
+        if (event == ConduitEventSpecs.queueChanged.name &&
+            payload['kept'] == kept &&
+            !told.isCompleted) {
+          told.complete();
+        }
+      });
+      turns.queueEdit(QueueEdit(chatId: chatId, draftId: id, text: text));
+      await told.future;
+      done();
+      check(turns.queueGet(chatId).kept).equals(kept);
+    }
+
+    disk.isFull = true;
+    await editUntilKeptIs(false, 'And the flood?');
+    disk.isFull = false;
+    await editUntilKeptIs(true, 'And the moon?');
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
   test('one that can\'t be stored waits all the same, and the window hears that '
       'it is not kept', () async {
     final chatId = await asks();

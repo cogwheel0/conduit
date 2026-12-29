@@ -201,8 +201,20 @@ final class SentMessage {
 
   String? get messageId => _edits ?? _rows.first.words.messageId;
 
+  /// Whether its queue is gone while it was on its way: nobody else has it then.
+  bool _queueClosed = false;
+
   /// Its queue lets go of it: from now on it is as any other that is sent.
-  void outOfQueue() => _inQueue = false;
+  void outOfQueue() => _inQueue = _queueClosed = false;
+
+  /// Its queue is gone with its chat. Unless it is safe yet, it is in the draft
+  /// again when that is read next.
+  void queueClosed() {
+    if (!_inQueue) return;
+    _inQueue = false;
+    _queueClosed = true;
+    if (_over) _letBack();
+  }
 
   /// Whether it is an edit that went out.
   bool get isEdit => _edits != null;
@@ -275,6 +287,7 @@ final class SentMessage {
   /// It was refused, and who sent it has its words, also where it is [notSent].
   void refused() {
     if (_messages._closing) return;
+    if (_queueClosed) return notSent();
     _end();
     if (!_inQueue) _drop().ignore();
   }
@@ -298,8 +311,13 @@ final class SentMessage {
   /// is read next.
   void notSent() {
     if (!_end() || _inQueue) return;
+    _letBack();
+  }
+
+  void _letBack() {
     for (final row in _rows) {
-      row.store!.notSent(row.id);
+      // What is still to be written is, first.
+      row.then((store) async => store.notSent(row.id)).ignore();
     }
   }
 

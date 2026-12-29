@@ -10,6 +10,19 @@ bool _isKept(Ref ref) {
   return !place.temporary && place.store != null;
 }
 
+/// Whether one that waits in the open chat could not be stored, as far as is
+/// known: another try of it can be on its way.
+final queueLacksOneProvider = NotifierProvider<QueueLacksOne, bool>(
+  QueueLacksOne.new,
+);
+
+class QueueLacksOne extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void _set(bool lacks) => state = lacks;
+}
+
 /// The queue's share of a chat scope (see `chatSessionScopeOverrides`): the
 /// queue itself and everything derived from the scope's chat, made again in
 /// the scope so they follow its conversation and answer, not the root's.
@@ -20,6 +33,7 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),
+  queueLacksOneProvider.overrideWith(QueueLacksOne.new),
   queueOutlivesAccountProvider.overrideWithValue(false),
   composerDraftContextProvider.overrideWith(openChatDraftContext),
   queueIsKeptProvider.overrideWith(
@@ -82,10 +96,10 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
   }
 
   /// The chat is closed, and its queue is gone: what is kept of it is in the draft
-  /// when that is read next. A batch on its way is its send's.
+  /// when that is read next. A batch on its way is too, if it is not sent.
   void _nobodyWaits() {
     for (final batch in _batches.values) {
-      batch.outOfQueue();
+      batch.queueClosed();
     }
     for (final kept in _kept.values) {
       if (!kept.out) kept.message.leave();
@@ -112,6 +126,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
       final gone = _kept.remove(id)!;
       if (!gone.out) gone.message.drop();
     }
+    _tellLack();
     _under.removeWhere((id, _) => !state.any((queue) => queue.id == id));
     try {
       final queue = _active;
@@ -180,6 +195,7 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
                   .storedAs(files, draft.contextAttachments, known: known)
             : Future.value(beside),
         model: model == null ? null : storedModel(container.read, model),
+        written: _tellLack,
       );
     }
   }
@@ -208,7 +224,9 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
 
   /// The batch of queue [queueId] is over. Not sent, it waits on.
   void _batchOver(String queueId, List<String> ids) {
-    if (_batches.remove(queueId) == null) return;
+    final batch = _batches.remove(queueId);
+    if (batch == null) return;
+    if (!ref.mounted) return batch.notSent();
     for (final id in ids) {
       _kept[id]?.out = false;
     }
@@ -222,8 +240,12 @@ mixin _QueuesKept on Notifier<List<ChatDraftQueue>> {
     _kept[draftId]?.message.takesDraft = true;
   }
 
-  /// Whether one that waits could not be stored, as far as is known.
-  bool get lacksOne => _kept.values.any((kept) => kept.message.failed);
+  void _tellLack() {
+    if (!ref.mounted) return;
+    ref
+        .read(queueLacksOneProvider.notifier)
+        ._set(_kept.values.any((kept) => kept.message.failed));
+  }
 
   /// Whether all that waits in queue [queueId] is on the disk, tried once more
   /// where it was not: what does as that is known, whatever came or went, or was

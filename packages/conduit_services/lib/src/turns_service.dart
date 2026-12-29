@@ -1132,6 +1132,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         composerBusyFactsProvider,
         (_, _) => _publishQueue(session),
       ),
+      _container.listen<bool>(
+        queueLacksOneProvider,
+        (_, _) => _publishQueue(session),
+      ),
     ]);
     _followAppChatPrompts(session);
     _followAppChatApprovals(session);
@@ -5553,6 +5557,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
       scope.container.listen<ComposerBusyFacts>(
         composerBusyFactsProvider,
+        (_, _) => _publishQueue(session),
+      ),
+      scope.container.listen<bool>(
+        queueLacksOneProvider,
         (_, _) => _publishQueue(session),
       ),
       scope.container.listen<Conversation?>(activeConversationProvider, (

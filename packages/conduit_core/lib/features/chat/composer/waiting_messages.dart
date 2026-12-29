@@ -28,12 +28,14 @@ final class WaitingMessage {
 
   /// It is [words] now, and waits in the chat whose draft is [from], beside what
   /// [items] makes of what was stored before. [model]: the one it is for, for as
-  /// long as the chat isn't stored.
+  /// long as the chat isn't stored. [written] runs once this is on the disk, or
+  /// [failed].
   void keep(
     ComposerDraftContext from,
     SentWords words, {
     required Future<List<String>> Function(List<String> known) items,
     required StoredComposerModel? model,
+    void Function()? written,
   }) {
     _row
       .._before ??= Future<void>.value()
@@ -56,9 +58,11 @@ final class WaitingMessage {
           _items = now;
         } catch (_) {
           _failed = true;
+          written?.call();
           rethrow;
         }
         takesDraft = _failed = false;
+        written?.call();
         if (!there) _awaitChat(store, from.chatId).ignore();
       }).ignore();
   }

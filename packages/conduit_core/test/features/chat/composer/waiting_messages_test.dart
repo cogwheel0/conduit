@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/composer/draft_items.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -445,6 +446,7 @@ void main() {
       bool keepsDrafts = true,
       String? userId,
       List<String> Function(List<FileUploadState> files)? files,
+      ChatDraftQueueSend? sends,
     }) async {
       window = ChatSessionScope.open(
         app.container,
@@ -452,6 +454,7 @@ void main() {
           windowsKeepDraftsProvider.overrideWithValue(keepsDrafts),
           if (files != null)
             waitingFilesProvider.overrideWithValue((_, held) => files(held)),
+          if (sends != null) chatDraftQueueSendProvider.overrideWithValue(sends),
         ],
       );
       final open = window;
@@ -528,6 +531,57 @@ void main() {
       await pumpEventQueue();
       check(await drafts.read('chat', 'k')).equals('One\n\nTwo');
     });
+
+    for (final (what, ends, back) in <(String, void Function(SentMessage), String?)>[
+      ('before its send began', (_) {}, 'One'),
+      ('in its send', (kept) => kept.refused(), 'One'),
+      ('after its server had it', (kept) => kept.safe().ignore(), null),
+    ]) {
+      test('on its way as its chat is closed, it is in the draft again unless it '
+          'was sent: it ended $what', () async {
+        await stored(account, 'k');
+        await start();
+        final goes = Completer<SentMessage>();
+        final over = Completer<void>();
+        await openWindow('k', sends: (
+          ref,
+          text,
+          fileIds, {
+          required attachmentStates,
+          toolIds,
+          contextAttachments,
+          onAssistantPlaceholderCreated,
+          onCommitted,
+          agreed,
+          askedBy,
+          kept,
+        }) async {
+          goes.complete(kept);
+          await over.future;
+          ends(kept!);
+          throw ChatSendNotSent('its chat is closed');
+        });
+        check(waiting().enqueue('One')).isNotNull();
+        await isWritten();
+        final drafts = store();
+        window.container.read(chatMessagesProvider.notifier).setMessages([
+          ChatMessage(
+            id: 'a-k',
+            role: 'assistant',
+            content: 'About',
+            timestamp: DateTime.utc(2026),
+          ),
+        ]);
+        await goes.future;
+        window.dispose();
+        await pumpEventQueue();
+        check(await drafts.read('chat', 'k')).isNull();
+        over.complete();
+        await pumpEventQueue();
+        check(await drafts.read('chat', 'k')).equals(back);
+        check(await ComposerDraftStore(account).read('chat', 'k')).equals(back);
+      });
+    }
 
     test('one that could not be stored is known not to be, and is tried '
         'again', () async {

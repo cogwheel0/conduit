@@ -439,7 +439,7 @@ extension TurnsQueue on TurnsService {
       chatId: chatId,
       kept:
           scope.read(queueIsKeptProvider) &&
-          !scope.read(chatDraftQueueProvider.notifier).lacksOne,
+          !scope.read(queueLacksOneProvider),
       offer: facts.queue,
       answering: facts.answering,
       stop: facts.stop,
