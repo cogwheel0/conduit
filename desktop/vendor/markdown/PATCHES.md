@@ -6,6 +6,9 @@ text views and the app's own calls read with the same parser. Only `src/`, the
 README, the licence and the manifest are kept, without its dev-dependencies and
 its `rust-version`.
 
+Its tests, the library's and ours, run in `desktop/` with
+`cargo test -p markdown --lib --locked`; the workspace's tests leave them out.
+
 ## Changes
 
 Each of the first four cures a text that made 1.0.0 panic or read what follows
