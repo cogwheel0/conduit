@@ -7,6 +7,7 @@ use super::*;
 mod context;
 mod librechat;
 mod limits;
+mod no_model;
 mod recheck;
 mod switched_off;
 

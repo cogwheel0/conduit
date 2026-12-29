@@ -18,6 +18,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -94,12 +95,14 @@ ComposerAttachmentKinds composerAttachmentKinds(
 /// [composerAttachmentKinds] while the message box has no model, where a file
 /// waits for one (`MediaUploadCoordinator`, as on the phones): whether the
 /// model reads it is said once it is there. What the server keeps waits for
-/// nothing, and an account that may not add files is not offered them.
+/// nothing, and an account that may not add files is not offered them. [chat]
+/// is the one shown, null for a new one.
 ComposerAttachmentKinds composerAttachmentKindsBeforeModel(
   ComposerAvailabilityRead read,
+  Conversation? chat,
 ) {
   final waits =
-      isDirectLocalConversation(read(activeConversationProvider)) ||
+      isDirectLocalConversation(chat) ||
       read(openWebUiAttachingSwitchedOnProvider);
   return (
     file: waits,

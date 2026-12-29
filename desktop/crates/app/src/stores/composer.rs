@@ -855,6 +855,8 @@ pub enum ComposerEvent {
     FilesRefusedForMessage,
     /// The same, as it would start a temporary chat the account may not have.
     FilesRefusedForTemporaryChat,
+    /// Files were refused, as the account may add none.
+    FilesNotAllowed,
     /// A file for a Direct (or Apple) model was refused by the core's limits
     /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
     DirectFileRefused {
@@ -3305,6 +3307,7 @@ impl ComposerStore {
     /// where they are taken.
     fn refusal_for(&self, files: Files) -> Option<ComposerEvent> {
         match files {
+            Files::Unknown if self.refused_before_model() => Some(ComposerEvent::FilesNotAllowed),
             Files::Take | Files::Gateway | Files::Device | Files::LibreChat | Files::Unknown => {
                 None
             }

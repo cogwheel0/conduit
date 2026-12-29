@@ -290,9 +290,12 @@ void main() {
       ];
     }
 
-    // A window that shows no model goes by the account's selection.
+    // A window that shows no model goes by the account's selection. Files wait
+    // there for one.
     const noModel = ComposerOptionsQuery(chatId: 'chat-elsewhere');
     expect(await offered(window: noModel), [
+      'files',
+      'images',
       'webPage',
       'notesAndKnowledge',
       'context',

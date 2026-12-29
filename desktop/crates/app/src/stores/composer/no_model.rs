@@ -48,6 +48,16 @@ impl ComposerStore {
             && !self.keeps_own_model()
     }
 
+    /// Without a model a file waits for one, unless the account may add none:
+    /// the + menu, a paste and a drop all go by this.
+    pub(super) fn refused_before_model(&self) -> bool {
+        self.route().is_some_and(|r| r.destination == "pending")
+            && self.answered_options().is_some_and(|o| {
+                let offered = &o.attachments;
+                !offered.files && !offered.images
+            })
+    }
+
     pub fn new_chat_folder(&self) -> Option<&str> {
         self.new_chat_folder.as_deref()
     }
