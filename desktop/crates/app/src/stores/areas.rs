@@ -36,6 +36,7 @@ use super::navigation::Area;
 use super::rpc::Rpc;
 use super::session::{Backend, Route};
 
+mod hermes_connection;
 mod offered;
 pub use offered::{go_order, visible_areas, workspace_sections};
 
@@ -63,6 +64,8 @@ struct HermesMarkAll {
 #[derive(Default)]
 pub struct AreasStore {
     rpc: Option<Rpc>,
+    /// The Hermes connection in use, as the daemon last named it.
+    hermes_connection: Option<String>,
     /// `None` until listed (for this account).
     pub notes: Option<Vec<NoteSummary>>,
     pub channels: Option<Vec<ChannelSummary>>,
@@ -556,6 +559,7 @@ impl AreasStore {
 
 /// Follows the daemon's events and the session for `stores.areas`.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    hermes_connection::wire(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "areas",
@@ -580,7 +584,6 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 ConnectionEvent::Daemon(event) => match event.as_ref() {
                     Event::NotesChanged(_) => Area::Notes,
                     Event::ChannelsChanged => Area::Channels,
-                    Event::HermesChanged(_) => Area::Hermes,
                     Event::TurnFinished(done) if is_hermes_chat(&done.chat_id) => Area::Hermes,
                     // A terminal server comes and goes with the account's
                     // capabilities.
