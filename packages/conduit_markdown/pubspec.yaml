@@ -13,7 +13,7 @@ environment:
 
 dependencies:
   html_unescape: ^2.0.0
-  markdown: ^7.3.0
+  markdown: ^7.4.0
   meta: ^1.16.0
 
 dev_dependencies:

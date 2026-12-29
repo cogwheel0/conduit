@@ -328,11 +328,11 @@ String _linkCitations(String text, List<int>? sourceNumbers) {
       for (final match in _linkDestination.allMatches(prose))
         SourceRange(match.start + 1, match.end),
     if (prose.contains(']:'))
-      for (final match in definitionsToHide(
+      for (final (:line, :end) in definitionsToHide(
         prose,
         _referenceDefinition.allMatches(prose),
       ))
-        SourceRange(match.start, match.end),
+        SourceRange(line.start, end),
   ];
   final defined = _definedLabels(prose);
   final out = StringBuffer();

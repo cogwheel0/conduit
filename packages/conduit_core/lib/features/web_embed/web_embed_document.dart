@@ -153,7 +153,9 @@ String webEmbedBaseUrl(String source) =>
 ///
 /// [toHost] is a JavaScript expression for a function that hands the host one
 /// message as JSON text: `{"type":"height","height":N}`, each time the content
-/// told another height, also one that fills the view.
+/// told another height, also one that fills the view, and
+/// `{"type":"part","top":N}`, how far down in it a part stands that a tapped
+/// link led to.
 String? webEmbedPage(
   String source, {
   String argsText = '',
@@ -187,11 +189,16 @@ String? webEmbedPage(
 }
 
 /// What a web view runs in every frame of [source]'s [webEmbedPage] before the
-/// page's own scripts, besides [webEmbedLinksScript], where its network is
-/// [WebEmbedNetwork.blocked]: what holds an inline page to loading nothing. With
+/// page's own scripts, besides [webEmbedLinksScript]: where [network] is
+/// [WebEmbedNetwork.blocked], what holds an inline page to loading nothing. With
 /// [reportsHeight] the content tells its height too ([webEmbedPage]'s `toHost`).
-String webEmbedFrameScripts(String source, {bool reportsHeight = false}) => [
-  if (!isRemoteWebEmbedSource(source)) ...[
+String webEmbedFrameScripts(
+  String source, {
+  required WebEmbedNetwork network,
+  bool reportsHeight = false,
+}) => [
+  if (network == WebEmbedNetwork.blocked &&
+      !isRemoteWebEmbedSource(source)) ...[
     webEmbedBlockedNetworkScript,
     pageScriptNoncesScript,
   ],
@@ -751,6 +758,15 @@ String _wrapSandboxedFrameDocument({
       : """
           ($toHost)(JSON.stringify({type: 'height', height}));
 """;
+  final tellPart = toHost == null
+      ? '''
+            if (!fillAvailableHeight) {
+              window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
+                Number(data.top));
+            }'''
+      : '''
+            const top = Number(data.top);
+            if (Number.isFinite(top)) ($toHost)(JSON.stringify({type: 'part', top}));''';
   final policyMeta = [
     for (final policy in policies)
       '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n',
@@ -788,9 +804,8 @@ $policyMeta    <style>
           const frame = document.getElementById('embed-frame');
           if (!frame || event.source !== frame.contentWindow) return;
 
-          if (data.type === 'conduit-embed-part' && !fillAvailableHeight) {
-            window.flutter_inappwebview?.callHandler?.('$kWebEmbedPartHandler',
-              Number(data.top));
+          if (data.type === 'conduit-embed-part') {
+$tellPart
           }
           if (data.type === 'conduit-embed-stopped') {
             window.flutter_inappwebview?.callHandler?.('$kWebEmbedStoppedHandler',

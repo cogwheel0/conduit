@@ -24,7 +24,6 @@ import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     as delivery
     show HermesDeliveryOptions;
-import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
@@ -693,26 +692,19 @@ final class HermesAdminService {
       _change(toggle.connection, (scope) async {
         final service = _gatewayService();
         _check(scope);
-        final known = hermesCatalogKnown(_container);
+        final known = hermesCatalogKnown(service);
         await service.configureTools([toggle.name], enabled: toggle.enabled);
         _check(scope);
         return readHermesCatalog(
           _container,
           service,
-          known: (
+          known: known.copyWith(
             toolsets: [
               for (final it in known.toolsets)
-                it.name != toggle.name
-                    ? it
-                    : HermesToolset(
-                        name: it.name,
-                        label: it.label,
-                        description: it.description,
-                        enabled: toggle.enabled,
-                        tools: it.tools,
-                      ),
+                it.name == toggle.name
+                    ? it.copyWith(enabled: toggle.enabled)
+                    : it,
             ],
-            commands: known.commands,
           ),
         );
       });
@@ -724,7 +716,7 @@ final class HermesAdminService {
       _change(request.connection, (scope) async {
         final service = _gatewayService();
         _check(scope);
-        final known = hermesCatalogKnown(_container);
+        final known = hermesCatalogKnown(service);
         await service.reloadSkills();
         _check(scope);
         _container.invalidate(hermesSkillPromptsProvider);

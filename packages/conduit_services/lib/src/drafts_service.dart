@@ -29,6 +29,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -76,6 +78,10 @@ final class DraftsService {
 
   /// Reads a chat from its server, if it isn't open.
   Future<void> Function(String chatId)? readsChat;
+
+  /// The connection that a Hermes session is known to be on, where it isn't the one
+  /// in use.
+  String? Function(String sessionId)? hermesElsewhere;
 
   /// Tells the windows that what was said of a model may be another now.
   final void Function()? _modelsChanged;
@@ -557,6 +563,7 @@ final class DraftsService {
           metadata: <String, dynamic>{
             'backend': 'hermes',
             'hermesSessionId': sessionId,
+            kHermesConnectionIdentityMetadataKey: ?hermesElsewhere?.call(sessionId),
           },
         ),
       );

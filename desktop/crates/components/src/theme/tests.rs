@@ -544,6 +544,62 @@ fn settings_text_reads_on_its_dark_groups_and_fields() {
     }
 }
 
+/// Every colour of highlighted code reads on its panel, on the page and in a
+/// bubble. In the dark the highlighter's own do.
+#[test]
+fn every_colour_of_code_reads_on_its_panel() {
+    use gpui_kit::component::highlighter::HighlightTheme;
+    let names = [
+        "attribute",
+        "boolean",
+        "comment",
+        "constant",
+        "constructor",
+        "embedded",
+        "function",
+        "keyword",
+        "link_text",
+        "link_uri",
+        "number",
+        "property",
+        "string",
+        "string.escape",
+        "string.special",
+        "tag",
+        "text.literal",
+        "title",
+        "type",
+        "variable",
+        "variable.special",
+    ];
+    let mut dim = vec![];
+    for p in &palettes().palettes {
+        for dark in [false, true] {
+            let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
+            let kit = if dark {
+                HighlightTheme::default_dark()
+            } else {
+                HighlightTheme::default_light()
+            };
+            for name in names {
+                let Some(own) = kit.style.syntax.style(name).and_then(|s| s.color) else {
+                    assert!(dark, "{name} has no colour in the light");
+                    continue;
+                };
+                let color = t.code_color(own);
+                assert!(!dark || color == own, "{} dark: {name} moved", p.id);
+                for in_bubble in [false, true] {
+                    let ratio = contrast_ratio(color, t.code_fill(in_bubble));
+                    if ratio < 4.49 {
+                        dim.push(format!("{} {dark} {in_bubble}: {name} {ratio:.2}", p.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(dim.is_empty(), "{dim:#?}");
+}
+
 /// A user's message reads as a bubble on the transcript in every palette,
 /// light and dark, including one whose cards are the page's own colour, and so
 /// does the panel of code, on the page and in the bubble.

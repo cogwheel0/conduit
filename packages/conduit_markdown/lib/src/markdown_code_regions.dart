@@ -33,14 +33,13 @@ final _detailsBlockStart = RegExp(
   caseSensitive: false,
 );
 
-// The Markdown package's line-local CodeSyntax, AutolinkSyntax and
-// EmailAutolinkSyntax.
-final _verbatimInline = RegExp(
+/// Code on one line and an address in angle brackets: what the parser takes as
+/// it is written. The addresses are its own patterns, so that nothing counts as
+/// one that it reads otherwise.
+final verbatimInline = RegExp(
   r'(?<!`)(`+(?!`))(.*?[^`])\1(?!`)|'
-  r'<(?:[a-zA-Z][a-zA-Z\-\+\.]+):(?://)?[^\s>]*>|'
-  r'''<[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9]'''
-  r'''(?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'''
-  r'''(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*>''',
+  '${md.AutolinkSyntax().pattern.pattern}|'
+  '${md.EmailAutolinkSyntax().pattern.pattern}',
 );
 
 final _backtickRun = RegExp(r'(?<!`)`+');
@@ -271,7 +270,7 @@ void _addInline(String markdown, int start, int end, List<SourceRange> ranges) {
   if (!segment.contains('`') && !segment.contains('<')) return;
   var from = 0;
   while (from < segment.length) {
-    final match = _verbatimInline.allMatches(segment, from).firstOrNull;
+    final match = verbatimInline.allMatches(segment, from).firstOrNull;
     if (match == null) return;
     if (segment.startsWith('`', match.start) &&
         _escapedAt(segment, match.start)) {

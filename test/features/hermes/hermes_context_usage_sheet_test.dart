@@ -7,6 +7,7 @@ import 'package:conduit/features/hermes/widgets/hermes_context_usage_sheet.dart'
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -116,6 +117,44 @@ void _tall(WidgetTester tester) {
 
 void main() {
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+
+  testWidgets('closes for a tapped notification, but not with words for the '
+      'compaction in it', (tester) async {
+    _tall(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _withReport(
+          () async => _desktopReport,
+          service: _service(_Gateway()),
+        ),
+        child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(),
+        ),
+      ),
+    );
+    showHermesContextUsageSheet(
+      NavigationService.context!,
+      sessionId: 'stored-1',
+    ).ignore();
+    await tester.pumpAndSettle();
+    final focus = find.descendant(
+      of: find.byKey(const ValueKey('hermes-context-focus')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(focus, 'the dessert');
+    expect(NavigationService.closeOverChat(), isFalse);
+    await tester.pumpAndSettle();
+    expect(focus, findsOneWidget);
+
+    await tester.enterText(focus, '');
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(focus, findsNothing);
+  });
 
   testWidgets('shows the window, what fills it, totals and plan usage', (
     tester,

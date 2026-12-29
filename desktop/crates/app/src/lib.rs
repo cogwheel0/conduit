@@ -25,6 +25,8 @@ compile_error!(
 
 pub mod actions;
 #[cfg(all(target_os = "macos", feature = "harness"))]
+pub mod artifact_page_fixture;
+#[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod calendar_fixture;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod capture;
@@ -623,6 +625,12 @@ pub fn run() {
     #[cfg(all(target_os = "macos", feature = "harness"))]
     if web_media_fixture::requested(&args) {
         web_media_fixture::run();
+        return;
+    }
+    // A page a model made, in a real web view (tests/artifact_page.rs).
+    #[cfg(all(target_os = "macos", feature = "harness"))]
+    if artifact_page_fixture::requested(&args) {
+        artifact_page_fixture::run();
         return;
     }
     // A chart's page in a real web view (tests/chart_page.rs).

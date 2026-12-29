@@ -53,3 +53,23 @@ void showCodeAsWritten(Iterable<md.Node> nodes) {
     }
   }
 }
+
+/// A picture whose description is as it was written: the parser's own escapes it
+/// for HTML, which the app doesn't make of it, and a `<` is then no other than a
+/// `&lt;` in code.
+class PictureSyntax extends md.ImageSyntax {
+  @override
+  md.Element createNode(
+    String destination,
+    String? title, {
+    required List<md.Node> Function() getChildren,
+  }) {
+    final children = getChildren();
+    return super.createNode(destination, title, getChildren: () => children)
+      ..attributes['alt'] = [
+        for (final child in children)
+          (child is md.Element ? child.attributes['alt'] : null) ??
+              child.textContent,
+      ].join();
+  }
+}

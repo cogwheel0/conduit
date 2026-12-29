@@ -13,6 +13,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -27,6 +28,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -46,6 +48,15 @@ final class _Who extends Notifier<String> {
 
   set now(String who) => state = who;
 }
+
+Map<String, dynamic> _note(String who, String title) => {
+  'id': 'both',
+  'title': title,
+  'user_id': who,
+  'data': <String, dynamic>{},
+  'created_at': 1767225600000000000,
+  'updated_at': 1767225600000000000,
+};
 
 /// One account's lists, each with one entry named after it.
 final class _Api extends ApiService {
@@ -85,19 +96,7 @@ final class _Api extends ApiService {
   Future<(List<Map<String, dynamic>>, bool)> getNotes({
     int? page,
     Object? authSnapshot,
-  }) => _answer((
-    [
-      {
-        'id': 'both',
-        'title': '$who-list',
-        'user_id': who,
-        'data': <String, dynamic>{},
-        'created_at': 1767225600000000000,
-        'updated_at': 1767225600000000000,
-      },
-    ],
-    true,
-  ));
+  }) => _answer(([_note(who, '$who-list')], true));
 
   @override
   Future<List<Prompt>> getPrompts() => _answer([
@@ -144,12 +143,24 @@ void main() {
         widget is ConduitLoadingIndicator,
   );
 
+  late Map<String, AppDatabase> stores;
+  setUp(() {
+    stores = {
+      for (final who in ['wren', 'robin'])
+        who: AppDatabase(NativeDatabase.memory()),
+    };
+    for (final store in stores.values) {
+      addTearDown(store.close);
+    }
+  });
+
   Widget composer() => Align(
     alignment: Alignment.bottomCenter,
     child: ModernChatInput(onSendMessage: (_) {}, onFileAttachment: () {}),
   );
 
   const slash = 'prompts under /';
+  const kept = 'notes kept on the device';
   for (final (what, place, open, failed)
       in <
         (String, Widget Function(), Future<void> Function(WidgetTester), Finder)
@@ -173,13 +184,20 @@ void main() {
           find.text(l10n.failedToLoadNotes),
         ),
         (
+          kept,
+          () => const NotesListTab(),
+          (_) async {},
+          find.text(l10n.failedToLoadNotes),
+        ),
+        (
           slash,
           composer,
           (tester) => tester.enterText(find.byType(EditableText), '/'),
           find.byType(SuggestionSearchFailed),
         ),
       ]) {
-    for (final away in [false, true]) {
+    // The device's own store does not fail for a server that is away.
+    for (final away in [false, if (what != kept) true]) {
       testWidgets(
         '$what: ${away ? 'the last account\'s failure' : 'what the '
                   'last account had'} is gone while the next one\'s load',
@@ -189,6 +207,15 @@ void main() {
             for (final who in ['wren', 'robin']) who: _Api(who, workers),
           };
           apis['wren']!.away = away;
+          final opened = {'wren'};
+          if (what == kept) {
+            for (final who in apis.keys) {
+              await stores[who]!.notesDao.mergeServerNote(
+                serverRaw: _note(who, '$who-list, kept'),
+                readerId: who,
+              );
+            }
+          }
           final router = GoRouter(
             routes: [
               GoRoute(
@@ -226,7 +253,12 @@ void main() {
                 }),
                 activeServerProvider.overrideWith((ref) async => _server),
                 apiServiceProvider.overrideWith((ref) => apis[ref.watch(_who)]),
-                appDatabaseProvider.overrideWithValue(null),
+                appDatabaseProvider.overrideWith((ref) {
+                  final who = ref.watch(_who);
+                  return what == kept && opened.contains(who)
+                      ? stores[who]
+                      : null;
+                }),
                 socketServiceProvider.overrideWithValue(null),
                 optimizedStorageServiceProvider.overrideWithValue(_Storage()),
                 selectedModelProvider.overrideWith(_Model.new),
@@ -263,13 +295,16 @@ void main() {
           }
           final last = find.textContaining('wren-list');
           expect(last, away ? findsNothing : findsWidgets);
+          if (what == kept) {
+            expect(find.text('wren-list, kept'), findsOneWidget);
+          }
           expect(failed, away ? findsOneWidget : findsNothing);
 
           final hold = apis['robin']!.held = Completer<void>();
-          ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
-                  .read(_who.notifier)
-                  .now =
-              'robin';
+          final container = ProviderScope.containerOf(
+            tester.element(find.byType(Scaffold)),
+          );
+          container.read(_who.notifier).now = 'robin';
           await frames(() {
             expect(last, findsNothing);
             expect(failed, findsNothing);
@@ -281,12 +316,23 @@ void main() {
             expect(failed, findsNothing);
             expect(loads, findsWidgets);
           });
+          // A store takes a moment to open.
+          opened.add('robin');
+          container.invalidate(appDatabaseProvider);
           hold.complete();
           await frames(() {
             expect(last, findsNothing);
             expect(failed, findsNothing);
           });
-          expect(find.textContaining('robin-list'), findsWidgets);
+          expect(
+            find.textContaining(
+              what == kept ? 'robin-list, kept' : 'robin-list',
+            ),
+            findsWidgets,
+          );
+          // A store's watch ends a moment after the list is gone.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 1));
         },
       );
     }

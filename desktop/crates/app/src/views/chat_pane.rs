@@ -2752,7 +2752,10 @@ impl ChatPane {
     ) {
         if self.chat.is_none() {
             // Hermes has no turn to hand it to before the chat is made.
-            return self.keep_words(&text, &mentions, window, cx);
+            self.keep_words(&text, &mentions, window, cx);
+            self.composer_store
+                .update(cx, |c, cx| c.say_kept(false, cx));
+            return;
         }
         // A side question or another command the window answers goes as
         // that, not to the turn.

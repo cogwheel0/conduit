@@ -412,6 +412,13 @@ final class ModelsService {
   void _announceChanges(EventBus events) {
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<void>(defaultModelSettingSelectionProvider, (_, _) {}),
+      // As mobile keeps it, so that it is worked out anew with each list: a
+      // model that stood in goes once the server has some.
+      _container.listen<AsyncValue<core.Model?>>(
+        defaultModelProvider,
+        (_, _) {},
+        onError: (_, _) {},
+      ),
       // As mobile keeps them: a coding agent goes when its terminal is
       // turned off, and a control's pick the model no longer offers is
       // cleared.
