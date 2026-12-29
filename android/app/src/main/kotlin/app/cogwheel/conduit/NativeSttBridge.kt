@@ -815,7 +815,9 @@ class NativeSttBridge internal constructor(
             platformHears()
         }
 
-        override fun onBeginningOfSpeech() {}
+        override fun onBeginningOfSpeech() {
+            if (!over) platformHears()
+        }
 
         override fun onRmsChanged(rmsdB: Float) {}
 
