@@ -586,6 +586,9 @@ pub struct Attachment {
     /// The Direct (or Apple) model that does not read it: tried again for
     /// another of those ([`ComposerStore::check_refused_again`]).
     refused_by: Option<String>,
+    /// For a Direct (or Apple) model, and left out as the message went
+    /// elsewhere: held again once it goes to one of those.
+    left_out: bool,
     /// Its bytes are a JPEG made here of the picture added: not made again.
     converted: bool,
     /// Which try at that is under way: the last one alone counts.
@@ -652,6 +655,7 @@ impl Attachment {
             added_for: None,
             over_limit: false,
             refused_by: None,
+            left_out: false,
             converted: false,
             conversion: 0,
         }
@@ -3464,6 +3468,7 @@ impl ComposerStore {
                 a.state = UploadState::Reading;
             } else {
                 a.refused = Some(Refusal::NotYetForModel);
+                a.left_out = true;
                 a.state = UploadState::Failed {
                     error: "held for another model".into(),
                     retry: a.bytes.is_some(),
@@ -3740,6 +3745,7 @@ impl ComposerStore {
             added_for,
             over_limit: false,
             refused_by: None,
+            left_out: false,
             converted: false,
             conversion: 0,
         }
@@ -3862,6 +3868,8 @@ impl ComposerStore {
                 }
                 // Accepted for another destination: kept for Try Again.
                 _ => {
+                    a.refused = Some(Refusal::NotYetForModel);
+                    a.left_out = a.to == Some(UploadTo::Device);
                     a.state = UploadState::Failed {
                         error: "accepted for another destination".into(),
                         retry: true,
@@ -3892,6 +3900,7 @@ impl ComposerStore {
         a.size = total;
         a.refused = None;
         a.refused_by = None;
+        a.left_out = false;
         a.state = UploadState::Uploading { sent: 0, total };
         if a.image.is_none()
             && let Some(format) = a.content_type.as_deref().and_then(format_for_mime)
@@ -4091,6 +4100,7 @@ impl ComposerStore {
             // Held on this computer for a model the message no longer goes
             // to: let go, and kept here for Try Again.
             a.refused = Some(Refusal::NotYetForModel);
+            a.left_out = true;
             a.state = UploadState::Failed {
                 error: "held for another model".into(),
                 retry: a.bytes.is_some(),
@@ -4309,6 +4319,7 @@ impl ComposerStore {
             )
         {
             a.to = None;
+            a.left_out = false;
         }
         // Try Again sends it where the message goes now: bound to the model
         // meant at the click, so a verdict still out sends it there or
@@ -4364,8 +4375,9 @@ impl ComposerStore {
     }
 
     /// Tries each file a Direct (or Apple) model does not read again, once the
-    /// message goes to another of those: it stays on this computer. Only Try
-    /// Again sends one to a server.
+    /// message goes to another of those, and each that was left out as the
+    /// message went elsewhere: it stays on this computer. Only Try Again sends
+    /// one to a server.
     fn check_refused_again(&mut self, cx: &mut Context<Self>) {
         if self.files() != Files::Device {
             return;
@@ -4377,7 +4389,7 @@ impl ComposerStore {
             .attachments
             .iter()
             .filter(|a| a.to == Some(UploadTo::Device) && a.can_retry())
-            .filter(|a| a.refused_by.as_ref().is_some_and(|by| *by != model))
+            .filter(|a| a.left_out || a.refused_by.as_ref().is_some_and(|by| *by != model))
             .map(|a| a.local_id)
             .collect();
         for id in again {
