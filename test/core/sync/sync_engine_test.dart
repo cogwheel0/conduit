@@ -206,6 +206,7 @@ void main() {
         isAuthenticatedProvider2.overrideWith(
           (ref) => authBuilder?.call(ref) ?? authenticated,
         ),
+        currentUserProvider2.overrideWith((ref) => FakeOpenWebUiServer.user),
         if (clockBuilder != null) syncClockProvider.overrideWith(clockBuilder),
         if (completionRunner != null)
           requestCompletionRunnerProvider.overrideWith(
