@@ -32,6 +32,9 @@ final class _Server implements HttpClientAdapter {
   int reads = 0;
   int failing = 0;
 
+  /// The answer has ended: what is stored is final, and has no number.
+  bool done = false;
+
   /// While set, an answer to a read waits for it, as it was when asked.
   Completer<void>? slow;
 
@@ -99,12 +102,12 @@ final class _Server implements HttpClientAdapter {
               'role': 'assistant',
               'content': words(at),
               'output': output(at),
-              'done': false,
+              'done': done,
             },
           },
         },
       },
-      if (numbered) 'stream_sequences': {'msg-1': at - earlier},
+      if (numbered && !done) 'stream_sequences': {'msg-1': at - earlier},
     });
     final asked = body();
     final status = failing > 0 ? 502 : 200;
@@ -440,6 +443,36 @@ void main() {
     await pumpEventQueue();
     check(shown(log)).equals(55);
     check(server.reads).equals(2);
+  });
+
+  onTime('a read that says the answer is done brings all of it, though a later '
+      'one was taken', () async {
+    final server = _Server();
+    final log = follow(server, sent: true);
+    for (var i = 0; i < 5; i++) {
+      server.write();
+    }
+    server.madeAsItGoes = true;
+    final older = server.slow = Completer();
+    server.socket.reconnects.add(null);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    check(server.reads).equals(1);
+    server.slow = null;
+    server
+      ..write(lost: true)
+      ..write();
+    await pumpEventQueue();
+    check(shown(log)).equals(7);
+    check(server.reads).equals(2);
+    // The rest and the end are not heard.
+    for (var i = 0; i < 3; i++) {
+      server.write(lost: true);
+    }
+    server.done = true;
+    older.complete();
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(shown(log)).equals(10);
+    check(log.messages.last.isStreaming).isFalse();
   });
 
   onTime('an unheard pause is found out also where a word that came twice waits, '
