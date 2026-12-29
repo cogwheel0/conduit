@@ -1,4 +1,6 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -8,6 +10,9 @@ import 'package:test/test.dart';
 const _usual = 'usual';
 const _kestrel = 'kestrel';
 const _owl = 'owl';
+
+/// A coding agent on the terminal north.
+const _agent = 'agent:north:codex:gpt-test';
 
 /// What the server offers; its first is the account's usual one.
 class _Offered extends Models {
@@ -30,13 +35,16 @@ class _NoReviewer extends ReviewerMode {
 void main() {
   late List<String> offered;
   late ModelsService models;
+  late ProviderContainer container;
 
   setUp(() {
     offered = [_usual, _kestrel, _owl];
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         modelsProvider.overrideWith(() => _Offered(offered)),
         apiServiceProvider.overrideWithValue(null),
+        terminalAvailableServersProvider.overrideWith((ref) async => const []),
+        terminalServiceProvider.overrideWithValue(null),
         reviewerModeProvider.overrideWith(_NoReviewer.new),
         openWebUiAccountAvailableProvider.overrideWithValue(true),
       ],
@@ -107,4 +115,37 @@ void main() {
     check(pickedIn('new')).equals(_kestrel);
     check(await waiting()).isNull();
   });
+
+  for (final (terminal, keeps) in [('north', _agent), ('south', null)]) {
+    test('a coding agent picked in a box is ${keeps == null ? 'no' : 'the'} '
+        "chat's with the terminal $terminal selected", () async {
+      container.read(selectedTerminalIdProvider.notifier).set(terminal);
+      // Another box's pick took its place since.
+      await models.select(_owl);
+      await send('new', model: _usual, picked: _agent);
+      check(pickedIn('new')).equals(keeps);
+      check(await waiting()).equals(_owl);
+    });
+  }
+
+  test('a turn that names no model runs on the pick it names', () async {
+    await models.select(_owl);
+    Future<String?> runs(String? picked) async =>
+        models.modelOf(await models.sending(null, picked: picked));
+    check(await runs(_kestrel)).equals(_kestrel);
+    check(await runs(_owl)).equals(_owl);
+    check(await runs(null)).equals(_owl);
+    // Its box's own pick, where that could not be listed: never the usual
+    // model unasked.
+    check(await runs('')).equals(_owl);
+  });
+
+  test(
+    'a temporary turn that names no model runs on no coding agent',
+    () async {
+      container.read(selectedTerminalIdProvider.notifier).set('north');
+      final turn = await models.sending(null, temporary: true, picked: _agent);
+      check(await models.modelOf(turn)).equals(_usual);
+    },
+  );
 }

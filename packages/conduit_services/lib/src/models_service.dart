@@ -233,19 +233,7 @@ final class ModelsService {
     final pick = _picksOf(account)[slot];
     final agent = pick?.model;
     if (pick == null || terminalAgentTerminalId(agent) == null) return;
-    final gone =
-        await agentTerminalGone(
-          agent,
-          selected: (id: _container.read(selectedTerminalIdProvider)),
-          listed: _container.read(terminalAvailableServersProvider),
-          service: _container.read(terminalServiceProvider),
-          scope: _container.read(terminalSessionScopeIdProvider),
-        ) ||
-        // Another terminal, or none, chosen while the server was read.
-        await agentTerminalGone(
-          agent,
-          selected: (id: _container.read(selectedTerminalIdProvider)),
-        );
+    final gone = await _agentGone(agent);
     account.require("New Chat's coding agent is checked");
     if (!gone) return;
     // Gone for every send that took this pick, though a newer one may have
@@ -256,6 +244,21 @@ final class ModelsService {
     picks[slot] = _Pick(null, ++_revision);
     _announce();
   }
+
+  /// Whether a new chat can't run on [agent] now ([agentTerminalGone]).
+  Future<bool> _agentGone(core.Model? agent) async =>
+      await agentTerminalGone(
+        agent,
+        selected: (id: _container.read(selectedTerminalIdProvider)),
+        listed: _container.read(terminalAvailableServersProvider),
+        service: _container.read(terminalServiceProvider),
+        scope: _container.read(terminalSessionScopeIdProvider),
+      ) ||
+      // Another terminal, or none, chosen while the server was read.
+      await agentTerminalGone(
+        agent,
+        selected: (id: _container.read(selectedTerminalIdProvider)),
+      );
 
   /// A chat's id moved (`route.remap`): its pick moves with it, unless a
   /// newer one was already made under the new id.
@@ -307,10 +310,24 @@ final class ModelsService {
     send._slot = null;
     if (picked.isEmpty) return send;
     // Another box's pick took the place of this one's.
-    send._picked = isTerminalAgentModelId(picked)
-        ? _agentById(picked)
-        : await _model(picked);
+    if (!isTerminalAgentModelId(picked)) {
+      send._picked = await _model(picked);
+    } else if (!await _agentGone(_agentById(picked))) {
+      send._picked = _agentById(picked);
+    }
+    account.require("the box's pick is read");
     return send;
+  }
+
+  /// The model the turn of [send] runs with when it names none ([modelFor]):
+  /// its box's pick, where another's took its place. A box that says none was
+  /// picked may only not have it listed, so the one kept is not passed over.
+  Future<String> modelOf(ModelSend send) async {
+    final temporary = send._slotKey == _temporaryNewChat;
+    final picked = send._picked;
+    return picked == null || temporary && isTerminalAgentModelId(picked.id)
+        ? await modelFor(send._fromChat, temporary: temporary)
+        : picked.id;
   }
 
   /// A coding agent known by its id alone.
