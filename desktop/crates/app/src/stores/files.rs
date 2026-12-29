@@ -121,10 +121,22 @@ fn sniff(b: &[u8]) -> Option<ImageFormat> {
 }
 
 /// Fetches `file` on the daemon's tokio runtime; any executor can await it.
-async fn fetch(http: HttpClient, file: FileRef) -> Result<(Vec<u8>, String), String> {
-    if let Some(bytes) = super::held_pictures::read(&file) {
-        return Ok((bytes.to_vec(), String::new()));
+/// A picture that only this window has is taken as this is called, not once it is
+/// awaited: its message may let go of it by then.
+fn fetch(
+    http: HttpClient,
+    file: FileRef,
+) -> impl std::future::Future<Output = Result<(Vec<u8>, String), String>> + Send + 'static {
+    let held = super::held_pictures::read(&file);
+    async move {
+        match held {
+            Some(bytes) => Ok((bytes.to_vec(), String::new())),
+            None => download(http, file).await,
+        }
     }
+}
+
+async fn download(http: HttpClient, file: FileRef) -> Result<(Vec<u8>, String), String> {
     let (tx, rx) = futures::channel::oneshot::channel();
     runtime::shared().spawn(async move {
         let read = match file.chat() {
@@ -165,14 +177,15 @@ fn read_picture<T: Send + 'static>(
 ) -> impl std::future::Future<Output = anyhow::Result<T>> + Send + 'static {
     let http = cx.try_global::<FileAccess>().and_then(|a| a.http.clone());
     let renderer = cx.svg_renderer();
+    let id = match file.chat() {
+        Some(_) => "in a chat".to_string(),
+        None => file.file_id.clone(),
+    };
+    let read = http.map(|http| fetch(http, file));
     async move {
-        let id = match file.chat() {
-            Some(_) => "in a chat".to_string(),
-            None => file.file_id.clone(),
-        };
         let fetched = async {
-            let http = http.ok_or_else(|| "the daemon is not running".to_string())?;
-            let (bytes, content_type) = fetch(http, file).await?;
+            let read = read.ok_or_else(|| "the daemon is not running".to_string())?;
+            let (bytes, content_type) = read.await?;
             let format = image_format(&content_type, &bytes)
                 .ok_or_else(|| format!("not an image ({content_type})"))?;
             Ok::<_, String>(Image::from_bytes(format, bytes))
@@ -351,8 +364,9 @@ pub fn read_file(file: FileRef, cx: &App) -> Task<Result<Vec<u8>, String>> {
     let Some(http) = http else {
         return Task::ready(Err("the daemon is not running".into()));
     };
+    let read = fetch(http, file);
     cx.background_executor()
-        .spawn(async move { fetch(http, file).await.map(|(bytes, _)| bytes) })
+        .spawn(async move { read.await.map(|(bytes, _)| bytes) })
 }
 
 /// Downloads `file` into the staging directory (the image viewer's Share
@@ -364,11 +378,12 @@ pub fn stage_file(file: FileRef, name: &str, cx: &mut App) -> Task<Result<PathBu
         return Task::ready(Err("the daemon is not running".into()));
     };
     let path = staged_path(&staging, &file, name);
+    let read = fetch(http, file);
     cx.spawn(async move |cx| {
         if path.is_file() {
             return Ok(path);
         }
-        let (bytes, _) = fetch(http, file).await?;
+        let (bytes, _) = read.await?;
         let target = path.clone();
         cx.background_executor()
             .spawn(async move { write_staged(&target, &bytes) })
@@ -533,8 +548,9 @@ pub fn open_attachment(
         return Task::ready(Err("the daemon is not running".into()));
     };
     let path = staged_path(&staging, &file, name);
+    let read = fetch(http, file);
     cx.spawn(async move |cx| {
-        let (bytes, _) = fetch(http, file).await?;
+        let (bytes, _) = read.await?;
         let target = path.clone();
         cx.background_executor()
             .spawn(async move { write_staged(&target, &bytes) })

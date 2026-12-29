@@ -79,7 +79,6 @@ impl InterfaceStore {
     /// this account's own read then fails. Read anew.
     pub fn account_changed(&mut self, cx: &mut Context<Self>) {
         self.account_round += 1;
-        super::held_pictures::let_go(cx);
         self.confirmed = InterfaceSettingsDto::default();
         self.pending.clear();
         self.error = None;

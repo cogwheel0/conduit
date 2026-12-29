@@ -443,19 +443,20 @@ fn a_regenerated_answer_that_is_over_stays_so_at_the_late_reply(cx: &mut TestApp
 }
 
 /// The picture of a message just sent stands for its stored copy, whichever comes
-/// first, until that is loaded: in this chat, and for this account.
+/// first: also beside a small one, which is stored in the message itself.
 #[gpui_kit::test]
 fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
-    use crate::stores::files::FileRef;
     use crate::stores::held_pictures;
     use conduit_protocol::{ChatFileDto, ChatPictureDto};
-    let file = |picture| ChatFileDto {
+    let file = |picture: Option<ChatPictureDto>| ChatFileDto {
         id: None,
         name: "heron.png".into(),
         image: true,
         content_type: None,
-        data_url: None,
-        in_chat: Some(picture),
+        data_url: picture
+            .is_none()
+            .then(|| "data:image/png;base64,AA==".into()),
+        in_chat: picture,
         library_kind: None,
         terminal: None,
     };
@@ -465,13 +466,13 @@ fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
         daemon.returns::<methods::TurnsSend>(accepted(2));
         let (store, _) = open(&daemon, "c1", cx);
         let mut answer = Some(daemon.hold::<methods::TurnsSend>());
-        let bytes = Arc::new(vec![7u8; 90]);
-        let held = held_pictures::named(&bytes);
+        let both = [Arc::new(vec![1u8; 2]), Arc::new(vec![7u8; 90])];
+        let [small, held] = both.each_ref().map(held_pictures::named);
         store.update(cx, |s, cx| {
             let turn = TurnOptions::default().into_turn("High water?".into(), None, false);
             let pending = PendingMessage {
-                files: vec![file(held.clone())],
-                held: vec![bytes],
+                files: vec![file(Some(small)), file(Some(held.clone()))],
+                held: both.to_vec(),
                 ..PendingMessage::new("High water?")
             };
             s.send(turn, pending, cx).detach();
@@ -482,7 +483,7 @@ fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
             name: "90-0a".into(),
             size: 90,
         };
-        now.chat.as_mut().unwrap().messages[2].files = vec![file(copy)];
+        now.chat.as_mut().unwrap().messages[2].files = vec![file(None), file(Some(copy))];
         daemon.returns::<methods::ChatsGet>(now);
         if !stored_first && let Some(answer) = answer.take() {
             answer.release();
@@ -495,11 +496,10 @@ fn a_sent_picture_stands_for_its_stored_copy(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
         assert_eq!(keys(&store, cx), ["u1", "a1", "u2", "a2"]);
-        let of = |chat| held_pictures::stood_for(&FileRef::in_chat(chat, "90-0a"));
-        assert_eq!(of("c1"), held_pictures::file(&held.name), "{stored_first}");
-        assert_eq!(of("c2"), None, "another chat");
-        let settings = cx.new(|_| crate::stores::interface::InterfaceStore::new(daemon.rpc()));
-        settings.update(cx, |s, cx| s.account_changed(cx));
-        assert_eq!(of("c1"), None, "another account");
+        let stands = store.read_with(cx, |s, _| s.stand_in("90-0a"));
+        assert_eq!(stands, held_pictures::file(&held.name), "{stored_first}");
+        // The same one in another chat, whichever account has that.
+        let (other, _) = open(&daemon, "c2", cx);
+        assert_eq!(other.read_with(cx, |s, _| s.stand_in("90-0a")), None);
     }
 }

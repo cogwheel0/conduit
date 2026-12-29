@@ -394,7 +394,7 @@ mod tests {
             let (t, l10n) = (cx.conduit().clone(), cx.l10n().clone());
             let of = FilesOf {
                 server: Some("a"),
-                chat: None,
+                ..Default::default()
             };
             let files = file_list("m", &[file], of, &l10n, &t, window, cx);
             let row = div().w_full().flex().flex_col();

@@ -421,6 +421,7 @@ fn a_file_is_read_from_whoever_holds_it() {
     let of = FilesOf {
         server: Some("harbour"),
         chat: Some("pier"),
+        store: None,
     };
     let held = of.file(&file(None, Some("9-0a"))).unwrap();
     assert_eq!(held, FileRef::in_chat("pier", "9-0a"));
@@ -783,4 +784,75 @@ fn a_reply_refused_for_a_server_set_to_always_is_worded_here() {
         error_text(&block, &l10n),
         l10n.tailscale_always_not_in_build()
     );
+}
+
+/// A sent picture stays while its stored copy loads, and where that fails: the
+/// failure is only shown where nothing stands in.
+#[gpui_kit::test]
+fn a_sent_picture_stays_where_its_stored_copy_fails(cx: &mut gpui_kit::TestAppContext) {
+    use std::sync::Arc;
+
+    use crate::stores::chat::ChatStore;
+    use crate::stores::files::FileAccess;
+    use crate::stores::held_pictures;
+    use gpui_kit::{Entity, Render, WeakEntity};
+
+    struct Tiles {
+        file: FileRef,
+        store: WeakEntity<ChatStore>,
+        shows: Option<bool>,
+    }
+    impl Render for Tiles {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let of = FilesOf {
+                store: Some(&self.store),
+                ..Default::default()
+            };
+            let shown = pictures::shown_picture(&self.file, of, window, cx);
+            self.shows = shown.map(|tile| tile.is_ok());
+            div()
+        }
+    }
+
+    cx.update(crate::views::test_globals);
+    let access = |http| FileAccess {
+        http,
+        port: Some(1),
+        ..Default::default()
+    };
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let bytes = Arc::new(png.into_inner());
+    let held = held_pictures::file(&held_pictures::named(&bytes).name).unwrap();
+    let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+    let [sent, other] = [(), ()]
+        .map(|()| cx.new(|cx| ChatStore::new(daemon.rpc(), Rc::new(|_, _| {}), "c1".into(), cx)));
+    sent.update(cx, |s, _| s.stands_in("90-0a", held.clone()));
+    // It was drawn as it was sent.
+    let http = conduit_daemon::http::HttpClient::new(1, "token");
+    cx.update(|cx| cx.set_global(access(Some(http))));
+    let store = sent.downgrade();
+    let (tiles, vcx) = cx.add_window_view(move |_, _| Tiles {
+        file: held,
+        store,
+        shows: None,
+    });
+    let shows = |tiles: &Entity<Tiles>, vcx: &mut gpui_kit::VisualTestContext| {
+        tiles.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        tiles.read_with(vcx, |t, _| t.shows)
+    };
+    assert_eq!(shows(&tiles, vcx), Some(true));
+    drop(bytes);
+    vcx.update(|_, cx| cx.set_global(access(None)));
+    for (store, stays) in [(&sent, true), (&other, false)] {
+        tiles.update(vcx, |t, _| {
+            t.file = FileRef::in_chat("c1", "90-0a");
+            t.store = store.downgrade();
+        });
+        shows(&tiles, vcx);
+        assert_eq!(shows(&tiles, vcx), Some(stays));
+    }
 }

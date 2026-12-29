@@ -4,9 +4,12 @@
 use std::sync::Arc;
 
 use conduit_protocol::ChatFileDto;
-use gpui_kit::{App, ElementId, Image, ImageCacheError, ImageFormat, ImageSource, Window};
+use gpui_kit::{
+    App, ElementId, Image, ImageCacheError, ImageFormat, ImageSource, WeakEntity, Window,
+};
 
 use super::{ImageState, decode_data_image, fit_image};
+use crate::stores::chat::ChatStore;
 use crate::stores::files::{FileRef, file_image_state};
 use crate::stores::held_pictures;
 use crate::stores::media::{CarriedImage, Tile};
@@ -26,6 +29,8 @@ thread_local! {
 pub struct FilesOf<'a> {
     pub server: Option<&'a str>,
     pub chat: Option<&'a str>,
+    /// Knows what stands in for one of those.
+    pub store: Option<&'a WeakEntity<ChatStore>>,
 }
 
 impl FilesOf<'_> {
@@ -54,23 +59,28 @@ impl RowHost {
         FilesOf {
             server: self.server_id.as_deref(),
             chat: chat.as_deref(),
+            store: Some(&self.store),
         }
     }
 }
 
 /// Where `file`'s picture is. The stored copy of a message just sent names its
-/// pictures anew: until one is loaded, what the window showed of it stays.
+/// pictures anew: until one is loaded, what the window showed of it stays, also
+/// where it can't be.
 pub(super) fn shown_picture(
     file: &FileRef,
+    of: FilesOf<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Result<Tile, ImageCacheError>> {
     let state = file_image_state(file, window, cx);
-    if state.is_some() {
+    if matches!(state, Some(Ok(_))) {
         return state;
     }
-    let held = held_pictures::stood_for(file)?;
-    file_image_state(&held, window, cx).filter(Result::is_ok)
+    let store = of.store.and_then(|store| store.upgrade());
+    let held = store.and_then(|store| store.read(cx).stand_in(&file.file_id));
+    held.and_then(|held| file_image_state(&held, window, cx).filter(Result::is_ok))
+        .or(state)
 }
 
 /// Each of `files`' pictures carried as a `data:` URL, decoded (None for

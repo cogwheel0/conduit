@@ -842,6 +842,49 @@ mod tests {
         assert!(held_pictures::read(&file).is_none(), "kept for nothing");
     }
 
+    /// Copy and Save of a picture on its way have it from the press on, whatever
+    /// its message lets go of after.
+    #[gpui_kit::test]
+    fn copy_and_save_have_a_picture_only_a_window_has(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::files::FileAccess;
+        use crate::stores::held_pictures;
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let temp = crate::temp_dir_for_test();
+        let mut png = std::io::Cursor::new(vec![]);
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let bytes = Arc::new(png.into_inner());
+        let whole = bytes.to_vec();
+        let file = held_pictures::file(&held_pictures::named(&bytes).name).unwrap();
+        let image = ViewerImage::File {
+            file,
+            name: "heron.png".into(),
+        };
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.set_global(FileAccess {
+                http: Some(conduit_daemon::http::HttpClient::new(1, "token")),
+                port: None,
+                staging: Some(temp.path().to_path_buf()),
+            });
+            copy_image(image.clone(), cx);
+            save_image(image, cx);
+        });
+        drop(bytes);
+        vcx.run_until_parked();
+        let copied = vcx.update(|_, cx| cx.read_from_clipboard());
+        let copied = copied.and_then(|c| c.entries().first().cloned());
+        assert!(matches!(
+            copied,
+            Some(gpui_kit::ClipboardEntry::Image(image)) if image.bytes == whole
+        ));
+        let target = temp.path().join("saved.png");
+        vcx.simulate_new_path_selection(|_| Some(target.clone()));
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read(&target).ok(), Some(whole));
+    }
+
     /// Try Again in the viewer is for the picture's tile in the chat too, which
     /// keeps its own failure.
     #[gpui_kit::test]

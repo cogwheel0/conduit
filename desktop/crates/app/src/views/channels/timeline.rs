@@ -728,7 +728,7 @@ impl ChannelTimeline {
                 &files,
                 crate::views::chat::blocks::FilesOf {
                     server: server.as_deref(),
-                    chat: None,
+                    ..Default::default()
                 },
                 &l,
                 &t,
