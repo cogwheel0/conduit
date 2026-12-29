@@ -11,6 +11,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/web_content_embed.dart';
+import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -56,6 +57,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         terminalServiceProvider.overrideWithValue(terminals),
+        webEmbedServerRuleProvider.overrideWithValue(''),
         terminalSessionScopeIdProvider.overrideWithValue('chat-1'),
       ],
     );
@@ -217,6 +219,7 @@ void main() {
 
     container.updateOverrides([
       terminalServiceProvider.overrideWithValue(terminals),
+      webEmbedServerRuleProvider.overrideWithValue(''),
       terminalSessionScopeIdProvider.overrideWithValue('chat-2'),
     ]);
     held.complete();

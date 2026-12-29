@@ -263,10 +263,11 @@ impl ConnectionIssueView {
                     match renewal {
                         Renewal::Answered(result) => s.settle(*result, cx),
                         Renewal::Cancelled => s.busy = Busy::Idle,
-                        Renewal::Failed => {
+                        Renewal::Failed(outcome) => {
                             s.busy = Busy::Idle;
                             s.tries += 1;
                             s.failed_here(false, cx);
+                            s.error = s.error.take().map(|e| outcome.why(e, cx.l10n()));
                         }
                     }
                     cx.notify();

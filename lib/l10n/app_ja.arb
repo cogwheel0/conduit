@@ -7455,6 +7455,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "選択したダイレクト接続を利用できません。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "モデルの一覧を読み込めませんでした。もう一度お試しください。",
   "voiceCallNotAllowed": "このサーバーでは、お使いのアカウントで音声通話はできません。",
   "voiceCallSignInRequired": "音声通話を始めるにはサインインしてください。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -7971,7 +7972,7 @@
   "appleIntelligenceUnsupported": "このデバイスでは Apple Intelligence を利用できません。",
   "appleIntelligenceOff": "Apple On-Device を使うには Apple Intelligence をオンにしてください。",
   "appleOnDeviceNotReady": "Apple のオンデバイスモデルはダウンロード中か、まだ準備ができていません。",
-  "serverTakesChangesHttpsOnly": "このサーバーは https のアドレスでのみ変更を受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
+  "answerErrorLibreChatHttpsOnly": "このサーバーは https のアドレスでのみメッセージ、変更、ファイルを受け付けます。「設定 › アカウント › アカウントを追加」で、そのアドレスにもう一度サインインしてください。",
   "serverTakesFilesHttpsOnly": "このサーバーは https のアドレスでのみファイルを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "shortcutFocusMessageBox": "メッセージ入力欄へ移動",
   "shortcutDictate": "音声入力を開始または停止"

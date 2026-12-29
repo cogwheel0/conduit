@@ -87,10 +87,15 @@ class AppDatabase extends _$AppDatabase {
       (_) {},
       onError: (Object _, StackTrace _) {},
     );
-    final pending = _pendingComposerWrites;
-    _pendingComposerWrites = pending == null
+    final before = _pendingComposerWrites;
+    final pending = _pendingComposerWrites = before == null
         ? observed
-        : Future.wait<void>([pending, observed]).then((_) {});
+        : Future.wait<void>([before, observed]).then((_) {});
+    pending.then((_) {
+      if (identical(_pendingComposerWrites, pending)) {
+        _pendingComposerWrites = null;
+      }
+    });
     return write;
   }
 

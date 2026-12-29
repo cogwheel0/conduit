@@ -5612,6 +5612,7 @@
   "@voiceCallHermesUnavailable": {"description": "Why a voice call can't start: Hermes has no usable server URL or API key."},
   "voiceCallDirectUnavailable": "所選的直接連線無法使用。",
   "@voiceCallDirectUnavailable": {"description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."},
+  "voiceCallModelsUnread": "無法載入模型清單。請再試一次。",
   "voiceCallNotAllowed": "你的帳號無法在此伺服器上進行語音通話。",
   "voiceCallSignInRequired": "登入後即可開始語音通話。",
   "@voiceCallSignInRequired": {"description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."},
@@ -6128,7 +6129,7 @@
   "appleIntelligenceUnsupported": "此裝置不支援 Apple Intelligence。",
   "appleIntelligenceOff": "請開啟 Apple Intelligence 以使用 Apple On-Device。",
   "appleOnDeviceNotReady": "Apple 的裝置端模型仍在下載或尚未就緒。",
-  "serverTakesChangesHttpsOnly": "此伺服器只在其 https 位址接收變更。請在「設定 › 帳戶 › 位址」中變更其位址。",
+  "answerErrorLibreChatHttpsOnly": "此伺服器只在其 https 位址接收訊息、變更和檔案。請在「設定 › 帳戶 › 新增帳戶」中用該位址重新登入。",
   "serverTakesFilesHttpsOnly": "此伺服器只在其 https 位址接收檔案。請在「設定 › 帳戶 › 位址」中變更其位址。",
   "shortcutFocusMessageBox": "前往訊息框",
   "shortcutDictate": "開始或停止聽寫"

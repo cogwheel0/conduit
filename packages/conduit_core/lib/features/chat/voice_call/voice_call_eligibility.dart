@@ -309,6 +309,15 @@ Model? _callModel(Ref ref, bool newChat) {
 
 VoiceCallEligibility _callEligibility(Ref ref, bool newChat) {
   final model = _callModel(ref, newChat);
+  // Nobody can choose from a list that was not read.
+  if (model == null &&
+      (openWebUiModelsUnread(ref.read) ||
+          accountModelsUnreadAndNoneOffered(ref.read))) {
+    return const VoiceCallEligibility.blocked(
+      reason: VoiceCallEligibilityReason.backendUnavailable,
+      refusal: VoiceCallRefusal.modelsUnread,
+    );
+  }
   return identical(model, ref.read(selectedModelProvider))
       ? ref.read(voiceCallEligibilityProvider)
       : voiceCallEligibilityFor(ref.read, model);
@@ -370,14 +379,23 @@ Future<void> _resolveDefaultModelIfNeeded(
 ) async {
   cancellation.throwIfRequested();
   if (_callModel(ref, newChat) != null) return;
-  final remaining = _remainingReadinessTime(deadline);
-  if (remaining == Duration.zero) return;
+  Future<void> resolved() => cancellation.wait(
+    ref
+        .read(defaultModelProvider.future)
+        .timeout(_remainingReadinessTime(deadline), onTimeout: () => null),
+  );
+  if (_remainingReadinessTime(deadline) == Duration.zero) return;
   try {
-    await cancellation.wait(
-      ref
-          .read(defaultModelProvider.future)
-          .timeout(remaining, onTimeout: () => null),
-    );
+    await resolved();
+    if (_callModel(ref, newChat) == null &&
+        await cancellation.wait(
+          readAccountModelsAnew(
+            ref.read,
+            limit: _remainingReadinessTime(deadline),
+          ),
+        )) {
+      await resolved();
+    }
   } on VoiceCallEligibilityResolutionCancelled {
     rethrow;
   } catch (_) {

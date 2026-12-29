@@ -67,6 +67,7 @@ void temporaryChatTests() {
       await tester.pump(const Duration(seconds: 1));
       await tester.runAsync(() => made.future);
       await tester.pumpAndSettle();
+      await pumpComposerIdle(tester, container);
 
       final chat = container.read(activeConversationProvider);
       expect(chat?.folderId, 'work');

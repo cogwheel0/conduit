@@ -834,6 +834,12 @@ Model? resolveSafeRemoteDefaultModel(
 /// used on this device.
 const kDefaultModelWait = Duration(seconds: 5);
 
+/// Begins a [kDefaultModelWait] that several waits share: gives what is left.
+Duration Function() beginDefaultModelWait() {
+  final began = clock.now();
+  return () => kDefaultModelWait - clock.now().difference(began);
+}
+
 /// Waits for LibreChat's catalog for a send, where it is unread
 /// ([libreChatCatalogUnread]): asked for again at once after a try that failed,
 /// which may have been the last. Throws when this try fails too, or takes longer
@@ -868,7 +874,8 @@ final libreChatCatalogForSendProvider = Provider<Future<void> Function()>((
 /// The model a send takes when none is picked: the default model's answer,
 /// waited for, which is also what the chat's header shows. With LibreChat in
 /// charge, its catalog is waited for first
-/// ([libreChatCatalogForSendProvider]). Null when there is none to take,
+/// ([libreChatCatalogForSendProvider]), and Open WebUI's list is asked for once
+/// more where it couldn't be read. Null when there is none to take,
 /// it can't be worked out, or a server that listed its models doesn't name its
 /// default in time; the header still shows it when it comes.
 ///
@@ -888,6 +895,49 @@ Future<Model?> modelForUnpickedSend(
       // A Direct or Hermes model may still be the default.
     }
   }
+  final left = beginDefaultModelWait();
+  final model = await _defaultForSend(read);
+  if (model != null ||
+      !await readOpenWebUiModelsAnew(read, limit: left())) {
+    return model;
+  }
+  return _defaultForSend(read);
+}
+
+/// Somebody tries again what found no model, while Open WebUI's list is unread
+/// ([openWebUiModelsUnread]): asks for it, or waits for a read under way, for
+/// [limit] at most. Whether the list is there now.
+Future<bool> readOpenWebUiModelsAnew(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required Duration limit,
+}) async {
+  if (limit <= Duration.zero || !openWebUiModelsUnread(read)) return false;
+  await read(modelsProvider.notifier)
+      .readAgain(asked: true)
+      .timeout(limit, onTimeout: () {});
+  return !openWebUiModelsUnread(read);
+}
+
+/// The same for the list of the account in charge, whichever server it is on.
+Future<bool> readAccountModelsAnew(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required Duration limit,
+}) async {
+  if (!libreChatModelsUnread(read)) {
+    return readOpenWebUiModelsAnew(read, limit: limit);
+  }
+  if (limit <= Duration.zero) return false;
+  try {
+    await read(libreChatCatalogForSendProvider)().timeout(limit);
+  } catch (_) {
+    // Still unread, then.
+  }
+  return !libreChatModelsUnread(read);
+}
+
+Future<Model?> _defaultForSend(
+  T Function<T>(ProviderListenable<T> provider) read,
+) async {
   final answer = read(defaultModelProvider.future);
   if (!read(modelsProvider.notifier).openWebUiHasAnswered) {
     try {
@@ -917,6 +967,27 @@ bool libreChatModelsUnread(
 ) =>
     read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
     libreChatCatalogUnread(read(libreChatModelCatalogProvider));
+
+/// The same of the account in charge, whichever server it is on.
+bool accountModelsUnread(
+  T Function<T>(ProviderListenable<T> provider) read,
+) => libreChatModelsUnread(read) || openWebUiModelsUnread(read);
+
+/// The same where no other service offers a model either: there is none to
+/// choose, and trying again is all that helps.
+bool accountModelsUnreadAndNoneOffered(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    accountModelsUnread(read) &&
+    !(read(modelsProvider).value?.any((model) => !model.isHidden) ?? false);
+
+/// The same of Open WebUI, for the account signed in there.
+bool openWebUiModelsUnread(
+  T Function<T>(ProviderListenable<T> provider) read,
+) =>
+    read(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi &&
+    read(isAuthenticatedProvider2) &&
+    !read(modelsProvider.notifier).openWebUiHasAnswered;
 
 /// The model a Hermes session's chat goes on with when none is selected: the
 /// first Hermes one listed ([hermesSessionChatModel]), else the connection's

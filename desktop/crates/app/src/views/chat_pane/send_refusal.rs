@@ -105,6 +105,17 @@ pub fn or_by_code(
     }
 }
 
+/// Why whatever was asked for in a chat has no model to run on, by the
+/// refusal's `args` alone: a server that isn't reached, the chat's model gone,
+/// its backend not ready. `None` for anything else.
+pub fn no_model_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let reason = args.get("reason").map(String::as_str);
+    if reason.is_none() && args.contains_key("model") {
+        return Some(l10n.chat_backend_model_unavailable());
+    }
+    tailscale_always_words(args, l10n).or_else(|| not_ready_text(reason, l10n))
+}
+
 /// Why the chat's backend cannot take a turn, in the phone's words
 /// (`chatBackendNotReadyMessage`), by the core's `ChatBackendNotReady` name.
 fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {

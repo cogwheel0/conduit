@@ -190,9 +190,8 @@ void main() {
     check(error.args['outcome']).equals('unknown');
   });
 
-  test('a temporary chat whose answers came from the Open WebUI account '
-      'goes by the account, as Run does; one a Direct answer came to does '
-      'not', () async {
+  test('a temporary chat the Open WebUI account answered in is the account\'s, '
+      'whoever else did; Run needs every answer to be', () async {
     await signIn();
     ChatMessage answer(String id, {String? transport}) => ChatMessage(
       id: id,
@@ -206,7 +205,9 @@ void main() {
     );
     final temporary = TemporaryChats()
       ..append('local:server', answer('answer-1'))
-      ..append('local:direct', answer('answer-2', transport: kDirectTransport));
+      ..append('local:direct', answer('answer-2', transport: kDirectTransport))
+      ..append('local:both', answer('answer-3'))
+      ..append('local:both', answer('answer-4', transport: kDirectTransport));
     final scratch = ChatsService(
       runtime.container,
       temporary: temporary,
@@ -220,6 +221,9 @@ void main() {
     final direct = (await scratch.get('local:direct'))!.abilities;
     check(direct.openWebUi).isFalse();
     check(direct.runCode).isFalse();
+    final both = (await scratch.get('local:both'))!.abilities;
+    check(both.openWebUi).isTrue();
+    check(both.runCode).isFalse();
   });
 
   test('a server that turned code execution off refuses, and the offer '

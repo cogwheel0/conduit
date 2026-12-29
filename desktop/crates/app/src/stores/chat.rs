@@ -69,7 +69,7 @@ use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
 
 mod code_runs;
-pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
+pub use code_runs::{AccountMark, CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
@@ -487,6 +487,9 @@ pub struct RowItem {
     /// The answer may be run again, as the core decides for it (Regenerate,
     /// Regenerate With, Retry).
     pub runs_again: bool,
+    /// The answer its row acts on holds thinking to copy (Copy with
+    /// Thinking).
+    pub thinking: bool,
 }
 
 impl RowItem {
@@ -614,6 +617,8 @@ pub enum ChatAction {
     Queued,
     /// Stop This Response (one answer of a comparison) was refused.
     StopAnswer,
+    /// An answer's words could not be read to copy them.
+    Copy,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2792,6 +2797,7 @@ impl ChatStore {
         item.group_hovered = self.answer_hovered(&item.key);
         item.turn_running = self.in_running_turn(row);
         item.runs_again = self.runs_again(row);
+        item.thinking = self.holds_thinking(row, &item.blocks);
         item.server_written = item.role == Role::User
             && matches!(row, Row::Stored(i) if self.messages().get(i).is_some_and(|m| m.server_written.is_some()));
         Some(item)
@@ -2962,6 +2968,7 @@ impl ChatStore {
                     turn_running: false,
                     server_written: false,
                     runs_again: false,
+                    thinking: false,
                 })
             }
             Row::Pending => {

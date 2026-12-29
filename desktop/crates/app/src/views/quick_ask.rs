@@ -164,9 +164,10 @@ impl QuickAskView {
             follow_daemon_http(&stores.connection, cx),
             cx.observe_in(&stores.accounts, window, |this, _, window, cx| {
                 // Another account, or signed out: nothing of the last one's
-                // stays (its chat, the draft, its attachments).
+                // stays (its chat, the draft, its attachments). Not while a
+                // daemon that started again has yet to say who it is.
                 let scope = scope_of(&this.stores, cx);
-                if scope != this.scope {
+                if scope != this.scope && this.stores.accounts.read(cx).list.is_some() {
                     this.scope = scope;
                     this.forget(window, cx);
                 }
@@ -1239,6 +1240,13 @@ mod tests {
             });
         };
         fill(&view, vcx);
+        // Not known for a moment, as the daemon starts again: all of it stays.
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, cx| {
+            assert_eq!(v.composer.read(cx).text(cx), "draft for A");
+            assert!(v.chat.is_some());
+        });
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(
                 list(vec![
@@ -1663,6 +1671,11 @@ mod tests {
             let _ = v.ask_about("> Prune in late winter.", window, cx);
             assert!(v.shown_transcript().is_some(), "the question shows late");
         });
+        let sent = &daemon.calls::<methods::TurnsSend>()[0];
+        assert_eq!(
+            sent["fromDraft"], false,
+            "the window's draft is not its own"
+        );
         held.release();
         vcx.run_until_parked();
         view.read_with(vcx, |v, cx| {

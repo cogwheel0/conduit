@@ -282,6 +282,7 @@ final class ProtocolServices {
       windowsPickModels: !shared,
       items: _draftItems = shared ? null : DraftItemsService(container),
     );
+    turns.keepsSent = drafts.keepSent;
     _mcpApps = McpAppsService(
       container,
       events,

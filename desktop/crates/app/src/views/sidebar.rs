@@ -927,9 +927,8 @@ impl SidebarView {
             cx.observe(&stores.accounts, |this, accounts, cx| {
                 this.sync_scope(cx);
                 // Another account: nothing chosen carries over.
-                let active = accounts.read(cx).scope_key();
-                if active != this.account {
-                    this.account = active;
+                if accounts.read(cx).is_another(&this.account) {
+                    this.account = accounts.read(cx).scope_key();
                     this.selecting = None;
                     this.checkboxes = false;
                     this.anchor = None;
@@ -5913,7 +5912,7 @@ impl SidebarView {
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
-                Ok(_) if accounts.read(cx).scope_key() != scope => {}
+                Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
                     list.update(cx, |l, cx| l.refresh(cx));
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
@@ -5924,6 +5923,7 @@ impl SidebarView {
                     let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
+                        Some("forkForbidden") => l.chat_fork_forbidden(),
                         _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
                     };
                     s.toast(NoticeLevel::Error, text, cx);
@@ -10570,6 +10570,12 @@ mod selection_tests {
             let target = NameTarget::NewFolder { parent: None };
             s.edit_name(target, "Plans".into(), window, cx);
             assert!(s.renaming.is_some());
+        });
+        // The daemon starts again, and has yet to say whose the window is.
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |s, _| {
+            assert!(s.renaming.is_some() && s.selecting.is_some())
         });
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(

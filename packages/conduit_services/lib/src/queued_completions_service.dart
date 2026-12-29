@@ -316,18 +316,18 @@ QueuedCompletionDto queuedCompletionDto(
 }
 
 /// Retry Without Reasoning Effort's first step, as the phone's answer takes
-/// it: the picker's effort for the model that wrote [info]'s answer in
+/// it: the picker's effort for the model that wrote answer [messageId] in
 /// [scope]'s chat, and for a model sent it, the chat's saved one, go back to
 /// Automatic. Best effort: the retry strips the effort from its own request
 /// whatever this says, and false says an opt-in may outlive it for later
 /// sends ([clearReasoningEffortForRetry]).
 Future<bool> clearEffortForQueuedRetry(
   ProviderContainer scope,
-  QueuedCompletionInfo info,
+  String messageId,
 ) {
   final answer = scope
       .read(chatMessagesProvider)
-      .where((message) => message.id == info.assistantMessageId)
+      .where((message) => message.id == messageId)
       .firstOrNull;
   return clearReasoningEffortForRetry(
     scope,

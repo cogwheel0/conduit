@@ -109,6 +109,7 @@ fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
                     markdown: shown.into(),
                     stored: Some((store.downgrade(), target.into())),
                     parts: vec![],
+                    with_thinking: false,
                     pane: None,
                     quick_ask: None,
                 }),
@@ -138,6 +139,7 @@ fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
                     markdown: markdown.into(),
                     stored,
                     parts: vec![],
+                    with_thinking: false,
                     pane: None,
                     quick_ask: None,
                 }),
@@ -150,6 +152,67 @@ fn copy_as_markdown_copies_the_stored_words(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     let now = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(now.as_deref(), Some("newer"));
+}
+
+/// Copy with Thinking puts the core's words on the clipboard; refused, it says
+/// so and leaves the clipboard as it was.
+#[gpui_kit::test]
+fn an_answer_is_copied_with_its_thinking_or_says_why_not(cx: &mut TestAppContext) {
+    use crate::stores::chat::{ChatAction, ChatStoreEvent};
+
+    cx.update(register_actions);
+    let daemon = FakeDaemon::new();
+    let words = "> **Thinking**\n>\n> Which gauge?\n\nLow water at six.";
+    daemon.on::<conduit_protocol::methods::ChatsGet>(|_| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": "c1", "title": "Tides", "updatedAtMs": 1, "pinned": false,
+                "archived": false, "tags": [], "shared": false, "readOnly": false},
+            "messages": [{"id": "a1", "role": "assistant", "content": "Low water at six.",
+                "timestampMs": 1}],
+            "readOnly": false
+        }}))
+    });
+    daemon.once::<conduit_protocol::methods::MessagesCopyText>(Ok(
+        conduit_protocol::MessageCopyText { text: words.into() },
+    ));
+    daemon.once::<conduit_protocol::methods::MessagesCopyText>(Err(
+        conduit_daemon::protocol::error("internal", "refused"),
+    ));
+    let subscribe: Subscribe = Rc::new(|_, _| {});
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+    let refused = Rc::new(std::cell::RefCell::new(vec![]));
+    let seen = refused.clone();
+    cx.update(|cx| {
+        cx.subscribe(&store, move |_, event, _| {
+            if let ChatStoreEvent::Failed { action, .. } = event
+                && *action == ChatAction::Copy
+            {
+                seen.borrow_mut().push(*action);
+            }
+        })
+        .detach()
+    });
+    let vcx = cx.add_empty_window();
+    for failures in [0, 1] {
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(CopyAnswerMarkdown {
+                    markdown: String::new(),
+                    stored: Some((store.downgrade(), "a1".into())),
+                    parts: vec![],
+                    with_thinking: true,
+                    pane: None,
+                    quick_ask: None,
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied.as_deref(), Some(words));
+        assert_eq!(*refused.borrow(), vec![ChatAction::Copy; failures]);
+    }
 }
 
 /// Edit again (↑ in the empty message box, or the Edit button) while

@@ -1,0 +1,173 @@
+part of 'settings_account_pages_test.dart';
+
+void _profileEditors() {
+  group('Profile editors', () {
+    /// A Profile page whose [row], tapped as Name, opens its editor.
+    Future<_Rig> open(
+      WidgetTester tester, {
+      AccountMetadata? fresh,
+      String row = 'profile-name',
+    }) async {
+      final rig = await _pump(
+        tester,
+        cached: _profile('Old'),
+        fresh: fresh,
+        home: Scaffold(
+          body: Consumer(
+            builder: (context, ref, _) => GestureDetector(
+              onTap: () => editSettingsProfileField(context, ref, row),
+              child: const Text('Name'),
+            ),
+          ),
+        ),
+      );
+      await rig.container.read(accountProfileProvider.future);
+      return rig;
+    }
+
+    Future<void> rename(WidgetTester tester, String name) async {
+      await tester.tap(find.text('Name'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), name);
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.text(_l10n.save));
+      await tester.pumpAndSettle();
+      // The message the edit ends with goes away by itself.
+      await tester.pump(const Duration(seconds: 5));
+    }
+
+    testWidgets('edit the copy kept while its refresh failed', (tester) async {
+      final rig = await open(tester);
+      await rig.container.read(accountProfileProvider.notifier).refresh();
+      check(rig.container.read(accountProfileProvider).hasError).isTrue();
+
+      await rename(tester, 'Grace');
+      await save(tester);
+
+      check(rig.profile.savedNames).deepEquals(['Grace']);
+    });
+
+    for (final (row, taps) in [
+      ('profile-details', [_l10n.genderLabel, _l10n.genderPreferNotToSay]),
+      ('profile-photo', [_l10n.removeAvatar]),
+    ]) {
+      testWidgets('$row left as it was saves nothing', (tester) async {
+        final rig = await open(tester, row: row);
+
+        await tester.tap(find.text('Name'));
+        await tester.pumpAndSettle();
+        for (final tap in taps) {
+          await tester.tap(find.text(tap));
+          await tester.pumpAndSettle();
+        }
+        await tester.pump(const Duration(seconds: 5));
+
+        check(rig.profile.savedNames).isEmpty();
+      });
+    }
+
+    testWidgets('typing the old name back while the new one is being saved '
+        'saves it, and a save that fails once Settings is gone says '
+        'nothing', (tester) async {
+      final rig = await open(tester);
+      final gate = rig.profile.saveGate = Completer<void>();
+      for (final name in ['Grace', 'Ada']) {
+        await rename(tester, name);
+        await tester.tap(find.text(_l10n.save));
+        await tester.pumpAndSettle();
+      }
+      check(rig.profile.savedNames).deepEquals(['Grace', 'Ada']);
+
+      await tester.pumpWidget(const SizedBox());
+      gate.completeError(StateError('offline'));
+      await tester.pump();
+      check(tester.takeException()).isNull();
+    });
+
+    testWidgets("a save that lands after another account took over is not "
+        "put on that account's page", (tester) async {
+      final rig = await open(tester);
+      final gate = rig.profile.saveGate = Completer<void>();
+      await rename(tester, 'Grace');
+      await tester.tap(find.text(_l10n.save));
+      await tester.pumpAndSettle();
+      check(rig.profile.savedNames).deepEquals(['Grace']);
+
+      rig.signIn(_user('b'));
+      await tester.pump();
+      rig.pages.register([
+        buildNativeLoadingDetail(
+          l10n: _l10n,
+          id: NativeSheetRoutes.profile,
+          title: '',
+        ),
+      ]);
+      gate.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      check(rig.rows(NativeSheetRoutes.profile).map((row) => row.id))
+          .not((ids) => ids.contains('profile-name'));
+    });
+
+    // The picker hands back a photo it compressed into a JPEG of its own;
+    // the editor read it into the avatar and left it on disk.
+    testWidgets('a photo picked for the avatar leaves no copy behind', (
+      tester,
+    ) async {
+      final picked = Directory.systemTemp.createTempSync('conduit_img_');
+      addTearDown(() {
+        if (picked.existsSync()) picked.deleteSync(recursive: true);
+      });
+      final photo = File('${picked.path}/converted.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
+      Future<void>? edit;
+      final rig = await _pump(
+        tester,
+        cached: _profile('Old'),
+        overrides: [
+          fileAttachmentServiceProvider.overrideWithValue(
+            _PickedPhoto(LocalAttachment(file: photo, displayName: 'me.jpg')),
+          ),
+        ],
+        home: Scaffold(
+          body: Consumer(
+            builder: (context, ref, _) => GestureDetector(
+              onTap: () => edit = editSettingsProfileField(
+                context,
+                ref,
+                'profile-photo',
+              ),
+              child: const Text('Photo'),
+            ),
+          ),
+        ),
+      );
+      await rig.container.read(accountProfileProvider.future);
+
+      await tester.tap(find.text('Photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_l10n.uploadFromDevice));
+      // The editor reads the photo from disk and removes the copy.
+      await pumpDatabaseOperation(tester, () => edit!);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+
+      check(rig.profile.savedNames).deepEquals(['Ada']);
+      check(picked.existsSync()).isFalse();
+    });
+
+    testWidgets('save nothing once another account took over', (tester) async {
+      final rig = await open(tester);
+
+      await rename(tester, 'Grace');
+      rig.signIn(_user('b'));
+      await tester.pump();
+      await save(tester);
+
+      check(rig.profile.savedNames).isEmpty();
+    });
+  });
+}

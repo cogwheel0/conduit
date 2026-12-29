@@ -9,6 +9,7 @@ import '../../../shared/widgets/markdown/markdown_config.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import '../../../shared/widgets/web_embed_scope.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 
@@ -43,15 +44,17 @@ class ChannelMessageContent extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    return ConduitMarkdownWidget(
-      data: normalized,
-      dataIsPrepared: true,
-      stateScopeId: stateScopeId,
-      onLinkTap:
-          onTapLink ??
-          (url, _) => unawaited(
-            openMessageLink(context, ref, url, scope: 'channels/markdown'),
-          ),
+    return AnswerEmbedScope.ofServer(
+      child: ConduitMarkdownWidget(
+        data: normalized,
+        dataIsPrepared: true,
+        stateScopeId: stateScopeId,
+        onLinkTap:
+            onTapLink ??
+            (url, _) => unawaited(
+              openMessageLink(context, ref, url, scope: 'channels/markdown'),
+            ),
+      ),
     );
   }
 }

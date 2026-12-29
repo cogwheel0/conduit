@@ -54,7 +54,9 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, px
 pub(crate) mod alerts;
 pub(crate) use alerts::{follow_alerts, seen_changed};
 mod dock;
+mod login_item;
 mod on_screen;
+pub use login_item::{open_login_items_settings, set_launch_at_login};
 #[cfg(test)]
 pub(crate) use on_screen::Front;
 pub use on_screen::on_screen;
@@ -67,13 +69,14 @@ use crate::shell::open_files;
 use crate::shell::services::{self, ServiceRequest};
 use crate::shell::share_inbox;
 use crate::shell::widget::{self, Snapshot};
+use crate::stores::chat::ChatStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsEvent;
 use crate::stores::shell::ShellStore;
 #[cfg(target_os = "macos")]
-use crate::stores::shell::{HotkeyState, LoginState, NotificationAccess};
+use crate::stores::shell::{HotkeyState, NotificationAccess};
 use crate::views::chat_pane::NewChatContent;
 use crate::views::quick_ask::{QuickAskEvent, QuickAskView};
 use crate::views::settings::Tab;
@@ -120,6 +123,8 @@ struct Platform {
     tray: Option<crate::shell::tray::MenuBarItem>,
     /// The Services menu's provider (set while the app launched).
     services: Option<objc2::rc::Retained<services::Provider>>,
+    /// The question about the login item that is still out.
+    login_check: Option<gpui_kit::Task<()>>,
 }
 
 impl Global for Desktop {}
@@ -498,9 +503,10 @@ fn start_voice_call(cx: &mut App) {
 /// A new chat in the main window with the text in the composer and the
 /// files, pictures and page text attached, with `carried` attachments
 /// already uploaded (Quick Ask's Open in Conduit), never sent; toasts for
-/// files left out. `fresh`: the new chat starts empty, as the phone's Send
-/// to Conduit, Send Link, Send Image and widget Clipboard reset it (a new
-/// chat keeps an unsent draft otherwise, as New Chat does).
+/// files left out. `fresh`: what comes from outside, as the phone's Send to
+/// Conduit, Send Link, Send Image and widget Clipboard: it goes over an unsent
+/// draft, below what came before it and is not sent yet (a new chat shows the
+/// draft otherwise, as New Chat does).
 fn open_new_chat(
     compose: Compose,
     carried: Vec<crate::stores::composer::Attachment>,
@@ -1193,71 +1199,11 @@ pub fn apply_settings(cx: &mut App) {
 pub fn refresh_statuses(cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        let login = match login_item::status() {
-            L::Enabled => LoginState::On,
-            L::RequiresApproval => LoginState::NeedsApproval,
-            L::NotFound => LoginState::NotFound,
-            L::NotRegistered => LoginState::Off,
-        };
-        if let Some(shell) = shell(cx) {
-            let error = shell.read(cx).login_error.clone();
-            shell.update(cx, |s, cx| s.set_login(login, error, cx));
-        }
+        login_item::check_login_item(crate::shell::login_item::status, cx);
         refresh_notification_access(cx);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = cx;
-}
-
-/// Open at login on or off: `SMAppService.mainApp`, then what the system
-/// says. The choice is kept in the prefs too.
-pub fn set_launch_at_login(enabled: bool, cx: &mut App) {
-    if let Some(state) = cx.try_global::<AppState>() {
-        let settings = state.settings.clone();
-        settings.update(cx, |s, cx| {
-            s.set_desktop(|d| d.launch_at_login = enabled, cx)
-        });
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use crate::shell::login_item::{self, LoginItemStatus as L};
-        log::info!(
-            "login item: {} ({})",
-            if enabled { "register" } else { "unregister" },
-            login_item::describe()
-        );
-        let (state, error) = match login_item::set(enabled) {
-            Ok(status) => (
-                match status {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                },
-                None,
-            ),
-            Err(e) => {
-                log::warn!("login item: {e}");
-                let now = match login_item::status() {
-                    L::Enabled => LoginState::On,
-                    L::RequiresApproval => LoginState::NeedsApproval,
-                    L::NotFound => LoginState::NotFound,
-                    L::NotRegistered => LoginState::Off,
-                };
-                (now, Some(e))
-            }
-        };
-        if let Some(shell) = shell(cx) {
-            shell.update(cx, |s, cx| s.set_login(state, error, cx));
-        }
-    }
-}
-
-/// System Settings › General › Login Items.
-pub fn open_login_items_settings() {
-    #[cfg(target_os = "macos")]
-    crate::shell::login_item::open_settings();
 }
 
 /// System Settings › Notifications.
@@ -1451,7 +1397,7 @@ fn still_in_charge(
     asked: &Option<String>,
     cx: &App,
 ) -> bool {
-    let same = accounts.read(cx).scope_key() == *asked;
+    let same = !accounts.read(cx).is_another(asked);
     if !same {
         log::info!("notification: dropped, another account is in charge now");
     }
@@ -1908,6 +1854,13 @@ pub fn is_quick_ask_window(handle: AnyWindowHandle, cx: &App) -> bool {
     cx.try_global::<Desktop>()
         .and_then(|d| d.quick_ask.as_ref())
         .is_some_and(|(h, _)| *h == handle)
+}
+
+/// The chat in `handle`'s window, when that is the Quick Ask panel.
+pub fn quick_ask_chat(handle: AnyWindowHandle, cx: &App) -> Option<Entity<ChatStore>> {
+    let (window, view) = cx.try_global::<Desktop>()?.quick_ask.as_ref()?;
+    let chat = view.read(cx).chat.as_ref()?;
+    (*window == handle).then(|| chat.store.clone())
 }
 
 /// Whether the Quick Ask panel is on screen and has focus.

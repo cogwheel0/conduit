@@ -251,9 +251,10 @@ Future<ChatImportPreview> prepareChatImportFile(dynamic ref, Uint8List bytes) {
 }
 
 /// Sends what the device still holds for [owner] and reads what the server
-/// has, so a backup taken right after counts as much as it can.
+/// has, so a backup taken right after counts as much as it can. Settings' Sync
+/// Now, on the phones and the Mac: what the account may use is read again, too.
 Future<void> syncChatDataControlsOwner(
-  dynamic ref,
+  ProviderContainer ref,
   ChatDataControlsOwner owner, {
   bool Function()? stillCurrent,
 }) async {
@@ -263,7 +264,8 @@ Future<void> syncChatDataControlsOwner(
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
   }
-  final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  readOffersAgain(ref);
+  final engine = ref.read(syncEngineProvider.notifier);
   await engine.drainNowForDatabase(owner.database);
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);

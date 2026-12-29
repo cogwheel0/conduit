@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
-import 'package:clock/clock.dart';
 
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
@@ -17,6 +16,7 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
 
@@ -280,7 +280,7 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
   @override
   TextToSpeechState build() {
     _playbackTicker?.cancel();
-    _playbackClock = clock.stopwatch();
+    _playbackClock = steadyStopwatch();
     _requestEpoch++;
     _lastRequest = null;
     _service = ref.watch(textToSpeechServiceProvider);

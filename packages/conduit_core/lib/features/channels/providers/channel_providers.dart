@@ -825,11 +825,15 @@ class ThreadMessages extends _$ThreadMessages with LiveMessages {
       _heard = heard;
       _pagesRead += 1;
       _readIn = authSessionEpoch;
-      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
+      ref
+          .read(refusedChannelsProvider.notifier)
+          .readEnded(channelId, null, true);
       return messages;
     } catch (error) {
       if (_ownsRequest(api, authSessionEpoch, generation)) {
-        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, error);
+        ref
+            .read(refusedChannelsProvider.notifier)
+            .readEnded(channelId, error, true);
       }
       rethrow;
     } finally {

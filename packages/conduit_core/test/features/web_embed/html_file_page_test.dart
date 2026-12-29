@@ -188,7 +188,7 @@ void main() {
         '<script>const text = "</scripture><script>";</script>'
         '<xmp><script>shown()</script></xmp><!-- x --!><script>b()</script>'
         '<iframe srcdoc="<script>c()</script>"></iframe>';
-    final page = ComposedPage(htmlFilePage(html).document);
+    final page = ComposedPage(htmlFilePage((html: html, serverRule: '')).document);
     expect(page.sandbox, {'allow-scripts', 'allow-forms', 'allow-popups'});
     page.expectOnlyItsScripts();
     expect(page.frame, html);
@@ -280,7 +280,7 @@ console.log(JSON.stringify([
 
   test('a file whose words are an address is no page of that site', () {
     const address = 'https://harbour.example/tides';
-    final page = htmlFilePage(address).document;
+    final page = htmlFilePage((html: address, serverRule: '')).document;
     check(page).contains('srcdoc="$address"');
     check(page).contains("default-src 'none'");
     check(page).contains("connect-src 'none'");
@@ -371,8 +371,10 @@ console.log(JSON.stringify([
         network: WebEmbedNetwork.allowed,
       )!;
       final frame = ComposedPage(page).frame;
-      // A doctype stays first: the page is laid out as written.
-      check(frame).startsWith('$start<script>');
+      // First of all: a frame's page is laid out the same without a doctype.
+      check(frame)
+        ..startsWith('<script>')
+        ..contains('</script>$start<p id="end">');
       return RegExp(
         '<script>(.*?)</script>',
         dotAll: true,
@@ -428,7 +430,7 @@ location.protocol = at.protocol;
 document.baseURI = at.protocol === 'about:' ? '$kWebEmbedBaseUrl' : at.href;
 Object.defineProperty(navigator, 'userActivation',
   {value: {isActive: $active}, configurable: true});
-$webEmbedLinksScriptForAndroid
+${webEmbedLinksScript(held: false, android: true)}
 $own''');
     }
 
@@ -478,29 +480,28 @@ $own''');
     });
   });
 
-  test('on an iPhone, a link to a part of a site is told of, and any other is '
-      'left to the web view', () {
-    Map<String, dynamic>? tapped([String then = '']) => _tapped('''
+  test('on an iPhone, a tapped link to a part of a site is told of, and any '
+      'other asks for a window', () {
+    Map<String, dynamic>? tapped([String then = '', bool active = true]) =>
+        _tapped('''
 const at = new URL('https://tides.example/boards/today.html');
 location.href = at.href;
 location.protocol = at.protocol;
 document.baseURI = at.href;
+Object.defineProperty(navigator, 'userActivation',
+  {value: {isActive: $active}, configurable: true});
 ${webEmbedLinksScript(held: false, android: false)}
 $then''');
     final did = tapped();
     if (did == null) return;
-    for (final name in did.keys) {
-      check(because: name, '${did[name]}').not((it) => it.contains('open'));
-    }
     for (final (name, wanted) in [
       ('part', 'hash #end, scroll end'),
       ('part, by a finger', 'hash #end, scroll end, conduit-embed-part 640'),
-      ('outside', 'left'),
-      ('beside', 'left'),
-      ('mail', 'left'),
-      ('script', 'left'),
-      ('download', 'left'),
-      ('in a closed one', 'left'),
+      ('outside', 'open https://harbour.example/tides _blank'),
+      ('beside', 'open https://tides.example/boards/other.html _blank'),
+      ('mail', 'open mailto:harbour@example.test?subject=Tides%20%26%20wind '
+          '_blank'),
+      ('in a closed one', 'open https://harbour.example/tides _blank'),
       ('a part, in full', 'left'),
       ('part, for a new window', 'left'),
       ('part, for the frame around', 'left'),
@@ -510,12 +511,15 @@ $then''');
     ]) {
       check(because: name, did[name]).equals(wanted);
     }
+    // What a script clicks by itself asks for none.
+    check(tapped('', false)!.values.where((what) => '$what'.contains('open')))
+        .isEmpty();
     // Its base makes an address of another page of it.
     check(
       tapped(
         "base = {href: '/'}; document.baseURI = 'https://tides.example/';",
       )!['part'],
-    ).equals('left');
+    ).equals('open https://tides.example/#end _blank');
     // Its base names the window for links that name none themselves.
     final elsewhere = tapped("base = {target: '_blank'};")!;
     check(elsewhere['part']).equals('left');
@@ -540,7 +544,8 @@ const tap = (top, {ends = false, heard = {}, again} = {}) => {
   const told = [], hears = {};
   let frame = 0, next = [];
   const window = {addEventListener: (type, run) => (hears[type] ??= new Set()).add(run),
-    removeEventListener: (type, run) => hears[type]?.delete(run)};
+    removeEventListener: (type, run) => hears[type]?.delete(run),
+    open() {}};
   if (ends) window.onscrollend = null;
   const say = (type, event) => { for (const run of hears[type] ?? []) run(event); };
   const part = (id) => ({localName: 'p', id, scrollIntoView() {},
@@ -615,11 +620,5 @@ console.log(JSON.stringify([
       <Object?>[],
       <Object?>[],
     ]);
-  });
-
-  test('a page that starts with many comments takes no longer to read', () {
-    check(leadingDoctype.hasMatch('${'<!-- a -->' * 5000}<p>')).isFalse();
-    check(leadingDoctype.hasMatch('<!--${'-a' * 500000}--><!doctype a>'))
-        .isTrue();
   });
 }

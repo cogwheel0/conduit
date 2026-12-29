@@ -15,7 +15,7 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'html_tags.dart' show leadingDoctype;
+import '../../models/backend_config.dart' show unreadableEmbedRule;
 import 'page_scripts.dart';
 
 // ---------------------------------------------------------------------------
@@ -148,13 +148,15 @@ String webEmbedBaseUrl(String source) =>
 /// The page [source] is shown as, to load at [webEmbedBaseUrl]: a web page
 /// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
 /// given [argsText] as `window.args`. Null for an address that names no
-/// page ([resolveRemoteWebEmbedUri]). [dark] as [wrapSandboxedHtmlDocument]'s.
+/// page ([resolveRemoteWebEmbedUri]). [dark] and [serverRule] as
+/// [wrapSandboxedHtmlDocument]'s: a page at an address is under neither.
 String? webEmbedPage(
   String source, {
   String argsText = '',
   required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
   bool? dark,
+  String serverRule = '',
 }) {
   if (!isRemoteWebEmbedSource(source)) {
     return wrapSandboxedHtmlDocument(
@@ -163,6 +165,7 @@ String? webEmbedPage(
       network: network,
       onAppGround: true,
       dark: dark,
+      serverRule: serverRule,
       fillAvailableHeight: fillAvailableHeight,
     );
   }
@@ -280,16 +283,16 @@ final String webEmbedBlockedLinksScriptForAndroid = _blockedLinksScript(
   _androidWindow,
 );
 
-/// For every frame of a [WebEmbedNetwork.allowed] page on Android: a tapped link
-/// that leads out of the page asks for a window ([pageLinksFunction]).
-///
-/// Its web view asks the host about the page around the frame alone. A link in
-/// the frame would load there, whatever `web_embed_policy.dart` says of it.
+/// For every frame of a [WebEmbedNetwork.allowed] page: a tapped link that leads
+/// out of the page asks for a window ([pageLinksFunction]), which the host opens
+/// or not by its own rules (`web_embed_policy.dart`).
 ///
 /// Only while the browser itself counts a tap or a key, which no script can
 /// make up. Without one the web view would refuse the window, and what a script
-/// does to go on by itself loads in the frame, as elsewhere.
-final String webEmbedLinksScriptForAndroid =
+/// does to go on by itself loads in the frame. Nothing but such a window leads
+/// out of the page: Android's web view does not ask the host about a link in the
+/// frame, and WebKit says the same of a link a script clicks as of a tapped one.
+String _allowedLinksScript(String address) =>
     '''
 (() => {
   const open = window.open.bind(window);
@@ -309,25 +312,24 @@ final String webEmbedLinksScriptForAndroid =
   const takes = (event, address) =>
     (navigator.userActivation?.isActive ?? event.isTrusted) &&
     leavesPage(address);
-  ($pageLinksFunction)((url) => open($_androidWindow, '_blank'), base, takes,
+  ($pageLinksFunction)((url) => open($address, '_blank'), base, takes,
     $webEmbedTellPartScript);
 })();
 ''';
 
-/// For every frame of a [WebEmbedNetwork.allowed] page elsewhere: a tapped link
-/// to a part of the page is told of. For any other the web view asks the host.
+/// In an inline [WebEmbedNetwork.allowed] page: a tapped link to a part of it is
+/// told of.
 final String _partLinksScript =
     '($pageLinksFunction)(null, undefined, undefined, $webEmbedTellPartScript);';
 
 /// The script for every frame of a page that says what a tapped link does.
-/// [held], for a page whose links the web view never gets to ask the host about
-/// ([WebEmbedNetwork.blocked]).
+/// [held], for a [WebEmbedNetwork.blocked] page.
 String webEmbedLinksScript({required bool held, required bool android}) =>
     switch ((held, android)) {
       (true, true) => webEmbedBlockedLinksScriptForAndroid,
       (true, false) => webEmbedBlockedLinksScript,
-      (false, true) => webEmbedLinksScriptForAndroid,
-      (false, false) => _partLinksScript,
+      (false, true) => _allowedLinksScript(_androidWindow),
+      (false, false) => _allowedLinksScript('url'),
     };
 
 const String _mailWindow = '${kWebEmbedBaseUrl}mail#';
@@ -560,24 +562,28 @@ String webEmbedGroundScript(bool? dark) =>
       })();
 ''';
 
-/// [source] with [script] before anything of its own.
-String _withFirstScript(String source, String script) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
-  return source.replaceRange(
-    start,
-    start,
+/// The page [source] of a frame (`srcdoc`), under the policy [rule] too, if there
+/// is one.
+///
+/// The app's own part goes first of all, before a doctype too: a frame's page is
+/// laid out by the standards with one, without one, and with one that comes late.
+/// A page loaded by itself is not: there a doctype of the app's comes before this.
+String withWebEmbedServerRule(String source, String rule) => rule.isEmpty
+    ? source
+    : '<meta http-equiv="Content-Security-Policy" '
+          'content="${escapeHtmlAttribute(rule)}">$source';
+
+/// [source] with [script] before anything of its own ([withWebEmbedServerRule]).
+String _withFirstScript(String source, String script) =>
     '<script nonce="$kPageScriptNonce">'
-    '${script.replaceAll('</', r'<\/')}</script>',
-  );
-}
+    '${script.replaceAll('</', r'<\/')}</script>$source';
 
 /// The page [source] of a [WebEmbedNetwork.allowed] embed, whose links to a
-/// part of it scroll there ([pageLinksFunction]). Others reach the host's
-/// navigation rules by themselves, or by [webEmbedLinksScriptForAndroid].
+/// part of it scroll there ([pageLinksFunction]). For the others see
+/// [webEmbedLinksScript].
 String _withPartLinks(String source) {
-  final start = leadingDoctype.firstMatch(source)?.end ?? 0;
   final script = _partLinksScript.replaceAll('</', r'<\/');
-  return source.replaceRange(start, start, '<script>$script</script>');
+  return '<script>$script</script>$source';
 }
 
 /// The arguments bootstrap plus [webEmbedAllFrameBootstrapScript].
@@ -592,6 +598,10 @@ $webEmbedAllFrameBootstrapScript
 /// `<head>` or `<html>`) in a sandboxed srcdoc iframe. [onAppGround], its text is
 /// to be read on the app's ground, [dark] or light, or as the web view's own look
 /// where that is not given. Else its host gives it a white one.
+///
+/// [serverRule] is a policy it is under besides, before anything of its own
+/// (`webEmbedServerRuleProvider`). It holds for the page alone: Conduit's own
+/// scripts in the frame come before it, and tell the page's height under any.
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
@@ -599,8 +609,14 @@ String wrapSandboxedHtmlDocument(
   bool fillAvailableHeight = false,
   bool onAppGround = false,
   bool? dark,
+  String serverRule = '',
 }) {
-  final own = _injectSandboxBootstrap(source, argsText: argsText);
+  // Without scripts a page can still send itself elsewhere.
+  if (serverRule == unreadableEmbedRule) network = WebEmbedNetwork.blocked;
+  final own = withWebEmbedServerRule(
+    _injectSandboxBootstrap(source, argsText: argsText),
+    serverRule,
+  );
   final sandboxedSource = onAppGround
       ? _withFirstScript(own, webEmbedTextScript)
       : own;

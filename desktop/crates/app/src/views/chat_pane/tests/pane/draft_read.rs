@@ -1,6 +1,7 @@
 //! The message box while its chat's draft is read, and when it can't be.
 
 use super::*;
+use crate::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 
 /// While its draft is read the composer takes no input: typing
@@ -42,6 +43,112 @@ fn a_composer_takes_no_input_while_its_draft_is_read(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(text_of(&pane, vcx), "Pea trellis plan, north side");
     assert!(sends(&pane, vcx), "Send still held once the draft was read");
+}
+
+/// The daemon starts again, and says only a moment later who is in charge: the
+/// same account keeps what is in its box, also what could not be saved yet, and
+/// that is saved then. Another account finds none of it.
+#[gpui_kit::test]
+fn a_restarted_daemon_leaves_the_box_to_its_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    for (next, left) in [("a", "Which beans first? And carrots"), ("b", "")] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let told = |id: &str, vcx: &mut VisualTestContext| {
+            let accounts = [("a", "Avery"), ("b", "Blake")];
+            let accounts = accounts.map(|(at, name)| account(at, name, at == id, true));
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(list(accounts.to_vec()), cx));
+            vcx.run_until_parked();
+        };
+        told("a", vcx);
+        let kept = std::sync::Arc::new(std::sync::Mutex::new((true, String::new())));
+        daemon.on::<methods::DraftsGet>({
+            let kept = kept.clone();
+            move |_| Ok(serde_json::json!({"text": kept.lock().unwrap().1, "stored": true}))
+        });
+        daemon.on::<methods::DraftsSave>({
+            let kept = kept.clone();
+            move |p| {
+                let mut kept = kept.lock().unwrap();
+                if !kept.0 {
+                    return Err(conduit_daemon::RpcError::new(
+                        conduit_protocol::ErrorCode::Timeout,
+                    ));
+                }
+                kept.1 = p["text"].as_str().unwrap_or_default().to_string();
+                Ok(serde_json::json!({"text": kept.1, "stored": true}))
+            }
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+        vcx.simulate_input("Which beans first?");
+        wait_past_saves(vcx);
+        assert_eq!(kept.lock().unwrap().1, "Which beans first?");
+
+        // Nothing can be saved, nor is it known whose it is.
+        kept.lock().unwrap().0 = false;
+        stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        vcx.simulate_input(" And carrots");
+        wait_past_saves(vcx);
+        assert_eq!(
+            text_of(&pane, vcx),
+            "Which beans first? And carrots",
+            "gone while the account was not known"
+        );
+
+        *kept.lock().unwrap() = match next {
+            "a" => (true, "Which beans first?".into()),
+            _ => (true, String::new()),
+        };
+        told(next, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(text_of(&pane, vcx), left, "{next}");
+        assert_eq!(kept.lock().unwrap().1, left, "{next}");
+    }
+}
+
+/// The service that started again hears which chat is on screen: refused while it
+/// does not know whose it is, once it does. One left meanwhile is read up to then.
+#[gpui_kit::test]
+fn a_restarted_daemon_hears_which_chat_is_on_screen(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let told = |vcx: &mut VisualTestContext| {
+        stores.accounts.update(vcx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        vcx.run_until_parked();
+    };
+    told(vcx);
+    daemon.returns::<methods::ChatsSetShown>(conduit_protocol::OkResult { ok: true });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let shown = || daemon.calls::<methods::ChatsSetShown>();
+    let c1 = serde_json::json!({"view": "main", "chatId": "c1"});
+    assert_eq!(shown(), std::slice::from_ref(&c1));
+
+    stores.accounts.update(vcx, |a, cx| a.reset(cx));
+    daemon.once::<methods::ChatsSetShown>(Err(conduit_daemon::RpcError::new(
+        conduit_protocol::ErrorCode::SessionExpired,
+    )));
+    let request = stores
+        .connection
+        .read_with(vcx, |c, _| c.handshake_request());
+    let session = ConnectionEvent::Connected {
+        handshake: Box::new(crate::stores::session::tests::handshake(None)),
+        request,
+    };
+    pane.update(vcx, |p, cx| p.on_connection(&session, cx));
+    vcx.run_until_parked();
+    assert_eq!(shown(), [c1.clone(), c1.clone()]);
+    told(vcx);
+    assert_eq!(shown(), [c1.clone(), c1.clone(), c1.clone()]);
+
+    stores.accounts.update(vcx, |a, cx| a.reset(cx));
+    let left = pane.update(vcx, |p, cx| p.chat_left(cx));
+    assert_eq!(left.as_deref(), Some("c1"));
 }
 
 /// A prefill that arrives while the chat's saved draft is read waits
@@ -415,7 +522,10 @@ fn a_chat_opened_again_after_a_failed_read_and_sent_stays_cleared(cx: &mut TestA
     vcx.run_until_parked();
     // What a send does with the draft it sent.
     pane.update(vcx, |p, cx| {
-        p.composer_store.update(cx, |c, cx| c.clear_draft(cx))
+        p.composer_store.update(cx, |c, cx| {
+            let along = c.clear_draft(cx);
+            c.draft_settled(&along, true, cx);
+        })
     });
     for _ in 0..3 {
         wait_past_saves(vcx);

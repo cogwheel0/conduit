@@ -1193,7 +1193,7 @@ impl ChatComposer {
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.menu = None;
         let after = self.composer.read(cx).takes_recordings_after();
-        self.along.draft = self.composer.update(cx, |c, cx| c.clear_draft(cx));
+        self.along = self.composer.update(cx, |c, cx| c.clear_draft(cx));
         // The draft's recordings go with it, as on the phone, once it is
         // taken ([`Self::take_along`]).
         if let Some(store) = self.dictation.clone() {
@@ -1345,6 +1345,8 @@ impl ChatComposer {
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
+        self.composer
+            .update(cx, |c, cx| c.draft_settled(&used.along, true, cx));
         if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, true, cx));
         }
@@ -1356,7 +1358,10 @@ impl ChatComposer {
         used: &crate::stores::composer::OneShot,
         cx: &mut Context<Self>,
     ) {
-        self.composer.update(cx, |c, cx| c.put_draft_back(used, cx));
+        self.composer.update(cx, |c, cx| {
+            c.put_draft_back(used, cx);
+            c.draft_settled(&used.along, false, cx);
+        });
         if let (Some(held), Some(store)) = (used.along.recordings, self.dictation.clone()) {
             store.update(cx, |s, cx| s.send_settled(held, false, cx));
         }
@@ -3123,6 +3128,9 @@ impl ChatComposer {
     /// Clears the field after its text was kept as a note.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.take_text(window, cx);
+        let along = self.along.clone();
+        self.composer
+            .update(cx, |c, cx| c.draft_settled(&along, true, cx));
         cx.notify();
     }
 

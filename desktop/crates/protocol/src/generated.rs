@@ -4639,6 +4639,13 @@ pub struct Capabilities {
     /// Null otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libre_chat: Option<LibreChatFeatures>,
+    /// The content security policy the admin of the account's Open WebUI server
+    /// set for pages made of someone else's HTML in its chats and terminals: a
+    /// tool's, a preview of code, a file. It stands beside the page's own, before
+    /// anything of the page. Empty for none. Null while it isn't known: such a
+    /// page is not shown then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_rule: Option<String>,
 }
 
 /// What the signed-in LibreChat user may use: the server's interface
@@ -14782,12 +14789,17 @@ pub struct MessageCopyRef {
     /// itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<i64>,
+    /// An answer's thinking too, each stretch of it a quote where it stands
+    /// (Copy with Thinking).
+    #[serde(default)]
+    pub with_thinking: bool,
 }
 
 /// Reply to `messages.copyText`: the text Copy and Share give, read from the
 /// transcript `chats.get` answers with. A question's words as typed; an
 /// answer's, or a grouped response's joined, cleaned for the clipboard (no
-/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+/// tool calls, and no reasoning unless `MessageCopyRef.withThinking` asks for
+/// it; entities decoded). Empty when nothing is left.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageCopyText {
@@ -19599,6 +19611,10 @@ pub struct TailscaleWebViewProxyDto {
     /// Empty when no server is.
     #[serde(default)]
     pub page_script: String,
+    /// The request's page is not shown because a list of saved servers could not
+    /// be read, and for nothing else: the window says so.
+    #[serde(default)]
+    pub servers_unread: bool,
 }
 
 impl std::fmt::Debug for TailscaleWebViewProxyDto {
@@ -19618,6 +19634,7 @@ impl Default for TailscaleWebViewProxyDto {
             match_domains: Default::default(),
             excluded_domains: Default::default(),
             page_script: Default::default(),
+            servers_unread: Default::default(),
         }
     }
 }
@@ -20142,6 +20159,12 @@ pub struct SendTurn {
     /// (`invalidParams`).
     #[serde(default)]
     pub follow_up: bool,
+    /// The windows' message box sends what it holds: the draft stored for it
+    /// (`drafts.get`), words and files, goes with the message. False for
+    /// what is sent from elsewhere, such as a suggestion or Quick Ask: that
+    /// draft stays as it is.
+    #[serde(default)]
+    pub from_draft: bool,
     /// In a temporary chat, a turn on a model that runs elsewhere than the one
     /// asked last is refused (`conflict`, `earlierMessagesNotSent`), writing
     /// nothing: everything said in the chat would go to the account's server, or
@@ -26686,13 +26709,13 @@ pub mod methods {
 
     /// Gives up a note's `NoteDetail.unsentDraft`, once the server can be read.
     ///
-    /// `notes.discardDraft`: NoteRef -> NoteResult.
+    /// `notes.discardDraft`: NoteOpen -> NoteResult.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct NotesDiscardDraft;
 
     impl RpcMethod for NotesDiscardDraft {
         const NAME: &'static str = "notes.discardDraft";
-        type Params = super::NoteRef;
+        type Params = super::NoteOpen;
         type Result = super::NoteResult;
     }
 
@@ -30783,7 +30806,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "notes.discardDraft",
-        params: Some("NoteRef"),
+        params: Some("NoteOpen"),
         result: Some("NoteResult"),
     },
     MethodSpec {
@@ -34775,7 +34798,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5347c96dd772, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
-    0x56e688bba5f4, // dto Capabilities
+    0xeb304071343e, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto
@@ -35188,7 +35211,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
     0x6630b521bcc4, // dto MessageBlockDto
-    0x9021171d04b4, // dto MessageCopyRef
+    0xcdc1981f8dda, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
     0xb33bfeb4a4c0, // dto MessageStatusDto
@@ -35303,7 +35326,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5494f0a7df8, // dto SavedCredentialsResult
     0xddf54be14e5a, // dto SectionGroupDto
     0xee8a5854cb31, // dto SelectModel
-    0xe9abcb9d7124, // dto SendTurn
+    0xe6a38485dc61, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
     0x09ebcc6e94ef, // dto ServerAddressCheckResult
@@ -35376,7 +35399,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1bf8655acbea, // dto TailscalePeerDto
     0xa6a28a568ab1, // dto TailscaleSnapshotDto
     0x1ca43c120a97, // dto TailscaleStatusDto
-    0x75f666920a9d, // dto TailscaleWebViewProxyDto
+    0x4d56b0f8601b, // dto TailscaleWebViewProxyDto
     0x4b571fe81762, // dto TailscaleWebViewProxyRequest
     0x7d302c2b359c, // dto TerminalAgentDto
     0x7a62b805dabb, // dto TerminalAttach
@@ -36087,7 +36110,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdaa245430dfb, // method notes.attach
     0x86b5f288f29b, // method notes.delete
     0x9085d6359bba, // method notes.detach
-    0x9b1229b33420, // method notes.discardDraft
+    0xf1dfd0e36724, // method notes.discardDraft
     0x35e4955f0f4f, // method notes.enhance
     0x3013dfb5e895, // method notes.generateTitle
     0xe8acbb4e5dcd, // method notes.get

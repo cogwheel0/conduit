@@ -149,7 +149,7 @@ void main() {
   test('nothing moves into the draft of a Hermes connection that is gone, and '
       'it stays where it was', () async {
     await db.composerItemsDao.replace('new:', '', ['"map"']);
-    await db.composerDraftsDao.forgetHermesConnection('one');
+    await db.composerDraftsDao.clearHermes((owner) => owner == 'one');
     await check(
       db.composerItemsDao.move('new:', '', 'new:hermes:one:', ''),
     ).throws<StateError>();

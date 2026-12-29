@@ -82,7 +82,7 @@ impl Asked {
     }
 
     fn account_in_charge(&self, cx: &App) -> bool {
-        self.stores.accounts.read(cx).scope_key() == self.account
+        !self.stores.accounts.read(cx).is_another(&self.account)
     }
 
     /// The account is in charge and no other link was clicked since.

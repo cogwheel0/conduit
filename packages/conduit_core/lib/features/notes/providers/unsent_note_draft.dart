@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart' show SetEquality;
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -12,9 +13,44 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'notes_providers.dart';
 
-/// How a stored note stands: whether it holds words that its server doesn't
-/// take ([noteRowHoldsUnsentDraft]), and whether it may be edited.
-typedef StoredNoteStanding = ({bool unsent, bool mayEdit});
+/// How a stored note stands: which pages show words that its server doesn't take
+/// ([noteRowHoldsUnsentDraft]), and whether it may be edited.
+final class StoredNoteStanding {
+  const StoredNoteStanding({
+    this.unsentPages = const {},
+    this.mayEdit = false,
+  });
+
+  factory StoredNoteStanding.of(NoteRow row, {required String? accountId}) {
+    final pages = noteDirtyPageIds(decodeNoteData(row.data));
+    return StoredNoteStanding(
+      unsentPages: !noteRowHoldsUnsentDraft(row, accountId: accountId)
+          ? const {}
+          : row.dirtyTitle || pages.isEmpty
+          ? null
+          : pages.toSet(),
+      mayEdit:
+          noteRowWriteAccess(row, accountId: accountId) ==
+          NoteWriteAccess.allowed,
+    );
+  }
+
+  /// Null for all of them.
+  final Set<String>? unsentPages;
+  final bool mayEdit;
+
+  bool unsentOn(String pageId) => unsentPages?.contains(pageId) ?? true;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoredNoteStanding &&
+      other.mayEdit == mayEdit &&
+      const SetEquality<String>().equals(other.unsentPages, unsentPages);
+
+  @override
+  int get hashCode =>
+      Object.hash(mayEdit, const SetEquality<String>().hash(unsentPages));
+}
 
 /// How note [id] stands, as that changes.
 final storedNoteStandingProvider = StreamProvider.autoDispose
@@ -24,26 +60,21 @@ final storedNoteStandingProvider = StreamProvider.autoDispose
         currentUserProvider2.select((user) => user?.id),
       );
       return db == null
-          ? Stream.value((unsent: false, mayEdit: false))
+          ? Stream.value(const StoredNoteStanding())
           : db.notesDao
                 .watchNote(id)
                 .map(
-                  (row) => (
-                    unsent:
-                        row != null &&
-                        noteRowHoldsUnsentDraft(row, accountId: accountId),
-                    mayEdit:
-                        row != null &&
-                        noteRowWriteAccess(row, accountId: accountId) ==
-                            NoteWriteAccess.allowed,
-                  ),
+                  (row) => row == null
+                      ? const StoredNoteStanding()
+                      : StoredNoteStanding.of(row, accountId: accountId),
                 )
                 .distinct();
     });
 
-/// Gives up the words in note [id] that its server doesn't take, once the server
-/// has answered: false, with nothing given up, where it can't be asked. A note
-/// that is gone there, or that the account may no longer read, leaves nothing.
+/// Gives up the words on page [pageId] of note [id] that its server doesn't take,
+/// and its title, once the server has answered: false, with nothing given up,
+/// where it can't be asked. Other pages keep theirs; without any, a note that is
+/// gone there, or that the account may no longer read, leaves nothing.
 /// Nothing is sent meanwhile, also when the right to edit comes back just then:
 /// a sync waits for the note's lock. What was stored since, the right being back,
 /// stays.
@@ -51,6 +82,7 @@ Future<bool> discardUnsentNoteDraft(
   dynamic ref,
   AppDatabase db, {
   required String id,
+  required String pageId,
   required String? accountId,
 }) async {
   final owner = NoteMutationOwner.capture(ref);
@@ -82,7 +114,33 @@ Future<bool> discardUnsentNoteDraft(
     }
     if (!owner.isCurrent(ref)) return false;
     if (!chosen) return true;
-    await db.notesDao.dropRefusedDelete(id);
+    final data = decodeNoteData(row.data);
+    final others = [
+      // With none marked, an earlier build edited all of them as one text.
+      if (row.dirtyData && noteDataIsMultiPage(data))
+        for (final page in noteDirtyPageIds(data))
+          if (page != pageId) page,
+    ];
+    if (others.isEmpty) {
+      await db.notesDao.dropRefusedDelete(id);
+    } else {
+      // What the server has in their place is kept nowhere here. Where it can't
+      // be read, the page is shown empty, not with what was given up.
+      final unknown =
+          there == null && noteDirtyPageIds(data).contains(pageId);
+      await db.notesDao.keepUnsentOnly(
+        row,
+        title: false,
+        text: true,
+        data: {
+          ...unknown ? noteDataWithoutPageText(data, pageId) : data,
+          kNoteDirtyPagesKey: others,
+        },
+        shownTitle: there == null && row.dirtyTitle
+            ? noteTitleThere(data) ?? ''
+            : null,
+      );
+    }
     if (there != null) {
       await db.notesDao.mergeServerNote(serverRaw: there, readerId: accountId);
     }

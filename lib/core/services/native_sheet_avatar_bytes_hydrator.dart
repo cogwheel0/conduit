@@ -4,7 +4,6 @@ import 'dart:math' as math;
 
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
@@ -18,6 +17,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'native_sheet_bridge.dart';
 
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
+import 'package:conduit_core/utils/steady_stopwatch.dart';
 
 final Expando<Object> _avatarSessionTokens = Expando<Object>(
   'native-sheet-avatar-session',
@@ -156,7 +156,7 @@ class NativeSheetAvatarBytesHydrator {
     }
 
     final hydrated = List<NativeSheetModelOption>.of(options);
-    final stopwatch = clock.stopwatch()..start();
+    final stopwatch = steadyStopwatch()..start();
     var nextIndex = 0;
 
     // A fixed worker pool advances as each request settles. A single custom-TLS
