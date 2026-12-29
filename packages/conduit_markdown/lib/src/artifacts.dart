@@ -7,6 +7,7 @@
 /// `removeAllDetails` in `src/lib/utils/index.ts`.
 library;
 
+import 'code_tags.dart' show codeAsWritten;
 import 'markup_blocks.dart';
 
 /// What an artifact is.
@@ -122,7 +123,7 @@ _codeBlockContents(String text) {
       final code = block
           .replaceFirst(_fenceLine, '')
           .replaceFirst(_closingFence, '');
-      blocks.add((lang, code));
+      blocks.add((lang, codeAsWritten(code)));
     }
     for (final (lang, code) in blocks) {
       if (lang == 'html') {

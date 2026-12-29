@@ -68,6 +68,11 @@ void main() {
       'Here: <html><p>in</p></html> and <style>p{}</style><script>go()</script>',
       [page(html: '<p>in</p>', css: 'p{}', js: 'go()')],
     ),
+    (
+      'a section in the code is as the model wrote it',
+      '```html\n&#0060;details&gt;a&#0060;/details&gt;\n```',
+      [page(html: '<details>a</details>')],
+    ),
     ('other code makes nothing', '```python\nprint(1)\n```', []),
     ('an empty answer makes nothing', '   ', []),
   ];

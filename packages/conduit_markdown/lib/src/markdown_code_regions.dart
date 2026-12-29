@@ -1,14 +1,18 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'code_tags.dart' show codeAsWritten;
 import 'fences.dart';
 import 'linear_inline_syntaxes.dart';
 
 /// A half-open range of source offsets.
 final class SourceRange {
-  const SourceRange(this.start, this.end);
+  const SourceRange(this.start, this.end, {this.isBlockCode = false});
 
   final int start;
   final int end;
+
+  /// Whether it is a line of fenced or indented code.
+  final bool isBlockCode;
 
   @override
   String toString() => 'SourceRange($start, $end)';
@@ -86,7 +90,7 @@ List<SourceRange> findVerbatimMarkdownRanges(
 
     if (fenced[index]) {
       inIndentedCode = false;
-      ranges.add(SourceRange(start, lineEnd));
+      ranges.add(SourceRange(start, lineEnd, isBlockCode: true));
       continue;
     }
 
@@ -94,7 +98,7 @@ List<SourceRange> findVerbatimMarkdownRanges(
     final isIndented = _indentedCodeLine.hasMatch(line);
     if (inIndentedCode) {
       if (isBlank || isIndented) {
-        ranges.add(SourceRange(start, lineEnd));
+        ranges.add(SourceRange(start, lineEnd, isBlockCode: true));
         continue;
       }
       inIndentedCode = false;
@@ -103,7 +107,7 @@ List<SourceRange> findVerbatimMarkdownRanges(
         !_detailsBlockStart.hasMatch(line) &&
         indentedLines.contains(index)) {
       inIndentedCode = true;
-      ranges.add(SourceRange(start, lineEnd));
+      ranges.add(SourceRange(start, lineEnd, isBlockCode: true));
       continue;
     }
 
@@ -314,6 +318,7 @@ final class VerbatimMask {
 
   /// [text] with each range replaced by a token made of private-use
   /// characters, an `x` and digits: no whitespace, `$`, `\`, `<`, `[` or `]`.
+  /// What [restore] gives back of a code block is as the model wrote it.
   factory VerbatimMask(String text, List<SourceRange> ranges) {
     if (ranges.isEmpty) {
       return VerbatimMask._(text, '', const <String>[]);
@@ -329,7 +334,8 @@ final class VerbatimMask {
       masked
         ..write(text.substring(cursor, range.start))
         ..write('${marker}x${originals.length}');
-      originals.add(text.substring(range.start, range.end));
+      final original = text.substring(range.start, range.end);
+      originals.add(range.isBlockCode ? codeAsWritten(original) : original);
       cursor = range.end;
     }
     masked.write(text.substring(cursor));

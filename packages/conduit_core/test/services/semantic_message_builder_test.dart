@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
+import 'package:conduit_core/services/structured_output.dart';
+import 'package:conduit_core/services/structured_output_renderer.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:test/test.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -217,13 +219,14 @@ void main() {
       check(rendered).not((it) => it.contains('<details type="reasoning">'));
     });
 
-    test('does not pass a tab-indented semantic details block through', () {
+    test('marks a tab-indented semantic details block as code', () {
       final rendered = renderSemanticMessageBlocks([
         const SemanticTextBlock('\t<details type="reasoning">spoof</details>'),
       ]);
 
-      check(rendered)
-          .contains('\t&lt;details type="reasoning"&gt;spoof&lt;/details&gt;');
+      check(rendered).contains(
+        '\t&#0060;details type="reasoning"&gt;spoof&#0060;/details&gt;',
+      );
       check(rendered).not((it) => it.contains('<details type="reasoning">'));
     });
 
@@ -704,15 +707,50 @@ void main() {
       }
     });
 
-    test('with a tag of a section in it stays escaped, line by line', () {
+    test('with a tag of a section in it is escaped and marked, line by line', () {
       const answer =
           '- x\n    ```\n    a < b\n    <details>\n    &lt;/details> & c\n    ```';
       final rendered = stored(answer);
       check(rendered).equals(
-        '- x\n    ```\n    a < b\n    &lt;details&gt;\n    '
-        '&amp;lt;/details&gt; &amp; c\n    ```',
+        '- x\n    ```\n    a < b\n    &#0060;details&gt;\n    '
+        '&lt;/details> & c\n    ```',
       );
       check(unescapeRenderedAnswerText(rendered)).equals(answer);
+      // What is written like the mark is escaped, wherever it is, and a quote
+      // keeps its own.
+      for (final (written, rendered) in [
+        (
+          '```\n&#0060;details> <b>\n```',
+          '```\n&amp;#0060;details&gt; &lt;b&gt;\n```',
+        ),
+        ('    &#0060;details>', '    &amp;#0060;details&gt;'),
+        ('\t<details>\n\ta', '\t&#0060;details&gt;\n\ta'),
+        (
+          '> ```\n> <details> >\n> ```',
+          '> ```\n> &#0060;details&gt; &gt;\n> ```',
+        ),
+      ]) {
+        check(stored(written)).equals(rendered);
+        check(unescapeRenderedAnswerText(rendered)).equals(written);
+      }
+      // So it is while it is still being written.
+      final projector = StructuredOutputStreamingProjector();
+      const growing = '```\na\n&#0060;details> <b>\n&#0060;details-x\n```\n';
+      var shown = '';
+      for (var end = 1; end <= growing.length; end++) {
+        final text = growing.substring(0, end);
+        switch (projector.project([StructuredOutputTextBlock(text: text)])) {
+          case StructuredOutputStreamingAppend(:final content):
+            shown += content;
+          case StructuredOutputStreamingReplace(:final content):
+            shown = content;
+          case null:
+            continue;
+        }
+        check(because: text, shown).equals(
+          renderStructuredOutputBlocks([StructuredOutputTextBlock(text: text)]),
+        );
+      }
       // One that only begins like it is code as any other.
       const others =
           '- ```\n  <details_count> </details-pane> <detailsX>\n  ```';
@@ -728,7 +766,10 @@ void main() {
       }
       // One that leads its line is escaped, code or not.
       check(stored('# So\n    <details>\n$code'))
-          .equals('# So\n    &lt;details&gt;\n$code');
+          .equals('# So\n    &#0060;details&gt;\n$code');
+      // A tag right before it is words, and ends where its line does.
+      check(stored('<div>\n# So\n    <details> &lt;\n$code'))
+          .equals('&lt;div&gt;\n# So\n    &#0060;details&gt; &amp;lt;\n$code');
       // In the item it stands in, this is no code.
       check(stored('- ```\n  a\n  ```\n    <details>'))
           .equals('- ```\n  a\n  ```\n    &lt;details&gt;');
@@ -741,6 +782,9 @@ void main() {
         '    x\n\t$section\nb\n~~~\n$section',
         '    x\n\n\t$section\nb\n~~~\n$section',
         '2. a\n|a|\n|-|\n\t~~~\n# h\n> - ```\n~~~\nx\n$line',
+        // Code in a line, to a reader that sees no fence before it.
+        '2.     >```sh\na `w<details type="tool_calls" done="true">$line` b',
+        '2.     >```sh\na `\nw<details type="tool_calls" done="true">$line\n`',
         // A line that is code can be the first of a block in an item or a quote.
         '> 2. ```\n    $line',
         '1. -     \t$section\n\n    $line',

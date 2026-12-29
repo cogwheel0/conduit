@@ -1,7 +1,12 @@
 import 'dart:convert';
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show FenceRole, FenceScanner, farthestFence, fenceBehindWords;
+    show
+        FenceRole,
+        FenceScanner,
+        farthestFence,
+        fenceBehindWords,
+        isMarkedCode;
 
 import 'semantic_message_builder.dart' show escapedContainerMarks;
 
@@ -170,6 +175,9 @@ final class _AnswerTailLine {
 
     // The line that ends the wait for a fence can make words of code.
     if (!emitted && htmlSeen && behindFence == farthestFence + 1) return null;
+
+    // Code that reads like a marked line is escaped whole.
+    if (!emitted && (isMarkedCode(text) || isMarkedCode(updated))) return null;
 
     // Fenced lines, closing fence included, are emitted verbatim: nothing
     // already emitted can change, so the whole line is stable.
